@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "build": 219,
+  "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
+  "liveUrl": "https://sector-zero-game.onrender.com/",
+  "webUrl": "https://sector-zero-game.onrender.com/download.html",
+  "notes": "iOS低配优化+24m碰撞网格/小地图缓存/VRAM释放+大厅实时动态画布"
+}

@@ -1,0 +1,2628 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#00f0ff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json?v=219" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=219" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=219" />
+  <title>星蚀回响：断层协议 | 3D 科幻断层夺宝 FPS</title>
+  <link rel="stylesheet" href="css/style.css?v=219" />
+  <link rel="stylesheet" href="css/tactical_v212.css?v=219" />
+  <link rel="stylesheet" href="css/stitch_tabs_v213.css?v=219" />
+  <script src="js/three.min.js?v=219"></script>
+</head>
+<body>
+  <!-- Minimalist Cinematic Opening Splash (Auto-dismisses cleanly & click-to-skip) -->
+  <div id="opening-splash" class="opening-splash hidden" role="presentation">
+    <div class="opening-splash-bg"></div>
+    <div class="opening-splash-vignette"></div>
+    <div class="opening-splash-content">
+      <div class="opening-kicker">RIFT PROTOCOL // 01</div>
+      <h1 class="opening-title">星蚀回响</h1>
+      <div class="opening-divider"><span></span></div>
+      <div class="opening-sub">ECLIPSE ECHO</div>
+    </div>
+    <div class="opening-skip-hint">点击任意处进入</div>
+  </div>
+
+  <!-- Tactical 3D Deployment Loading Overlay -->
+  <div id="deploy-loading-overlay" class="deploy-loading-overlay hidden" role="status" aria-live="polite">
+    <div id="deploy-load-bg" class="deploy-load-bg"></div>
+    <div class="deploy-load-scrim"></div>
+    <div class="deploy-load-card">
+      <div class="deploy-load-ring"><span></span></div>
+      <div id="deploy-load-tag" class="deploy-load-tag">DEPLOYING // RIFT SECTOR</div>
+      <h2 id="deploy-load-title" class="deploy-load-title">断层突袭</h2>
+      <div class="deploy-load-bar"><div id="deploy-load-fill" class="deploy-load-fill"></div></div>
+      <div id="deploy-load-status" class="deploy-load-status">正在同步 3D 战区与武器模型...</div>
+    </div>
+  </div>
+
+  <!-- 3D Main Viewport -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- ==================== LOBBY / MAIN MENU ==================== -->
+  <div id="lobby-screen" class="screen active">
+    <div class="lobby-bg-grid"></div>
+    <header class="lobby-header stitch-clean-header">
+      <div class="brand">
+        <div class="brand-badge">RIFT-01</div>
+        <div>
+          <h1>星蚀回响 <span class="accent">断层协议</span></h1>
+          <p class="subtitle">ECLIPSE ECHO · <span id="ui-app-ver" style="color:var(--cyan);cursor:pointer;" title="点击检查更新">v1.0.0</span> · <span id="ui-node-badge" class="stitch-node-badge" title="自动优选最快云端节点（点击重新测速）">● 自动测速中...</span></p>
+        </div>
+      </div>
+      <div class="player-stats-bar stitch-clean-bar">
+        <div class="stitch-telemetry-group">
+          <div class="stat-pill online" id="ui-online-pill" title="当前全服实时在线游玩人数">
+            <span class="label">在线</span>
+            <span id="ui-online-count" class="val">--</span>
+          </div>
+          <div class="stat-pill rank" id="ui-rank-pill" title="点击查看各模式独立排位与战绩" style="cursor:pointer;">
+            <span class="label">段位</span>
+            <span id="ui-rank-val" class="val">✦ 微尘行者 · 100</span>
+          </div>
+          <div class="stat-pill credits" title="断层突袭模式专属货币（死斗/爆破/单挑全部免费配装）">
+            <span class="label">断层币</span>
+            <span id="ui-credits" class="val">30,000</span>
+          </div>
+          <div class="stat-pill diamonds">
+            <span class="label">蚀晶</span>
+            <span id="ui-diamonds" class="val">300</span>
+          </div>
+          <div class="stat-pill stash-val stitch-secondary-stat">
+            <span class="label">仓值</span>
+            <span id="ui-stash-value" class="val">0</span>
+          </div>
+          <div class="stat-pill kd stitch-secondary-stat">
+            <span class="label">撤/杀</span>
+            <span id="ui-career" class="val">0 / 0</span>
+          </div>
+        </div>
+        <div class="stitch-actions-group">
+          <button id="btn-toggle-landscape" class="btn-outline sm-btn mobile-landscape-btn" title="切换强制横屏显示">横屏</button>
+          <button id="btn-enter-range-top" class="btn-outline sm-btn stitch-hide-dup" title="进入3D战术靶场测试枪械与刀皮">靶场</button>
+          <button id="btn-account-pill" class="btn-outline sm-btn" title="账号登录与云存档同步">登录</button>
+          <button id="btn-open-friends" class="mail-top-btn" title="好友列表 · 查 UID / 昵称加好友 · 邀进收藏大厅">
+            好友
+            <span id="friends-badge" class="mail-badge hidden">0</span>
+          </button>
+          <button id="btn-open-mail" class="mail-top-btn" title="战术邮箱">
+            邮箱
+            <span id="mail-unread-badge" class="mail-badge hidden">0</span>
+          </button>
+          <button id="btn-open-megaphone" class="mail-top-btn" title="全服广播喇叭">广播</button>
+          <button id="btn-open-settings" class="btn-outline sm-btn" title="灵敏度、画质与键位设置">设置</button>
+          <button id="btn-install-pwa" class="btn-amber sm-btn" title="下载电脑端安装包或手机 App">安装 App</button>
+          <button id="btn-mobile-hub-drawer" class="mobile-hub-trigger" title="打开功能统整菜单">菜单</button>
+        </div>
+      </div>
+    </header>
+
+    <nav class="lobby-nav">
+      <button class="nav-btn active" data-tab="multi">模式大厅</button>
+      <button class="nav-btn hidden" id="nav-btn-cod-loadout" data-tab="cod-loadout">爆破背包</button>
+      <button class="nav-btn" data-tab="stash">仓库</button>
+      <button class="nav-btn" data-tab="collection">收藏大厅</button>
+      <button class="nav-btn" data-tab="market">黑市</button>
+      <button class="nav-btn" data-tab="exchange">交易行</button>
+      <button class="nav-btn" data-tab="missions">任务</button>
+      <button class="nav-btn" data-tab="skins">改枪涂装</button>
+      <button class="nav-btn" data-tab="leaderboard">排行</button>
+      <button class="nav-btn" data-tab="topup">手册补给</button>
+      <button class="nav-btn" data-tab="deploy">3D 靶场</button>
+    </nav>
+
+    <!-- Stitch Mobile Contextual Return Bar (Shown on secondary tabs on mobile/touch/virtual-landscape) -->
+    <div id="mobile-subtab-backbar" class="mobile-subtab-backbar hidden">
+      <button id="btn-mobile-back-lobby" class="mobile-back-btn" type="button">← 返回大厅</button>
+      <span id="mobile-subtab-title" class="mobile-subtab-title">仓库</span>
+      <button id="btn-mobile-subtab-menu" class="mobile-back-menu-btn" type="button">菜单</button>
+    </div>
+
+    <main class="lobby-content">
+      <!-- TAB: SOLO PRACTICE (Secondary) -->
+      <section id="tab-deploy" class="tab-panel">
+        <div class="ee-tab-hero ee-tab-hero-slim">
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_intro_hero.jpg?v=219')"></div>
+          <div class="ee-tab-hero-scrim"></div>
+          <div class="ee-tab-hero-inner">
+            <div class="ee-tab-hero-copy">
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-09 // SIM-DECK ONLINE</div>
+              <div class="ee-tab-hero-kicker">SOLO PRACTICE // 3D RANGE</div>
+              <h2 class="ee-tab-hero-title">单人演习与 3D 战术靶场</h2>
+            </div>
+            <div class="ee-tab-hero-actions">
+              <span class="ee-hero-pill-cyan">离线 AI 演习 · 自由配装</span>
+            </div>
+          </div>
+        </div>
+        <div class="map-selector-bar">
+          <div id="map-selector-row" class="map-selector-row"></div>
+        </div>
+        <div class="deploy-grid">
+          <div class="mode-cards">
+            <div class="mode-card selected" data-mode="extraction">
+              <div class="ee-mc-art" style="background-image:url('icons/art_extraction.jpg?v=219')"></div>
+              <div class="ee-mc-scrim"></div>
+              <div class="ee-mc-body">
+                <div class="mode-tag hot">独创 · 星蚀潮汐</div>
+                <h2>断层突袭 · 重力夺宝</h2>
+                <p>低重力潮汐 · 夺宝撤离</p>
+                <div class="mode-meta">10:00 · 2×2 保险匣 · 4 信标</div>
+              </div>
+            </div>
+
+            <div class="mode-card" data-mode="arena">
+              <div class="ee-mc-art" style="background-image:url('icons/art_arena.jpg?v=219')"></div>
+              <div class="ee-mc-scrim"></div>
+              <div class="ee-mc-body">
+                <div class="mode-tag">独创 · 超频演武</div>
+                <h2>星穹超频演武 · 4v4</h2>
+                <p>击杀超频 · 地面捡枪</p>
+                <div class="mode-meta">25 杀决胜 · 击杀超频 · 零损耗</div>
+              </div>
+            </div>
+
+            <div class="mode-card" data-mode="duel">
+              <div class="ee-mc-art" style="background-image:url('icons/art_duel.jpg?v=219')"></div>
+              <div class="ee-mc-scrim"></div>
+              <div class="ee-mc-body">
+                <div class="mode-tag hot">独创 · 武器进化</div>
+                <h2>1v1 宿命轮换对决</h2>
+                <p>5 阶段武器自动进化</p>
+                <div class="mode-meta">5 阶段轮换 · 2 秒重塑 · 零损耗</div>
+              </div>
+            </div>
+
+            <div class="mode-card" data-mode="bomb">
+              <div class="ee-mc-art" style="background-image:url('icons/art_bomb.jpg?v=219')"></div>
+              <div class="ee-mc-scrim"></div>
+              <div class="ee-mc-body">
+                <div class="mode-tag hot">独创 · 击杀加速引爆</div>
+                <h2>5v5 星核爆破 · α/β 塔</h2>
+                <p>击杀加速引爆 · 抢 5 胜</p>
+                <div class="mode-meta">抢 5 胜 · α/β 攻防 · 零损耗</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="loadout-summary-card">
+            <h3>当前出战配置</h3>
+            <div id="deploy-loadout-preview" class="loadout-mini-list"></div>
+            <div class="controls-guide">
+              <h4>操作指南</h4>
+              <div class="key-grid">
+                <span><kbd>W A S D</kbd> 移动</span>
+                <span><kbd>Shift</kbd> 冲刺</span>
+                <span><kbd>Space</kbd> 跳跃</span>
+                <span><kbd>左键</kbd> 射击/挥刀</span>
+                <span><kbd>右键</kbd> 精确瞄准</span>
+                <span><kbd>R</kbd> 换弹</span>
+                <span><kbd>1 / 2</kbd> 主枪 / 太刀</span>
+                <span><kbd>E</kbd> 搜索宝箱</span>
+                <span><kbd>Tab</kbd> 战术背包</span>
+                <span><kbd>Q</kbd> 脉冲扫描</span>
+                <span><kbd>4 / 5</kbd> 急救包 / 护盾</span>
+                <span><kbd>U</kbd> 紧急脱困</span>
+                <span><kbd>P</kbd> 暂停菜单</span>
+              </div>
+            </div>
+            <button id="btn-start-game" class="btn-primary-glow">
+              <span>▶ 启动部署</span>
+            </button>
+            <button id="btn-enter-range" class="btn-amber" style="width:100%;margin-top:6px;">
+              🎯 3D 战术靶场（无限弹药）
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: MULTIPLAYER (PRIMARY COMMERCIAL AAA 3-COLUMN LOBBY STAGE) -->
+      <section id="tab-multi" class="tab-panel active">
+        <div class="aaa-lobby-stage">
+          <div class="lobby-dynamic-bg" aria-hidden="true">
+            <div id="ldb-art-a" class="ldb-art-layer ldb-art-a is-visible" style="background-image:url('icons/art_intro_hero.jpg?v=219')"></div>
+            <div id="ldb-art-b" class="ldb-art-layer ldb-art-b" style="background-image:url('icons/art_extraction.jpg?v=219')"></div>
+            <canvas id="ldb-live-canvas" class="ldb-live-canvas"></canvas>
+            <div class="ldb-light-sweep"></div>
+            <div class="ldb-vignette"></div>
+          </div>
+          <!-- LEFT RAIL: Image-Led Minimalist Cards -->
+          <aside class="aaa-left-rail">
+            <div class="aaa-rail-card aaa-bp-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
+              <div class="aaa-card-art" style="background-image:url('icons/art_battlepass.jpg?v=219')"></div>
+              <div class="aaa-card-scrim"></div>
+              <div class="aaa-card-body">
+                <div class="aaa-card-tag">S1 // PASS</div>
+                <div class="aaa-card-title">星蚀断层手册</div>
+                <div id="lobby-left-bp" class="aaa-card-sub">Lv.1 · 领金皮</div>
+              </div>
+            </div>
+            <div class="aaa-rail-card aaa-event-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=219')"></div>
+              <div class="aaa-card-scrim"></div>
+              <div class="aaa-card-body">
+                <div class="aaa-card-tag">LIVE</div>
+                <div class="aaa-card-title">红皮补给</div>
+                <div class="aaa-card-sub">蚀晶返利 · 福利</div>
+              </div>
+            </div>
+            <div class="aaa-rail-card aaa-price-card ee-art-card" data-ext-only="1" data-jump-tab="exchange">
+              <div class="aaa-card-art" style="background-image:url('icons/art_market.jpg?v=219')"></div>
+              <div class="aaa-card-scrim"></div>
+              <div class="aaa-card-body">
+                <div class="aaa-card-tag">24H // MARKET</div>
+                <div class="aaa-card-title">实时行情</div>
+                <div id="lobby-left-prices" class="aaa-price-list">同步中...</div>
+              </div>
+            </div>
+            <div class="aaa-rail-card aaa-mission-card ee-art-card" data-ext-only="1" data-jump-tab="missions">
+              <div class="aaa-card-art" style="background-image:url('icons/art_missions.jpg?v=219')"></div>
+              <div class="aaa-card-scrim"></div>
+              <div class="aaa-card-body">
+                <div class="aaa-card-tag">DAILY</div>
+                <div class="aaa-card-title">每日委托</div>
+                <div id="lobby-left-missions" class="aaa-card-sub">领手册经验</div>
+              </div>
+            </div>
+            <div id="lobby-cod-loadout-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="cod-loadout">
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=219')"></div>
+              <div class="aaa-card-scrim"></div>
+              <div class="aaa-card-body">
+                <div id="lobby-cod-loadout-tag" class="aaa-card-tag">LOADOUT // 01</div>
+                <div id="lobby-cod-loadout-title" class="aaa-card-title">爆破背包 · 仓库</div>
+                <div id="lobby-cod-loadout-sub" class="aaa-card-sub">背包 1 · AK-47</div>
+              </div>
+            </div>
+            <div id="lobby-cod-range-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="deploy">
+              <div class="aaa-card-art" style="background-image:url('icons/art_intro_hero.jpg?v=219')"></div>
+              <div class="aaa-card-scrim"></div>
+              <div class="aaa-card-body">
+                <div class="aaa-card-tag">3D // RANGE</div>
+                <div class="aaa-card-title">3D 战术靶场</div>
+                <div id="lobby-cod-range-sub" class="aaa-card-sub">零损耗试枪 · 检验压枪</div>
+              </div>
+            </div>
+            <div class="aaa-bottom-dock aaa-bottom-dock-clean">
+              <button class="aaa-dock-btn" id="btn-replay-tutorial">新手教程</button>
+              <button class="aaa-dock-btn" id="btn-open-career">战绩生涯</button>
+            </div>
+          </aside>
+
+          <!-- CENTER STAGE: Full-Height 3D Anime Cyberpunk Hero + Walker Selector -->
+          <div class="aaa-center-stage">
+            <div id="lobby-hero-showcase" class="aaa-hero-pedestal-box">
+              <div class="stitch-pedestal-ring ring-outer"></div>
+              <div class="stitch-pedestal-ring ring-inner"></div>
+              <button id="btn-lobby-toggle-gear" class="lobby-gear-toggle-btn" type="button" title="一键在大厅隐藏或显示人物身上的头盔、护甲与背包（仓库与局内始终显示）">👁️ 隐藏装备</button>
+              <div id="lobby-hero-art" class="lobby-hero-art aaa-hero-3d-main"></div>
+              <div class="aaa-hero-overlay-meta">
+                <div id="lobby-hero-role" class="hero-role-pill">突击先锋</div>
+                <h2 id="lobby-hero-name">炽弧</h2>
+                <div id="lobby-hero-skin" class="stitch-hero-skin-line">断层制式战服</div>
+                <p id="lobby-hero-quote" class="hero-quote">“全速突破，谁也别想挡在断层之前！”</p>
+              </div>
+            </div>
+            <div class="op-selector-bar" style="margin:0;padding:0;">
+              <div id="operator-selector-row" class="operator-selector-row"></div>
+              <div id="selected-walker-detail" class="selected-walker-detail"></div>
+            </div>
+          </div>
+
+          <!-- BOTTOM-RIGHT AAA DEPLOY CORNER (Delta Force × Arena Breakout × CODM Fusion) -->
+          <div id="lobby-deploy-corner" class="lobby-deploy-corner">
+            <div id="lobby-qd-card" class="lobby-qd-card" role="button" tabindex="0" title="点击打开战前整备与地图配置">
+              <img id="lobby-qd-img" class="lobby-qd-img" src="icons/art_extraction.jpg?v=219" alt="Current Mode" />
+              <div class="lobby-qd-scrim"></div>
+              <div class="lobby-qd-body">
+                <div class="lobby-qd-top">
+                  <span id="lobby-qd-tag" class="lobby-qd-tag">RIFT EXTRACTION</span>
+                  <span id="lobby-qd-rank" class="lobby-qd-rank">✦ 100 RP</span>
+                </div>
+                <div class="lobby-qd-title-row">
+                  <span id="lobby-qd-title" class="lobby-qd-title">断层突袭</span>
+                  <span class="lobby-qd-gear">整备配置 ▸</span>
+                </div>
+                <div id="lobby-qd-meta" class="lobby-qd-meta">浮空转运港 · 四排 · 排位</div>
+              </div>
+            </div>
+            <button id="btn-open-deploy-hub" class="btn-deploy-hero" type="button">
+              <span class="btn-deploy-play">▶</span>
+              <span>开始匹配</span>
+            </button>
+            <div class="lobby-qd-sub-actions">
+              <button id="btn-quick-solo-home" class="lobby-qd-ghost" type="button">⚡ 单人秒开</button>
+              <button id="btn-quick-switch-mode" class="lobby-qd-ghost" type="button">🔀 切换模式</button>
+            </div>
+          </div>
+        </div><!-- /.aaa-lobby-stage -->
+      </section>
+
+      <!-- TAB: COD-STYLE MODE LOADOUT & BACKPACKS (Bomb / Arena / Duel) -->
+      <section id="tab-cod-loadout" class="tab-panel">
+        <div class="ee-tab-hero ee-tab-hero-slim">
+          <div id="cod-hero-art" class="ee-tab-hero-art" style="background-image:url('icons/art_bomb.jpg?v=219')"></div>
+          <div class="ee-tab-hero-scrim"></div>
+          <div class="ee-tab-hero-inner">
+            <div class="ee-tab-hero-copy">
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-00 // TACTICAL ARMORY</div>
+              <div id="cod-loadout-kicker" class="ee-tab-hero-kicker">TACTICAL ARMORY // 5V5 STARCORE BOMB</div>
+              <h2 id="cod-loadout-title" class="ee-tab-hero-title">爆破仓库与战术背包</h2>
+              <p id="cod-loadout-sub" class="ee-tab-hero-sub">5 组战术背包随时切换 · 全枪械配件、防爆头甲与装拆包套件免费自由配装</p>
+            </div>
+            <div class="ee-tab-hero-actions">
+              <button id="btn-cod-reset-slot" class="btn-outline sm" type="button">重置当前背包</button>
+              <button id="btn-cod-go-match" class="btn-amber sm" type="button">▶ 返回大厅出战</button>
+            </div>
+          </div>
+        </div>
+        <div id="cod-backpack-slots" class="cod-slot-bar"></div>
+        <div id="cod-loadout-body" class="cod-armory-layout"></div>
+      </section>
+
+      <!-- TAB: STASH & LOADOUT (Tactical Paper-Doll + Leader Lines) -->
+      <section id="tab-stash" class="tab-panel">
+        <div class="ee-tab-hero ee-tab-hero-slim">
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_extraction.jpg?v=219')"></div>
+          <div class="ee-tab-hero-scrim"></div>
+          <div class="ee-tab-hero-inner">
+            <div class="ee-tab-hero-copy">
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-01 // ORBITAL ARMORY</div>
+              <div class="ee-tab-hero-kicker">ARMORY // LOADOUT</div>
+              <h2 class="ee-tab-hero-title">特工整备与战术仓库</h2>
+            </div>
+            <div class="ee-tab-hero-actions">
+              <button id="btn-expand-stash" class="btn-outline sm" style="border-color:#ffd038;color:#ffd038;">+ 扩容仓库</button>
+              <button id="btn-unequip-all" class="btn-outline sm">卸下入仓</button>
+              <button id="btn-go-market-gear" class="btn-amber sm">前往交易行买装</button>
+            </div>
+          </div>
+        </div>
+        <div class="stash-layout">
+          <div class="equip-column paperdoll-col">
+            <div class="ee-section-head">
+              <span>战术穿戴配置</span>
+            </div>
+
+            <div id="stash-player-stats-bar" class="stash-player-stats-bar"></div>
+            <!-- Center Tactical Paper-Doll with Live 3D Equipped Character & Leader Lines -->
+            <div class="paperdoll-stage" id="stash-paperdoll">
+              <div class="sf-scan-beam" aria-hidden="true"></div>
+              <div id="pd-skin-banner" class="pd-skin-banner">📡 聆渊 · 断层制式战服</div>
+              <div id="stash-hero-3d" class="stash-hero-3d" title="按住左右拖动 360° 查看穿戴效果"></div>
+              <svg class="paperdoll-svg" viewBox="0 0 460 360" preserveAspectRatio="xMidYMid meet">
+                <defs>
+                  <filter id="pdGlow">
+                    <feGaussianBlur stdDeviation="2.5" result="blur" />
+                    <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                  </filter>
+                </defs>
+                <!-- Leader Lines from body zones to 4 corner equipment slots -->
+                <polyline id="pd-line-helmet" class="pd-line missing" points="230,52 175,38 142,38" />
+                <circle id="pd-dot-helmet" class="pd-dot missing" cx="230" cy="52" r="4" />
+
+                <polyline id="pd-line-armor" class="pd-line missing" points="212,138 168,238 142,238" />
+                <circle id="pd-dot-armor" class="pd-dot missing" cx="212" cy="138" r="4" />
+
+                <polyline id="pd-line-weapon" class="pd-line missing" points="262,168 292,58 318,58" />
+                <circle id="pd-dot-weapon" class="pd-dot missing" cx="262" cy="168" r="4" />
+
+                <polyline id="pd-line-bag" class="pd-line missing" points="246,122 292,238 318,238" />
+                <circle id="pd-dot-bag" class="pd-dot missing" cx="246" cy="122" r="4" />
+
+                <!-- Legacy 2D SVG silhouette hidden when live 3D character is mounted -->
+                <g class="pd-body hidden" filter="url(#pdGlow)">
+                  <ellipse id="pd-skin-ring" cx="230" cy="336" rx="52" ry="10" fill="rgba(44,244,255,0.16)" stroke="rgba(44,244,255,0.45)" stroke-width="1.5" />
+                  <g id="pd-walker-form"></g>
+                  <path id="pd-skin-legs" d="M210,206 L202,324 L218,324 L226,232 L234,232 L242,324 L258,324 L250,206 Z" fill="rgba(160,210,255,0.22)" stroke="rgba(160,225,255,0.55)" stroke-width="1.5" />
+                  <path id="pd-skin-armL" d="M196,102 L176,178 L190,182 L205,126" fill="rgba(160,210,255,0.22)" stroke="rgba(160,225,255,0.55)" stroke-width="1.5" />
+                  <path id="pd-skin-armR" d="M264,102 L284,178 L270,182 L255,126" fill="rgba(160,210,255,0.22)" stroke="rgba(160,225,255,0.55)" stroke-width="1.5" />
+                  <rect id="pd-zone-bag" class="pd-zone missing" x="242" y="96" width="22" height="62" rx="6" />
+                  <path id="pd-zone-armor" class="pd-zone missing" d="M202,96 L258,96 L252,198 L208,198 Z" />
+                  <circle id="pd-zone-helmet" class="pd-zone missing" cx="230" cy="56" r="24" />
+                  <rect id="pd-skin-visor" x="216" y="48" width="28" height="9" rx="4" fill="rgba(44,244,255,0.85)" />
+                  <path id="pd-zone-weapon" class="pd-zone missing" d="M254,158 L296,158 L296,168 L274,168 L270,180 L262,180 L264,168 L254,168 Z" />
+                </g>
+              </svg>
+
+              <!-- 4 Corner Interactive Equipment Cards (with direct Quick-Buy buttons!) -->
+              <div class="pd-slot pd-tl" id="pd-card-helmet">
+                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M8 2C4.7 2 2 4.6 2 7.8V11h2.2V8.8h7.6V11H14V7.8C14 4.6 11.3 2 8 2zm-3 8.5v2h6v-2H5z"/></svg> 战术头盔</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="helmet" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-helmet" class="pd-badge">未配备</span></span></div>
+                <select id="select-helmet" class="cyber-select"></select>
+                <div id="helmet-stats-box" class="pd-mini-stat">头部无防护</div>
+              </div>
+
+              <div class="pd-slot pd-bl" id="pd-card-armor">
+                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M3 2l2.5 1.2L8 2l2.5 1.2L13 2v4.5c0 3.7-2.2 6.8-5 7.5-2.8-.7-5-3.8-5-7.5V2z"/></svg> 战术护甲</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="armor" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-armor" class="pd-badge">未配备</span></span></div>
+                <select id="select-armor" class="cyber-select"></select>
+                <div id="armor-stats-box" class="pd-mini-stat">躯干无护甲</div>
+              </div>
+
+              <div class="pd-slot pd-tr" id="pd-card-weapon">
+                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M1 6h11.5l1.5 1.5L12.5 9H9l-1 4H5.8l.8-4H3.5L2 11H1V6z"/></svg> 主战武器</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="weapon" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-weapon" class="pd-badge">未配备</span></span></div>
+                <select id="select-weapon" class="cyber-select"></select>
+                <div id="weapon-stats-box" class="pd-mini-stat">仅携带近战刀</div>
+              </div>
+
+              <div class="pd-slot pd-br" id="pd-card-bag">
+                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M5.5 2h5A1.5 1.5 0 0112 3.5V4h1a1.5 1.5 0 011.5 1.5v7A1.5 1.5 0 0113 14H3a1.5 1.5 0 01-1.5-1.5v-7A1.5 1.5 0 013 4h1v-.5A1.5 1.5 0 015.5 2zm1 1.5V4h3v-.5h-3zM4.5 7v2h7V7h-7z"/></svg> 战术背包</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="backpack" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-bag" class="pd-badge">未配备</span></span></div>
+                <select id="select-backpack" class="cyber-select"></select>
+                <div id="bag-stats-box" class="pd-mini-stat">仅 2×2 贴身口袋</div>
+              </div>
+            </div>
+
+            <div class="equip-slot-card" style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+              <div id="stash-readiness-box" style="padding:7px 9px;border-radius:6px;background:rgba(12,24,42,0.92);border:1px solid rgba(255,208,56,0.38);font-size:11.5px;"></div>
+              <div id="stash-safebox-row" style="display:flex;flex-direction:column;gap:6px;padding:7px 9px;border-radius:6px;background:rgba(16,32,54,0.88);border:1px solid rgba(255,208,56,0.32);font-size:11.5px;"></div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:700;white-space:nowrap;">弹匣</span>
+                <select id="select-mag" class="cyber-select" style="flex:1;min-width:140px;"></select>
+                <button id="btn-buy-mag" data-quick-buy="magazine" class="btn-amber sm" style="padding:5px 9px;font-size:11px;white-space:nowrap;">买弹匣</button>
+              </div>
+              <div id="mag-stats-box" style="font-size:11px;color:var(--cyan);"></div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:700;white-space:nowrap;">弹药</span>
+                <select id="select-ammo" class="cyber-select" style="flex:1;min-width:140px;"></select>
+                <button id="btn-stash-buy-ammo" data-quick-buy="ammo" class="btn-amber sm" style="padding:5px 9px;font-size:11px;white-space:nowrap;">买子弹</button>
+              </div>
+              <div class="supply-row" style="align-items:center;flex-wrap:wrap;gap:6px;">
+                <span>愈合：<b id="stash-medkits">0</b></span>
+                <span>护盾：<b id="stash-shields">0</b></span>
+                <button data-quick-buy="supply" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;margin-left:auto;">+ 补给</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="warehouse-column">
+            <div class="panel-header-row" style="flex-wrap:wrap;gap:6px;">
+              <h3>多人仓库</h3>
+              <div id="stash-scope-tabs" style="display:flex;gap:6px;">
+                <button class="subtab-btn active" data-stash-scope="multi" style="padding:4px 10px;font-size:11.5px;">多人仓库</button>
+                <button class="subtab-btn" data-stash-scope="solo" style="padding:4px 10px;font-size:11.5px;">单人仓库</button>
+              </div>
+              <button id="btn-sell-all" class="btn-amber">一键回收</button>
+            </div>
+            <!-- Persistent Tactical Backpack Box (Items stay in backpack after extraction; transfer freely with warehouse!) -->
+            <div id="stash-backpack-box" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(12,22,38,0.88);border:1px solid rgba(44,244,255,0.35);">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:800;color:var(--cyan);">随身背包 <small id="stash-backpack-cap" style="color:#ffd038;font-weight:700;">(0/4格)</small></span>
+                <button id="btn-bag-to-stash-all" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;">全部入仓</button>
+              </div>
+              <div id="stash-backpack-list" style="display:flex;flex-wrap:wrap;gap:6px;min-height:28px;"></div>
+            </div>
+            <div id="stash-rarity-legend" class="stash-rarity-legend">
+              <span class="srl-title">品阶图鉴</span>
+              <span class="rarity-tag r-red">红 · 传说(最高)</span>
+              <span class="rarity-tag r-gold">金 · 史诗</span>
+              <span class="rarity-tag r-epic">紫 · 稀有</span>
+              <span class="rarity-tag r-rare">蓝 · 精良</span>
+              <span class="rarity-tag r-uncommon">绿 · 优良</span>
+              <span class="rarity-tag r-common">白 · 普通</span>
+            </div>
+            <div id="stash-selected-bar" class="stash-selected-bar"></div>
+            <div id="stash-items-grid" class="stash-items-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: LOOT COLLECTION VAULT (RED RELIC COLLECTION HALL) -->
+      <section id="tab-collection" class="tab-panel">
+        <div class="collection-shell">
+          <div class="collection-header-banner ee-tab-hero ee-tab-hero-collection">
+            <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=219')"></div>
+            <div class="ee-tab-hero-scrim"></div>
+            <div class="ee-tab-hero-inner ee-tab-hero-col-inner">
+              <div class="collection-title-block">
+                <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-02 // RED RELIC HALL</div>
+                <div class="ee-tab-hero-kicker">SUPREME RED GALLERY // MYTHIC RELICS ONLY</div>
+                <h2>星蚀红色收藏大厅 <span class="col-sub-badge">仅收录最高级大红 · 7 件传说典藏</span></h2>
+                <div class="collection-progress-wrap">
+                  <div class="collection-progress-meta">
+                    <span id="col-progress-text">大红典藏：0 / 7 (0%)</span>
+                    <span id="col-vault-stats">馆藏大红：0 件 · 总估值：✦0</span>
+                  </div>
+                  <div class="collection-progress-bar">
+                    <div id="col-progress-fill" class="collection-progress-fill" style="width:0%"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="collection-header-actions">
+                <button id="btn-enter-3d-hall" class="btn-primary-glow">🚪 进入 3D 收藏大厅</button>
+                <button id="btn-col-arrange-cabinets" class="btn-outline sm" style="border-color:rgba(255,208,56,0.65);color:#ffd038;">🗄️ 布置展示柜</button>
+                <button id="btn-col-deposit-all" class="btn-amber">一键入藏大红典藏</button>
+                <button id="btn-col-open-friends" class="btn-outline sm">👥 好友互访</button>
+                <button class="btn-outline sm" data-ext-only="1" data-jump-tab="stash">前往仓库</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-visit-strip">
+            <span class="col-visit-lbl">🌐 好友 3D 收藏大厅直通车</span>
+            <input id="hall-visit-code" class="cyber-input sm" maxlength="8" placeholder="输入好友大厅房号 (4位)" />
+            <button id="btn-visit-hall-code" class="btn-outline sm">🔑 立即参观</button>
+          </div>
+
+          <div id="collection-hall-spotlight" class="col-hall-spotlight"></div>
+
+          <div class="collection-section-title">🏛️ 红色典藏大厅 · 全息展台陈列（仅收录传说大红）</div>
+          <div id="collection-pedestals-row" class="collection-pedestals-row"></div>
+
+          <div class="collection-toolbar">
+            <div id="collection-filter-bar" class="collection-filter-bar">
+              <button class="col-filter-btn active" data-col-filter="all">全部大红 (7)</button>
+              <button class="col-filter-btn r-red" data-col-filter="deposited"><i class="col-dot"></i>已入藏大厅</button>
+              <button class="col-filter-btn" data-col-filter="stash">仓库可入藏</button>
+              <button class="col-filter-btn" data-col-filter="locked">未获取</button>
+            </div>
+          </div>
+
+          <div id="collection-grid" class="collection-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB: GLOBAL LEADERBOARD & INDEPENDENT MODE RANKS -->
+      <section id="tab-leaderboard" class="tab-panel">
+        <div class="ee-tab-hero ee-tab-hero-slim" style="max-width:980px;margin:0 auto 10px;">
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_arena.jpg?v=219')"></div>
+          <div class="ee-tab-hero-scrim"></div>
+          <div class="ee-tab-hero-inner">
+            <div class="ee-tab-hero-copy">
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-03 // APEX TELEMETRY</div>
+              <div class="ee-tab-hero-kicker">GLOBAL RANKINGS // S1</div>
+              <h2 class="ee-tab-hero-title">全服排位与战绩殿堂</h2>
+            </div>
+            <div class="ee-tab-hero-actions">
+              <button id="btn-lb-refresh" class="btn-amber sm">刷新榜单</button>
+            </div>
+          </div>
+        </div>
+        <div class="multi-panel" style="max-width:980px;margin:0 auto;width:100%;">
+          <div id="my-ranks-overview" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:14px;"></div>
+          <div class="market-tabs" id="lb-subtabs" style="margin-bottom:10px;">
+            <button class="subtab-btn active" data-lb="extraction">断层突袭排位</button>
+            <button class="subtab-btn" data-lb="arena">4v4 死斗排位</button>
+            <button class="subtab-btn" data-lb="bomb">5v5 爆破排位</button>
+            <button class="subtab-btn" data-lb="br">星蚀吃鸡排位</button>
+            <button class="subtab-btn" data-lb="kills">全模式总击杀</button>
+            <button class="subtab-btn" data-lb="weapons">枪械战力榜</button>
+            <button class="subtab-btn" data-lb="wealth">星尘财富榜</button>
+          </div>
+          <div id="lb-my-rank-bar" style="margin-bottom:10px;"></div>
+          <div id="lb-podium-wrap" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px;"></div>
+          <div id="lb-table-wrap" class="lb-table-wrap">
+            <div style="color:var(--muted);padding:20px;text-align:center;">正在加载全服排行榜…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: BLACK MARKET (SELL-ONLY RECYCLE COUNTER) -->
+      <section id="tab-market" class="tab-panel">
+        <div class="ee-tab-hero ee-tab-hero-slim">
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=219')"></div>
+          <div class="ee-tab-hero-scrim"></div>
+          <div class="ee-tab-hero-inner">
+            <div class="ee-tab-hero-copy">
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-04 // ENCRYPTED BLACKNET</div>
+              <div class="ee-tab-hero-kicker">BLACK MARKET // LIQUIDATION</div>
+              <h2 class="ee-tab-hero-title">黑市极速回收柜台</h2>
+            </div>
+            <div class="ee-tab-hero-actions">
+              <button id="btn-market-sell-all" class="btn-amber">一键回收全部战利品</button>
+              <button class="btn-outline" data-jump-tab="exchange" style="border-color:var(--cyan);color:var(--cyan);">前往 24H 交易行</button>
+            </div>
+          </div>
+        </div>
+        <div class="market-tabs" id="market-sell-tabs">
+          <button class="subtab-btn active" data-market="all">全部可卖</button>
+          <button class="subtab-btn" data-market="loot">战利品 / 大红</button>
+          <button class="subtab-btn" data-market="gear">武器 / 护甲 / 背包</button>
+          <button class="subtab-btn" data-market="ammo">子弹与补给</button>
+        </div>
+        <div id="market-list" class="market-grid"></div>
+      </section>
+
+      <!-- TAB: REAL-TIME EXCHANGE / K-LINE / FUTURES / AUCTION HOUSE -->
+      <section id="tab-exchange" class="tab-panel">
+        <div class="ee-tab-hero ee-tab-hero-slim">
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=219')"></div>
+          <div class="ee-tab-hero-scrim"></div>
+          <div class="ee-tab-hero-inner">
+            <div class="ee-tab-hero-copy">
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-05 // QUANTUM EXCHANGE</div>
+              <div class="ee-tab-hero-kicker">24H LIVE EXCHANGE // K-LINE &amp; DERIVATIVES</div>
+              <h2 class="ee-tab-hero-title">断层实时交易行</h2>
+            </div>
+            <div class="ee-tab-hero-actions">
+              <span id="ex-live-dot" class="ee-ex-status-pill cyan">● 实时自动更新</span>
+              <span id="ex-24h-timer" class="ee-ex-status-pill green">24H 交易 · 刷新 23:59:59</span>
+            </div>
+          </div>
+        </div>
+        <div class="exchange-layout">
+          <div class="multi-panel exchange-board-panel">
+            <div id="ex-news-ticker" style="margin-bottom:8px;padding:6px 10px;border-radius:8px;background:rgba(12,20,34,0.88);border:1px solid rgba(255,208,56,0.35);font-size:11.5px;display:flex;flex-direction:column;gap:3px;">
+              <span style="color:#ffd038;font-weight:800;">📡 实时监控大盘异动、银行动态与全服玩家专栏快报...</span>
+            </div>
+
+            <!-- Live K-Line Chart & Multi-Leverage Futures / Sector Stocks Desk -->
+            <div class="ex-kline-futures-bar">
+              <div class="ex-kline-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;">
+                  <span id="ex-kline-title" style="font-size:12px;font-weight:800;color:var(--cyan);">📈 实时 K 线图</span>
+                  <span id="ex-kline-ohlc" style="font-size:10.5px;color:var(--muted);">开 -- 高 -- 低 -- 收 --</span>
+                </div>
+                <canvas id="ex-kline-canvas" width="460" height="145"></canvas>
+              </div>
+              <div class="ex-futures-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;flex-wrap:wrap;">
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    <button id="btn-ex-desk-futures" class="subtab-btn active" style="padding:2px 6px;font-size:10px;">📊 期货</button>
+                    <button id="btn-ex-desk-stocks" class="subtab-btn" style="padding:2px 6px;font-size:10px;">🏛️ 股票</button>
+                    <button id="btn-ex-desk-options" class="subtab-btn" style="padding:2px 6px;font-size:10px;">🎯 期权</button>
+                    <button id="btn-ex-desk-banks" class="subtab-btn" style="padding:2px 6px;font-size:10px;">🏦 银行</button>
+                    <button id="btn-ex-desk-column" class="subtab-btn" style="padding:2px 6px;font-size:10px;">📰 专家/Top3</button>
+                  </div>
+                </div>
+
+                <!-- Sub-panel A: Multi-Leverage Futures (Single Item OR Category Index Futures!) -->
+                <div id="ex-desk-futures-panel">
+                  <div style="display:flex;gap:5px;margin-bottom:5px;flex-wrap:wrap;">
+                    <select id="ex-futures-target" class="cyber-select" style="flex:1.3;padding:4px 6px;font-size:11px;">
+                      <option value="IDX_WEAPON">🔫 枪械板块指数期货</option>
+                      <option value="IDX_ARMOR">🛡️ 护甲板块指数期货</option>
+                      <option value="IDX_ATT">🔧 配件板块指数期货</option>
+                      <option value="IDX_BAG">🎒 背包板块指数期货</option>
+                      <option value="IDX_LOOT">💎 战利品板块指数期货</option>
+                    </select>
+                    <select id="ex-futures-leverage" class="cyber-select" style="width:74px;padding:4px 6px;font-size:11px;">
+                      <option value="1">1× 稳健</option>
+                      <option value="2">2× 低杠</option>
+                      <option value="5" selected>5× 常规</option>
+                      <option value="10">10× 高杠</option>
+                      <option value="20">20× 极险</option>
+                    </select>
+                  </div>
+                  <div style="display:flex;gap:5px;margin-bottom:5px;align-items:center;">
+                    <input id="ex-futures-margin" type="number" min="1" step="500" value="5000" class="cyber-input" style="flex:1;padding:4px 7px;font-size:11.5px;" placeholder="任意保证金（不限额）" />
+                    <button class="btn-outline ex-m-preset" data-m="1000" style="padding:3px 5px;font-size:10px;">1k</button>
+                    <button class="btn-outline ex-m-preset" data-m="10000" style="padding:3px 5px;font-size:10px;">1w</button>
+                    <button class="btn-outline ex-m-preset" data-m="50000" style="padding:3px 5px;font-size:10px;">5w</button>
+                    <button id="btn-futures-long" class="btn-primary-glow sm-btn" style="padding:4px 8px;font-size:11px;background:linear-gradient(135deg,#ff4d66,#cc1433)!important;color:#fff!important;">📈 多</button>
+                    <button id="btn-futures-short" class="btn-primary-glow sm-btn" style="padding:4px 8px;font-size:11px;background:linear-gradient(135deg,#18ffa8,#0ea870)!important;color:#041a10!important;">📉 空</button>
+                  </div>
+                  <div id="ex-futures-list" class="ex-futures-list"></div>
+                </div>
+
+                <!-- Sub-panel B: Sector Stocks (现货 + 融资交易 · 手续费 + 融资利息) -->
+                <div id="ex-desk-stocks-panel" class="hidden">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;flex-wrap:wrap;">
+                    <select id="ex-stock-margin-lev" class="cyber-select" style="flex:1;padding:3px 6px;font-size:11px;">
+                      <option value="1">💵 1× 现金买入（无融资利息）</option>
+                      <option value="2">📈 2× 融资买入（融资息 0.08%/分）</option>
+                      <option value="3">🔥 3× 融资买入（融资息 0.08%/分）</option>
+                      <option value="5">⚡ 5× 高倍融资（融资息 0.08%/分）</option>
+                    </select>
+                    <span style="font-size:10px;color:var(--amber);">买0.3%/卖0.5%手续费</span>
+                  </div>
+                  <div id="ex-stocks-list" class="ex-futures-list" style="max-height:138px;"></div>
+                </div>
+
+                <!-- Sub-panel C: Options Desk (看涨 Call / 看跌 Put 期权合约) -->
+                <div id="ex-desk-options-panel" class="hidden">
+                  <div style="display:flex;gap:4px;margin-bottom:5px;flex-wrap:wrap;">
+                    <select id="ex-opt-target" class="cyber-select" style="flex:1.2;padding:3px 6px;font-size:10.5px;">
+                      <option value="IDX_WEAPON">🔫 枪械指数期权</option>
+                      <option value="IDX_ARMOR">🛡️ 护甲指数期权</option>
+                      <option value="IDX_ATT">🔧 配件指数期权</option>
+                      <option value="IDX_BAG">🎒 背包指数期权</option>
+                      <option value="IDX_LOOT">💎 战利品指数期权</option>
+                      <option value="IDX_AMMO">🔥 弹药指数期权</option>
+                      <option value="IDX_BANK">🏦 银行指数期权</option>
+                    </select>
+                    <select id="ex-opt-expiry" class="cyber-select" style="width:76px;padding:3px 5px;font-size:10.5px;">
+                      <option value="60">1分钟</option>
+                      <option value="180" selected>3分钟</option>
+                      <option value="300">5分钟</option>
+                    </select>
+                    <select id="ex-opt-strike-mode" class="cyber-select" style="width:82px;padding:3px 5px;font-size:10.5px;">
+                      <option value="atm">平值 (稳)</option>
+                      <option value="otm3">虚值3% (高)</option>
+                      <option value="otm8">虚值8% (暴)</option>
+                    </select>
+                  </div>
+                  <div style="display:flex;gap:4px;margin-bottom:5px;align-items:center;flex-wrap:wrap;">
+                    <input id="ex-opt-notional" type="number" min="1" step="1000" value="5000" class="cyber-input" style="flex:1;min-width:85px;padding:3px 6px;font-size:11px;" placeholder="任意投入（不限额）" />
+                    <button id="btn-opt-buy-call" class="btn-primary-glow sm-btn" style="padding:3px 7px;font-size:10.5px;background:linear-gradient(135deg,#ff4d66,#cc1433)!important;color:#fff!important;">📈 买看涨</button>
+                    <button id="btn-opt-buy-put" class="btn-primary-glow sm-btn" style="padding:3px 7px;font-size:10.5px;background:linear-gradient(135deg,#18ffa8,#0ea870)!important;color:#041a10!important;">📉 买看跌</button>
+                    <button id="btn-opt-sell-call" class="btn-outline" style="padding:3px 6px;font-size:10px;border-color:#ffd038;color:#ffd038;" title="卖出看涨期权赚权利金（爆涨时无限风险反噬本金）">卖涨</button>
+                    <button id="btn-opt-sell-put" class="btn-outline" style="padding:3px 6px;font-size:10px;border-color:#c070ff;color:#e0b8ff;" title="卖出看跌期权赚权利金（暴跌时无限风险反噬本金）">卖跌</button>
+                  </div>
+                  <div id="ex-options-list" class="ex-futures-list" style="max-height:112px;"></div>
+                </div>
+
+                <!-- Sub-panel D: Top-3 Afternoon Column & Investment Experts -->
+                <div id="ex-desk-column-panel" class="hidden">
+                  <div id="ex-column-content" class="ex-futures-list" style="max-height:165px;">
+                    <div style="font-size:10.5px;color:var(--muted);padding:8px;">正在加载今日收益 Top 3 与投资专家研报...</div>
+                  </div>
+                </div>
+
+                <!-- Sub-panel E: Multi-Bank Deposit Desk (Deposit for Interest + Bankruptcy Risk!) -->
+                <div id="ex-desk-banks-panel" class="hidden">
+                  <div style="display:flex;gap:5px;margin-bottom:5px;align-items:center;">
+                    <input id="ex-bank-amount" type="number" min="1" step="1000" value="10000" class="cyber-input" style="flex:1;padding:3px 6px;font-size:11px;" placeholder="任意存款金额（不限额）" />
+                    <span style="font-size:9.5px;color:#ffd038;">高息高风险 · 倒闭仅赔10%</span>
+                  </div>
+                  <div id="ex-banks-list" class="ex-futures-list" style="max-height:132px;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="exchange-cat-tabs" class="subtabs-row" style="margin-bottom:6px;display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="subtab-btn active" data-excat="all">全部物品</button>
+              <button class="subtab-btn" data-excat="weapon">武器/星刃</button>
+              <button class="subtab-btn" data-excat="attachment">枪械配件</button>
+              <button class="subtab-btn" data-excat="armor">护甲头盔</button>
+              <button class="subtab-btn" data-excat="backpack">背包</button>
+              <button class="subtab-btn" data-excat="magazine">弹匣</button>
+              <button class="subtab-btn" data-excat="ammo">弹药</button>
+              <button class="subtab-btn" data-excat="supply">补给投掷</button>
+              <button class="subtab-btn" data-excat="loot">战利品</button>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+              <input id="ex-search-input" class="cyber-input" style="flex:1;min-width:180px;padding:5px 10px;font-size:12px;" placeholder="🔍 搜索全服商品名称（146 件全品类互通）..." />
+              <span id="ex-items-count" style="font-size:11.5px;color:var(--cyan);font-weight:700;white-space:nowrap;">在售 146 件</span>
+            </div>
+            <div id="exchange-items-list" class="exchange-items-grid"></div>
+          </div>
+
+          <div class="multi-panel exchange-sell-panel">
+            <div class="ee-section-head" style="margin-bottom:6px;">
+              <span>挂单上架</span>
+            </div>
+            <div class="exchange-sell-form">
+              <label style="font-size:12px;color:var(--cyan);">选择物品</label>
+              <select id="ex-sell-select" class="cyber-select"></select>
+              <div id="ex-sell-price-guide" class="ex-price-guide">选择物品查看实时均价</div>
+              <label style="font-size:12px;color:var(--cyan);">挂单售价 (80%~125%)</label>
+              <input id="ex-sell-price-input" type="number" class="cyber-input" placeholder="输入售价" />
+              <label style="font-size:12px;color:var(--cyan);">上架时长 (过期自动退回邮箱)</label>
+              <select id="ex-sell-duration" class="cyber-select">
+                <option value="6">6 小时</option>
+                <option value="12">12 小时</option>
+                <option value="24" selected>24 小时（推荐）</option>
+                <option value="48">48 小时</option>
+                <option value="72">72 小时</option>
+              </select>
+              <div id="ex-sell-fee-preview" style="font-size:11.5px;color:var(--amber);min-height:16px;"></div>
+              <button id="btn-ex-submit-sell" class="btn-primary-glow" style="width:100%;">挂单上架</button>
+              <div style="display:flex;gap:6px;margin-top:4px;">
+                <button id="btn-ex-batch-list" class="btn-amber sm" style="flex:1;font-size:11.5px;">全部上架</button>
+                <button id="btn-ex-recycle-all" class="btn-outline" style="flex:1;font-size:11.5px;border-color:#ff6b81;color:#ff8fa3;">回收黑市</button>
+              </div>
+              <div style="margin-top:8px;border-top:1px solid rgba(44,244,255,0.16);padding-top:8px;">
+                <div style="font-size:11.5px;color:var(--cyan);font-weight:800;margin-bottom:4px;">📋 我的挂单（到期自动退邮箱）</div>
+                <div id="ex-my-listings-box" style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;font-size:11px;color:var(--muted);">暂无进行中的挂单</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: NPC MISSIONS, BATTLE PASS TASKS & CYBERPUNK STATIC MEGAPHONE -->
+      <section id="tab-missions" class="tab-panel">
+        <div class="ee-tab-hero ee-tab-hero-slim">
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_missions.jpg?v=219')"></div>
+          <div class="ee-tab-hero-scrim"></div>
+          <div class="ee-tab-hero-inner">
+            <div class="ee-tab-hero-copy">
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-06 // COMMAND CONTRACTS</div>
+              <div class="ee-tab-hero-kicker">CONTRACTS // BATTLE PASS</div>
+              <h2 class="ee-tab-hero-title">每日委托与赛季悬赏</h2>
+            </div>
+            <div class="ee-tab-hero-actions">
+              <div id="missions-bp-pill" class="ee-hero-pill-amber">手册 Lv.1 · 0/100 XP</div>
+            </div>
+          </div>
+        </div>
+        <div class="missions-layout">
+          <div class="multi-panel" style="display:flex;flex-direction:column;min-height:0;">
+            <div class="ee-section-head" style="margin-bottom:8px;">
+              <span>当前悬赏委托</span>
+            </div>
+            <div id="missions-list" class="missions-grid"></div>
+          </div>
+
+          <div class="multi-panel cyber-mega-panel">
+            <div class="ee-section-head" style="margin-bottom:8px;">
+              <span style="color:#ff5ca8;">赛博故障广播喇叭</span>
+            </div>
+            <div id="megaphone-panel-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: GUNSMITH & 5-TIER SKINS WORKSHOP -->
+      <section id="tab-skins" class="tab-panel">
+        <div class="ee-tab-hero ee-tab-hero-slim sf-skins-hero">
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_skins_promo.jpg?v=219')"></div>
+          <div class="ee-tab-hero-scrim"></div>
+          <div class="ee-tab-hero-inner">
+            <div class="ee-tab-hero-copy">
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-07 // NANO-FORGE LAB</div>
+              <div class="ee-tab-hero-kicker">GUNSMITH // 3D HOLOGRAPHIC BAY</div>
+              <h2 class="ee-tab-hero-title">纳米军工坊与五级涂装殿堂</h2>
+            </div>
+            <div class="ee-tab-hero-actions">
+              <span class="ee-hero-pill-cyan">3D 实时改枪 · 全息涂装</span>
+            </div>
+          </div>
+        </div>
+        <div class="skins-layout">
+          <div class="skins-preview-panel">
+            <div id="gunsmith-cat-bar" class="gunsmith-cat-bar"></div>
+            <div class="preview-header" style="gap:6px;flex-wrap:wrap;">
+              <select id="skin-weapon-select" class="cyber-select"></select>
+              <button id="btn-toggle-callouts" class="btn-outline sm" style="padding:4px 8px;font-size:11px;">标注线：开</button>
+              <span id="skin-preview-hint" class="hint">拖拽旋转 · 点击标注选配</span>
+            </div>
+            <div id="skin-preview-stage" style="position:relative;flex:1;min-height:280px;display:flex;overflow:hidden;border-radius:4px;">
+              <div class="sf-holo-reticle" aria-hidden="true"></div>
+              <canvas id="skin-preview-canvas" style="width:100%;height:100%;display:block;cursor:grab;"></canvas>
+              <svg id="gunsmith-callout-svg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;"></svg>
+              <div id="gunsmith-callout-layer" style="position:absolute;inset:0;pointer-events:none;z-index:4;"></div>
+              <div id="gunsmith-slot-popover" class="hidden" style="position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:8;width:92%;max-width:440px;max-height:190px;overflow-y:auto;background:rgba(12,13,17,0.96);border:1px solid rgba(232,168,56,0.55);border-radius:4px;padding:8px 10px;box-shadow:0 8px 28px rgba(0,0,0,0.75);"></div>
+            </div>
+            <div id="skin-preview-info" class="skin-preview-info"></div>
+            <div class="gunsmith-stats-row">
+              <div id="gunsmith-live-stats" class="gunsmith-live-stats"></div>
+              <div id="weapon-radar-box" class="weapon-radar-box"></div>
+            </div>
+          </div>
+          <div class="skins-list-panel">
+            <div class="workshop-subtabs">
+              <button id="ws-tab-mods" class="subtab-btn active">改枪配件</button>
+              <button id="ws-tab-compare" class="subtab-btn">武器对比</button>
+              <button id="ws-tab-skins" class="subtab-btn">五级枪皮</button>
+              <button id="ws-tab-knives" class="subtab-btn">刀皮工坊</button>
+              <button id="ws-tab-throwskins" class="subtab-btn">投掷物皮肤</button>
+              <button id="ws-tab-opskins" class="subtab-btn">行者皮肤</button>
+            </div>
+            <div id="workshop-mods-panel" class="workshop-mods-panel"></div>
+            <div id="workshop-compare-panel" class="hidden" style="display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding-right:4px;"></div>
+            <div id="workshop-throwskins-panel" class="hidden" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;overflow-y:auto;padding-right:4px;"></div>
+            <div id="workshop-skins-panel" class="hidden" style="display:flex;flex-direction:column;min-height:0;flex:1;">
+              <div id="skin-tier-filters" class="skin-tier-filters">
+                <button class="tier-pill active" data-tier="all">全部</button>
+                <button class="tier-pill t-green" data-tier="green">绿 · 军规</button>
+                <button class="tier-pill t-blue" data-tier="blue">蓝 · 精良</button>
+                <button class="tier-pill t-purple" data-tier="purple">紫 · 史诗</button>
+                <button class="tier-pill t-gold" data-tier="gold">金 · 传说</button>
+                <button class="tier-pill t-red" data-tier="red">红 · 典藏</button>
+              </div>
+              <div id="skins-grid" class="skins-grid"></div>
+            </div>
+            <div id="workshop-knives-panel" class="hidden" style="display:flex;flex-direction:column;min-height:0;flex:1;">
+              <div id="knives-grid" class="skins-grid"></div>
+            </div>
+            <div id="workshop-opskins-panel" class="hidden" style="display:flex;flex-direction:column;min-height:0;flex:1;">
+              <div id="opskins-grid" class="skins-grid"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <!-- TAB: EVENT REWARDS, REDEEM CODE & SEASON BATTLE PASS (100% Store-Compliant, No Unofficial IAP!) -->
+      <section id="tab-topup" class="tab-panel">
+        <div class="ee-tab-hero ee-tab-hero-slim">
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=219')"></div>
+          <div class="ee-tab-hero-scrim"></div>
+          <div class="ee-tab-hero-inner">
+            <div class="ee-tab-hero-copy">
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-08 // HYPER-SUPPLY CORE</div>
+              <div class="ee-tab-hero-kicker">SEASON 01 // SUPPLY VAULT</div>
+              <h2 class="ee-tab-hero-title">蚀晶补给站与赛季手册</h2>
+            </div>
+            <div class="ee-tab-hero-actions">
+              <span class="ee-hero-pill-amber">S1 公测免费福利</span>
+            </div>
+          </div>
+        </div>
+        <div class="topup-layout">
+          <div class="multi-panel">
+            <div class="ee-section-head" style="margin-bottom:6px;">
+              <span>蚀晶补给站</span>
+            </div>
+            <div id="topup-packs-grid" class="topup-packs-grid"></div>
+
+            <!-- Custom Event Grant Box -->
+            <div class="custom-topup-box">
+              <div class="custom-topup-head">
+                <b>自定义蚀晶补给</b>
+                <span id="custom-topup-preview" style="color:var(--green);font-size:12px;font-weight:800;">◈ 100</span>
+              </div>
+              <div class="custom-quick-row">
+                <button class="quick-amt-btn" data-amt="10">100 蚀晶</button>
+                <button class="quick-amt-btn" data-amt="50">500 蚀晶</button>
+                <button class="quick-amt-btn" data-amt="100">1,100 蚀晶</button>
+                <button class="quick-amt-btn" data-amt="500">6,000 蚀晶</button>
+                <button class="quick-amt-btn" data-amt="1000">12,000 蚀晶</button>
+              </div>
+              <div class="input-btn-group">
+                <input id="custom-topup-input" class="cyber-input" type="number" min="1" max="99999" step="1" value="10" placeholder="倍率 (1~99999)" />
+                <button id="btn-custom-topup" class="btn-primary-glow sm-btn">免费领取</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="multi-panel">
+            <div class="ee-section-head" style="margin-bottom:6px;">
+              <span>口令码兑换</span>
+            </div>
+            <div class="input-btn-group">
+              <input id="redeem-code-input" class="cyber-input" placeholder="输入口令码" />
+              <button id="btn-redeem-code" class="btn-primary-glow sm-btn">立即兑换</button>
+            </div>
+            <div id="redeem-msg" style="font-size:12px;color:var(--green);min-height:18px;"></div>
+
+            <div class="battlepass-preview">
+              <div class="bp-head" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+                <span class="badge-bp">S1 星蚀手册 · <b id="bp-cur-lv">Lv.1</b></span>
+                <span id="bp-xp-text" style="font-size:11.5px;color:var(--cyan);">0 / 100 XP</span>
+                <div style="margin-left:auto;display:flex;gap:6px;">
+                  <button id="btn-bp-buy-lv" class="btn-outline sm">+1 级 (◈80)</button>
+                  <button id="btn-bp-unlock-pro" class="btn-amber sm">开通进阶 (¥0)</button>
+                </div>
+              </div>
+              <div id="bp-tiers-list" class="bp-tiers-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== STEP-2 TACTICAL DEPLOYMENT PREP HUB (AAA FUSION) ==================== -->
+    <div id="deploy-prep-overlay" class="deploy-prep-overlay hidden" role="dialog" aria-modal="true">
+      <div id="deploy-prep-backdrop" class="deploy-prep-backdrop"></div>
+      <div class="deploy-prep-shell">
+        <div class="deploy-prep-header">
+          <button id="btn-close-deploy-prep" class="btn-outline sm" type="button">← 返回大厅</button>
+          <div class="deploy-prep-heading">
+            <span class="deploy-prep-kicker">TACTICAL DEPLOYMENT</span>
+            <h2 id="deploy-prep-title">战前整备与匹配</h2>
+          </div>
+          <button id="btn-deploy-prep-switch-mode" class="btn-outline sm" type="button">🔀 切换模式</button>
+        </div>
+        <div class="deploy-prep-content">
+          <div class="aaa-right-rail">
+            <div id="zone-visual-hero" class="zone-visual-hero" data-zone="extraction">
+              <img id="zone-visual-img" class="zone-visual-img" src="icons/art_extraction.jpg?v=219" alt="Mode Artwork" />
+              <div class="zone-visual-scrim"></div>
+              <div class="zone-visual-overlay">
+                <span id="zone-visual-tag" class="zone-visual-tag">RIFT EXTRACTION</span>
+                <div class="zone-visual-title-row">
+                  <h3 id="zone-visual-title">断层突袭</h3>
+                  <button id="btn-zone-visual-tut" type="button" class="zone-visual-tut-btn">玩法</button>
+                </div>
+              </div>
+            </div>
+            <div id="mode-hub-switcher" class="mode-hub-switcher">
+              <button class="mode-zone-card z-ext active" data-zone="extraction">
+                <div class="mz-badge">断层突袭 · 独立排位</div>
+                <div class="mz-title">断层突袭</div>
+                <div class="mz-sub">专属仓库 · 夺宝撤离</div>
+                <div id="mz-rank-extraction" class="mz-rank-pill">✦ 微尘行者 · 100 分</div>
+              </button>
+              <button class="mode-zone-card z-arena" data-zone="arena">
+                <div class="mz-badge">死斗专区 · 独立排位</div>
+                <div class="mz-title">4v4 演武</div>
+                <div class="mz-sub">全配件免费自由配装</div>
+                <div id="mz-rank-arena" class="mz-rank-pill">✦ 微尘行者 · 100 分</div>
+              </button>
+              <button class="mode-zone-card z-bomb" data-zone="bomb">
+                <div class="mz-badge">爆破专区 · 独立排位</div>
+                <div class="mz-title">5v5 爆破</div>
+                <div class="mz-sub">BO9 攻防拆包</div>
+                <div id="mz-rank-bomb" class="mz-rank-pill">✦ 微尘行者 · 100 分</div>
+              </button>
+              <button class="mode-zone-card z-duel" data-zone="duel">
+                <div class="mz-badge">单挑专区 · 无排位</div>
+                <div class="mz-title">1v1 单挑</div>
+                <div class="mz-sub">缩圈决斗 · 击杀进化</div>
+                <div class="mz-rank-pill">纯娱乐切磋</div>
+              </button>
+            </div>
+
+            <div class="multi-layout">
+              <div class="multi-panel">
+                <!-- ZONE 1: 断层突袭专区 -->
+                <div id="zone-panel-extraction" class="zone-panel active">
+                  <div class="panel-header-row" style="margin-bottom:2px;gap:6px;">
+                    <h3 style="margin:0;">断层突袭 // 夺宝撤离</h3>
+                    <button type="button" class="btn-outline sm" data-open-mode-tut="extraction" style="padding:3px 9px;font-size:11px;">玩法教程</button>
+                  </div>
+                  <div id="rank-card-extraction" class="mode-rank-banner"></div>
+                  <div id="ext-readiness-banner" class="stitch-deck-card"></div>
+                  <div id="ext-loadout-summary" class="comp-loadout-bar"></div>
+                  <div class="multi-form-row stitch-deploy-grid">
+                    <div class="field stitch-field-full">
+                      <label>部署战区</label>
+                      <select id="mp-create-map" class="cyber-select">
+                        <option value="cargo_bay">[Lv.1] 浮空转运港 · 横向海港矩形 (960×520) · 战备 ≥✦1.5万</option>
+                        <option value="frost_harbor">[Lv.1] 极地冰原科研港 · L型半岛 · 战备 ≥✦3万</option>
+                        <option value="red_reactor">[Lv.2] 炽核熔炉区 · 纵向峡谷 (520×960) · 战备 ≥✦5.5万</option>
+                        <option value="sand_citadel">[Lv.2] 沙海断层要塞 · T型要塞 · 战备 ≥✦8.5万</option>
+                        <option value="void_citadel">[Lv.3] 星蚀观测塔 · 十字浮空岛 · 战备 ≥✦12万</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label>小队规模</label>
+                      <div id="mp-squad-pills" class="squad-pills">
+                        <button class="sq-pill" data-sq="1">单排</button>
+                        <button class="sq-pill" data-sq="2">双排</button>
+                        <button class="sq-pill" data-sq="3">三排</button>
+                        <button class="sq-pill active" data-sq="4">四排</button>
+                      </div>
+                    </div>
+                    <div class="field" style="display:flex;align-items:flex-end;justify-content:flex-end;">
+                      <label class="stitch-ranked-toggle">
+                        <input id="chk-ranked-mode" type="checkbox" checked />
+                        <span>排位算分</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="zone-top-cta-row">
+                    <button id="btn-mp-quick-ext" class="btn-primary-glow">▶ 确认匹配 · 断层突袭</button>
+                    <button id="btn-zone-solo-ext" class="btn-outline">单人断层突袭 // 秒开</button>
+                  </div>
+                </div>
+
+                <!-- ZONE 2: 死斗专区 -->
+                <div id="zone-panel-arena" class="zone-panel hidden">
+                  <div class="panel-header-row" style="margin-bottom:4px;flex-wrap:wrap;gap:6px;">
+                    <h3 style="margin:0;">4v4 星穹演武 // 死斗</h3>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <button type="button" class="btn-outline sm" data-open-mode-tut="arena" style="padding:3px 9px;font-size:11px;">玩法教程</button>
+                      <label class="stitch-ranked-toggle">
+                        <input id="chk-ranked-arena" class="chk-ranked-sync" type="checkbox" checked />
+                        <span>排位算分</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div id="rank-card-arena" class="mode-rank-banner"></div>
+                  <p class="ee-hide-prose" style="font-size:11.5px;color:var(--muted);margin:0;">全枪械与配件免费自由搭配，击杀吸弹 + 中心星核抢夺。</p>
+                  <div id="comp-loadout-arena" class="comp-loadout-bar"></div>
+                  <div class="zone-top-cta-row">
+                    <button id="btn-mp-quick-arena" class="btn-primary-glow">▶ 确认匹配 · 4v4 演武</button>
+                    <button id="btn-zone-solo-arena" class="btn-outline">4v4 快速演练 // 秒开</button>
+                  </div>
+                </div>
+
+                <!-- ZONE 3: 爆破专区 -->
+                <div id="zone-panel-bomb" class="zone-panel hidden">
+                  <div class="panel-header-row" style="margin-bottom:4px;flex-wrap:wrap;gap:6px;">
+                    <h3 style="margin:0;">5v5 星核爆破 // 攻防</h3>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <button type="button" class="btn-outline sm" data-open-mode-tut="bomb" style="padding:3px 9px;font-size:11px;">玩法教程</button>
+                      <label class="stitch-ranked-toggle">
+                        <input id="chk-ranked-bomb" class="chk-ranked-sync" type="checkbox" checked />
+                        <span>排位算分</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div id="rank-card-bomb" class="mode-rank-banner"></div>
+                  <p class="ee-hide-prose" style="font-size:11.5px;color:var(--muted);margin:0;">A/B 双点护盾攻防 + 击杀加速引爆，BO9 先赢 5 回合获胜。</p>
+                  <div id="comp-loadout-bomb" class="comp-loadout-bar"></div>
+                  <div class="zone-top-cta-row">
+                    <button id="btn-mp-quick-bomb" class="btn-primary-glow">▶ 确认匹配 · 5v5 爆破</button>
+                    <button id="btn-zone-solo-bomb" class="btn-outline">5v5 快速演练 // 秒开</button>
+                  </div>
+                </div>
+
+                <!-- ZONE 4: 单挑专区 (纯开房/进房 · 零奖励切磋) -->
+                <div id="zone-panel-duel" class="zone-panel hidden">
+                  <div class="panel-header-row" style="margin-bottom:4px;flex-wrap:wrap;gap:6px;">
+                    <h3 style="margin:0;">1v1 宿命单挑 // 仅限开房切磋</h3>
+                    <button type="button" class="btn-outline sm" data-open-mode-tut="duel" style="padding:3px 9px;font-size:11px;">玩法教程</button>
+                  </div>
+                  <p class="ee-hide-prose" style="font-size:11.5px;color:var(--muted);margin:0;">仅支持创建或加入 1v1 私人单挑房（2人满员即战），纯技术切磋，不给予任何经验、货币或段位奖励。</p>
+                  <div id="comp-loadout-duel" class="comp-loadout-bar"></div>
+                  <div class="zone-top-cta-row" style="gap:6px;flex-wrap:wrap;">
+                    <button id="btn-duel-create-room" class="btn-primary-glow">⚔️ 创建 1v1 单挑房</button>
+                    <input id="duel-join-code-inp" class="cyber-input" maxlength="6" placeholder="4位房号" style="width:92px;padding:6px 8px;text-transform:uppercase;font-weight:800;" />
+                    <button id="btn-duel-join-room" class="btn-amber sm">🚪 进房单挑</button>
+                  </div>
+                  <div id="duel-rooms-list" style="margin-top:6px;max-height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;"></div>
+                </div>
+
+                <!-- ZONE 5: 星蚀吃鸡专区 (专属第三人称 · 1800x1800m 超大正方形 21区域+毒圈+6大载具) -->
+                <div id="zone-panel-br" class="zone-panel hidden">
+                  <div class="panel-header-row" style="margin-bottom:4px;flex-wrap:wrap;gap:6px;">
+                    <h3 style="margin:0;">🪂 星蚀吃鸡 // 21大区域·6大载具</h3>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <label class="stitch-ranked-toggle">
+                        <input id="chk-ranked-br" class="chk-ranked-sync" type="checkbox" checked />
+                        <span>排位算分</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div id="rank-card-br" class="mode-rank-banner"></div>
+                  <p class="ee-hide-prose" style="font-size:11.5px;color:var(--muted);margin:0;">专属第三人称（[K] 切 1P/3P）· 1800×1800m 正方形 21 座地标城 + 多阶段毒圈 + 可驾驶山地车/月球车/卡车/摩托/直升机/战斗机！</p>
+                  <div class="zone-top-cta-row">
+                    <button id="btn-mp-quick-br" class="btn-primary-glow">▶ 确认匹配 · 星蚀吃鸡</button>
+                    <button id="btn-zone-solo-br" class="btn-outline">25人演练 // 秒开</button>
+                  </div>
+                </div>
+
+                <details class="stitch-mp-drawer">
+                  <summary class="stitch-mp-drawer-toggle">
+                    <span>联机房间 · 好友建房 / 房号加入 / 节点切换</span>
+                    <span class="stitch-drawer-chevron">▾</span>
+                  </summary>
+                  <div class="stitch-mp-drawer-body">
+                    <div class="mp-status-bar" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
+                      <span id="mp-status-dot" class="status-dot offline"></span>
+                      <span id="mp-status-text">正在连接联机服务器...</span>
+                      <span id="mp-ping-badge" class="mp-ping hidden">-- ms</span>
+                      <select id="mp-node-select" class="cyber-select" style="width:auto;max-width:210px;padding:4px 8px;font-size:11px;">
+                        <option value="wss://eclipse-echo-cn.ryanuu46.workers.dev">大陆/亚太高速加速节点 (CF)</option>
+                        <option value="wss://sector-zero-game.onrender.com">国际主节点 (Render)</option>
+                        <option value="custom">自定义节点地址</option>
+                      </select>
+                      <input id="mp-server-url" class="cyber-input mp-server-input hidden" placeholder="wss://eclipse-echo-cn.ryanuu46.workers.dev" />
+                      <button id="btn-mp-connect" class="btn-outline" style="padding:4px 10px;font-size:11px;white-space:nowrap;">切线/重连</button>
+                    </div>
+
+                    <div class="multi-actions-grid" style="margin-top:8px;">
+                      <div class="mp-action-card">
+                        <h4>创建好友小队房</h4>
+                        <p>生成 4 位房间号发给好友，同房号自动进同一小队。</p>
+                        <div class="mp-btn-row">
+                          <select id="mp-create-mode" class="cyber-select" style="width:120px;">
+                            <option value="extraction">多人断层突袭</option>
+                            <option value="arena">4v4 死斗</option>
+                            <option value="bomb">5v5 爆破</option>
+                            <option value="br">星蚀吃鸡</option>
+                            <option value="duel">1v1 单挑</option>
+                          </select>
+                          <button id="btn-mp-create" class="btn-amber sm">创建房间</button>
+                        </div>
+                      </div>
+
+                      <div class="mp-action-card">
+                        <h4>房间号组队加入</h4>
+                        <p>输入好友的 4 位房间号，立即与好友并肩作战。</p>
+                        <div class="input-btn-group">
+                          <input id="mp-room-code" class="cyber-input" maxlength="6" placeholder="如：A7K9" style="text-transform:uppercase;" />
+                          <button id="btn-mp-join-code" class="btn-amber sm">加入</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="rooms-panel" style="margin-top:8px;">
+                      <div class="panel-header-row">
+                        <h3>在线战局房间</h3>
+                        <button id="btn-mp-refresh" class="btn-outline">刷新</button>
+                      </div>
+                      <div id="mp-rooms-list" class="mp-rooms-list">
+                        <div style="color:var(--muted);font-size:12px;">正在自动连接云端服务器…</div>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </div><!-- /.aaa-right-rail -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== IN-GAME HUD ==================== -->
+  <div id="hud-screen" class="screen">
+    <!-- Top Bar: Mode Info / Timer / Score -->
+    <div id="hud-top" class="hud-top">
+      <div id="hud-extraction-bar" class="hud-banner">
+        <span class="tag">断层突袭</span>
+        <span id="hud-timer" class="timer">10:00</span>
+        <span class="sep">|</span>
+        <span class="loot-val">本局带出价值：<b id="hud-raid-value">¥0</b></span>
+        <span class="sep">|</span>
+        <span id="hud-zone-name" class="zone">零号扇区外围</span>
+      </div>
+      <div id="hud-arena-bar" class="hud-banner hidden">
+        <span class="team-blue">我方 <b id="hud-blue-score">0</b></span>
+        <span class="arena-goal">星穹演武 / 单挑</span>
+        <span class="team-red"><b id="hud-red-score">0</b> 敌方</span>
+      </div>
+      <div id="hud-br-bar" class="hud-banner hidden">
+        <span class="tag" style="color:#10ff88;">🪂 星蚀吃鸡</span>
+        <span class="sep">|</span>
+        <span>存活 <b id="hud-br-alive" style="color:#34d399;">25/25</b></span>
+        <span class="sep">|</span>
+        <span>淘汰 <b id="hud-br-kills" style="color:#ffd038;">0</b></span>
+        <span class="sep">|</span>
+        <span id="hud-br-radius" style="color:#10ff88;">毒圈 P1 · 20s后缩圈</span>
+      </div>
+      <div id="hud-vehicle-bar" class="hud-banner hidden" style="border-color:rgba(44,244,255,0.55);background:rgba(8,20,38,0.88);gap:8px;font-size:11.5px;">
+        <span id="hud-veh-name" style="color:#2cf4ff;font-weight:800;">⚡ 载具</span>
+        <span class="sep">|</span>
+        <span id="hud-veh-spd" style="color:#ffd038;font-weight:800;">0 km/h</span>
+        <span class="sep">|</span>
+        <span id="hud-veh-alt" style="color:#34d399;">ALT 0m</span>
+        <span class="sep">|</span>
+        <span id="hud-veh-hp" style="color:#f87171;">HP 400</span>
+        <span class="sep">|</span>
+        <span style="color:#94a3b8;font-size:10.5px;">W/S油门 · A/D转向 · Shift加速 · Space上升/C下降 · E下车</span>
+      </div>
+      <div id="range-challenge-bar" class="hud-banner hidden" style="gap:6px;pointer-events:auto;flex-wrap:nowrap;font-size:11.5px;padding:4px 10px;">
+        <span id="range-challenge-status" style="color:var(--cyan);font-weight:700;font-size:12px;white-space:nowrap;">🎯 靶场：</span>
+        <button class="btn-outline sm" style="padding:2px 7px;font-size:11px;white-space:nowrap;" onclick="GameEngine.startRangeChallenge('flick')">[G] 极速拉枪</button>
+        <button class="btn-outline sm" style="padding:2px 7px;font-size:11px;white-space:nowrap;" onclick="GameEngine.startRangeChallenge('track')">[H] 移动跟枪</button>
+        <button class="btn-outline sm" style="padding:2px 7px;font-size:11px;white-space:nowrap;" onclick="GameEngine.startRangeChallenge('sniper')">[J] 远距狙击</button>
+        <button class="btn-amber sm" style="padding:2px 8px;font-size:11px;white-space:nowrap;" onclick="if(window.GameEngine&&GameEngine.togglePause)GameEngine.togglePause()">⏸ 暂停/退出 [P]</button>
+      </div>
+      <!-- Compass / Extract Direction -->
+      <div id="hud-compass" class="hud-compass"></div>
+      <div id="hud-mp-bar" class="hud-mp-bar hidden">
+        <span>🌐 房间 <b id="hud-room-code">----</b></span>
+        <span>·</span>
+        <span id="hud-mp-players">1 人在线</span>
+        <span>·</span>
+        <span id="hud-mp-ping">0 ms</span>
+      </div>
+      <button id="btn-toggle-cam-view" class="comms-btn stitch-cam-btn" type="button" title="按 K 切换第一/第三人称行者视角" style="pointer-events:auto;">视角: 1P [K]</button>
+      <button id="btn-hud-quick-pause" class="comms-btn stitch-cam-btn stitch-pause-btn" type="button" title="暂停或撤退返回大厅 [P]" style="pointer-events:auto;">⏸ 暂停 / 返回</button>
+      <div id="hall-hud-bar" class="hall-hud-bar hidden" style="pointer-events:auto;">
+        <span id="hall-hud-title" class="hall-hud-title">🏛️ 星蚀红色收藏大厅</span>
+        <span id="hall-hud-room-code" class="hall-hud-code" title="点击复制收藏大厅房号">房号 ----</span>
+        <span id="hall-hud-visitors" class="hall-hud-visitors">👥 1 人参观</span>
+        <button id="btn-hall-arrange-cabinets" class="btn-outline sm" type="button" style="border-color:rgba(255,208,56,0.65);color:#ffd038;">🗄️ 布置展柜</button>
+        <button id="btn-hall-invite-friend" class="btn-amber sm" type="button">👥 邀请好友参观</button>
+        <button id="btn-hall-exit" class="btn-outline sm" type="button">🚪 返回大厅</button>
+      </div>
+      <!-- Delta-Force Style In-Raid Tactical Contract -->
+      <div id="hud-contract-box" class="hud-contract-box hidden">📋 加载战术挑战...</div>
+      <!-- Live Extraction Boss Health & Enrage Phase Bar -->
+      <div id="hud-boss-bar" class="hud-boss-bar hidden">
+        <div class="hbb-head">
+          <span id="hud-boss-name">👑 首领</span>
+          <span id="hud-boss-phase" class="hbb-phase">PHASE I</span>
+          <span id="hud-boss-hp-txt" class="hbb-hp">0 / 0</span>
+        </div>
+        <div class="hbb-track"><div id="hud-boss-fill" class="hbb-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- In-Game Voice + Text Comms Panel (Team / All Mic & Text Chat) -->
+    <div id="hud-chat-wrap" class="hud-chat-wrap">
+      <div id="hud-voice-speakers" class="hud-voice-speakers hidden">🎙️ 正在语音...</div>
+      <div class="hud-comms-bar">
+        <button id="btn-hud-mic" class="comms-btn" type="button" title="按 T 开关麦克风">🔇 闭麦 [T]</button>
+        <button id="btn-hud-spk" class="comms-btn" type="button" title="静音/开启队友语音">🔊 听筒开</button>
+        <button id="btn-hud-channel" class="comms-btn" type="button" title="切换队伍/全部频道">👥 队伍</button>
+        <button id="btn-hud-chat-open" class="comms-btn" type="button" title="按 Enter 打开文字聊天">💬 文字</button>
+      </div>
+      <div id="hud-chat-log" class="hud-chat-log"></div>
+      <input id="hud-chat-input" class="hud-chat-input hidden" maxlength="80" placeholder="输入文字按 Enter 发送，Esc 取消..." />
+    </div>
+
+    <!-- Live FPS & Graphics Quality Indicator -->
+    <div id="hud-fps-pill" class="hud-fps-pill">60 FPS · 超清</div>
+    <div id="hud-live-ping-pill" class="hud-live-ping-pill">📶 -- ms</div>
+
+    <!-- Kill Feed -->
+    <div id="hud-killfeed" class="hud-killfeed"></div>
+
+    <!-- Radar / Minimap (Always visible in top-right on PC & Mobile! Click to zoom/expand) -->
+    <div class="hud-minimap-wrap" id="hud-minimap-wrap" title="点击或按 M 键放大战术大地图" style="cursor:pointer;pointer-events:auto;">
+      <div class="minimap-top-bar">
+        <span id="minimap-mode-tag">局部雷达</span>
+        <button id="btn-minimap-mode" type="button" title="切换局部/整张地图">切换全图</button>
+      </div>
+      <canvas id="minimap-canvas" width="160" height="160"></canvas>
+      <div class="minimap-legend">
+        <span class="dot green"></span>撤离
+        <span class="dot gold"></span>高危
+        <span class="dot red"></span>敌方
+        <span style="margin-left:auto;color:var(--cyan);font-weight:700;">[M]放大</span>
+      </div>
+    </div>
+
+    <!-- Full-Screen Interactive Tactical Map Overlay (Zoom In / Zoom Out / Drag / Pin Waypoint) -->
+    <div id="tactical-map-overlay" class="tactical-map-overlay hidden">
+      <div class="tactical-map-card">
+        <div class="tactical-map-header">
+          <div>
+            <h3 id="tmap-title" style="margin:0;color:var(--cyan);font-size:16px;">🗺️ 全图战术星图</h3>
+            <div id="tmap-subtitle" style="font-size:11.5px;color:var(--muted);">点击任意位置标记点位 · 支持放大/缩小与拖拽查看局部</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span id="tmap-waypoint-info" style="font-size:12px;color:var(--cyan);font-weight:700;"></span>
+            <button id="btn-tmap-zoom-out" class="btn-outline" style="padding:4px 9px;font-size:13px;font-weight:900;">－</button>
+            <span id="tmap-zoom-lbl" style="font-size:11.5px;min-width:36px;text-align:center;color:#fff;font-weight:800;">1.0×</span>
+            <button id="btn-tmap-zoom-in" class="btn-outline" style="padding:4px 9px;font-size:13px;font-weight:900;">＋</button>
+            <button id="btn-tmap-reset" class="btn-outline" style="padding:4px 8px;font-size:11.5px;">全图</button>
+            <button id="btn-tmap-clear" class="btn-outline" style="padding:4px 9px;font-size:11.5px;">清除标点</button>
+            <button id="btn-tmap-close" class="btn-primary-glow sm-btn" style="padding:4px 12px;font-size:12px;">关闭 [M]</button>
+          </div>
+        </div>
+        <div class="tactical-map-body">
+          <canvas id="tactical-map-canvas" width="520" height="520"></canvas>
+          <div class="tactical-map-legend">
+            <span><i class="tleg-dot" style="background:#ffffff;"></i> 自己与视野</span>
+            <span><i class="tleg-dot" style="background:#00f0ff;"></i> 战术航点 / 队友</span>
+            <span><i class="tleg-dot" style="background:#00ff9d;"></i> 撤离点</span>
+            <span><i class="tleg-dot" style="background:#b86bff;"></i> 断层传送门</span>
+            <span><i class="tleg-dot" style="background:#ffd038;"></i> 高危物资箱 / 星核</span>
+            <span><i class="tleg-dot" style="background:#ff3855;"></i> 侦测敌方 / BOSS</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Crosshair & Hitmarker -->
+    <div id="crosshair" class="crosshair">
+      <div class="ch-line ch-top"></div>
+      <div class="ch-line ch-bottom"></div>
+      <div class="ch-line ch-left"></div>
+      <div class="ch-line ch-right"></div>
+      <div class="ch-dot"></div>
+    </div>
+    <div id="hitmarker" class="hitmarker"></div>
+    <div id="dmg-feedback" class="dmg-feedback"></div>
+
+    <!-- Circular Reload Progress Ring -->
+    <div id="reload-ring-wrap" class="reload-ring-wrap hidden">
+      <svg class="reload-ring-svg" viewBox="0 0 64 64">
+        <circle class="reload-ring-bg" cx="32" cy="32" r="26"></circle>
+        <circle id="reload-ring-progress" class="reload-ring-fg" cx="32" cy="32" r="26"></circle>
+      </svg>
+      <div id="reload-ring-text" class="reload-ring-text">1.7s</div>
+    </div>
+
+    <!-- Optical Scope Overlay (Concentric True-Circle Lens + Per-Optic SVG Reticle) -->
+    <div id="scope-overlay" class="scope-overlay hidden" data-scope-type="sniper">
+      <div class="scope-lens">
+        <div class="scope-thermal-tint"></div>
+        <svg id="scope-reticle-svg" class="scope-reticle-svg" viewBox="-100 -100 200 200" aria-hidden="true"></svg>
+        <div id="scope-hud-readout" class="scope-hud-readout"></div>
+        <div class="scope-vignette-inner"></div>
+      </div>
+    </div>
+
+    <!-- Top-Center Kill Emblem / Walker-Skin-Tiered Elimination Crest -->
+    <div id="kill-banner-wrap" class="kill-banner-wrap tier-green">
+      <div class="kill-wings"><span class="kw-l"></span><span class="kw-r"></span></div>
+      <div class="kill-shockwave"></div>
+      <div class="kill-shockwave-2"></div>
+      <div class="kill-halo-ring"></div>
+      <div id="kill-icon-emblem" class="kill-icon-emblem">
+        <svg viewBox="0 0 80 80" class="kill-svg">
+          <polygon class="k-hex" points="40,4 72,22 72,58 40,76 8,58 8,22"></polygon>
+          <circle class="k-ring" cx="40" cy="40" r="22"></circle>
+          <path class="k-skull" d="M28,36 C28,27 52,27 52,36 C52,42 48,45 47,48 L47,53 L43,53 L43,49 L37,49 L37,53 L33,53 L33,48 C32,45 28,42 28,36 Z"></path>
+          <circle class="k-eye" cx="35" cy="37" r="3"></circle>
+          <circle class="k-eye" cx="45" cy="37" r="3"></circle>
+          <line class="k-cross" x1="40" y1="8" x2="40" y2="20"></line>
+          <line class="k-cross" x1="40" y1="60" x2="40" y2="72"></line>
+          <line class="k-cross" x1="8" y1="40" x2="20" y2="40"></line>
+          <line class="k-cross" x1="60" y1="40" x2="72" y2="40"></line>
+        </svg>
+      </div>
+      <div id="kill-tier-tag" class="kill-tier-tag"></div>
+      <div id="kill-streak-label" class="kill-streak-label">ELIMINATED</div>
+      <div id="kill-victim-label" class="kill-victim-label"></div>
+    </div>
+
+    <!-- Damage Vignette, Scanner Flash, Flashbang Blind, ESP Overlay & Comeback/Multi-Kill Screen VFX -->
+    <div id="hud-esp-layer" class="hud-esp-layer"></div>
+    <div id="damage-vignette" class="damage-vignette"></div>
+    <div id="scanner-overlay" class="scanner-overlay"></div>
+    <div id="flash-blind-overlay" class="flash-blind-overlay"></div>
+    <div id="streak-vfx-overlay" class="streak-vfx-overlay"></div>
+
+    <!-- Interaction Prompt -->
+    <div id="interact-prompt" class="interact-prompt hidden">
+      <span id="interact-action-icon">📦</span> 按 <kbd id="interact-key-kbd">E</kbd> <span id="interact-target-name">打开物资箱</span>
+    </div>
+
+    <!-- Extraction Progress Bar -->
+    <div id="extract-progress-box" class="extract-progress-box hidden">
+      <div class="extract-title">🌌 正在同步星穹跃迁信标...</div>
+      <div class="extract-bar-bg"><div id="extract-bar-fill" class="extract-bar-fill"></div></div>
+      <div id="extract-countdown" class="extract-countdown">6.0s</div>
+    </div>
+
+    <!-- 3D Warp Extraction Cinematic Overlay -->
+    <div id="extract-cinematic-banner" class="extract-cinematic-banner hidden">
+      <div class="warp-badge">WARP PROTOCOL ENGAGED</div>
+      <h2>🌌 星穹跃迁启动 · 正在脱离断层</h2>
+      <p>相位护盾已锁定 · 所有携带遗物正在安全折跃回港</p>
+    </div>
+    <div id="warp-flash-overlay" class="warp-flash-overlay"></div>
+
+    <!-- Toast Notifications -->
+    <div id="hud-toast" class="hud-toast"></div>
+
+    <!-- Bottom Left: HP, Armor, Weight, Scanner, Meds -->
+    <div id="hud-bottom-left" class="hud-bottom-left">
+      <!-- Bottom-left live Anime Walker Pose & Expression HUD -->
+      <div id="hud-walker-box" class="hud-walker-box">
+        <div id="hud-walker-portrait" class="hud-walker-portrait"></div>
+        <div id="hud-walker-pose-tag" class="hud-walker-pose-tag">待命</div>
+      </div>
+
+      <div id="hud-weight-pill" class="hud-weight-pill light">⚖️ 0.0/34kg · 移速 100%</div>
+      <div class="bars-box">
+        <div class="bar-row">
+          <span class="bar-icon">🛡️</span>
+          <div class="bar-track"><div id="hud-armor-bar" class="bar-fill armor"></div></div>
+          <span id="hud-armor-text" class="bar-num">50</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-icon">❤️</span>
+          <div class="bar-track"><div id="hud-hp-bar" class="bar-fill hp"></div></div>
+          <span id="hud-hp-text" class="bar-num">100</span>
+        </div>
+      </div>
+      <div class="abilities-row">
+        <div id="skill-scan" class="skill-chip ready">
+          <kbd>Q</kbd> <span id="skill-scan-name">📡 全域脉冲</span>
+          <small id="skill-scan-cd">就绪</small>
+        </div>
+        <div id="skill-med" class="skill-chip">
+          <kbd>4</kbd> <span>急救包</span>
+          <small id="hud-med-count">x2</small>
+        </div>
+        <div id="skill-shield" class="skill-chip">
+          <kbd>5</kbd> <span>护盾充能</span>
+          <small id="hud-shield-count">x2</small>
+        </div>
+        <div id="skill-frag" class="skill-chip">
+          <kbd>6</kbd> <span>💣 手雷</span>
+          <small id="hud-frag-count">x2</small>
+        </div>
+        <div id="skill-flash" class="skill-chip">
+          <kbd>7</kbd> <span>⚡ 闪光</span>
+          <small id="hud-flash-count">x2</small>
+        </div>
+        <div id="skill-smoke" class="skill-chip">
+          <kbd>8</kbd> <span>☁️ 烟雾</span>
+          <small id="hud-smoke-count">x2</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- Directional Damage Arc + Sound-Wave Radar + Kill-Streak Banner + Stealth Badge + In-Range Quick Weapon Bar -->
+    <div id="hud-damage-arc" style="position:fixed;left:50%;top:50%;width:220px;height:220px;margin:-110px 0 0 -110px;pointer-events:none;z-index:20;opacity:0;transition:opacity 0.16s;">
+      <svg viewBox="0 0 220 220" width="220" height="220"><path d="M 65,18 A 96,96 0 0,1 155,18" fill="none" stroke="#ff2a44" stroke-width="11" stroke-linecap="round" opacity="0.92"/></svg>
+    </div>
+    <svg id="hud-sound-radar" viewBox="0 0 260 260" style="position:fixed;left:50%;top:50%;width:260px;height:260px;margin:-130px 0 0 -130px;pointer-events:none;z-index:19;"></svg>
+    <div id="hud-kill-banner" class="hidden" style="display:none;"></div>
+    <!-- Floating Combat Medals & Score Popups (Upper-top below kill crest, never blocks crosshair!) -->
+    <div id="hud-medals-stack" style="position:fixed;top:162px;left:50%;transform:translateX(-50%);z-index:1115;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:4px;"></div>
+    <!-- Single-Slot Sci-Fi Resonance Module & Bomb Mode Anomaly/Economy HUD -->
+    <div id="hud-support-bar" class="hidden" style="position:fixed;right:16px;top:52%;transform:translateY(-50%);z-index:1110;display:flex;flex-direction:column;gap:6px;pointer-events:auto;"></div>
+    <div id="hud-anomaly-pill" class="hidden" style="position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:1105;padding:4px 12px;border-radius:99px;background:rgba(8,16,32,0.88);border:1px solid rgba(44,244,255,0.55);color:#2cf4ff;font-size:11.5px;font-weight:800;pointer-events:auto;display:flex;align-items:center;gap:8px;"></div>
+    <div id="hud-stealth-badge" class="hidden" style="position:fixed;bottom:118px;left:22px;z-index:1100;padding:4px 10px;border-radius:5px;background:rgba(12,26,44,0.88);border:1px solid #2cf4ff;color:#2cf4ff;font-size:11.5px;font-weight:800;">🤫 静步潜行中 [V]</div>
+    <div id="range-quick-bar" class="hidden" style="position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:1180;display:flex;gap:4px;flex-wrap:nowrap;align-items:center;justify-content:center;max-width:96vw;overflow-x:auto;padding:4px 10px;border-radius:99px;background:rgba(8,16,30,0.86);border:1px solid rgba(44,244,255,0.45);backdrop-filter:blur(8px);pointer-events:auto;white-space:nowrap;"></div>
+
+    <!-- Live 3D Interactive 6-Step Tutorial HUD Guide Banner -->
+    <div id="tutorial-hud-banner" class="tutorial-hud-banner hidden">
+      <div class="tut-hud-top">
+        <div class="tut-hud-left">
+          <span id="tut-step-badge" class="tut-step-badge">实战教学 · 1/6</span>
+          <div id="tut-step-dots" class="tut-step-dots">
+            <i class="tut-dot active"></i><i class="tut-dot"></i><i class="tut-dot"></i>
+            <i class="tut-dot"></i><i class="tut-dot"></i><i class="tut-dot"></i>
+          </div>
+        </div>
+        <button id="btn-tut-skip" class="tut-skip-btn" type="button">跳过领奖</button>
+      </div>
+      <div class="tut-hud-main">
+        <div id="tut-step-title" class="tut-step-title">战术移动走位</div>
+        <div id="tut-step-live" class="tut-step-live">已移动 0.0 / 5.0 米</div>
+      </div>
+      <div id="tut-step-desc" class="tut-step-desc">按 W A S D（手机拖动左摇杆）移动感受 3D 战场</div>
+      <div class="tut-prog-track"><div id="tut-prog-fill" class="tut-prog-fill"></div></div>
+    </div>
+
+    <!-- Bottom Right: Scrollable Keybind Guide Mini-Window + Weapon & Ammo -->
+    <div id="hud-bottom-right" class="hud-bottom-right">
+      <div id="hud-keyguide-box" class="hud-keyguide-box collapsed">
+        <div class="hud-keyguide-head">
+          <span>⌨️ 按键功能</span>
+          <button id="btn-toggle-keyguide" class="hud-keyguide-toggle" type="button" title="收起/展开按键指南">展开</button>
+        </div>
+        <div id="hud-keyguide-list" class="hud-keyguide-list"></div>
+      </div>
+      <div class="weapon-slots-mini">
+        <span id="slot-ind-1" class="active">[1] 主武器</span>
+        <span id="slot-ind-2">[2] 脉冲太刀</span>
+      </div>
+      <div id="hud-weapon-name" class="weapon-name">RX-7 脉冲突击步枪</div>
+      <div id="hud-mag-tag" style="font-size:11px;color:#2cf4ff;text-align:right;margin-bottom:2px;font-weight:700;">📦 制式标准弹匣 · [U] 紧急脱困</div>
+      <div class="ammo-display">
+        <span id="hud-ammo-mag" class="ammo-mag">30</span>
+        <span class="ammo-sep">/</span>
+        <span id="hud-ammo-res" class="ammo-res">150</span>
+      </div>
+      <div id="hud-ammo-alert" class="hidden" style="margin-top:4px;padding:4px 8px;border-radius:4px;background:rgba(255,42,85,0.88);color:#fff;font-size:11.5px;font-weight:800;text-align:right;letter-spacing:0.3px;">⚠️ 弹药耗尽！</div>
+      <div id="hud-reload-hint" class="reload-hint hidden">换弹中...</div>
+    </div>
+
+    <!-- Mobile Touch Controls Overlay -->
+    <div id="mobile-controls" class="mobile-controls hidden">
+      <!-- Right half touch-to-aim area -->
+      <div id="look-zone" class="look-zone"></div>
+
+      <!-- Left virtual joystick -->
+      <div id="joy-zone" class="joy-zone">
+        <div id="joy-base" class="joy-base">
+          <div id="joy-knob" class="joy-knob"></div>
+        </div>
+      </div>
+
+      <!-- Top-right quick utility buttons (Sleek Tactical FPS Style) -->
+      <div class="mobile-top-actions">
+        <button id="m-btn-map" class="m-btn sm tac-btn" title="战术地图">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6zm6-2v14m6-12v14"/></svg>
+          <span>地图</span>
+        </button>
+        <button id="m-btn-chat" class="m-btn sm tac-btn hidden" title="聊天">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 3V5z"/></svg>
+          <span>聊天</span>
+        </button>
+        <button id="m-btn-bag" class="m-btn sm tac-btn" title="背包">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M8 7V5a4 4 0 018 0v2M5 7h14l1 13H4L5 7zm4 5h6"/></svg>
+          <span>背包</span>
+        </button>
+        <button id="m-btn-unstuck" class="m-btn sm tac-btn" title="紧急脱困">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M12 2L4 7v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V7l-8-5zm-1 6h2v5h-2V8zm0 7h2v2h-2v-2z"/></svg>
+          <span>脱困</span>
+        </button>
+        <button id="m-btn-pause" class="m-btn sm tac-btn" title="暂停">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M8 5h3v14H8zm5 0h3v14h-3z"/></svg>
+          <span>暂停</span>
+        </button>
+      </div>
+
+      <!-- Center-bottom interact button (shown near crates) -->
+      <button id="m-btn-interact" class="m-btn interact hidden">打开物资箱</button>
+
+      <!-- Bottom-left quick consumables & throwables (Tactical Monochrome SVG) -->
+      <div class="mobile-consumables">
+        <button id="m-btn-med" class="m-btn mini tac-btn" title="愈合剂">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6V4z"/></svg>
+          <span class="tac-lbl">医疗</span>
+        </button>
+        <button id="m-btn-shield" class="m-btn mini tac-btn" title="护盾">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8.2-8 9.5C7.5 20.2 4 17 4 12V6l8-3z"/></svg>
+          <span class="tac-lbl">护盾</span>
+        </button>
+        <button id="m-btn-frag" class="m-btn mini tac-btn" title="高爆手雷">
+          <svg class="tac-ico" viewBox="0 0 24 24"><circle cx="12" cy="14" r="6"/><path d="M10 5h4v3h-4zm4 1l3-2"/></svg>
+          <span class="tac-lbl">手雷</span>
+        </button>
+        <button id="m-btn-flash" class="m-btn mini tac-btn" title="闪光弹">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 9-12h-6l0-8z"/></svg>
+          <span class="tac-lbl">闪光</span>
+        </button>
+        <button id="m-btn-smoke" class="m-btn mini tac-btn" title="烟雾弹">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M6 17h12a4 4 0 001-7.8A5.5 5.5 0 008.2 7.5 4.2 4.2 0 006 17z"/></svg>
+          <span class="tac-lbl">烟雾</span>
+        </button>
+        <button id="m-btn-scan" class="m-btn mini cyan tac-btn" title="战术技能">
+          <svg class="tac-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M6.5 6.5a8 8 0 000 11m11-11a8 8 0 010 11M3.5 3.5a12 12 0 000 17m17-17a12 12 0 010 17"/></svg>
+          <span class="tac-lbl">技能</span>
+        </button>
+        <button id="m-btn-inspect" class="m-btn mini tac-btn" title="检视武器">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
+          <span class="tac-lbl">检视</span>
+        </button>
+      </div>
+
+      <!-- Right-side combat cluster (Pro FPS Tactical HUD) -->
+      <div class="mobile-combat-cluster">
+        <button id="m-btn-ads" class="m-btn round ads tac-btn draggable-ctrl" title="瞄准开镜">
+          <svg class="tac-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+          <span class="tac-lbl">开镜</span>
+        </button>
+        <button id="m-btn-reload" class="m-btn round reload tac-btn draggable-ctrl" title="换弹">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.6M20 4v5h-5"/></svg>
+          <span class="tac-lbl">换弹</span>
+        </button>
+        <button id="m-btn-swap" class="m-btn round swap tac-btn draggable-ctrl" title="切换主武器/近战">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M19 5L9 15l-2 4 4-2L21 7l-2-2zM13 9l2 2"/></svg>
+          <span class="tac-lbl">切刀</span>
+        </button>
+        <button id="m-btn-jump" class="m-btn round jump tac-btn draggable-ctrl" title="跳跃">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M12 4l-6 6h4v8h4v-8h4l-6-6zM5 20h14"/></svg>
+          <span class="tac-lbl">跳跃</span>
+        </button>
+        <button id="m-btn-slide" class="m-btn round slide tac-btn draggable-ctrl" title="战术滑铲">
+          <svg class="tac-ico" viewBox="0 0 24 24"><path d="M4 17l7-4 5 2 4-5M3 20h18M7 9l4 2"/></svg>
+          <span class="tac-lbl">滑铲</span>
+        </button>
+        <button id="m-btn-fire" class="m-btn fire tac-btn draggable-ctrl" title="开火">
+          <svg class="tac-ico fire-ico" viewBox="0 0 24 24"><path d="M6 15h9l4-3-4-3H6v6zm-3-5h2v4H3v-4z"/></svg>
+          <span class="tac-lbl fire-lbl">开火</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Layout Editor Floating Bar (Outside #mobile-controls stacking context so it always floats centered above all HUD panels) -->
+    <div id="layout-editor-bar" class="layout-editor-bar hidden" style="flex-wrap:wrap;max-width:95%;justify-content:center;">
+      <div class="layout-preset-strip">
+        <span class="lps-lbl">推荐键位</span>
+        <button type="button" class="btn-outline hud-preset-btn" data-hud-preset="2finger">二指</button>
+        <button type="button" class="btn-outline hud-preset-btn" data-hud-preset="3finger">三指</button>
+        <button type="button" class="btn-outline hud-preset-btn" data-hud-preset="4finger">四指</button>
+      </div>
+      <select id="layout-el-select" class="cyber-select" title="快速选择要调整的界面元素" style="padding:3px 6px;font-size:11.5px;max-width:130px;"></select>
+      <span id="layout-sel-name" style="font-size:11.5px;color:#ffd038;font-weight:800;">点选或拖动元素</span>
+      <div style="display:flex;align-items:center;gap:4px;">
+        <span style="font-size:11px;color:var(--cyan);">大小</span>
+        <button id="btn-layout-smaller" class="btn-outline" style="padding:2px 7px;font-weight:900;">－</button>
+        <input id="layout-btn-size" type="range" min="0.45" max="1.80" step="0.05" value="1.0" style="width:74px;accent-color:var(--cyan);" />
+        <button id="btn-layout-bigger" class="btn-outline" style="padding:2px 7px;font-weight:900;">＋</button>
+        <span id="layout-btn-size-val" style="font-size:11px;min-width:34px;">100%</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;">
+        <span style="font-size:11px;color:#ff99cc;">透明</span>
+        <input id="layout-btn-alpha" type="range" min="0.15" max="1.00" step="0.05" value="0.85" style="width:74px;accent-color:#ff5ca8;" />
+        <span id="layout-btn-alpha-val" style="font-size:11px;min-width:34px;">85%</span>
+      </div>
+      <button id="btn-layout-reset-one" class="btn-outline" style="padding:4px 8px;font-size:11px;">重置此项</button>
+      <button id="btn-layout-reset" class="btn-outline" style="padding:4px 8px;font-size:11px;">全部重置</button>
+      <button id="btn-layout-save" class="btn-primary-glow sm-btn" style="padding:4px 10px;font-size:11.5px;">✓ 保存</button>
+    </div>
+
+    <!-- Pointer Lock / Click to Resume Banner -->
+    <div id="pause-overlay" class="modal-overlay hidden">
+      <div class="modal-card compact" style="position:relative;">
+        <button id="btn-pause-close-x" type="button" aria-label="关闭暂停" style="position:absolute;top:12px;right:12px;width:32px;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,0.22);background:rgba(10,18,34,0.82);color:#e6f4ff;font-size:16px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;">✕</button>
+        <h2>行动暂停</h2>
+        <p>可随时调节三档灵敏度，或自定义手机触控键位。</p>
+        <div class="setting-row">
+          <label>常规镜头灵敏度：<span id="sens-val">1.0</span></label>
+          <input id="sens-slider" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+        </div>
+        <div class="setting-row">
+          <label>开镜 / 狙击灵敏度：<span id="ads-sens-val">0.5</span></label>
+          <input id="ads-sens-slider" type="range" min="0.1" max="2.0" step="0.05" value="0.5" />
+        </div>
+        <div class="setting-row">
+          <label>手机触控转向灵敏度：<span id="touch-sens-val">1.0</span></label>
+          <input id="touch-sens-slider" type="range" min="0.3" max="3.0" step="0.1" value="1.0" />
+        </div>
+        <div class="setting-row" style="display:flex;gap:8px;">
+          <div style="flex:1;">
+            <label>📺 画面清晰度：</label>
+            <select id="pause-quality-select" class="cyber-select" style="margin-top:4px;padding:5px 8px;font-size:12px;">
+              <option value="low">流畅 (0.75× 省电)</option>
+              <option value="medium">高清 (1.0× 标准)</option>
+              <option value="high">超清 (1.5× 锐利)</option>
+              <option value="ultra">极致原画 (2.0×)</option>
+            </select>
+          </div>
+          <div style="flex:1;">
+            <label>⚡ 帧率上限：</label>
+            <select id="pause-fps-select" class="cyber-select" style="margin-top:4px;padding:5px 8px;font-size:12px;">
+              <option value="30">30 FPS (省电)</option>
+              <option value="60">60 FPS (标准)</option>
+              <option value="90">90 FPS (高帧)</option>
+              <option value="120">120 FPS (极速)</option>
+              <option value="0" selected>不限帧率 (满血原生刷新率)</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-pause-edit-layout" class="btn-outline" style="white-space:nowrap;">📱 自定义手机键位</button>
+          <button id="btn-resume-game" class="btn-primary-glow" style="white-space:nowrap;">继续战斗</button>
+          <button id="btn-abort-raid" class="btn-danger" style="white-space:nowrap;">撤退回大厅</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== TARKOV-STYLE GRID INVENTORY / LOOTING ==================== -->
+    <div id="inventory-overlay" class="modal-overlay hidden">
+      <div class="inv-window">
+        <div class="inv-header">
+          <div>
+            <h2>战术背包与物资检索</h2>
+            <span class="inv-sub">点击物品自动转移 · 安全箱物品阵亡不掉落</span>
+          </div>
+          <div class="inv-header-right">
+            <span class="inv-total-val" style="margin-right:10px;">负重：<b id="inv-weight-val">0.0 / 34 kg</b></span>
+            <span class="inv-total-val">背包总值：<b id="inv-bag-value">✦0</b></span>
+            <button id="btn-close-inv" class="btn-outline">关闭 [Tab / Esc]</button>
+          </div>
+        </div>
+
+        <div class="inv-body">
+          <!-- Left: Self Paper-Doll Equipment + Backpack & Safe Container -->
+          <div class="inv-col">
+            <div class="inv-section">
+              <div class="inv-sec-title">
+                <span>🎖️ 我的当前装备（阵亡将掉落）</span>
+                <span class="inv-tip">红线 = 缺少防护</span>
+              </div>
+              <div id="inv-self-paperdoll" class="mini-paperdoll-wrap"></div>
+            </div>
+
+            <div class="inv-section">
+              <div class="inv-sec-title">
+                <span>🎒 战术背包 (<span id="inv-bag-size">2×2</span>)</span>
+                <span class="inv-tip">左键移入安全箱 · 右键丢弃</span>
+              </div>
+              <div id="grid-backpack" class="item-grid"></div>
+            </div>
+
+            <div class="inv-section safe-sec">
+              <div class="inv-sec-title">
+                <span>🔒 量子安全箱 (2×2 · 阵亡保留)</span>
+                <span class="inv-tip">点击移回背包</span>
+              </div>
+              <div id="grid-safe" class="item-grid"></div>
+            </div>
+          </div>
+
+          <!-- Right: Opened Container / Enemy Bot Paper-Doll Loot -->
+          <div class="inv-col container-col">
+            <div class="inv-section full-h">
+              <div class="inv-sec-title">
+                <span id="inv-container-title">📦 未打开物资箱</span>
+                <button id="btn-loot-all" class="btn-amber sm hidden">⚡ 一键全部拾取</button>
+              </div>
+              <div id="inv-bot-paperdoll" class="mini-paperdoll-wrap hidden"></div>
+              <div id="grid-container" class="item-grid"></div>
+              <div id="inv-item-detail" class="inv-item-detail">
+                悬停查看详情，点击物资箱物品即可收入背包。高价值大金/大红建议优先移入安全箱！
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== RAID / MATCH RESULT MODAL ==================== -->
+    <div id="result-overlay" class="modal-overlay hidden">
+      <div class="modal-card result-card">
+        <div id="result-badge" class="result-badge success">撤离成功</div>
+        <h2 id="result-title">行动完成 · 物资已入库</h2>
+        <div id="result-stats" class="result-stats"></div>
+        <div id="result-loot-list" class="result-loot-list"></div>
+        <div class="modal-actions">
+          <button id="btn-result-lobby" class="btn-primary-glow">返回基地大厅</button>
+          <button id="btn-result-again" class="btn-amber">再来一局</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SETTINGS, PC KEYBINDS & MOBILE LAYOUT MODAL ==================== -->
+  <div id="settings-modal" class="modal-overlay hidden" style="z-index:85;">
+    <div class="modal-card settings-modal-card">
+      <h2>⚙️ 灵敏度、电脑改键与画面设置</h2>
+      <div class="settings-tabs-bar" id="settings-tabs-bar">
+        <button class="set-tab-btn active" data-set-tab="general">🎮 灵敏度/画面</button>
+        <button class="set-tab-btn" data-set-tab="keybinds">⌨️ 键鼠改键</button>
+        <button class="set-tab-btn" data-set-tab="crosshair">🎯 准星自定义</button>
+        <button class="set-tab-btn" data-set-tab="mobile">📱 手机触控</button>
+      </div>
+
+      <!-- TAB 1: SENSITIVITY & GRAPHICS -->
+      <div class="set-tab-panel active" id="set-panel-general">
+        <div class="setting-row" id="set-lang-math-row">
+          <label>🌐 语言 / 語言 / 文言 / Language &amp; 数学模式：</label>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
+            <select id="set-lang-select" class="cyber-select" style="flex:1;min-width:165px;">
+              <option value="zh-CN">简体中文</option>
+              <option value="zh-TW">繁體中文</option>
+              <option value="lzh-CN">简体文言文</option>
+              <option value="lzh-TW">繁體文言文</option>
+              <option value="en">English</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:6px 10px;border-radius:4px;background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.38);font-size:12px;font-weight:700;color:#bae6fd;margin:0;white-space:nowrap;">
+              <input id="set-math-mode" type="checkbox" style="width:15px;height:15px;accent-color:#e8a838;" />
+              <span>∑ 数学模式 (4→(√2)⁴)</span>
+            </label>
+          </div>
+        </div>
+        <div class="setting-row" style="display:flex;gap:8px;">
+          <div style="flex:1;">
+            <label>📺 画面清晰度：</label>
+            <select id="set-quality-select" class="cyber-select" style="margin-top:4px;">
+              <option value="low">流畅 (0.75× 省电)</option>
+              <option value="medium">高清 (1.0× 标准)</option>
+              <option value="high">超清 (1.5× 锐利)</option>
+              <option value="ultra">极致原画 (2.0×)</option>
+            </select>
+          </div>
+          <div style="flex:1;">
+            <label>⚡ 帧率上限：</label>
+            <select id="set-fps-select" class="cyber-select" style="margin-top:4px;">
+              <option value="30">30 FPS (省电)</option>
+              <option value="60">60 FPS (标准)</option>
+              <option value="90">90 FPS (高帧)</option>
+              <option value="120">120 FPS (极速)</option>
+              <option value="0" selected>不限帧率 (满血原生刷新率)</option>
+            </select>
+          </div>
+        </div>
+        <div class="setting-row">
+          <label>🎬 渲染管线 / 战区调色：</label>
+          <select id="set-visual-preset" class="cyber-select" style="margin-top:4px;">
+            <option value="delta">星蚀 · 战术冷钢 (ACES 电影管线)</option>
+            <option value="dmz">断层 · 荒漠暖尘</option>
+            <option value="cyber">零号 · 霓虹暗夜</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input id="set-show-fps" type="checkbox" checked style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>📊 局内左上角实时显示帧率 (FPS) 与画质</span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <label style="margin:0;">🖱️ 鼠标镜头灵敏度：<span id="set-sens-val" style="color:var(--cyan);font-weight:800;">1.00</span></label>
+            <div class="sens-preset-row">
+              <button type="button" class="sens-preset-btn" data-sens-preset="0.60" data-ads-preset="0.45">🎯 低敏精确</button>
+              <button type="button" class="sens-preset-btn" data-sens-preset="1.00" data-ads-preset="0.55">⚖️ 标准</button>
+              <button type="button" class="sens-preset-btn" data-sens-preset="1.60" data-ads-preset="0.70">⚡ 高敏疾转</button>
+            </div>
+          </div>
+          <input id="set-sens-slider" type="range" min="0.10" max="3.00" step="0.05" value="1.00" />
+        </div>
+        <div class="setting-row">
+          <label>🔭 开镜 / 狙击灵敏度倍率：<span id="set-ads-val" style="color:var(--cyan);font-weight:800;">0.55</span></label>
+          <input id="set-ads-slider" type="range" min="0.15" max="1.50" step="0.05" value="0.55" />
+        </div>
+        <div class="setting-row" style="display:flex;gap:14px;flex-wrap:wrap;">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+            <input id="set-ads-aim-assist" type="checkbox" checked style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>🎯 开镜自动跟枪辅助（ADS 瞄准敌人自动追踪）</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+            <input id="set-invert-y" type="checkbox" style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>🔄 反转 Y 轴</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+            <input id="set-mouse-smooth" type="checkbox" style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>✨ 鼠标微抖平滑滤波</span>
+          </label>
+        </div>
+        <!-- ECLIPSE OVERCLOCK PROTOCOL MODULE (Code #1) -->
+        <div id="codm-pro-settings-box" class="setting-row hidden" style="padding:9px 11px;border-radius:9px;background:linear-gradient(135deg,rgba(255,208,56,0.12),rgba(44,244,255,0.08));border:1px solid rgba(255,208,56,0.48);">
+          <div style="font-size:12px;font-weight:900;color:#ffd038;margin-bottom:6px;">⚡ 星蚀超频协议模块（一号密钥已激活）</div>
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#fff;">
+              <input id="set-codm-auto-ads" type="checkbox" style="width:15px;height:15px;accent-color:#ffd038;" />
+              <span>🔫 瞬镜联控开火（按住开火自动开镜，松手收镜）</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#fff;">
+              <input id="set-redeem-auto-aim" type="checkbox" style="width:15px;height:15px;accent-color:#ffd038;" />
+              <span>🎯 屏幕内可见敌人 1:1 自动锁敌（开镜锁敌 · 不穿墙）</span>
+            </label>
+          </div>
+        </div>
+        <!-- ECLIPSE ZERO-LAG SMART GUIDANCE MODULE (Code #2) -->
+        <div id="zero-track-settings-box" class="setting-row hidden" style="padding:9px 11px;border-radius:9px;background:linear-gradient(135deg,rgba(255,59,107,0.14),rgba(44,244,255,0.08));border:1px solid rgba(255,59,107,0.52);">
+          <div style="font-size:12px;font-weight:900;color:#ff6b8b;margin-bottom:6px;">🎯 星蚀零延迟智导模块（二号密钥已激活）</div>
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#fff;">
+              <input id="set-zero-track-enabled" type="checkbox" style="width:15px;height:15px;accent-color:#ff3b6b;" />
+              <span>🚀 实时零延迟跟枪（屏幕内可见敌人 0 延迟 1:1 跟踪 · 不穿墙）</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#fff;">
+              <input id="set-zero-guide-enabled" type="checkbox" style="width:15px;height:15px;accent-color:#ff3b6b;" />
+              <span>🧲 发发必中弹道制导（锁定可见敌人时每发子弹自动命中）</span>
+            </label>
+          </div>
+        </div>
+        <!-- SHARED REDEEM COMBAT MODULES (Visible when Code #1 or Code #2 is unlocked) -->
+        <div id="redeem-shared-settings-box" class="setting-row hidden" style="padding:9px 11px;border-radius:9px;background:linear-gradient(135deg,rgba(44,244,255,0.12),rgba(24,255,168,0.08));border:1px solid rgba(44,244,255,0.48);">
+          <div style="font-size:12px;font-weight:900;color:#2cf4ff;margin-bottom:6px;">🛠️ 兑换码通用战术开关（每项均可独立开启/关闭）</div>
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#fff;">
+              <input id="set-codm-no-spread" type="checkbox" style="width:15px;height:15px;accent-color:#2cf4ff;" />
+              <span>⚡ 零散布弹道校准（移动/连射零散布 · 激光弹道）</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#fff;">
+              <input id="set-redeem-zero-recoil" type="checkbox" style="width:15px;height:15px;accent-color:#18ffa8;" />
+              <span>🔩 零后坐力稳枪（垂直/水平后坐力与镜头抖动归零）</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#fff;">
+              <input id="set-redeem-inf-ammo" type="checkbox" style="width:15px;height:15px;accent-color:#ffd038;" />
+              <span>♾️ 无限子弹（开局满备弹，开火不消耗弹匣）</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#fff;">
+              <input id="set-redeem-esp" type="checkbox" style="width:15px;height:15px;accent-color:#ff3b6b;" />
+              <span>👁️ 全图战术透视（透视敌人轮廓框 + 血条距离 + 物资箱光柱）</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: PC + MOUSE SIDE-BUTTON CUSTOM KEYBINDS -->
+      <div class="set-tab-panel hidden" id="set-panel-keybinds">
+        <div class="keybind-toolbar">
+          <span style="font-size:11.5px;color:var(--muted);">点击按键后按<b>键盘键</b>或<b>鼠标中键/侧键1/侧键2</b>即可修改（冲突自动互换，Esc取消）</span>
+          <button type="button" id="btn-reset-keybinds" class="btn-outline sm" style="padding:4px 10px;font-size:11.5px;white-space:nowrap;">↺ 恢复默认</button>
+        </div>
+        <div id="pc-keybinds-grid" class="pc-keybinds-grid"></div>
+      </div>
+
+      <!-- TAB 3: CUSTOM CROSSHAIR EDITOR -->
+      <div class="set-tab-panel hidden" id="set-panel-crosshair">
+        <div class="ch-preview-stage">
+          <div id="ch-preview-box" class="ch-preview-box">
+            <div class="ch-line ch-top"></div>
+            <div class="ch-line ch-bottom"></div>
+            <div class="ch-line ch-left"></div>
+            <div class="ch-line ch-right"></div>
+            <div class="ch-dot"></div>
+          </div>
+          <span style="position:absolute;bottom:6px;right:10px;font-size:10.5px;color:var(--muted);">实时准星预览</span>
+        </div>
+        <div class="setting-row ch-color-row">
+          <label style="margin:0;">🎨 准星颜色：</label>
+          <button type="button" class="ch-swatch" data-ch-col="#2cf4ff" style="background:#2cf4ff;" title="星蚀青"></button>
+          <button type="button" class="ch-swatch" data-ch-col="#18ffa8" style="background:#18ffa8;" title="战术绿"></button>
+          <button type="button" class="ch-swatch" data-ch-col="#ff3b6b" style="background:#ff3b6b;" title="猩红"></button>
+          <button type="button" class="ch-swatch" data-ch-col="#ffd038" style="background:#ffd038;" title="耀金"></button>
+          <button type="button" class="ch-swatch" data-ch-col="#ffffff" style="background:#ffffff;" title="纯白"></button>
+          <button type="button" class="ch-swatch" data-ch-col="#d966ff" style="background:#d966ff;" title="霓虹紫"></button>
+          <input id="ch-color-input" type="color" value="#2cf4ff" style="width:28px;height:24px;border:none;background:none;cursor:pointer;" />
+          <button type="button" id="btn-reset-crosshair" class="btn-outline sm" style="margin-left:auto;padding:3px 9px;font-size:11px;">↺ 默认准星</button>
+        </div>
+        <div class="setting-row" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+          <div>
+            <label style="font-size:11.5px;">线长：<span id="ch-len-val">12</span>px</label>
+            <input id="ch-len-slider" type="range" min="4" max="24" step="1" value="12" />
+          </div>
+          <div>
+            <label style="font-size:11.5px;">粗细：<span id="ch-thick-val">2</span>px</label>
+            <input id="ch-thick-slider" type="range" min="1" max="5" step="1" value="2" />
+          </div>
+          <div>
+            <label style="font-size:11.5px;">间距：<span id="ch-gap-val">6</span>px</label>
+            <input id="ch-gap-slider" type="range" min="0" max="18" step="1" value="6" />
+          </div>
+        </div>
+        <div class="setting-row" style="display:flex;gap:14px;flex-wrap:wrap;">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+            <input id="ch-dot-chk" type="checkbox" checked style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>• 显示中心点</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+            <input id="ch-outline-chk" type="checkbox" checked style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>◼️ 黑色高对比描边</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+            <input id="ch-dynamic-chk" type="checkbox" checked style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>⚡ 移动/连射动态扩散</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- TAB 3: MOBILE TOUCH CONTROLS -->
+      <div class="set-tab-panel hidden" id="set-panel-mobile">
+        <div class="setting-row">
+          <label>📱 手机触控转向灵敏度：<span id="set-touch-val">1.0</span></label>
+          <input id="set-touch-slider" type="range" min="0.3" max="3.0" step="0.1" value="1.0" />
+        </div>
+        <div class="setting-row">
+          <label>手机按键缩放大小：<span id="set-scale-val">100%</span></label>
+          <input id="set-scale-slider" type="range" min="0.7" max="1.45" step="0.05" value="1.0" />
+        </div>
+        <div class="setting-row">
+          <label>手机按键透明度：<span id="set-alpha-val">85%</span></label>
+          <input id="set-alpha-slider" type="range" min="0.3" max="1.0" step="0.05" value="0.85" />
+        </div>
+        <div class="setting-row hud-preset-card-box">
+          <label>🎮 推荐手势键位（一键套用，可拖拽微调）</label>
+          <div class="hud-preset-grid">
+            <button type="button" class="btn-outline hud-preset-btn" data-hud-preset="2finger">👍 二指常规</button>
+            <button type="button" class="btn-outline hud-preset-btn" data-hud-preset="3finger">🔥 三指进阶</button>
+            <button type="button" class="btn-outline hud-preset-btn" data-hud-preset="4finger">⚡ 四指战神</button>
+          </div>
+          <div id="set-hud-preset-desc" class="hud-preset-desc">支持二指/三指/四指一键切换，套用后可在下方自由拖拽调整。</div>
+        </div>
+        <div style="margin-top:10px;">
+          <button id="btn-open-layout-editor" class="btn-amber" style="width:100%;">📱 拖拽自定义手机键位布局</button>
+        </div>
+      </div>
+
+      <div class="modal-actions" style="flex-wrap:wrap;margin-top:12px;">
+        <button id="btn-switch-game-mode" class="btn-outline" style="border-color:#c070ff;color:#e0b8ff;">🔀 切换游戏模式</button>
+        <button id="btn-replay-tutorial-settings" class="btn-outline">📖 新手教程</button>
+        <button id="btn-exit-game-settings" class="btn-outline" style="border-color:rgba(255,68,104,0.65);color:#ff6b8b;">🚪 退出游戏</button>
+        <button id="btn-close-settings" class="btn-primary-glow sm-btn">保存并关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== STANDALONE APP INSTALLER DOWNLOAD MODAL (TOP-RIGHT APP BUTTON) ==================== -->
+  <div id="app-download-modal" class="modal-overlay hidden" style="z-index:2150;">
+    <div class="modal-card" style="max-width:480px;width:92%;padding:20px 18px;border:1px solid rgba(44,244,255,0.48);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;color:#ffd038;">📲 下载《星蚀回响》独立客户端安装包</h3>
+        <button id="btn-close-app-dl" class="btn-outline sm" type="button" style="padding:3px 9px;">✕</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px;line-height:1.5;">
+        独立本地客户端，直接安装在电脑/手机上以原生窗口运行（<b>非网页快捷链接</b>），与网页版云端存档、好友联机 100% 互通！
+      </p>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <a href="EclipseEcho_PC_Setup.zip" download="EclipseEcho_PC_Setup.zip" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:10px;text-decoration:none;background:linear-gradient(135deg,rgba(44,244,255,0.18),rgba(24,255,168,0.12));border:1.5px solid rgba(44,244,255,0.65);color:#fff;">
+          <div>
+            <div style="font-size:14px;font-weight:900;color:#7df6ff;">💻 Windows 电脑版独立安装包 (.zip)</div>
+            <div style="font-size:11.5px;color:#cfe4ff;margin-top:2px;">内置原生 <b>星蚀回响_一键安装.exe</b> · 自选安装盘符 · 桌面独立运行非网页</div>
+          </div>
+          <span style="padding:5px 10px;border-radius:6px;background:#2cf4ff;color:#04101e;font-size:11.5px;font-weight:900;white-space:nowrap;">⬇️ 下载</span>
+        </a>
+        <a href="SectorZero.apk" download="SectorZero.apk" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:10px;text-decoration:none;background:linear-gradient(135deg,rgba(24,255,168,0.16),rgba(14,165,233,0.12));border:1.5px solid rgba(24,255,168,0.6);color:#fff;">
+          <div>
+            <div style="font-size:14px;font-weight:900;color:#8affd4;">🤖 安卓手机独立安装包 (.apk)</div>
+            <div style="font-size:11.5px;color:#cfe4ff;margin-top:2px;">约 1.2 MB · 正式签名版 · 支持 Android 7~15 直接安装</div>
+          </div>
+          <span style="padding:5px 10px;border-radius:6px;background:#18ffa8;color:#041812;font-size:11.5px;font-weight:900;white-space:nowrap;">⬇️ 下载</span>
+        </a>
+        <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:2px;">
+          <a href="download.html" target="_blank" class="btn-outline" style="flex:1;text-align:center;text-decoration:none;font-size:12px;padding:7px 10px;">🌐 打开全平台下载中心</a>
+          <button id="btn-close-app-dl-2" class="btn-outline" type="button" style="font-size:12px;padding:7px 14px;">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Exit Game Confirmation Modal & Double-Back Toast -->
+  <div id="exit-confirm-modal" class="modal-overlay hidden" style="z-index:2200;">
+    <div class="modal-card" style="max-width:360px;width:90%;text-align:center;padding:20px 18px;">
+      <h3 style="margin:0 0 8px;color:#ffd038;">🚪 确认退出《星蚀回响》？</h3>
+      <p id="exit-confirm-desc" style="font-size:12.5px;color:var(--muted);margin:0 0 16px;">你的所有仓库、战绩与云端存档已自动安全保存。</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
+        <button id="btn-exit-cancel" class="btn-outline" style="min-width:96px;">继续游玩</button>
+        <button id="btn-exit-to-lobby" class="btn-outline hidden" style="border-color:#2cf4ff;color:#7df6ff;">🏠 返回大厅</button>
+        <button id="btn-exit-confirm" class="btn-primary-glow sm-btn" style="background:linear-gradient(135deg,#ff2a55,#c8143c);border-color:#ff6b8b;">⏻ 确认退出</button>
+      </div>
+    </div>
+  </div>
+  <div id="back-exit-toast" class="hidden" style="position:fixed;bottom:78px;left:50%;transform:translateX(-50%);z-index:2300;padding:8px 16px;border-radius:99px;background:rgba(8,16,32,0.94);border:1px solid rgba(44,244,255,0.65);color:#fff;font-size:12.5px;font-weight:800;box-shadow:0 6px 24px rgba(0,0,0,0.6);white-space:nowrap;pointer-events:none;">再按一次返回键退出游戏（存档已自动保存）</div>
+
+  <!-- ==================== LOGIN MODE SELECTION GATEWAY (LOCKED MODE ENTRY) ==================== -->
+  <div id="mode-gateway-modal" class="modal-overlay hidden" style="z-index:88;background:radial-gradient(circle at 50% 25%,rgba(16,32,58,0.96),rgba(4,8,18,0.99));">
+    <div class="modal-card" style="position:relative;max-width:760px;width:94%;padding:22px 20px;border:1px solid rgba(44,244,255,0.45);box-shadow:0 0 40px rgba(0,220,255,0.18);">
+      <button id="btn-mode-gateway-close" type="button" aria-label="关闭模式选择" class="gw-close-x">✕</button>
+      <div style="text-align:center;margin-bottom:14px;">
+        <div style="font-size:11px;letter-spacing:2px;color:var(--cyan);font-weight:800;">ECLIPSE ECHO · RIFT PROTOCOL</div>
+        <h2 style="margin:4px 0 2px;font-size:21px;">选择作战模式</h2>
+        <p class="ee-gw-sub" style="font-size:11.5px;color:var(--muted);margin:0;">点击视觉卡片即刻进入对应大厅</p>
+      </div>
+      <div class="gw-mode-grid">
+        <button class="gw-mode-card" data-gw-mode="extraction">
+          <img class="gw-card-bg" src="icons/art_extraction.jpg?v=219" alt="断层突袭" />
+          <div class="gw-card-scrim"></div>
+          <div class="gw-card-body">
+            <span class="gw-card-pill amber">独立排位</span>
+            <div class="gw-card-title">断层突袭</div>
+            <div class="gw-card-sub">夺宝撤离 · 独立仓库</div>
+          </div>
+        </button>
+        <button class="gw-mode-card" data-gw-mode="bomb">
+          <img class="gw-card-bg" src="icons/art_bomb.jpg?v=219" alt="5v5 星核爆破" />
+          <div class="gw-card-scrim"></div>
+          <div class="gw-card-body">
+            <span class="gw-card-pill pink">独立排位</span>
+            <div class="gw-card-title">5v5 星核爆破</div>
+            <div class="gw-card-sub">BO9 攻防 · 免费配装</div>
+          </div>
+        </button>
+        <button class="gw-mode-card" data-gw-mode="arena">
+          <img class="gw-card-bg" src="icons/art_arena.jpg?v=219" alt="4v4 星穹演武" />
+          <div class="gw-card-scrim"></div>
+          <div class="gw-card-body">
+            <span class="gw-card-pill cyan">独立排位</span>
+            <div class="gw-card-title">4v4 星穹演武</div>
+            <div class="gw-card-sub">击杀超频 · 自由配装</div>
+          </div>
+        </button>
+        <button class="gw-mode-card" data-gw-mode="br">
+          <img class="gw-card-bg" src="icons/art_arena.jpg?v=219" alt="星蚀吃鸡" />
+          <div class="gw-card-scrim"></div>
+          <div class="gw-card-body">
+            <span class="gw-card-pill amber">21区域·6载具</span>
+            <div class="gw-card-title">🪂 星蚀吃鸡</div>
+            <div class="gw-card-sub">多阶段毒圈 · 陆空赛博载具</div>
+          </div>
+        </button>
+        <button class="gw-mode-card" data-gw-mode="duel">
+          <img class="gw-card-bg" src="icons/art_duel.jpg?v=219" alt="1v1 宿命单挑" />
+          <div class="gw-card-scrim"></div>
+          <div class="gw-card-body">
+            <span class="gw-card-pill violet">娱乐切磋</span>
+            <div class="gw-card-title">1v1 宿命单挑</div>
+            <div class="gw-card-sub">缩圈决斗 · 纯技切磋</div>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MOBILE UNIFIED FUNCTION HUB MODAL ==================== -->
+  <div id="mobile-hub-modal" class="modal-overlay hidden" style="z-index:86;">
+    <div class="modal-card" style="max-width:460px;padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <h2 style="margin:0;font-size:17px;">📦 功能统整中心</h2>
+        <button id="btn-close-mobile-hub" class="btn-outline" style="padding:3px 10px;font-size:12px;">关闭</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+        <button class="btn-outline mhub-item" id="mhub-btn-multi" data-mhub-tab="multi">🎮 对局大厅</button>
+        <button class="btn-outline mhub-item hidden" id="mhub-btn-cod-loadout" data-comp-only="1" data-mhub-tab="cod-loadout">🎒 爆破背包</button>
+        <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="stash">🎒 仓库整备</button>
+        <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="collection">🏛️ 红色收藏大厅</button>
+        <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="market">♻️ 黑市回收</button>
+        <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="exchange">📈 交易行/银行</button>
+        <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="skins">🔧 改枪与对比</button>
+        <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="missions">📋 任务与喇叭</button>
+        <button class="btn-outline mhub-item" id="mhub-btn-leaderboard" data-mhub-tab="leaderboard">🏆 全服排行</button>
+        <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="topup">🎁 手册与补给</button>
+        <button class="btn-outline mhub-item" data-mhub-tab="deploy">🎯 3D 靶场</button>
+      </div>
+      <div class="mhub-utils-row">
+        <button id="mhub-btn-account" class="btn-outline sm" type="button">账号登录</button>
+        <button id="mhub-btn-friends" class="btn-outline sm" type="button">👥 好友系统</button>
+        <button id="mhub-btn-mail" class="btn-outline sm" type="button">战术邮箱</button>
+        <button id="mhub-btn-megaphone" class="btn-outline sm" type="button">全服广播</button>
+        <button id="mhub-btn-settings" class="btn-outline sm" type="button">画质/设置</button>
+        <button id="mhub-btn-force-update" class="btn-amber sm" style="grid-column:1 / -1;" type="button">🔄 强制刷新最新版本</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== COMMERCIAL AAA GAME LAUNCH LOGIN / REGISTER SCREEN ==================== -->
+  <div id="auth-modal" class="modal-overlay auth-launch-screen hidden" style="z-index:80;">
+    <div class="auth-hero-bg"></div>
+    <div class="modal-card auth-card">
+      <div class="auth-crest-top">ECLIPSE ECHO // RIFT PROTOCOL</div>
+      <div class="brand" style="justify-content:center;margin-bottom:4px;">
+        <div class="brand-badge">RIFT-01</div>
+        <h2 style="margin:0;font-size:22px;letter-spacing:1.5px;">星蚀回响：断层协议</h2>
+      </div>
+      <p style="font-size:12px;color:var(--muted);text-align:center;margin-bottom:8px;">云端跨平台互通 · 手机与电脑同步仓库、枪皮、交易行与排位段位</p>
+      <div class="auth-tabs">
+        <button id="auth-tab-login" class="subtab-btn active" style="flex:1;">账号登录</button>
+        <button id="auth-tab-reg" class="subtab-btn" style="flex:1;">注册新账号</button>
+      </div>
+      <div class="auth-fields">
+        <input id="auth-username" class="cyber-input" maxlength="20" placeholder="行者账号（3~20位英文或数字）" />
+        <input id="auth-password" class="cyber-input" type="password" maxlength="32" placeholder="登录密码（至少4位）" />
+        <div id="auth-nick-row" class="hidden">
+          <input id="auth-nickname" class="cyber-input" maxlength="14" placeholder="游戏内昵称（全服唯一不可重复，选填）" />
+        </div>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:#c8dcf5;margin:4px 0 6px;cursor:pointer;">
+        <input id="auth-privacy-check" type="checkbox" style="width:15px;height:15px;accent-color:var(--cyan);cursor:pointer;" />
+        <span>我已阅读并同意 <a href="privacy.html" target="_blank" style="color:var(--cyan);text-decoration:underline;">《隐私政策 / Privacy Policy》</a></span>
+      </label>
+      <div id="auth-error" style="font-size:12px;min-height:16px;color:var(--red);text-align:center;"></div>
+      <button id="btn-auth-submit" class="btn-primary-glow aaa-cta" data-mode="login">▶ 登录进入星蚀断层</button>
+      <button id="btn-auth-guest" class="auth-guest-link">暂以本地游客体验 →</button>
+    </div>
+  </div>
+
+  <!-- ==================== REAL-PLAYER MATCHMAKING QUEUE OVERLAY ==================== -->
+  <div id="queue-overlay" class="modal-overlay hidden" style="z-index:85;">
+    <div class="modal-card queue-card">
+      <div class="queue-pulse">📡</div>
+      <h2 style="margin:6px 0 4px;">正在匹配战局…</h2>
+      <p id="queue-mode-label" style="font-size:13px;color:var(--cyan);margin-bottom:8px;">排位断层突袭 · 星蚀货港 · 四排</p>
+      <div id="queue-count-text" style="font-size:15px;font-weight:700;margin-bottom:6px;">正在匹配：1 / 8 玩家</div>
+      <div id="queue-timer-text" style="font-size:13px;color:var(--muted);margin-bottom:14px;">已等待 00:00 · 正在寻找实力相近的对手…</div>
+      <button id="btn-cancel-queue" class="btn-danger" style="width:100%;">❌ 取消匹配</button>
+    </div>
+  </div>
+
+  <!-- ==================== GLOBAL CYBERPUNK STATIC MEGAPHONE BANNER ==================== -->
+  <div id="cyber-megaphone-banner" class="cyber-megaphone-banner hidden">
+    <div class="mega-scanline"></div>
+    <span class="mega-tag">📡 全服赛博广播</span>
+    <span id="mega-banner-sender" class="mega-sender">行者</span>
+    <span id="mega-banner-text" class="mega-text">信号接入中…</span>
+  </div>
+
+  <!-- ==================== TACTICAL MAILBOX MODAL ==================== -->
+  <div id="mail-modal" class="modal-overlay hidden" style="z-index:86;">
+    <div class="modal-card mail-modal-card">
+      <div class="panel-header-row" style="margin-bottom:10px;">
+        <div>
+          <h2 style="margin:0;color:var(--cyan);">📮 战术邮箱</h2>
+          <p style="font-size:12px;color:var(--muted);margin:2px 0 0;">充值补给、兑换礼包与交易行售出回款均在此查收领取</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-mail-claim-all" class="btn-primary-glow sm-btn">✨ 一键全领</button>
+          <button id="btn-mail-clear" class="btn-outline">清空已领</button>
+          <button id="btn-mail-close" class="btn-outline">关闭</button>
+        </div>
+      </div>
+      <div id="mail-list" class="mail-list"></div>
+    </div>
+  </div>
+
+  <!-- ==================== ACCOUNT QUICK MENU MODAL ==================== -->
+  <div id="account-menu-modal" class="modal-overlay hidden" style="z-index:84;">
+    <div class="modal-card" style="max-width:360px;text-align:center;">
+      <h2 id="account-menu-title" style="margin-bottom:4px;">👤 特工资料</h2>
+      <p id="account-menu-sub" style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">云存档已自动同步</p>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <button id="btn-acc-copy-uid" class="btn-outline" style="width:100%;border-color:rgba(44,244,255,0.55);color:var(--cyan);">📋 复制我的 UID</button>
+        <button id="btn-acc-rename" class="btn-amber" style="width:100%;">✏️ 修改行者昵称</button>
+        <button id="btn-open-gm-grant" class="btn-outline" style="width:100%;border-color:rgba(255,208,56,0.55);color:#ffd038;">🛠️ GM UID 定向发奖后台</button>
+        <button id="btn-acc-logout" class="btn-outline" style="width:100%;">🚪 退出 / 切换账号</button>
+        <button id="btn-acc-delete" class="btn-danger" style="width:100%;">🗑️ 永久注销并删除账号</button>
+        <a href="privacy.html" target="_blank" style="font-size:12px;color:var(--cyan);text-decoration:underline;">📄 查看隐私政策 / Privacy Policy</a>
+        <button id="btn-acc-close" class="btn-outline" style="width:100%;">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== GM ADMIN UID TARGETED GRANT MODAL ==================== -->
+  <div id="gm-grant-modal" class="modal-overlay hidden" style="z-index:90;">
+    <div class="modal-card" style="max-width:520px;width:94%;">
+      <h2 style="margin-bottom:4px;color:#ffd038;">🛠️ GM UID 定向发奖后台</h2>
+      <p style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">输入任意玩家的 <b>UID</b>（或账号名），单独给该玩家发放断层币、蚀晶、武器经验卡或指定武器/涂装/刀皮/珍宝（直接入账并发送邮件通知）</p>
+      <div class="setting-row">
+        <label>🔐 GM 管理员密钥：</label>
+        <input id="gm-secret-input" type="password" class="cyber-input" placeholder="默认密钥：ECLIPSE_GM_2026" value="ECLIPSE_GM_2026" style="margin-top:4px;" />
+      </div>
+      <div class="setting-row" style="display:flex;gap:8px;align-items:flex-end;">
+        <div style="flex:1;">
+          <label>🎯 目标玩家 UID（或账号名）：</label>
+          <input id="gm-uid-input" class="cyber-input" placeholder="例如：100001" style="margin-top:4px;" />
+        </div>
+        <button type="button" id="btn-gm-lookup" class="btn-outline" style="padding:8px 12px;white-space:nowrap;">🔍 查询玩家</button>
+      </div>
+      <div id="gm-user-info" style="font-size:12px;color:#cfe6ff;padding:7px 10px;border-radius:8px;background:rgba(10,20,38,0.85);border:1px solid rgba(44,244,255,0.25);margin-bottom:10px;">请输入 UID 并点击「查询玩家」确认目标账号</div>
+      <div class="setting-row" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+        <div>
+          <label style="font-size:11.5px;">✦ 断层币</label>
+          <input id="gm-credits-input" type="number" min="0" step="1000" value="0" class="cyber-input" style="margin-top:3px;" />
+        </div>
+        <div>
+          <label style="font-size:11.5px;">◈ 蚀晶</label>
+          <input id="gm-diamonds-input" type="number" min="0" step="100" value="0" class="cyber-input" style="margin-top:3px;" />
+        </div>
+        <div>
+          <label style="font-size:11.5px;">🎫 武器经验卡</label>
+          <input id="gm-xpcards-input" type="number" min="0" step="1" value="0" class="cyber-input" style="margin-top:3px;" />
+        </div>
+      </div>
+      <div class="setting-row" style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
+        <div>
+          <label style="font-size:11.5px;">📦 附加赠送类型</label>
+          <select id="gm-item-type" class="cyber-select" style="margin-top:3px;">
+            <option value="">不附加物品</option>
+            <option value="weapon">🔫 永久枪械</option>
+            <option value="skin">🎨 枪械涂装</option>
+            <option value="knife">🗡️ 近战星刃</option>
+            <option value="operator_skin">🦾 行者战服</option>
+            <option value="loot">💎 仓库珍宝</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:11.5px;">选择具体物品</label>
+          <select id="gm-item-id" class="cyber-select" style="margin-top:3px;">
+            <option value="">-- 请先选择类型 --</option>
+          </select>
+        </div>
+      </div>
+      <div class="setting-row">
+        <label style="font-size:11.5px;">📝 附带邮件留言：</label>
+        <input id="gm-msg-input" class="cyber-input" placeholder="例如：好友专属福利，已发放到账！" style="margin-top:3px;" />
+      </div>
+      <div id="gm-grant-result" style="font-size:12px;min-height:18px;margin-bottom:8px;"></div>
+      <div class="modal-actions">
+        <button type="button" id="btn-gm-submit" class="btn-primary-glow sm-btn">🎁 立即定向发放</button>
+        <button type="button" id="btn-gm-close" class="btn-outline">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== RENAME NICKNAME MODAL ==================== -->
+  <div id="rename-modal" class="modal-overlay hidden" style="z-index:86;">
+    <div class="modal-card" style="max-width:400px;">
+      <h2 style="margin-bottom:4px;">🏷️ 修改特工昵称</h2>
+      <p id="rename-status-text" style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">当前拥有改名卡：0 张（单张仅需 💎 15 点券 · 约 ¥1.5）</p>
+      <input id="rename-new-input" class="cyber-input" maxlength="14" placeholder="输入新昵称（1~14个字符）" style="margin-bottom:12px;" />
+      <div class="modal-actions">
+        <button id="btn-confirm-rename" class="btn-primary-glow sm-btn">🏷️ 确认改名</button>
+        <button id="btn-cancel-rename" class="btn-outline">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== S1 SEASONAL SAFE CONTAINER PROTOCOL MODAL ==================== -->
+  <div id="safebox-modal" class="modal-overlay hidden" style="z-index:9740;">
+    <div class="modal-card compact" style="max-width:740px;width:94%;border:1.5px solid rgba(232,168,56,0.55);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:#e8a838;letter-spacing:0.14em;">SEASON 01 // SAFE CONTAINER</div>
+          <h2 style="margin:2px 0 0;color:#f8fafc;font-size:17px;">S1 赛季安全箱协议</h2>
+        </div>
+        <button id="btn-safebox-close" class="btn-outline sm" style="padding:4px 10px;">✕ 关闭</button>
+      </div>
+      <div id="safebox-tiers-grid" class="safebox-tiers-grid"></div>
+    </div>
+  </div>
+
+  <!-- ==================== TOP-LEVEL LOBBY & GLOBAL MODALS (OUTSIDE #hud-screen SO NEVER OCCLUDED!) ==================== -->
+  <div id="career-stats-modal" class="modal-overlay hidden" style="z-index:9750;">
+    <div class="modal-card compact" style="max-width:480px;border:1.5px solid rgba(255,208,56,0.6);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 style="margin:0;color:#ffd038;font-size:17px;">📊 行者战绩生涯档案</h2>
+        <button id="btn-career-close" class="btn-outline sm" style="padding:3px 10px;">✕ 关闭</button>
+      </div>
+      <div id="career-stats-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;"></div>
+    </div>
+  </div>
+
+  <div id="tutorial-reward-modal" class="modal-overlay hidden" style="z-index:9700;">
+    <div class="modal-card compact" style="max-width:480px;border:1.5px solid rgba(24,255,168,0.65);text-align:center;">
+      <h2 style="color:#18ffa8;margin-bottom:6px;">🎉 新手实战特训完成！</h2>
+      <p style="font-size:12px;color:#b8d4f2;margin-bottom:10px;">你已掌握核心战斗与 4v4 演武 / 5v5 爆破机制！<br>提示：在「🌌 断层突袭」搜刮撤离带出的物资，均可直接在仓库 / 背包 / 交易行一键卖掉变现！</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;text-align:left;font-size:12px;">
+        <div style="padding:8px;border-radius:6px;background:rgba(24,255,168,0.12);border:1px solid rgba(24,255,168,0.4);">🟢 绿色枪皮：<b>丛林迷彩 + 沙暴行者</b></div>
+        <div style="padding:8px;border-radius:6px;background:rgba(255,208,56,0.12);border:1px solid rgba(255,208,56,0.4);">🎟️ 全套战备券：<b>基础×1 / 精锐×1 / 至尊×1</b></div>
+        <div style="padding:8px;border-radius:6px;background:rgba(44,244,255,0.12);border:1px solid rgba(44,244,255,0.4);">✦ 启动资金：<b>25,000 断层币</b></div>
+        <div style="padding:8px;border-radius:6px;background:rgba(192,112,255,0.12);border:1px solid rgba(192,112,255,0.4);">📦 无限仓库：<b>搜刮物资随时可卖</b></div>
+      </div>
+      <button id="btn-tut-reward-ok" class="btn-primary-glow" style="width:100%;padding:11px;">✅ 全部收下 · 进入大厅</button>
+    </div>
+  </div>
+
+  <!-- ==================== FRIENDS & COLLECTION HALL INVITE MODAL ==================== -->
+  <div id="friends-modal" class="modal-overlay hidden" style="z-index:9770;">
+    <div class="modal-card friends-modal-card">
+      <div class="friends-modal-head">
+        <div>
+          <div class="sf-telemetry-strip" style="margin-bottom:2px;"><span class="sf-telemetry-dot"></span>SOCIAL LINK // FRIEND DIRECTORY</div>
+          <h2 style="margin:0;font-size:18px;color:#f8fafc;">👥 好友通讯录 &amp; 收藏大厅互访</h2>
+        </div>
+        <button id="btn-close-friends" class="btn-outline sm" type="button">✕ 关闭</button>
+      </div>
+
+      <div class="friends-self-card">
+        <div>
+          <div style="font-size:11px;color:#94a3b8;">我的行者名片（昵称全服唯一）</div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:3px;flex-wrap:wrap;">
+            <b id="friends-my-nick" style="font-size:14px;color:#ffffff;">--</b>
+            <span id="friends-my-uid" class="friend-uid-pill" title="点击复制我的 UID">UID:--</span>
+          </div>
+        </div>
+        <button id="btn-friends-enter-hall" class="btn-primary-glow sm-btn" type="button">🚪 开启我的 3D 收藏大厅</button>
+      </div>
+
+      <div class="friends-search-bar">
+        <input id="friends-search-input" class="cyber-input" maxlength="24" placeholder="输入好友 UID（如 10002）或游戏昵称搜索..." />
+        <button id="btn-friends-search" class="btn-amber sm" type="button">🔍 搜索玩家</button>
+      </div>
+      <div id="friends-search-results" class="friends-search-results hidden"></div>
+
+      <div class="friends-tabs">
+        <button class="subtab-btn active" data-ftab="friends" type="button">好友列表 <span id="ftab-cnt-friends">0</span></button>
+        <button class="subtab-btn" data-ftab="requests" type="button">好友申请 <span id="ftab-cnt-req">0</span></button>
+        <button class="subtab-btn" data-ftab="invites" type="button">大厅邀请 <span id="ftab-cnt-inv">0</span></button>
+      </div>
+
+      <div id="friends-list-container" class="friends-list-container"></div>
+    </div>
+  </div>
+
+  <!-- Real-Time Incoming Collection Hall Invite Toast -->
+  <div id="hall-invite-toast" class="hall-invite-toast hidden">
+    <div id="hall-invite-toast-text" class="hit-text">🏛️ 好友邀请你参观他的红色收藏大厅！</div>
+    <div class="hit-actions">
+      <button id="btn-hall-invite-accept" class="btn-amber sm" type="button">🚪 立即参观</button>
+      <button id="btn-hall-invite-dismiss" class="btn-outline sm" type="button">忽略</button>
+    </div>
+  </div>
+
+  <!-- ==================== DELTA-FORCE STYLE DISPLAY CABINET ARRANGEMENT MODAL ==================== -->
+  <div id="hall-cabinet-modal" class="modal-overlay hidden" style="z-index:9772;">
+    <div class="modal-card friends-modal-card" style="max-width:620px;border-color:rgba(255,208,56,0.58);">
+      <div class="friends-modal-head">
+        <div>
+          <div class="sf-telemetry-strip" style="margin-bottom:2px;color:#ffd038;"><span class="sf-telemetry-dot"></span>TROPHY CABINETS // SHOWCASE LAYOUT</div>
+          <h2 style="margin:0;font-size:18px;color:#f8fafc;">🗄️ 收藏展示柜布置（星蚀专属陈列柜）</h2>
+        </div>
+        <button id="btn-close-hall-cabinets" class="btn-outline sm" type="button">✕ 关闭</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="btn-cab-auto-fill" class="btn-outline sm" type="button" style="border-color:#2cf4ff;color:#2cf4ff;">✨ 自动摆满已藏大红</button>
+          <button id="btn-cab-clear-all" class="btn-outline sm" type="button">🧹 全部清空</button>
+        </div>
+        <button id="btn-cab-save" class="btn-amber sm" type="button">✅ 保存并应用展柜</button>
+      </div>
+      <div id="hall-cabinet-slots-grid" class="hall-cab-grid"></div>
+    </div>
+  </div>
+
+  <div id="auto-update-modal" class="modal-overlay hidden" style="z-index:9800;">
+    <div class="modal-card compact" style="max-width:450px;border:1.5px solid rgba(44,244,255,0.7);">
+      <h2 style="color:#2cf4ff;margin-bottom:6px;">🚀 发现最新版本（无需卸载旧版）</h2>
+      <p id="auto-update-notes" style="font-size:12px;color:#cfe4ff;margin-bottom:12px;line-height:1.5;"></p>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button id="btn-update-ota" class="btn-primary-glow" style="padding:10px;">⚡ 立即热更新覆盖（秒进新版 · 保留全部存档）</button>
+        <button id="btn-update-apk" class="btn-amber" style="padding:9px;">📲 下载覆盖安装包（同签名直接覆盖，无需删旧版）</button>
+        <button id="btn-update-later" class="btn-outline" style="padding:7px;">稍后再说</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="gear-ticket-modal" class="modal-overlay hidden" style="z-index:9650;">
+    <div class="modal-card compact" style="max-width:640px;max-height:86vh;display:flex;flex-direction:column;border:1px solid rgba(255,208,56,0.6);">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <div>
+          <h2 id="gt-modal-title" style="margin:0;color:#ffd038;font-size:16px;">🎟️ 战备券方案选择</h2>
+          <div id="gt-modal-sub" style="font-size:11.5px;color:#9eb7d8;margin-top:2px;">选择 1 套喜欢的枪械与装备方案一键配装（原装备自动安全退回无限仓库）</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="btn-gt-refresh" class="btn-amber sm" style="padding:5px 10px;font-size:11.5px;">🔄 花钱刷新方案</button>
+          <button id="btn-gt-close" class="btn-outline sm" style="padding:4px 10px;">✕ 关闭</button>
+        </div>
+      </div>
+      <div id="gt-options-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:10px;overflow-y:auto;padding-right:4px;"></div>
+    </div>
+  </div>
+
+  <div id="quick-buy-modal" class="modal-overlay hidden" style="z-index:9600;">
+    <div class="modal-card compact" style="max-width:560px;max-height:82vh;display:flex;flex-direction:column;border:1px solid rgba(44,244,255,0.55);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 id="qb-modal-title" style="margin:0;color:#2cf4ff;font-size:16px;">🛒 快捷军需补给</h2>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span id="qb-modal-credits" style="color:#ffd038;font-weight:800;font-size:13px;">✦ 0</span>
+          <button id="btn-qb-close" class="btn-outline sm" style="padding:3px 10px;">✕ 关闭</button>
+        </div>
+      </div>
+      <div id="qb-modal-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;overflow-y:auto;padding-right:4px;"></div>
+    </div>
+  </div>
+
+  <div id="predeploy-modal" class="modal-overlay hidden" style="z-index:9500;">
+    <div class="modal-card compact" style="max-width:470px;border:1px solid rgba(255,208,56,0.6);">
+      <h2 style="color:#ffd038;margin-bottom:6px;">⚠️ 出战前战备与安全核查</h2>
+      <div id="predeploy-readiness-summary" style="font-size:12px;color:#cfe4ff;margin-bottom:10px;padding:8px 10px;border-radius:6px;background:rgba(12,24,42,0.88);border:1px solid rgba(44,244,255,0.3);"></div>
+      <div id="predeploy-warnings-list" style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px;text-align:left;"></div>
+      <div style="font-size:11px;color:#8cb2d8;margin-bottom:12px;padding:6px 8px;border-radius:6px;background:rgba(24,255,168,0.08);border:1px solid rgba(24,255,168,0.28);">
+        🆘 <b>战局脱困提示</b>：若在战局中卡入掩体或墙角，随时按 <kbd>U</kbd> 键（手机端点击顶部「脱困」键）即可瞬间安全脱离！
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+        <button id="btn-predeploy-cancel" class="btn-outline">取消</button>
+        <button id="btn-predeploy-stash" class="btn-amber">🔧 返回整备仓库</button>
+        <button id="btn-predeploy-force" class="btn-primary-glow" style="padding:9px 16px;">⚡ 强制进入战局</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ALL-MODE TACTICAL TUTORIAL CENTER MODAL ==================== -->
+  <div id="tutorial-modal" class="modal-overlay hidden" style="z-index:9520;">
+    <div class="modal-card" style="max-width:620px;width:94%;text-align:center;">
+      <div id="tut-modal-step-badge" class="result-badge success" style="margin:0 auto 8px;">📖 全模式战术教程 · 随时查阅</div>
+      <h2 id="tut-title" style="margin-bottom:10px;">《星蚀回响：断层协议》模式玩法指南</h2>
+      <div id="tut-mode-tabs" class="settings-tabs-bar" style="margin:0 0 12px;flex-wrap:wrap;">
+        <button type="button" class="set-tab-btn active" data-tut-mode="extraction">🌌 断层突袭</button>
+        <button type="button" class="set-tab-btn" data-tut-mode="arena">⚔️ 4v4 演武</button>
+        <button type="button" class="set-tab-btn" data-tut-mode="bomb">💣 5v5 爆破</button>
+        <button type="button" class="set-tab-btn" data-tut-mode="duel">🤺 1v1 单挑</button>
+        <button type="button" class="set-tab-btn" data-tut-mode="controls">⌨️ 操作与靶场</button>
+      </div>
+      <div id="tut-body" style="font-size:13px;color:#d6e8ff;line-height:1.75;text-align:left;background:rgba(10,20,40,0.65);border:1px solid rgba(130,230,255,0.24);border-radius:12px;padding:14px 16px;margin-bottom:14px;max-height:54vh;overflow-y:auto;"></div>
+      <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <button id="btn-tut-modal-skip" class="btn-outline sm">✕ 关闭</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btn-tut-prev" class="btn-outline sm">← 上一模式</button>
+          <button id="btn-tut-next" class="btn-primary-glow sm-btn">下一模式 →</button>
+          <button id="btn-tut-live-bootcamp" class="btn-primary-glow sm-btn">🎓 3D 实战教学</button>
+          <button id="btn-tut-range" class="btn-amber sm">🎯 进靶场练手</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MANDATORY UPDATE GATE MODAL (TOP-LEVEL, BLOCKS ENTRY) ==================== -->
+  <div id="update-modal" class="modal-overlay hidden" style="z-index:9999;background:rgba(5,10,22,0.92)!important;">
+    <div class="modal-card" style="max-width:420px;text-align:center;border:1px solid var(--cyan);">
+      <div class="result-badge success" style="margin:0 auto 10px;">🚀 发现强制新版本</div>
+      <h2 id="update-modal-title" style="margin-bottom:8px;">新版本已发布！</h2>
+      <p id="update-modal-notes" style="font-size:13px;color:#c8dcf5;line-height:1.6;margin-bottom:14px;"></p>
+      <p style="font-size:11.5px;color:#ff8599;margin-bottom:14px;">⚠️ 为保证联机与数据同步正常，必须更新到最新版本后才能进入游戏。</p>
+      <div class="modal-actions" style="justify-content:center;flex-direction:column;gap:8px;">
+        <button id="btn-update-now" class="btn-primary-glow" style="width:100%;">⬇️ 立即更新并进入</button>
+        <button id="btn-update-local-skip" class="btn-outline hidden" style="width:100%;">💻 仅本地文件调试：直接进入本地版</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== BOMB MODE ROUND ECONOMY [B] BUY MODAL ==================== -->
+  <div id="bomb-buy-modal" class="modal-overlay hidden" style="z-index:9780;">
+    <div class="modal-card compact" style="max-width:560px;border:1.5px solid rgba(44,244,255,0.65);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="margin:0;color:#2cf4ff;font-size:16px;">🛒 5v5 爆破回合经济商店 [B]</h2>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span id="bomb-buy-cash" style="color:#ffd038;font-weight:900;font-size:14px;">⚡ 2,400</span>
+          <button id="btn-bomb-buy-close" class="btn-outline sm" style="padding:3px 10px;">✕ 关闭</button>
+        </div>
+      </div>
+      <div style="font-size:11px;color:#9eb7d8;margin-bottom:8px;">回合胜负 / 击杀 / 安包自动发放局内回合算力，合理规划全起局与经济局！</div>
+      <div id="bomb-buy-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:7px;max-height:56vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 3D ITEM INSPECT SHOWCASE MODAL ==================== -->
+  <div id="item-3d-inspect-modal" class="modal-overlay hidden" style="z-index:9760;">
+    <div class="modal-card" style="max-width:440px;text-align:center;border:1px solid var(--cyan);padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <div id="item-3d-title" style="font-size:15px;font-weight:900;color:#fff;">🧊 3D 物品鉴赏</div>
+        <button id="btn-item-3d-close" class="btn-outline" style="padding:3px 10px;font-size:12px;">✕ 关闭</button>
+      </div>
+      <div id="item-3d-meta" style="font-size:11.5px;color:#8cb2d8;margin-bottom:8px;"></div>
+      <div id="item-3d-stage" style="width:100%;height:260px;border-radius:10px;background:radial-gradient(circle at 50% 45%, #162944 0%, #070f1d 100%);border:1px solid rgba(44,244,255,0.3);overflow:hidden;position:relative;cursor:grab;">
+        <canvas id="item-3d-canvas" style="width:100%;height:100%;display:block;"></canvas>
+        <div style="position:absolute;bottom:6px;left:0;right:0;font-size:10.5px;color:rgba(160,210,240,0.75);pointer-events:none;">🖱️ 拖动可 360° 旋转观赏 · 丢弃到地面将呈现同款 3D 模型</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MOBILE LANDSCAPE ROTATION PROMPT ==================== -->
+  <div id="rotate-landscape-overlay" class="rotate-landscape-overlay">
+    <div class="rotate-card">
+      <div class="rotate-kicker">LANDSCAPE COCKPIT // 推荐</div>
+      <div class="rotate-phone-icon">📱</div>
+      <h2>横屏游玩《星蚀回响》</h2>
+      <p>横屏双摇杆 3D 战术视角，一键适配全面屏与系统竖屏锁定。</p>
+      <button id="btn-force-landscape" class="rotate-primary-cta">🔄 一键进入横屏（全机型通用）</button>
+      <button id="btn-dismiss-rotate" class="btn-outline rotate-secondary-cta">先以竖屏预览大厅</button>
+    </div>
+  </div>
+
+  <!-- ==================== GLOBAL TACTICAL CARBON TOAST STACK ==================== -->
+  <div id="ui-toast-stack" class="ui-toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- ==================== GLOBAL TACTICAL CARBON CONFIRM / PROMPT MODAL ==================== -->
+  <div id="ui-dialog-modal" class="modal-overlay hidden" style="z-index:10060;" role="dialog" aria-modal="true">
+    <div class="modal-card ui-dialog-card">
+      <div id="ui-dialog-kicker" class="ui-dialog-kicker">TACTICAL CONFIRMATION</div>
+      <h3 id="ui-dialog-title" class="ui-dialog-title">确认操作</h3>
+      <p id="ui-dialog-msg" class="ui-dialog-msg"></p>
+      <input id="ui-dialog-input" class="cyber-input ui-dialog-input hidden" type="text" autocomplete="off" />
+      <div class="ui-dialog-actions">
+        <button id="btn-ui-dialog-cancel" type="button" class="btn-outline">取消</button>
+        <button id="btn-ui-dialog-ok" type="button" class="btn-amber">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts (classic order, works via file:// and http://; cache-busted ?v=219 for iOS Safari) -->
+  <script src="js/data.js?v=219"></script>
+  <script src="js/storage.js?v=219"></script>
+  <script src="js/i18n.js?v=219"></script>
+  <script src="js/auth.js?v=219"></script>
+  <script src="js/audio.js?v=219"></script>
+  <script src="js/net.js?v=219"></script>
+  <script src="js/glb_loader.js?v=219"></script>
+  <script src="js/models.js?v=219"></script>
+  <script src="js/map.js?v=219"></script>
+  <script src="js/combat_fx.js?v=219"></script>
+  <script src="js/engine.js?v=219"></script>
+  <script src="js/ui.js?v=219"></script>
+  <script src="js/main.js?v=219"></script>
+</body>
+</html>
