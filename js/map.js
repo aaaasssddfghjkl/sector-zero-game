@@ -1,0 +1,2075 @@
+// 3 Distinct 3D Maps Builder: Cargo Bay (Normal), Red Reactor (Hard), Void Citadel (Extreme)
+window.GameMap = (function () {
+  let _surfaceBumpTex = null;
+  function getSurfaceBumpTexture() {
+    if (_surfaceBumpTex) return _surfaceBumpTex;
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 256, 256);
+    // Subtle machined plate bevels + concrete aggregate grain
+    ctx.strokeStyle = '#565656';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(2, 2, 252, 252);
+    ctx.strokeStyle = '#9c9c9c';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(5, 5, 246, 246);
+    for (let i = 0; i < 420; i++) {
+      const x = (i * 73) % 252;
+      const y = (i * 139) % 252;
+      ctx.fillStyle = (i % 2 === 0) ? '#707070' : '#929292';
+      ctx.fillRect(x, y, 3, 2);
+    }
+    _surfaceBumpTex = new THREE.CanvasTexture(c);
+    _surfaceBumpTex.wrapS = THREE.RepeatWrapping;
+    _surfaceBumpTex.wrapT = THREE.RepeatWrapping;
+    _surfaceBumpTex.repeat.set(2, 2);
+    return _surfaceBumpTex;
+  }
+
+  function createAtmosphericSkyDome(th, sunDirNorm, radius) {
+    const horizonCol = new THREE.Color(th.sky).lerp(new THREE.Color(th.hemiTop), 0.34);
+    const topCol = new THREE.Color(th.sky).multiplyScalar(0.55);
+    const midCol = new THREE.Color(th.sky).lerp(new THREE.Color(th.hemiTop), 0.16);
+    const sunCol = new THREE.Color(th.accentB || 0xffdf9e).lerp(new THREE.Color(0xfff4de), 0.55);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTopColor: { value: topCol },
+        uMidColor: { value: midCol },
+        uHorizonColor: { value: horizonCol },
+        uSunColor: { value: sunCol },
+        uSunDir: { value: sunDirNorm.clone() }
+      },
+      vertexShader: [
+        'varying vec3 vWorldDir;',
+        'void main() {',
+        '  vWorldDir = normalize(position);',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uTopColor;',
+        'uniform vec3 uMidColor;',
+        'uniform vec3 uHorizonColor;',
+        'uniform vec3 uSunColor;',
+        'uniform vec3 uSunDir;',
+        'varying vec3 vWorldDir;',
+        'void main() {',
+        '  vec3 d = normalize(vWorldDir);',
+        '  float h = clamp(d.y, 0.0, 1.0);',
+        '  vec3 sky = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));',
+        '  sky = mix(sky, uTopColor, smoothstep(0.22, 0.85, h));',
+        '  float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);',
+        '  float mieGlow = pow(sunAmt, 8.0) * 0.32 + pow(sunAmt, 64.0) * 0.55;',
+        '  float sunDisc = smoothstep(0.9985, 0.9996, sunAmt) * 1.15;',
+        '  float cloudBand = sin(d.x * 5.0 + d.z * 3.5) * cos(d.z * 6.0 - d.x * 2.5);',
+        '  float haze = smoothstep(0.02, 0.35, h) * (1.0 - smoothstep(0.35, 0.78, h));',
+        '  sky += uHorizonColor * max(0.0, cloudBand) * haze * 0.14;',
+        '  sky += uSunColor * (mieGlow + sunDisc);',
+        '  gl_FragColor = vec4(sky, 1.0);',
+        '}'
+      ].join('\n')
+    });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 16), mat);
+    dome.renderOrder = -10;
+    dome.frustumCulled = false;
+    dome.userData.baseHorizonColor = horizonCol.clone();
+    return dome;
+  }
+
+  function createGridTexture(bgHex, lineRgba, maxAniso = 4) {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle tarmac/concrete slab wear & micro-aggregate grain
+    for (let i = 0; i < 650; i++) {
+      const gx = (i * 197) % 508;
+      const gy = (i * 313) % 508;
+      ctx.fillStyle = (i % 3 === 0) ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.065)';
+      ctx.fillRect(gx, gy, (i % 4) + 2, 2);
+    }
+
+    // Beveled concrete expansion joints
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 508, 508);
+
+    ctx.strokeStyle = lineRgba;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(4, 4, 504, 504);
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+    ctx.lineWidth = 1;
+    for (let i = 128; i < 512; i += 128) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = maxAniso;
+    tex.repeat.set(35, 35);
+    return tex;
+  }
+
+  function createWallTexture(baseHex, stripeHex, maxAniso = 4) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle lower weathering grime gradient for grounded tactical look
+    const grad = ctx.createLinearGradient(0, 140, 0, 256);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.28)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 140, 256, 116);
+
+    // Composite armor panel seams & corner rivets
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(6, 6, 244, 244);
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath(); ctx.moveTo(128, 6); ctx.lineTo(128, 250); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    [[16, 16], [240, 16], [16, 204], [240, 204], [116, 16], [140, 16]].forEach(([rx, ry]) => {
+      ctx.fillRect(rx - 2, ry - 2, 4, 4);
+    });
+
+    ctx.fillStyle = stripeHex;
+    ctx.fillRect(0, 214, 256, 8);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(0, 222, 256, 3);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = maxAniso;
+    return tex;
+  }
+
+  // Procedural Illuminated Sci-Fi Building Facade (metallic architectural panels + glowing horizontal window bands)
+  function createFacadeTexture(baseHex, windowHex, trimHex, maxAniso = 4) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 256);
+    // Vertical architectural cladding ribs
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x < 256; x += 32) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+    }
+    // Glowing sci-fi window bands with dark mullions & varied occupancy brightness
+    for (let y = 26; y < 220; y += 54) {
+      ctx.fillStyle = '#09111d';
+      ctx.fillRect(10, y, 236, 24);
+      ctx.fillStyle = windowHex;
+      for (let wx = 14, wi = 0; wx < 236; wx += 38, wi++) {
+        ctx.globalAlpha = ((wi + (y >> 4)) % 3 === 0) ? 0.34 : 0.78;
+        ctx.fillRect(wx, y + 4, 32, 16);
+      }
+      ctx.globalAlpha = 1.0;
+    }
+    // Top & bottom neon architectural trim strip
+    ctx.fillStyle = trimHex;
+    ctx.fillRect(0, 0, 256, 6);
+    ctx.fillRect(0, 248, 256, 8);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = maxAniso;
+    return tex;
+  }
+
+  function generateCrateItems(tier, extraItems = [], mapTier = 0) {
+    const cols = 4, rows = 4;
+    const grid = Array.from({ length: rows }, () => Array(cols).fill(false));
+    const items = [];
+
+    function tryPlace(it) {
+      for (let r = 0; r <= rows - it.h; r++) {
+        for (let c = 0; c <= cols - it.w; c++) {
+          let ok = true;
+          for (let dy = 0; dy < it.h; dy++) {
+            for (let dx = 0; dx < it.w; dx++) {
+              if (grid[r + dy][c + dx]) ok = false;
+            }
+          }
+          if (ok) {
+            for (let dy = 0; dy < it.h; dy++) {
+              for (let dx = 0; dx < it.w; dx++) {
+                grid[r + dy][c + dx] = true;
+              }
+            }
+            items.push({ ...it, gx: c, gy: r, searched: false, searchProgress: 0 });
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    // Place guaranteed gear drops (enemy armor/weapon) first!
+    if (Array.isArray(extraItems)) {
+      extraItems.forEach(it => tryPlace(it));
+    }
+
+    const count = tier >= 2 ? (4 + Math.floor(Math.random() * 2)) : (3 + Math.floor(Math.random() * 2));
+    for (let n = 0; n < count; n++) {
+      tryPlace(GameData.pickRandomLoot(tier, mapTier));
+    }
+    return items;
+  }
+
+  function build(scene, mode, mapId = 'cargo_bay', renderer = null, mapOptions = null) {
+    const maxAniso = (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+      ? Math.min(renderer.capabilities.getMaxAnisotropy(), (window.innerWidth <= 900 ? 4 : 8))
+      : 4;
+    const mapCfg = (GameData.MAPS && GameData.MAPS[mapId]) || GameData.MAPS.cargo_bay;
+    const mapGroup = new THREE.Group();
+    const colliders = [];
+    const wallMeshes = [];
+    const crates = [];
+    const terminals = [];
+    const extractPoints = [];
+    const hallPedestals = [];
+    const vehicles = [];
+
+    // Per-Map Theme Palette (Expanded 320x320 Sci-Fi City with Clear Horizon Visibility)
+    const themes = {
+      cargo_bay: {
+        sky: 0x132645, fog: 0.0032, hemiTop: 0xd4f0ff, hemiBot: 0x2c456b,
+        floorBg: '#162640', floorLine: 'rgba(0, 240, 255, 0.22)',
+        wallBase: '#213352', wallStripe: '#00f0ff',
+        accentA: 0x00f0ff, accentB: 0xffc838
+      },
+      red_reactor: {
+        sky: 0x261513, fog: 0.0034, hemiTop: 0xffd5b5, hemiBot: 0x45231e,
+        floorBg: '#261816', floorLine: 'rgba(255, 145, 55, 0.24)',
+        wallBase: '#3b231e', wallStripe: '#ff7a18',
+        accentA: 0xff7a18, accentB: 0xffd84d
+      },
+      void_citadel: {
+        sky: 0x181030, fog: 0.0033, hemiTop: 0xe6c4ff, hemiBot: 0x301e52,
+        floorBg: '#1a1333', floorLine: 'rgba(205, 95, 255, 0.24)',
+        wallBase: '#2c1e4d', wallStripe: '#ff4287',
+        accentA: 0xc855ff, accentB: 0xff4287
+      },
+      frost_harbor: {
+        sky: 0x132a42, fog: 0.0029, hemiTop: 0xe6f7ff, hemiBot: 0x2c4c6b,
+        floorBg: '#1b314a', floorLine: 'rgba(56, 232, 255, 0.24)',
+        wallBase: '#2f4863', wallStripe: '#38e8ff',
+        accentA: 0x38e8ff, accentB: 0xe0f7ff
+      },
+      sand_citadel: {
+        sky: 0x332116, fog: 0.0029, hemiTop: 0xffe4bd, hemiBot: 0x523724,
+        floorBg: '#36261a', floorLine: 'rgba(255, 184, 56, 0.24)',
+        wallBase: '#543c29', wallStripe: '#ffb838',
+        accentA: 0xffb838, accentB: 0xff6238
+      },
+      shooting_range: {
+        sky: 0x0b1322, fog: 0.0055, hemiTop: 0x8eb8e5, hemiBot: 0x162030,
+        floorBg: '#141c28', floorLine: 'rgba(120, 210, 255, 0.14)',
+        wallBase: '#1b2638', wallStripe: '#2cf4ff',
+        accentA: 0x2cf4ff, accentB: 0xffc838
+      },
+      collection_hall: {
+        sky: 0x16070d, fog: 0.0045, hemiTop: 0xffe4d6, hemiBot: 0x2a0f18,
+        floorBg: '#160a10', floorLine: 'rgba(255, 77, 102, 0.24)',
+        wallBase: '#241019', wallStripe: '#ff4d66',
+        accentA: 0xff4d66, accentB: 0xffd038
+      }
+    };
+    const th = themes[mapId] || themes.cargo_bay;
+    const isMegaExtract = (mode === 'extraction' && mapId !== 'shooting_range' && mapId !== 'collection_hall');
+    const isMegaBr = (mode === 'br');
+
+    scene.background = new THREE.Color(th.sky);
+    scene.fog = new THREE.FogExp2(th.sky, isMegaBr ? th.fog * 0.28 : (isMegaExtract ? th.fog * 0.45 : th.fog));
+
+    const isRangeLight = mapId === 'shooting_range';
+    const baseHemiIntensity = isRangeLight ? 0.72 : 1.15;
+    const baseSunIntensity = isRangeLight ? 0.92 : 1.05;
+    const baseFillIntensity = isRangeLight ? 0.38 : 0.62;
+    const hemiLight = new THREE.HemisphereLight(th.hemiTop, th.hemiBot, baseHemiIntensity);
+    mapGroup.add(hemiLight);
+    const dir = new THREE.DirectionalLight(isRangeLight ? 0xfff4e6 : 0xffffff, baseSunIntensity);
+    dir.position.set(45, 78, 35);
+    dir.shadow.mapSize.set(1024, 1024);
+    dir.shadow.camera.left = -42;
+    dir.shadow.camera.right = 42;
+    dir.shadow.camera.top = 42;
+    dir.shadow.camera.bottom = -42;
+    dir.shadow.camera.near = 5;
+    dir.shadow.camera.far = 170;
+    dir.shadow.bias = -0.0005;
+    dir.shadow.normalBias = 0.04;
+    mapGroup.add(dir);
+    mapGroup.add(dir.target);
+    const fillDir = new THREE.DirectionalLight(0x6eb8f0, baseFillIntensity);
+    fillDir.position.set(-55, 52, -45);
+    mapGroup.add(fillDir);
+    const isMobSky = (window.innerWidth <= 1024 && (navigator.maxTouchPoints > 0 || window.innerWidth <= 900));
+    const skyDomeRadius = isMegaBr ? (isMobSky ? 360 : 820) : (isMobSky ? 260 : 500);
+    const skyDome = createAtmosphericSkyDome(th, dir.position.clone().normalize(), skyDomeRadius);
+    mapGroup.add(skyDome);
+
+    // Key POI lights
+    [
+      { pos: [0, 10, 0], color: th.accentB, intensity: isRangeLight ? 0.85 : 1.6, dist: 42 },
+      { pos: [-34, 7, -22], color: th.accentA, intensity: isRangeLight ? 0.65 : 1.3, dist: 34 },
+      { pos: [34, 7, -22], color: th.accentB, intensity: isRangeLight ? 0.65 : 1.3, dist: 34 },
+      { pos: [0, 7, -58], color: 0x00ff9d, intensity: isRangeLight ? 0.85 : 1.4, dist: 28 },
+      { pos: [0, 7, 58], color: 0x00ff9d, intensity: isRangeLight ? 0.7 : 1.4, dist: 28 }
+    ].forEach(l => {
+      const pl = new THREE.PointLight(l.color, l.intensity, l.dist);
+      pl.position.set(...l.pos);
+      mapGroup.add(pl);
+    });
+
+    // Non-Square / Rectangular / Irregular 5x Mega Extraction World Specs!
+    const isRange = mapId === 'shooting_range';
+    const isHall = mapId === 'collection_hall';
+    const MEGA_SHAPE_SPECS = {
+      cargo_bay: {
+        shapeLabel: '横向海港矩形 960×520m',
+        halfX: 480,
+        halfZ: 260,
+        cutouts: [],
+        outlinePoly: [[-480, -260], [480, -260], [480, 260], [-480, 260]],
+        playerSpawns: [[-410, 175], [410, 185], [-400, -180], [395, -175], [-195, 210], [210, -210]],
+        poiRoster: [
+          { id: 'core', name: '⚡ 中央量子金库', x: 0, z: 0, color: '#ffd038', tier: 2 },
+          { id: 'west_pier', name: '⚓ 西港区货柜码头', x: -355, z: 125, color: '#38d986', tier: 2 },
+          { id: 'lab', name: '🧬 西北科研学院', x: -290, z: -155, color: '#38a8ff', tier: 2 },
+          { id: 'airfield', name: '✈️ 北翼航空跑道', x: 45, z: -185, color: '#2cf4ff', tier: 2 },
+          { id: 'datacenter', name: '💻 东北云端机房', x: 355, z: -135, color: '#c070ff', tier: 2 },
+          { id: 'armory', name: '🔫 东区军械兵工厂', x: 385, z: 45, color: '#ff6b81', tier: 2 },
+          { id: 'radar', name: '🛰️ 东南深空雷达站', x: 280, z: 185, color: '#ffd038', tier: 2 },
+          { id: 'dock', name: '📦 南湾海堤转运站', x: -75, z: 190, color: '#18ffa8', tier: 1 },
+          { id: 'apartments', name: '🏢 西湾星港公寓区', x: -390, z: -45, color: '#94a3b8', tier: 1 }
+        ],
+        extractPoints: [
+          { name: '🟢 西湾渔港撤离点 (6s)', x: -442, z: 115, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🟢 东端海运撤离点 (6s)', x: 442, z: -115, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🔐 北跑道拉闸撤离 (4s)', x: 15, z: -232, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '💰 南堤付费专机撤离 (3s · ✦5,000)', x: 140, z: 232, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
+          { name: '🟢 西北悬崖信标 (6s)', x: -435, z: -215, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '💰 东南游艇快撤 (3s · ✦5,000)', x: 435, z: 215, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+        ],
+        portals: [
+          { a: [-310, -10], b: [310, 10], color: 0x2cf4ff, name: '横跨东西裂隙门' },
+          { a: [-160, 155], b: [160, -155], color: 0xd066ff, name: '对角快穿裂隙门' }
+        ]
+      },
+      frost_harbor: {
+        shapeLabel: 'L型极地半岛 860×760m',
+        halfX: 430,
+        halfZ: 380,
+        cutouts: [
+          { minX: 110, maxX: 430, minZ: -380, maxZ: -60, name: '北冰裂渊（悬崖禁区）' }
+        ],
+        outlinePoly: [[-430, -380], [110, -380], [110, -60], [430, -60], [430, 380], [-430, 380]],
+        playerSpawns: [[-360, -305], [45, -310], [-365, 310], [360, 305], [355, 20], [-210, 165]],
+        poiRoster: [
+          { id: 'core', name: '❄️ 中央破冰核心馆', x: 0, z: 0, color: '#38e8ff', tier: 2 },
+          { id: 'shipyard', name: '⛵ 北极破冰船坞', x: -45, z: -285, color: '#38bdf8', tier: 2 },
+          { id: 'biolab', name: '🔬 西北低温科研院', x: -305, z: -270, color: '#18ffa8', tier: 2 },
+          { id: 'cryo', name: '🧊 西翼冻库仓储', x: -335, z: 15, color: '#a5f3fc', tier: 2 },
+          { id: 'dorm', name: '🏠 西南科考宿舍', x: -295, z: 275, color: '#94a3b8', tier: 1 },
+          { id: 'rig', name: '🛢️ 南海极地钻井平台', x: -20, z: 295, color: '#ffd038', tier: 2 },
+          { id: 'aurora', name: '📡 东南极光雷达阵', x: 315, z: 275, color: '#c070ff', tier: 2 },
+          { id: 'outpost', name: '🛡️ 东湾破冰峭壁哨所', x: 325, z: 45, color: '#ff6b81', tier: 2 },
+          { id: 'glacier', name: '⛏️ 裂渊冰桥观测点', x: -165, z: -135, color: '#38e8ff', tier: 2 }
+        ],
+        extractPoints: [
+          { name: '🟢 北岬破冰艇撤离 (6s)', x: -215, z: -342, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🟢 西南冰原缆车撤离 (6s)', x: -385, z: 335, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🔐 东半岛拉闸雪橇撤离 (4s)', x: 385, z: 15, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '💰 南极钻井付费直升机 (3s · ✦5,000)', x: 135, z: 342, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
+          { name: '💰 东南极光站专机快撤 (3s · ✦5,000)', x: 385, z: 335, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+        ],
+        portals: [
+          { a: [-255, -245], b: [255, 225], color: 0x38e8ff, name: 'L型冰原极速裂隙门' },
+          { a: [-275, 225], b: [25, -235], color: 0xc070ff, name: '南北科研裂隙门' }
+        ]
+      },
+      red_reactor: {
+        shapeLabel: '纵向工业峡谷 520×960m',
+        halfX: 260,
+        halfZ: 480,
+        cutouts: [],
+        outlinePoly: [[-260, -480], [260, -480], [260, 480], [-260, 480]],
+        playerSpawns: [[-185, 415], [185, 410], [-180, -415], [185, -410], [-210, 145], [210, -145]],
+        poiRoster: [
+          { id: 'core', name: '☢️ 赤红反应堆核心', x: 0, z: 0, color: '#ff5500', tier: 3 },
+          { id: 'substation', name: '⚡ 北坝聚变变电站', x: -35, z: -385, color: '#ffd038', tier: 2 },
+          { id: 'mine', name: '🏗️ 西北深井矿脉区', x: -165, z: -275, color: '#ffb800', tier: 2 },
+          { id: 'refinery', name: '🛢️ 东北重油精炼厂', x: 165, z: -245, color: '#ff4d66', tier: 2 },
+          { id: 'fuel', name: '🔥 西崖高压燃料库', x: -180, z: -35, color: '#ff6b35', tier: 2 },
+          { id: 'turbine', name: '🔧 东谷涡轮机房', x: 175, z: 35, color: '#38a8ff', tier: 2 },
+          { id: 'hazmat', name: '🚒 西南应急抢险站', x: -165, z: 245, color: '#18ffa8', tier: 1 },
+          { id: 'ctrl', name: '📡 东南工业控制塔', x: 165, z: 275, color: '#c070ff', tier: 2 },
+          { id: 'scrap', name: '🏭 南谷废料回收场', x: 25, z: 385, color: '#94a3b8', tier: 2 }
+        ],
+        extractPoints: [
+          { name: '🟢 北大坝顶高速撤离 (6s)', x: -110, z: -442, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🟢 南峡谷货运撤离点 (6s)', x: 110, z: 442, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🔐 西峡谷拉闸矿车撤离 (4s)', x: -222, z: 120, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '💰 东崖付费货运索道 (3s · ✦5,000)', x: 222, z: -120, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
+          { name: '🟢 东北炼油塔信标 (6s)', x: 210, z: -420, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '💰 西南废料场快撤 (3s · ✦5,000)', x: -210, z: 420, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+        ],
+        portals: [
+          { a: [-90, -335], b: [90, 335], color: 0xff7a18, name: '纵贯南北裂隙门' },
+          { a: [130, -165], b: [-130, 165], color: 0xffd038, name: '峡谷中段裂隙门' }
+        ]
+      },
+      sand_citadel: {
+        shapeLabel: 'T型断层要塞 880×740m',
+        halfX: 440,
+        halfZ: 370,
+        cutouts: [
+          { minX: -440, maxX: -160, minZ: 100, maxZ: 370, name: '西南流沙断崖（禁区）' },
+          { minX: 160, maxX: 440, minZ: 100, maxZ: 370, name: '东南流沙断崖（禁区）' }
+        ],
+        outlinePoly: [[-440, -370], [440, -370], [440, 100], [160, 100], [160, 370], [-160, 370], [-160, 100], [-440, 100]],
+        playerSpawns: [[-375, -305], [375, -305], [-375, 40], [375, 40], [0, 325], [0, -325]],
+        poiRoster: [
+          { id: 'core', name: '☀️ 太阳方尖圣殿', x: 0, z: 0, color: '#ffb838', tier: 3 },
+          { id: 'ruins', name: '🏰 西北古代断层遗址', x: -335, z: -265, color: '#e8a838', tier: 3 },
+          { id: 'airstrip', name: '🛫 沙海北部空港', x: -45, z: -275, color: '#2cf4ff', tier: 2 },
+          { id: 'pump', name: '🛢️ 东北沙漠输油泵站', x: 325, z: -265, color: '#ff922b', tier: 2 },
+          { id: 'oasis', name: '🌴 西翼绿洲战术旅社', x: -345, z: -30, color: '#18ffa8', tier: 2 },
+          { id: 'camp', name: '⚔️ 东翼佣兵要塞营地', x: 345, z: -25, color: '#ff5e3a', tier: 2 },
+          { id: 'bazaar', name: '🏛️ 中南黄金穹顶集市', x: -45, z: 165, color: '#ffd038', tier: 2 },
+          { id: 'caravan', name: '📦 南峡商队转运关隘', x: 55, z: 295, color: '#94a3b8', tier: 2 },
+          { id: 'dune_radar', name: '📡 北高台沙尘哨塔', x: 185, z: -165, color: '#c070ff', tier: 2 }
+        ],
+        extractPoints: [
+          { name: '🟢 西绿洲沙丘撤离 (6s)', x: -395, z: -135, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🟢 东泵站沙海撤离 (6s)', x: 395, z: -135, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🔐 南峡谷T口拉闸撤离 (4s)', x: 0, z: 332, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '💰 北空港付费运输机 (3s · ✦5,000)', x: 120, z: -332, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
+          { name: '💰 东北崖边快撤信标 (3s · ✦5,000)', x: 385, z: -320, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+        ],
+        portals: [
+          { a: [-310, -145], b: [310, -145], color: 0xffb838, name: '东西高原跃迁门' },
+          { a: [0, 265], b: [-140, -250], color: 0x2cf4ff, name: '南峡突入裂隙门' }
+        ]
+      },
+      void_citadel: {
+        shapeLabel: '十字浮空裂隙岛 860×860m',
+        halfX: 430,
+        halfZ: 430,
+        cutouts: [
+          { minX: -430, maxX: -175, minZ: -430, maxZ: -175, name: '西北虚空断渊' },
+          { minX: 175, maxX: 430, minZ: -430, maxZ: -175, name: '东北虚空断渊' },
+          { minX: -430, maxX: -175, minZ: 175, maxZ: 430, name: '西南虚空断渊' },
+          { minX: 175, maxX: 430, minZ: 175, maxZ: 430, name: '东南虚空断渊' }
+        ],
+        outlinePoly: [
+          [-175, -430], [175, -430], [175, -175], [430, -175],
+          [430, 175], [175, 175], [175, 430], [-175, 430],
+          [-175, 175], [-430, 175], [-430, -175], [-175, -175]
+        ],
+        playerSpawns: [[0, -375], [0, 375], [-375, 0], [375, 0], [-115, -295], [115, 295]],
+        poiRoster: [
+          { id: 'core', name: '👑 虚空黑塔内殿', x: 0, z: 0, color: '#ff4287', tier: 3 },
+          { id: 'warpport', name: '🚀 北翼轨道跃迁机场', x: 0, z: -325, color: '#2cf4ff', tier: 3 },
+          { id: 'shadow', name: '🏢 南翼暗影特工区', x: 0, z: 325, color: '#c070ff', tier: 2 },
+          { id: 'biovault', name: '🧪 西翼禁区基因库', x: -325, z: 0, color: '#18ffa8', tier: 3 },
+          { id: 'fort', name: '🛡️ 东翼铁幕军备要塞', x: 325, z: 0, color: '#ff4d66', tier: 3 },
+          { id: 'oracle', name: '🔮 北内环星蚀神谕殿', x: -85, z: -215, color: '#ffd038', tier: 3 },
+          { id: 'darknet', name: '💻 东内环暗网中枢', x: 215, z: -75, color: '#38a8ff', tier: 3 },
+          { id: 'plaza', name: '🏛️ 西内环遗迹广场', x: -215, z: 75, color: '#e8a838', tier: 2 },
+          { id: 'array', name: '📡 南内环深空阵列', x: 85, z: 215, color: '#d066ff', tier: 2 }
+        ],
+        extractPoints: [
+          { name: '🟢 北翼星门撤离台 (6s)', x: -65, z: -392, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🟢 南翼虚空滑翔撤离 (6s)', x: 65, z: 392, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+          { name: '🔐 西翼基因库拉闸快撤 (4s)', x: -392, z: -55, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '💰 东翼要塞付费折跃机 (3s · ✦5,000)', x: 392, z: 55, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+        ],
+        portals: [
+          { a: [-275, -10], b: [275, 10], color: 0xff4287, name: '十字东西折跃门' },
+          { a: [10, -275], b: [-10, 275], color: 0x2cf4ff, name: '十字南北折跃门' }
+        ]
+      }
+    };
+
+    const activeSpec = isMegaExtract ? (MEGA_SHAPE_SPECS[mapId] || MEGA_SHAPE_SPECS.cargo_bay) : null;
+    const mapHalfX = isHall ? 8.5 : (isRange ? 71 : (isMegaBr ? 900 : (activeSpec ? activeSpec.halfX : 158)));
+    const mapHalfZ = isHall ? 7.5 : (isRange ? 71 : (isMegaBr ? 900 : (activeSpec ? activeSpec.halfZ : 158)));
+    const mapHalf = Math.max(mapHalfX, mapHalfZ);
+    const mapCutouts = activeSpec ? activeSpec.cutouts : [];
+    const outlinePoly = isHall
+      ? [[-8.5, -7.5], [8.5, -7.5], [8.5, 7.5], [-8.5, 7.5]]
+      : (isRange
+        ? [[-71, -71], [71, -71], [71, 71], [-71, 71]]
+        : (isMegaBr
+          ? [[-900, -900], [900, -900], [900, 900], [-900, 900]]
+          : (activeSpec ? activeSpec.outlinePoly : [[-158, -158], [158, -158], [158, 158], [-158, 158]])));
+
+    function isInsidePlayable(x, z, margin = 0) {
+      if (Math.abs(x) > mapHalfX - margin || Math.abs(z) > mapHalfZ - margin) return false;
+      for (const c of mapCutouts) {
+        if (x >= c.minX - margin && x <= c.maxX + margin && z >= c.minZ - margin && z <= c.maxZ + margin) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    const surfBump = getSurfaceBumpTexture();
+    const floorTex = createGridTexture(th.floorBg, th.floorLine, maxAniso);
+    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, bumpMap: surfBump, bumpScale: 0.032, roughness: 0.78, metalness: 0.16, envMapIntensity: 0.55, side: THREE.DoubleSide });
+    if (activeSpec && mapCutouts.length > 0 && outlinePoly.length >= 3) {
+      // Irregular L / T / Cross Playable Floor Polygon!
+      floorTex.repeat.set(1, 1);
+      const shape = new THREE.Shape();
+      outlinePoly.forEach(([px, pz], idx) => {
+        if (idx === 0) shape.moveTo(px, -pz);
+        else shape.lineTo(px, -pz);
+      });
+      shape.closePath();
+      const sGeo = new THREE.ShapeGeometry(shape);
+      const uv = sGeo.attributes.uv;
+      const pos = sGeo.attributes.position;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, pos.getX(i) / 4.5, -pos.getY(i) / 4.5);
+      }
+      uv.needsUpdate = true;
+      const floor = new THREE.Mesh(sGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      mapGroup.add(floor);
+
+      // Deep dark void / ocean floor strictly below the playable cliff platform!
+      const voidFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(mapHalfX * 2 + 340, mapHalfZ * 2 + 340),
+        new THREE.MeshBasicMaterial({ color: 0x050914 })
+      );
+      voidFloor.rotation.x = -Math.PI / 2;
+      voidFloor.position.y = -3.8;
+      mapGroup.add(voidFloor);
+    } else {
+      const fW = isRange ? 144 : mapHalfX * 2;
+      const fD = isRange ? 144 : mapHalfZ * 2;
+      if (isMegaBr) {
+        floorTex.repeat.set(Math.min(240, Math.round(fW / 7.5)), Math.min(240, Math.round(fD / 7.5)));
+      } else {
+        floorTex.repeat.set(Math.max(16, Math.round(fW / 4.5)), Math.max(16, Math.round(fD / 4.5)));
+      }
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(fW, fD), floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      mapGroup.add(floor);
+    }
+
+    // Keep architectural metalness low (0.12~0.22) so faces away from the sun NEVER turn pitch-black!
+    const facadeTexA = createFacadeTexture(th.wallBase, th.wallStripe, th.wallStripe, maxAniso);
+    const facadeTexB = createFacadeTexture('#233652', '#44e5ff', '#ffc838', maxAniso);
+    const matWall = new THREE.MeshStandardMaterial({ map: createWallTexture(th.wallBase, th.wallStripe, maxAniso), bumpMap: surfBump, bumpScale: 0.025, roughness: 0.62, metalness: 0.16, envMapIntensity: 0.55 });
+    const matFacadeA = new THREE.MeshStandardMaterial({ map: facadeTexA, emissive: new THREE.Color(th.accentA), emissiveMap: facadeTexA, emissiveIntensity: 0.28, roughness: 0.54, metalness: 0.18, envMapIntensity: 0.60 });
+    const matFacadeB = new THREE.MeshStandardMaterial({ map: facadeTexB, emissive: new THREE.Color(0x2cf4ff), emissiveMap: facadeTexB, emissiveIntensity: 0.26, roughness: 0.54, metalness: 0.18, envMapIntensity: 0.60 });
+    const matRoof = new THREE.MeshStandardMaterial({ color: 0x263854, bumpMap: surfBump, bumpScale: 0.020, roughness: 0.60, metalness: 0.18, envMapIntensity: 0.55 });
+    const matSubA = new THREE.MeshStandardMaterial({ map: createWallTexture('#183a36', '#00ff9d', maxAniso), bumpMap: surfBump, bumpScale: 0.024, roughness: 0.60, metalness: 0.16, envMapIntensity: 0.55 });
+    const matSubB = new THREE.MeshStandardMaterial({ map: createWallTexture('#3a1e2e', '#ff2a75', maxAniso), bumpMap: surfBump, bumpScale: 0.024, roughness: 0.60, metalness: 0.18, envMapIntensity: 0.55 });
+    const matVault = new THREE.MeshStandardMaterial({ map: createWallTexture('#382f1e', '#ffb800', maxAniso), bumpMap: surfBump, bumpScale: 0.024, roughness: 0.52, metalness: 0.22, envMapIntensity: 0.62 });
+    const matCover = new THREE.MeshStandardMaterial({ color: 0x30425e, bumpMap: surfBump, bumpScale: 0.022, roughness: 0.58, metalness: 0.18, envMapIntensity: 0.55 });
+    const matNeonA = new THREE.MeshBasicMaterial({ color: th.accentA });
+    const matNeonB = new THREE.MeshBasicMaterial({ color: th.accentB });
+
+    // World-space planar UV scaling so NO wall, building, or skyscraper ever stretches or squishes its texture!
+    function applyWorldBoxUV(geo, w, h, d, tileSize = 6) {
+      const uv = geo.attributes.uv;
+      const pos = geo.attributes.position;
+      const norm = geo.attributes.normal;
+      if (!uv || !pos || !norm) return;
+      for (let i = 0; i < uv.count; i++) {
+        const nx = Math.abs(norm.getX(i));
+        const ny = Math.abs(norm.getY(i));
+        const px = pos.getX(i);
+        const py = pos.getY(i);
+        const pz = pos.getZ(i);
+        if (nx > 0.5) {
+          uv.setXY(i, (pz + d / 2) / tileSize, (py + h / 2) / tileSize);
+        } else if (ny > 0.5) {
+          uv.setXY(i, (px + w / 2) / tileSize, (pz + d / 2) / tileSize);
+        } else {
+          uv.setXY(i, (px + w / 2) / tileSize, (py + h / 2) / tileSize);
+        }
+      }
+      uv.needsUpdate = true;
+    }
+
+    function mergeChunkGeometries(geoms) {
+      let totalVerts = 0;
+      let totalIdx = 0;
+      for (let i = 0; i < geoms.length; i++) {
+        const g = geoms[i];
+        totalVerts += g.attributes.position.count;
+        totalIdx += g.index ? g.index.count : g.attributes.position.count;
+      }
+      const posArr = new Float32Array(totalVerts * 3);
+      const normArr = new Float32Array(totalVerts * 3);
+      const uvArr = new Float32Array(totalVerts * 2);
+      const idxArr = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+
+      let vOff = 0;
+      let iOff = 0;
+      for (let i = 0; i < geoms.length; i++) {
+        const g = geoms[i];
+        const p = g.attributes.position;
+        const n = g.attributes.normal;
+        const u = g.attributes.uv;
+        posArr.set(p.array, vOff * 3);
+        if (n) normArr.set(n.array, vOff * 3);
+        if (u) uvArr.set(u.array, vOff * 2);
+        if (g.index) {
+          const srcIdx = g.index.array;
+          for (let k = 0; k < srcIdx.length; k++) idxArr[iOff + k] = srcIdx[k] + vOff;
+          iOff += srcIdx.length;
+        } else {
+          for (let k = 0; k < p.count; k++) idxArr[iOff + k] = k + vOff;
+          iOff += p.count;
+        }
+        vOff += p.count;
+        g.dispose();
+      }
+      const merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+      merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+      merged.setIndex(new THREE.BufferAttribute(idxArr, 1));
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      return merged;
+    }
+
+    const staticBuckets = new Map();
+    let _batchMatSeq = 1;
+    let batchedChunkCount = 0;
+
+    function addBox(x, y, z, w, h, d, material, solid = true) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      if (material && material.map) {
+        applyWorldBoxUV(geo, w, h, d, (material === matFacadeA || material === matFacadeB) ? 8 : 6);
+      }
+      geo.translate(x, y, z);
+      const casts = !!(solid && h >= 0.8 && h <= 24);
+      if (material && !material._batchMatId) material._batchMatId = _batchMatSeq++;
+      const mId = material ? material._batchMatId : 0;
+      const key = `${mId}_${solid ? 1 : 0}_${casts ? 1 : 0}_${Math.floor(x / 80)}_${Math.floor(z / 80)}`;
+      let bucket = staticBuckets.get(key);
+      if (!bucket) {
+        bucket = { material, solid: !!solid, casts, geoms: [] };
+        staticBuckets.set(key, bucket);
+      }
+      bucket.geoms.push(geo);
+      if (solid) {
+        colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, maxY: y + h / 2 });
+      }
+      return null;
+    }
+
+    function flushStaticBatches() {
+      staticBuckets.forEach(bucket => {
+        if (!bucket.geoms.length) return;
+        const mergedGeo = mergeChunkGeometries(bucket.geoms);
+        const mesh = new THREE.Mesh(mergedGeo, bucket.material);
+        mesh.castShadow = bucket.casts;
+        mesh.receiveShadow = bucket.casts;
+        mapGroup.add(mesh);
+        if (bucket.solid) wallMeshes.push(mesh);
+        batchedChunkCount++;
+      });
+      staticBuckets.clear();
+    }
+
+    function addCylinderPillar(x, z, radius, height, material) {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.08, height, 14), material);
+      mesh.position.set(x, height / 2, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mapGroup.add(mesh);
+      wallMeshes.push(mesh);
+      colliders.push({ minX: x - radius, maxX: x + radius, minZ: z - radius, maxZ: z + radius, maxY: height });
+      return mesh;
+    }
+
+    // Perimeter Boundary Walls Tracing Exact Rectangular / L / T / Cross Outline Polygon!
+    for (let i = 0; i < outlinePoly.length; i++) {
+      const [x1, z1] = outlinePoly[i];
+      const [x2, z2] = outlinePoly[(i + 1) % outlinePoly.length];
+      const mx = (x1 + x2) / 2;
+      const mz = (z1 + z2) / 2;
+      const dx = Math.abs(x2 - x1);
+      const dz = Math.abs(z2 - z1);
+      if (dx >= dz) {
+        addBox(mx, 4.5, mz, dx + 2.2, 9, 2.2, matWall);
+        addBox(mx, 9.12, mz, dx + 2.2, 0.24, 2.4, matNeonA, false);
+      } else {
+        addBox(mx, 4.5, mz, 2.2, 9, dz + 2.2, matWall);
+        addBox(mx, 9.12, mz, 2.4, 0.24, dz + 2.2, matNeonB, false);
+      }
+    }
+    // Register cutout chasm boxes as solid impassable colliders (tagged isCutout so Tactical Map renders chasm, not wall!)
+    mapCutouts.forEach(c => {
+      colliders.push({ minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, maxY: 32, isCutout: true });
+    });
+
+    // ==================== SCI-FI ARCHITECTURAL BUILDING & CITY DISTRICT BUILDERS ====================
+    // Enterable Multi-Room Sci-Fi House / Research / Command Building (zero corner Z-fighting + crisp world-scaled facade UVs!)
+    function addSciFiHouse(cx, cz, w, d, h, wallMat, trimMat, hasPartition = true) {
+      const wallT = 1.0;
+      const doorW = 4.0;
+      const sideW = Math.max(2.2, (w - doorW) / 2);
+      // Inset East/West walls cleanly between North/South walls so corners NEVER overlap/Z-fight!
+      const innerD = Math.max(doorW + 3.0, d - wallT * 2 - 0.04);
+      const sideD = Math.max(1.5, (innerD - doorW) / 2);
+
+      // North & South full-width facade walls with illuminated doorway headers
+      addBox(cx - (doorW + sideW) / 2, h / 2, cz - d / 2 + wallT / 2, sideW, h, wallT, wallMat);
+      addBox(cx + (doorW + sideW) / 2, h / 2, cz - d / 2 + wallT / 2, sideW, h, wallT, wallMat);
+      addBox(cx, h - 0.55, cz - d / 2 + wallT / 2, doorW - 0.04, 1.1, wallT + 0.14, matRoof, false);
+      addBox(cx, h - 1.16, cz - d / 2 + wallT / 2, doorW - 0.04, 0.12, wallT + 0.22, trimMat, false);
+
+      addBox(cx - (doorW + sideW) / 2, h / 2, cz + d / 2 - wallT / 2, sideW, h, wallT, wallMat);
+      addBox(cx + (doorW + sideW) / 2, h / 2, cz + d / 2 - wallT / 2, sideW, h, wallT, wallMat);
+      addBox(cx, h - 0.55, cz + d / 2 - wallT / 2, doorW - 0.04, 1.1, wallT + 0.14, matRoof, false);
+      addBox(cx, h - 1.16, cz + d / 2 - wallT / 2, doorW - 0.04, 0.12, wallT + 0.22, trimMat, false);
+
+      // East & West inset facade walls with doorways
+      addBox(cx - w / 2 + wallT / 2, h / 2, cz - (doorW + sideD) / 2, wallT, h, sideD, wallMat);
+      addBox(cx - w / 2 + wallT / 2, h / 2, cz + (doorW + sideD) / 2, wallT, h, sideD, wallMat);
+      addBox(cx - w / 2 + wallT / 2, h - 0.55, cz, wallT + 0.14, 1.1, doorW - 0.04, matRoof, false);
+
+      addBox(cx + w / 2 - wallT / 2, h / 2, cz - (doorW + sideD) / 2, wallT, h, sideD, wallMat);
+      addBox(cx + w / 2 - wallT / 2, h / 2, cz + (doorW + sideD) / 2, wallT, h, sideD, wallMat);
+      addBox(cx + w / 2 - wallT / 2, h - 0.55, cz, wallT + 0.14, 1.1, doorW - 0.04, matRoof, false);
+
+      // Multi-room interior dividing wall (inset from outer walls to prevent overlap)
+      if (hasPartition && w >= 14) {
+        const partArm = Math.max(1.8, (innerD - 4.6) / 2);
+        addBox(cx, (h - 0.8) / 2, cz - (4.6 + partArm) / 2, 1.1, h - 0.8, partArm, matCover);
+        addBox(cx, (h - 0.8) / 2, cz + (4.6 + partArm) / 2, 1.1, h - 0.8, partArm, matCover);
+        addBox(cx - w * 0.25, 0.9, cz + d * 0.14, 2.8, 1.8, 1.0, matCover);
+        addBox(cx + w * 0.25, 0.9, cz - d * 0.14, 2.8, 1.8, 1.0, matCover);
+      } else {
+        addBox(cx, h * 0.35, cz, 2.2, h * 0.7, 2.2, matCover);
+      }
+
+      // Stepped Sci-Fi Rooftop Overhang (stacked cleanly above y = h with zero coplanar overlap!)
+      addBox(cx, h + 0.36, cz, w + 1.2, 0.7, d + 1.2, matRoof, false);
+      addBox(cx, h + 0.80, cz - d / 2 - 0.52, w + 1.25, 0.16, 0.20, trimMat, false);
+      addBox(cx, h + 0.80, cz + d / 2 + 0.52, w + 1.25, 0.16, 0.20, trimMat, false);
+      addBox(cx - w * 0.22, h + 1.56, cz - d * 0.15, w * 0.34, 1.65, d * 0.32, matWall, false);
+      addBox(cx + w * 0.25, h + 2.85, cz + d * 0.18, 0.35, 4.2, 0.35, matCover, false);
+      addBox(cx + w * 0.25, h + 5.18, cz + d * 0.18, 0.7, 0.42, 0.7, trimMat, false);
+    }
+
+    // Towering Stepped Cyberpunk Skyscraper (clean non-overlapping stacked tiers!)
+    function addSciFiSkyscraper(cx, cz, w, d, h, facadeMat, trimMat) {
+      const h1 = h * 0.66;
+      const hTrim = 0.42;
+      const h2 = h - h1 - hTrim;
+      addBox(cx, h1 / 2, cz, w, h1, d, facadeMat);
+      addBox(cx, h1 + hTrim / 2, cz, w + 0.5, hTrim, d + 0.5, trimMat, false);
+      addBox(cx, h1 + hTrim + h2 / 2, cz, w * 0.76, h2, d * 0.76, matRoof, false);
+      addBox(cx, h + 0.20, cz, w * 0.78, 0.32, d * 0.78, trimMat, false);
+      addBox(cx - w * 0.22, h + 3.38, cz, 0.45, 6.0, 0.45, matCover, false);
+      addBox(cx + w * 0.22, h + 2.38, cz, 0.35, 4.0, 0.35, trimMat, false);
+    }
+
+    // Elevated Sci-Fi Sky-Bridge Spanning Over Main Avenues (non-blocking underneath!)
+    function addSkyBridge(cx, cz, spanW, spanD, y, trimMat) {
+      addBox(cx, y, cz, spanW, 1.2, spanD, matRoof, false);
+      addBox(cx, y + 0.70, cz, spanW + 0.24, 0.16, spanD + 0.24, trimMat, false);
+      addBox(cx, y - 0.68, cz, spanW + 0.24, 0.14, spanD + 0.24, trimMat, false);
+    }
+
+    // Sleek Sci-Fi Cyber Streetlamp (solid pole so player cannot walk through it!)
+    function addCyberStreetLamp(x, z, trimMat) {
+      addBox(x, 3.2, z, 0.36, 6.4, 0.36, matCover, true);
+      addBox(x, 6.52, z, 1.4, 0.20, 0.45, trimMat, false);
+    }
+
+    function addLFlankWall(cx, cz, armLen, sx, sz, h, wallMat) {
+      // Butt-jointed L-wall (second arm starts cleanly after first arm thickness -> ZERO corner Z-fighting!)
+      addBox(cx + sx * armLen / 2, h / 2, cz, armLen, h, 1.1, wallMat);
+      const arm2 = Math.max(2, armLen - 1.15);
+      addBox(cx + sx * 0.55, h / 2, cz + sz * (0.58 + arm2 / 2), 1.1, h, arm2, wallMat);
+      addBox(cx + sx * 0.55, h + 0.14, cz, 1.3, 0.22, 1.3, matNeonA, false);
+    }
+
+    if (!isRange && !isHall) {
+      // 1. 4 Outer-District Multi-Room Sci-Fi Complexes (24x20 enterable futuristic houses + Interactive Indoor Terminals!)
+      const outerTermTypes = [
+        { type: 'radar', name: '📡 西北科研楼 · 全图雷达终端', color: 0x2cf4ff },
+        { type: 'vault', name: '🔐 东北数据中心 · 加密金库终端', color: 0xffd038 },
+        { type: 'heal',  name: '⚡ 西南医疗站 · 生物充能终端', color: 0x18ffa8 },
+        { type: 'vault', name: '🔐 东南指挥楼 · 加密金库终端', color: 0xffd038 }
+      ];
+      [[-108, -104], [108, -104], [-108, 104], [108, 104]].forEach(([ox, oz], idx) => {
+        if (!isInsidePlayable(ox, oz, 22)) return;
+        addSciFiHouse(ox, oz, 24, 20, 6.2, idx % 2 === 0 ? matFacadeA : matFacadeB, idx % 2 === 0 ? matNeonA : matNeonB, true);
+        const tt = outerTermTypes[idx];
+        const tGrp = new THREE.Group();
+        const tColM = new THREE.MeshBasicMaterial({ color: tt.color });
+        const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.5, 0.7), matCover);
+        baseMesh.position.set(0, 0.75, 0);
+        tGrp.add(baseMesh);
+        const scr = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.65, 0.08), tColM);
+        scr.position.set(0, 1.35, 0.36);
+        tGrp.add(scr);
+        const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: tt.color, transparent: true, opacity: 0.9 }));
+        beacon.position.set(0, 2.05, 0);
+        tGrp.add(beacon);
+        tGrp.position.set(ox + 4.5, 0, oz - 3.5);
+        mapGroup.add(tGrp);
+        colliders.push({ minX: ox + 4.5 - 0.6, maxX: ox + 4.5 + 0.6, minZ: oz - 3.5 - 0.4, maxZ: oz - 3.5 + 0.4, maxY: 1.6 });
+        terminals.push({ id: `term_out_${idx}`, type: tt.type, name: tt.name, label: tt.name, x: ox + 4.5, z: oz - 3.5, used: false, screen: scr, beacon, mesh: tGrp });
+      });
+      // 2. 4 Mid-Ring Enterable Sci-Fi Tactical Houses (16x14 two-room CQB structures + Interactive Terminals!)
+      const midTermTypes = [
+        { type: 'heal',  name: '⚡ 西北战术屋 · 应急治疗终端', color: 0x18ffa8 },
+        { type: 'radar', name: '📡 东北战术屋 · 脉冲侦测终端', color: 0x2cf4ff },
+        { type: 'radar', name: '📡 西南战术屋 · 脉冲侦测终端', color: 0x2cf4ff },
+        { type: 'vault', name: '🔐 东南战术屋 · 加密数据终端', color: 0xffd038 }
+      ];
+      [[-58, -42], [58, -42], [-58, 42], [58, 42]].forEach(([mx, mz], idx) => {
+        addSciFiHouse(mx, mz, 16, 14, 5.2, idx % 2 === 0 ? matFacadeB : matFacadeA, idx % 2 === 0 ? matNeonB : matNeonA, true);
+        const tt = midTermTypes[idx];
+        const tGrp = new THREE.Group();
+        const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.45, 0.65), matCover);
+        baseMesh.position.set(0, 0.72, 0);
+        tGrp.add(baseMesh);
+        const scr = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.6, 0.08), new THREE.MeshBasicMaterial({ color: tt.color }));
+        scr.position.set(0, 1.3, 0.34);
+        tGrp.add(scr);
+        const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), new THREE.MeshBasicMaterial({ color: tt.color, transparent: true, opacity: 0.9 }));
+        beacon.position.set(0, 1.98, 0);
+        tGrp.add(beacon);
+        tGrp.position.set(mx - 3.5, 0, mz + 2.5);
+        mapGroup.add(tGrp);
+        colliders.push({ minX: mx - 3.5 - 0.55, maxX: mx - 3.5 + 0.55, minZ: mz + 2.5 - 0.38, maxZ: mz + 2.5 + 0.38, maxY: 1.55 });
+        terminals.push({ id: `term_mid_${idx}`, type: tt.type, name: tt.name, label: tt.name, x: mx - 3.5, z: mz + 2.5, used: false, screen: scr, beacon, mesh: tGrp });
+      });
+      // 3. 4 Outer-Avenue Guardhouses / Relay Stations
+      [[0, -112], [0, 112], [-112, 0], [112, 0]].forEach(([gx, gz]) => {
+        addSciFiHouse(gx, gz, 14, 12, 4.8, matFacadeA, matNeonA, false);
+      });
+      // 4. 8 Towering Cyberpunk Skyscrapers Framing the Inner Core (guarded against L/T/Cross cutouts!)
+      [
+        [-136, -68, 16, 16, 26], [136, -68, 16, 16, 30],
+        [-136, 68, 16, 16, 28],  [136, 68, 16, 16, 24],
+        [-68, -136, 16, 16, 28], [68, -136, 16, 16, 24],
+        [-68, 136, 16, 16, 26],  [68, 136, 16, 16, 32]
+      ].forEach(([tx, tz, tw, td, thh], idx) => {
+        if (!isInsidePlayable(tx, tz, 16)) return;
+        addSciFiSkyscraper(tx, tz, tw, td, thh, idx % 2 === 0 ? matFacadeA : matFacadeB, idx % 2 === 0 ? matNeonA : matNeonB);
+      });
+      // 5. 4 Elevated Neon Sky-Bridges Arching Over the Main Boulevards
+      addSkyBridge(0, -78, 34, 4.2, 7.2, matNeonA);
+      addSkyBridge(0, 78, 34, 4.2, 7.2, matNeonA);
+      addSkyBridge(-78, 0, 4.2, 34, 7.2, matNeonB);
+      addSkyBridge(78, 0, 4.2, 34, 7.2, matNeonB);
+      // 6. Sightline-Breaking L-Shaped Flanking Walls & Alley Cover
+      [
+        [-30, -56, 1, 1], [30, -56, -1, 1],
+        [-30, 56, 1, -1], [30, 56, -1, -1],
+        [-84, -22, 1, 1], [84, 22, -1, -1],
+        [-84, 22, 1, -1], [84, -22, -1, 1]
+      ].forEach(([lx, lz, sx, sz]) => {
+        addLFlankWall(lx, lz, 10.5, sx, sz, 3.4, matWall);
+      });
+      // 7. Boulevard Barricades + 16 Glowing Cyber Streetlamps
+      [[0, -78], [0, 78], [-78, 0], [78, 0]].forEach(([bx, bz]) => {
+        addCylinderPillar(bx - 13, bz, 2.4, 8.2, matWall);
+        addCylinderPillar(bx + 13, bz, 2.4, 8.2, matWall);
+        addBox(bx, 1.2, bz, 10, 2.4, 1.6, matCover);
+        addBox(bx, 2.45, bz, 10, 0.12, 1.6, matNeonB, false);
+      });
+      [-120, -60, 60, 120].forEach(d => {
+        addCyberStreetLamp(-14, d, matNeonA);
+        addCyberStreetLamp(14, d, matNeonA);
+        addCyberStreetLamp(d, -14, matNeonB);
+        addCyberStreetLamp(d, 14, matNeonB);
+      });
+    }
+
+    let crateDefs = [];
+    let zoneFn = () => mapCfg.name;
+
+    if (mapId === 'shooting_range') {
+      // ==================== 3D TACTICAL SHOOTING RANGE ====================
+      // Clean indoor/cyber range with 10m, 25m, 45m, 70m distance markers!
+      addBox(-20, 4, -20, 1.5, 8, 100, matWall);
+      addBox(20, 4, -20, 1.5, 8, 100, matWall);
+      addBox(0, 4, -70, 42, 8, 1.5, matWall);
+      addBox(0, 4, 24, 42, 8, 1.5, matWall);
+      // Shooting bench cover
+      addBox(-9, 0.7, 12, 8, 1.4, 1.2, matCover);
+      addBox(9, 0.7, 12, 8, 1.4, 1.2, matCover);
+      // Distance marker lines on floor (player spawns at z=16, looking toward -Z)
+      [10, 25, 45, 70].forEach(d => {
+        const zPos = 16 - d;
+        addBox(0, 0.04, zPos, 36, 0.05, 0.25, matNeonA, false);
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 64;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = 'rgba(0, 240, 255, 0.9)';
+        ctx.font = 'bold 38px Consolas';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(d + 'm', 64, 32);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+        sp.position.set(-16, 2.2, zPos);
+        sp.scale.set(3.2, 1.6, 1);
+        mapGroup.add(sp);
+      });
+      zoneFn = () => '🎯 零号战术靶场（无限弹药 · 测试部位与距离衰减）';
+    } else if (mapId === 'collection_hall') {
+      // ==================== COMPACT DELTA-FORCE STYLE 3D GLASS TROPHY ROOM ====================
+      const hallData = (mapOptions && mapOptions.hallData) ? mapOptions.hallData : {};
+      const hostName = String(hallData.hostName || '星蚀行者').slice(0, 14);
+      const depMap = {};
+      if (Array.isArray(hallData.redItems)) {
+        hallData.redItems.forEach(ri => {
+          if (ri && ri.id) depMap[ri.id] = Math.max(0, Number(ri.deposited) || 0);
+        });
+      }
+
+      const redLoot = (window.GameData && Array.isArray(GameData.LOOT_ITEMS) ? GameData.LOOT_ITEMS : [])
+        .filter(it => it && it.rarity === 'red')
+        .sort((a, b) => (b.value || 0) - (a.value || 0));
+      const redById = {};
+      redLoot.forEach(it => { redById[it.id] = it; });
+
+      // Compact intimate trophy room (15.6m x 13.6m, ceiling 4.6m)
+      const matHallWall = new THREE.MeshStandardMaterial({ color: 0x16141b, bumpMap: surfBump, bumpScale: 0.018, roughness: 0.52, metalness: 0.24, envMapIntensity: 0.72 });
+      const matHallGold = new THREE.MeshStandardMaterial({ color: 0xd9a84e, roughness: 0.28, metalness: 0.86, envMapIntensity: 0.9 });
+      const matHallCrimson = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
+      const matHallRug = new THREE.MeshStandardMaterial({ color: 0x450d1a, roughness: 0.84, metalness: 0.06 });
+      const matCabWood = new THREE.MeshStandardMaterial({ color: 0x1c1722, roughness: 0.36, metalness: 0.48, envMapIntensity: 0.75 });
+      const matGlass = new THREE.MeshStandardMaterial({
+        color: 0xbfe8ff, roughness: 0.08, metalness: 0.15,
+        transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide
+      });
+
+      addBox(-7.8, 2.3, 0, 0.7, 4.6, 13.6, matHallWall);
+      addBox(7.8, 2.3, 0, 0.7, 4.6, 13.6, matHallWall);
+      addBox(0, 2.3, -6.8, 16.3, 4.6, 0.7, matHallWall);
+      addBox(0, 2.3, 6.8, 16.3, 4.6, 0.7, matHallWall);
+      // Warm architectural ceiling rafters + light strips
+      [-4.2, -1.4, 1.4, 4.2].forEach(rz => {
+        addBox(0, 4.48, rz, 15.0, 0.24, 0.38, matHallWall, false);
+        addBox(0, 4.32, rz, 13.8, 0.05, 0.10, matHallGold, false);
+      });
+      // Wall brass/crimson wainscoting strips
+      addBox(-7.42, 0.95, 0, 0.06, 0.08, 12.8, matHallGold, false);
+      addBox(7.42, 0.95, 0, 0.06, 0.08, 12.8, matHallGold, false);
+      addBox(0, 0.95, -6.42, 14.6, 0.08, 0.06, matHallCrimson, false);
+
+      // Center velvet gallery carpet (entrance z=4.6 -> centerpiece z=-1.5)
+      addBox(0, 0.02, 0.6, 3.8, 0.04, 8.6, matHallRug, false);
+      addBox(-1.95, 0.03, 0.6, 0.10, 0.05, 8.6, matHallGold, false);
+      addBox(1.95, 0.03, 0.6, 0.10, 0.05, 8.6, matHallGold, false);
+
+      // 3 warm gallery lights (Centerpiece + Left Cabinets + Right Cabinets)
+      [
+        { pos: [0, 3.9, -1.0], color: 0xffe4b8, intensity: 1.45, dist: 16 },
+        { pos: [-4.5, 3.8, 0], color: 0xff7088, intensity: 1.05, dist: 12 },
+        { pos: [4.5, 3.8, 0], color: 0xff7088, intensity: 1.05, dist: 12 }
+      ].forEach(l => {
+        const pl = new THREE.PointLight(l.color, l.intensity, l.dist);
+        pl.position.set(...l.pos);
+        mapGroup.add(pl);
+      });
+
+      // 7 Delta-Force Style Illuminated Glass Display Cabinets
+      const cabSlots = [
+        { idx: 0, name: '中央核心展柜', x: 0, z: -1.5, hero: true, rotY: 0 },
+        { idx: 1, name: '左翼展柜 #1', x: -5.4, z: -3.2, hero: false, rotY: Math.PI / 2 },
+        { idx: 2, name: '左翼展柜 #2', x: -5.4, z: 0.0, hero: false, rotY: Math.PI / 2 },
+        { idx: 3, name: '左翼展柜 #3', x: -5.4, z: 3.2, hero: false, rotY: Math.PI / 2 },
+        { idx: 4, name: '右翼展柜 #4', x: 5.4, z: -3.2, hero: false, rotY: -Math.PI / 2 },
+        { idx: 5, name: '右翼展柜 #5', x: 5.4, z: 0.0, hero: false, rotY: -Math.PI / 2 },
+        { idx: 6, name: '右翼展柜 #6', x: 5.4, z: 3.2, hero: false, rotY: -Math.PI / 2 }
+      ];
+
+      // Determine which Red Relic sits inside each glass cabinet
+      const rawSlotIds = Array.isArray(hallData.slotItems) ? hallData.slotItems : null;
+      let displayedCount = 0;
+      const slotAssignments = cabSlots.map((slot, idx) => {
+        let item = null;
+        if (rawSlotIds && idx < rawSlotIds.length) {
+          const cid = rawSlotIds[idx];
+          if (cid && redById[cid]) item = redById[cid];
+        } else {
+          item = redLoot[idx] || null;
+        }
+        const dep = item ? (depMap[item.id] || 0) : 0;
+        if (item && dep > 0) displayedCount++;
+        return { slot, item, dep };
+      });
+
+      // North-wall Gallery Header Plaque
+      const bannerCanvas = document.createElement('canvas');
+      bannerCanvas.width = 1024;
+      bannerCanvas.height = 256;
+      const bCtx = bannerCanvas.getContext('2d');
+      bCtx.fillStyle = '#15080e';
+      bCtx.fillRect(0, 0, 1024, 256);
+      bCtx.strokeStyle = '#ff4d66';
+      bCtx.lineWidth = 6;
+      bCtx.strokeRect(8, 8, 1008, 240);
+      bCtx.strokeStyle = '#d9a84e';
+      bCtx.lineWidth = 2;
+      bCtx.strokeRect(18, 18, 988, 220);
+      bCtx.fillStyle = '#ffd038';
+      bCtx.font = 'bold 26px Segoe UI, Microsoft YaHei, sans-serif';
+      bCtx.textAlign = 'center';
+      bCtx.fillText('BLACK SITE SHOWCASE // RED RELIC TROPHY ROOM', 512, 62);
+      bCtx.fillStyle = '#ffffff';
+      bCtx.font = 'bold 52px Segoe UI, Microsoft YaHei, sans-serif';
+      bCtx.fillText(`🏛️ ${hostName} 的收藏展示室`, 512, 134);
+      bCtx.fillStyle = '#ff6b85';
+      bCtx.font = 'bold 32px Consolas, Microsoft YaHei, sans-serif';
+      bCtx.fillText(`当前陈列大红展品：${displayedCount} / ${cabSlots.length}`, 512, 198);
+      const bannerMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.8, 1.45),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(bannerCanvas) })
+      );
+      bannerMesh.position.set(0, 3.15, -6.42);
+      mapGroup.add(bannerMesh);
+
+      slotAssignments.forEach(({ slot, item, dep }, idx) => {
+        const cabGrp = new THREE.Group();
+        cabGrp.position.set(slot.x, 0, slot.z);
+        cabGrp.rotation.y = slot.rotY;
+
+        const cabW = slot.hero ? 1.55 : 1.32;
+        const cabD = slot.hero ? 1.55 : 1.02;
+        const baseH = slot.hero ? 0.96 : 0.92;
+        const vitH = slot.hero ? 1.18 : 1.24;
+        const capH = 0.14;
+        const hasRelic = !!(item && dep > 0);
+
+        // 1) Matte dark wood-steel cabinet base & velvet cushion deck
+        const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(cabW, baseH, cabD), matCabWood);
+        baseMesh.position.y = baseH / 2;
+        cabGrp.add(baseMesh);
+
+        const velvetDeck = new THREE.Mesh(
+          new THREE.BoxGeometry(cabW - 0.14, 0.04, cabD - 0.14),
+          hasRelic ? matHallRug : new THREE.MeshStandardMaterial({ color: 0x221b26, roughness: 0.7 })
+        );
+        velvetDeck.position.y = baseH + 0.02;
+        cabGrp.add(velvetDeck);
+
+        // 2) Illuminated LED rim ring + top display cap
+        const rimColor = hasRelic ? 0xff4d66 : 0x5c4650;
+        const topRim = new THREE.Mesh(
+          new THREE.TorusGeometry(slot.hero ? 0.52 : 0.36, 0.022, 8, 24),
+          new THREE.MeshBasicMaterial({ color: rimColor })
+        );
+        topRim.rotation.x = Math.PI / 2;
+        topRim.position.y = baseH + 0.045;
+        cabGrp.add(topRim);
+
+        const capMesh = new THREE.Mesh(new THREE.BoxGeometry(cabW + 0.04, capH, cabD + 0.04), matCabWood);
+        capMesh.position.y = baseH + vitH + capH / 2;
+        cabGrp.add(capMesh);
+
+        const topLed = new THREE.Mesh(
+          new THREE.PlaneGeometry(cabW - 0.22, cabD - 0.22),
+          new THREE.MeshBasicMaterial({ color: hasRelic ? 0xffe4b8 : 0x3b2c38, side: THREE.DoubleSide })
+        );
+        topLed.rotation.x = Math.PI / 2;
+        topLed.position.y = baseH + vitH - 0.01;
+        cabGrp.add(topLed);
+
+        // 3) 4 Brushed-Brass Vitrine Corner Mullions + Translucent Glass Box
+        const px = cabW / 2 - 0.045;
+        const pz = cabD / 2 - 0.045;
+        [[-px, -pz], [px, -pz], [-px, pz], [px, pz]].forEach(([mx, mz]) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.055, vitH, 0.055), matHallGold);
+          post.position.set(mx, baseH + vitH / 2, mz);
+          cabGrp.add(post);
+        });
+        const glassBox = new THREE.Mesh(new THREE.BoxGeometry(cabW - 0.08, vitH, cabD - 0.08), matGlass);
+        glassBox.position.y = baseH + vitH / 2;
+        cabGrp.add(glassBox);
+
+        // Side wall cabinets have sleek opaque matte back panels for crisp Delta-Force contrast
+        if (!slot.hero) {
+          const backPanel = new THREE.Mesh(new THREE.BoxGeometry(cabW - 0.06, vitH, 0.05), matCabWood);
+          backPanel.position.set(0, baseH + vitH / 2, -(cabD / 2 - 0.025));
+          cabGrp.add(backPanel);
+        }
+
+        mapGroup.add(cabGrp);
+
+        // Collider sized accurately to cabinet footprint (supports rotated side cabinets cleanly)
+        const colHalfX = ((slot.rotY ? cabD : cabW) * 0.5) + 0.22;
+        const colHalfZ = ((slot.rotY ? cabW : cabD) * 0.5) + 0.22;
+        colliders.push({
+          minX: slot.x - colHalfX, maxX: slot.x + colHalfX,
+          minZ: slot.z - colHalfZ, maxZ: slot.z + colHalfZ,
+          maxY: baseH + vitH + capH
+        });
+
+        // 4) Mount 3D Red Relic inside Glass Display Chamber
+        const baseY = baseH + (vitH * 0.48);
+        let relicMesh = null;
+        if (hasRelic && window.GameModels && GameModels.createItem3DModel) {
+          try {
+            const rawModel = GameModels.createItem3DModel(item);
+            if (rawModel) {
+              const box = new THREE.Box3().setFromObject(rawModel);
+              const size = new THREE.Vector3();
+              box.getSize(size);
+              const center = new THREE.Vector3();
+              box.getCenter(center);
+              const maxDim = Math.max(size.x, size.y, size.z, 0.1);
+              const targetSpan = slot.hero ? 0.88 : 0.68;
+              const sFactor = targetSpan / maxDim;
+              rawModel.scale.multiplyScalar(sFactor);
+              rawModel.position.set(-center.x * sFactor, -center.y * sFactor, -center.z * sFactor);
+              const pivot = new THREE.Group();
+              pivot.add(rawModel);
+              pivot.position.set(slot.x, baseY, slot.z);
+              mapGroup.add(pivot);
+              relicMesh = pivot;
+            }
+          } catch { }
+        }
+        if (!relicMesh) {
+          relicMesh = new THREE.Mesh(
+            new THREE.OctahedronGeometry(hasRelic ? 0.30 : 0.22, 0),
+            new THREE.MeshBasicMaterial({
+              color: hasRelic ? 0xff4d66 : 0x6b4c57,
+              wireframe: true, transparent: true, opacity: hasRelic ? 0.85 : 0.42
+            })
+          );
+          relicMesh.position.set(slot.x, baseY, slot.z);
+          mapGroup.add(relicMesh);
+        }
+
+        // 5) Compact Display Cabinet Plaque Sprite
+        const pc = document.createElement('canvas');
+        pc.width = 440;
+        pc.height = 120;
+        const pCtx = pc.getContext('2d');
+        pCtx.fillStyle = hasRelic ? 'rgba(28, 10, 16, 0.90)' : 'rgba(18, 14, 22, 0.84)';
+        pCtx.fillRect(4, 4, 432, 112);
+        pCtx.strokeStyle = hasRelic ? '#ff4d66' : '#64525c';
+        pCtx.lineWidth = 4;
+        pCtx.strokeRect(4, 4, 432, 112);
+        pCtx.fillStyle = hasRelic ? '#ffd038' : '#94a3b8';
+        pCtx.font = 'bold 22px Segoe UI, Microsoft YaHei, sans-serif';
+        pCtx.textAlign = 'center';
+        pCtx.fillText(hasRelic ? `${slot.name} · 馆藏 ×${dep}` : `${slot.name} · 空置展柜`, 220, 36);
+        pCtx.fillStyle = hasRelic ? '#ffffff' : '#cbd5e1';
+        pCtx.font = 'bold 30px Segoe UI, Microsoft YaHei, sans-serif';
+        pCtx.fillText(hasRelic ? item.name : (item ? `${item.name} (未解锁)` : '尚未摆放大红'), 220, 76);
+        pCtx.fillStyle = '#ff6b85';
+        pCtx.font = 'bold 20px Consolas, Microsoft YaHei, sans-serif';
+        pCtx.fillText(hasRelic ? '[E] 360° 观赏展品' : '[E] 布置此展示柜', 220, 106);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(pc), transparent: true }));
+        sp.position.set(slot.x, baseH + vitH + capH + 0.42, slot.z);
+        sp.scale.set(slot.hero ? 2.15 : 1.75, slot.hero ? 0.59 : 0.48, 1);
+        mapGroup.add(sp);
+
+        hallPedestals.push({
+          slotIndex: idx,
+          slotName: slot.name,
+          id: item ? item.id : '',
+          x: slot.x,
+          z: slot.z,
+          baseY,
+          item: item || null,
+          deposited: dep,
+          mesh: relicMesh,
+          ringMesh: topRim,
+          phase: idx * 0.9
+        });
+      });
+
+      zoneFn = () => `🏛️ ${hostName} 的收藏展示室（陈列 ${displayedCount}/${cabSlots.length}）`;
+    } else if (mapId === 'red_reactor') {
+      // ==================== MAP 2: RED REACTOR (HARD) ====================
+      // Giant Glowing Central Reactor Core + 4 Cooling Towers
+      const coreMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.2, 3.2, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xff5500, transparent: true, opacity: 0.78 })
+      );
+      coreMesh.position.set(0, 8, 0);
+      mapGroup.add(coreMesh);
+      colliders.push({ minX: -3.4, maxX: 3.4, minZ: -3.4, maxZ: 3.4, maxY: 16 });
+
+      [[-24, -24], [24, -24], [-24, 24], [24, 24]].forEach(([tx, tz]) => {
+        addCylinderPillar(tx, tz, 5.2, 14, matWall);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.35, 8, 20), matNeonA);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(tx, 10, tz);
+        mapGroup.add(ring);
+      });
+
+      // Industrial Bunker Corridors & Pipes
+      addBox(0, 1.5, -16, 16, 3, 1.6, matWall);
+      addBox(0, 1.5, 16, 16, 3, 1.6, matWall);
+      addBox(-16, 1.5, 0, 1.6, 3, 16, matWall);
+      addBox(16, 1.5, 0, 1.6, 3, 16, matWall);
+
+      // Fuel Tanks & Cover
+      [[-44, -6], [-44, 10], [44, -6], [44, 10]].forEach(([fx, fz]) => {
+        addBox(fx, 2.2, fz, 10, 4.4, 4.5, matSubB);
+      });
+      [[0, -38], [0, 38], [-38, -40], [38, -40], [-38, 40], [38, 40]].forEach(([cx, cz]) => {
+        addBox(cx, 1.2, cz, 8, 2.4, 1.6, matCover);
+        addBox(cx, 2.45, cz, 8, 0.1, 1.6, matNeonA, false);
+      });
+
+      crateDefs = [
+        { x: -5.5, z: 0, tier: 2, name: '反应堆核心保险柜 A' },
+        { x: 5.5, z: 0, tier: 2, name: '反应堆核心保险柜 B' },
+        { x: 0, z: -11, tier: 2, name: '聚变控制室保险柜' },
+        { x: -32, z: -24, tier: 1, name: '1号冷却塔补给箱' },
+        { x: 32, z: -24, tier: 2, name: '2号冷却塔高危箱' },
+        { x: -32, z: 24, tier: 1, name: '3号冷却塔补给箱' },
+        { x: 32, z: 24, tier: 1, name: '4号冷却塔补给箱' },
+        { x: -44, z: 2, tier: 2, name: '西区燃料库保险柜' },
+        { x: 44, z: 2, tier: 2, name: '东区燃料库保险柜' },
+        { x: -12, z: -34, tier: 1, name: '北道战术箱' },
+        { x: 12, z: 34, tier: 1, name: '南道战术箱' },
+        { x: 12, z: -34, tier: 2, name: '北道量子加密箱' },
+        { x: -12, z: 34, tier: 2, name: '南道量子加密箱' },
+        { x: 0, z: 11, tier: 2, name: '聚变备用金库箱' },
+        { x: -48, z: -36, tier: 1, name: '工业维护箱' },
+        { x: 48, z: 36, tier: 1, name: '工业维护箱' }
+      ];
+
+      zoneFn = (x, z) => {
+        if (Math.hypot(x, z) < 16) return '☢️ 赤红反应堆核心（Boss区）';
+        if (x < -34) return '🔥 西区燃料储罐';
+        if (x > 34) return '🔥 东区燃料储罐';
+        if (z < -46) return '📡 北门撤离区';
+        if (z > 46) return '📡 南港撤离区';
+        return '赤红冷却管道区';
+      };
+    } else if (mapId === 'void_citadel') {
+      // ==================== MAP 3: VOID CITADEL (EXTREME) ====================
+      // Towering Obsidian Monoliths + Inner Fortress Sanctum with 4 Gates
+      addBox(-12, 4, -18, 12, 8, 1.8, matWall);
+      addBox(12, 4, -18, 12, 8, 1.8, matWall);
+      addBox(-12, 4, 18, 12, 8, 1.8, matWall);
+      addBox(12, 4, 18, 12, 8, 1.8, matWall);
+      addBox(-18, 4, -12, 1.8, 8, 12, matWall);
+      addBox(-18, 4, 12, 1.8, 8, 12, matWall);
+      addBox(18, 4, -12, 1.8, 8, 12, matWall);
+      addBox(18, 4, 12, 1.8, 8, 12, matWall);
+
+      // Glowing Void Obelisks
+      [[-8, -8], [8, -8], [-8, 8], [8, 8], [-38, -28], [38, -28], [-38, 28], [38, 28]].forEach(([ox, oz]) => {
+        addBox(ox, 7, oz, 3.2, 14, 3.2, matWall);
+        addBox(ox, 13.8, oz, 3.5, 0.4, 3.5, matNeonB, false);
+      });
+
+      // Outer tactical fortress bastions
+      [[-42, 0], [42, 0], [0, -38], [0, 38]].forEach(([bx, bz]) => {
+        addBox(bx, 2.5, bz, 12, 5, 3, matSubB);
+        addBox(bx, 5.1, bz, 12, 0.15, 3, matNeonA, false);
+      });
+      [[-28, -10], [28, -10], [-28, 10], [28, 10], [-22, -40], [22, -40], [-22, 40], [22, 40]].forEach(([cx, cz]) => {
+        addBox(cx, 1.2, cz, 5, 2.4, 2, matCover);
+      });
+
+      crateDefs = [
+        { x: 0, z: 0, tier: 3, name: '💎 黑塔圣殿终极金库' },
+        { x: -12, z: 0, tier: 2, name: '圣殿西翼保险柜' },
+        { x: 12, z: 0, tier: 2, name: '圣殿东翼保险柜' },
+        { x: 0, z: -12, tier: 2, name: '圣殿北翼保险柜' },
+        { x: 0, z: 12, tier: 2, name: '圣殿南翼保险柜' },
+        { x: -38, z: -20, tier: 2, name: '西北黑塔军械箱' },
+        { x: 38, z: -20, tier: 2, name: '东北黑塔军械箱' },
+        { x: -38, z: 20, tier: 2, name: '西南黑塔加密箱' },
+        { x: 38, z: 20, tier: 2, name: '东南黑塔加密箱' },
+        { x: -46, z: 0, tier: 1, name: '西堡垒补给箱' },
+        { x: 46, z: 0, tier: 1, name: '东堡垒补给箱' },
+        { x: -24, z: -24, tier: 2, name: '西北虚空棱镜箱' },
+        { x: 24, z: 24, tier: 2, name: '东南虚空棱镜箱' },
+        { x: 0, z: -26, tier: 2, name: '北翼星蚀秘匣' }
+      ];
+
+      zoneFn = (x, z) => {
+        if (Math.abs(x) < 18 && Math.abs(z) < 18) return '👑 虚空黑塔内殿（极危）';
+        if (z < -46) return '📡 北门撤离区';
+        if (z > 46) return '📡 南港撤离区';
+        return '虚空黑塔外环防线';
+      };
+    } else if (mapId === 'frost_harbor') {
+      // ==================== MAP: FROST HARBOR (ARCTIC RESEARCH PORT) ====================
+      const iceDome = new THREE.Mesh(
+        new THREE.CylinderGeometry(7.5, 9.5, 11, 12),
+        new THREE.MeshStandardMaterial({ color: 0x3b6c94, emissive: 0x0e2a44, roughness: 0.25, metalness: 0.45 })
+      );
+      iceDome.position.set(0, 5.5, 0);
+      mapGroup.add(iceDome);
+      colliders.push({ minX: -8.2, maxX: 8.2, minZ: -8.2, maxZ: 8.2, maxY: 11 });
+      [[-24, -18], [24, -18], [-24, 18], [24, 18]].forEach(([sx, sz]) => {
+        addCylinderPillar(sx, sz, 3.6, 12, matSubA);
+      });
+      [[0, 2.8, -24, 14, 1.5], [0, 2.8, 24, 14, 1.5], [-26, 2.8, 0, 1.5, 14], [26, 2.8, 0, 1.5, 14]].forEach(([x, h, z, w, d]) => {
+        addBox(x, h / 2, z, w, h, d, matCover);
+      });
+      crateDefs = [
+        { x: -12, z: 0, tier: 2, name: '极地破冰核加密柜 A' },
+        { x: 12, z: 0, tier: 2, name: '极地破冰核加密柜 B' },
+        { x: 0, z: -13, tier: 1, name: '低温科考补给箱' },
+        { x: 0, z: 13, tier: 1, name: '极地科研备品箱' },
+        { x: -32, z: -14, tier: 1, name: '西冻港物资箱' },
+        { x: 32, z: 14, tier: 1, name: '东冻港物资箱' }
+      ];
+      zoneFn = () => '❄️ 中央破冰核心馆';
+    } else if (mapId === 'sand_citadel') {
+      // ==================== MAP: SAND CITADEL (CYBER DESERT FORTRESS) ====================
+      const obelisk = new THREE.Mesh(
+        new THREE.ConeGeometry(5.5, 26, 4),
+        new THREE.MeshStandardMaterial({ color: 0x7c5832, emissive: 0x3b2208, roughness: 0.42, metalness: 0.48 })
+      );
+      obelisk.position.set(0, 13, 0);
+      mapGroup.add(obelisk);
+      colliders.push({ minX: -4.6, maxX: 4.6, minZ: -4.6, maxZ: 4.6, maxY: 26 });
+      [[-18, -18], [18, -18], [-18, 18], [18, 18]].forEach(([bx, bz]) => {
+        addBox(bx, 3.5, bz, 8, 7, 8, matVault);
+        addBox(bx, 7.2, bz, 8.3, 0.3, 8.3, matNeonA, false);
+      });
+      [[0, 2.6, -28, 16, 1.8], [0, 2.6, 28, 16, 1.8], [-32, 2.6, 0, 1.8, 16], [32, 2.6, 0, 1.8, 16]].forEach(([x, h, z, w, d]) => {
+        addBox(x, h / 2, z, w, h, d, matCover);
+      });
+      crateDefs = [
+        { x: -9, z: 0, tier: 2, name: '太阳圣殿军械金库' },
+        { x: 9, z: 0, tier: 2, name: '沙海督军机密箱' },
+        { x: 0, z: -11, tier: 2, name: '赤隼金库保险柜' },
+        { x: 0, z: 11, tier: 1, name: '前庭沙海物资箱' },
+        { x: -24, z: -8, tier: 1, name: '西堡垒军备箱' },
+        { x: 24, z: 8, tier: 1, name: '东堡垒军备箱' }
+      ];
+      zoneFn = () => '☀️ 太阳方尖圣殿';
+    } else {
+      // ==================== MAP 1: CARGO BAY (NORMAL) ====================
+      const matCargoBlue = new THREE.MeshStandardMaterial({ color: 0x1a3456, roughness: 0.65, metalness: 0.3 });
+      const matCargoOrange = new THREE.MeshStandardMaterial({ color: 0x5c2e16, roughness: 0.65, metalness: 0.3 });
+
+      [[-11, -11], [11, -11], [-11, 11], [11, 11]].forEach(([px, pz]) => {
+        addBox(px, 5.5, pz, 3.2, 11, 3.2, matVault);
+        addBox(px, 9.5, pz, 3.4, 0.3, 3.4, matNeonB, false);
+      });
+      addBox(0, 11, -11, 25, 1.2, 2.2, matVault, false);
+      addBox(0, 11, 11, 25, 1.2, 2.2, matVault, false);
+      addBox(-6, 1.1, 0, 1.2, 2.2, 7, matCover);
+      addBox(6, 1.1, 0, 1.2, 2.2, 7, matCover);
+
+      // Med Bay & Armory
+      addBox(-34, 3, -32, 20, 6, 1.4, matSubA);
+      addBox(-44, 3, -22, 1.4, 6, 20, matSubA);
+      addBox(-24, 3, -27, 1.4, 6, 9, matSubA);
+      addBox(-39, 3, -12, 10, 6, 1.4, matSubA);
+      addBox(34, 3, -32, 20, 6, 1.4, matSubB);
+      addBox(44, 3, -22, 1.4, 6, 20, matSubB);
+      addBox(24, 3, -27, 1.4, 6, 9, matSubB);
+      addBox(39, 3, -12, 10, 6, 1.4, matSubB);
+
+      // Shipping Containers
+      [
+        [-36, 1.8, 22, 4, 3.6, 11, matCargoBlue], [-26, 1.8, 30, 10, 3.6, 4, matCargoOrange],
+        [-42, 1.8, 36, 10, 3.6, 4, matCargoBlue], [-22, 1.8, 16, 4, 3.6, 8, matCargoOrange],
+        [36, 1.8, 22, 4, 3.6, 11, matCargoOrange], [26, 1.8, 30, 10, 3.6, 4, matCargoBlue],
+        [42, 1.8, 36, 10, 3.6, 4, matCargoOrange], [22, 1.8, 16, 4, 3.6, 8, matCargoBlue]
+      ].forEach(c => addBox(...c));
+
+      [[0, 1, -26, 8, 2, 1.4], [0, 1, 26, 8, 2, 1.4], [-18, 1, 0, 1.4, 2, 8], [18, 1, 0, 1.4, 2, 8]].forEach(([x, y, z, w, h, d]) => {
+        addBox(x, y, z, w, h, d, matCover);
+        addBox(x, y + h / 2 + 0.05, z, w, 0.08, d, matNeonA, false);
+      });
+
+      crateDefs = [
+        { x: -2.2, z: 0, tier: 2, name: '量子金库保险柜 A' },
+        { x: 2.2, z: 0, tier: 2, name: '量子金库保险柜 B' },
+        { x: 0, z: -9, tier: 1, name: '金库安保补给箱' },
+        { x: -39, z: -27, tier: 1, name: '医疗纳米冷藏箱' },
+        { x: -38, z: -17, tier: 2, name: '院长加密保险柜' },
+        { x: 39, z: -27, tier: 1, name: '军用武器补给箱' },
+        { x: 38, z: -17, tier: 2, name: '军械库高级保险柜' },
+        { x: -32, z: 22, tier: 0, name: '货运集装物资箱' },
+        { x: -26, z: 26, tier: 1, name: '走私电子元件箱' },
+        { x: 32, z: 22, tier: 0, name: '货运集装物资箱' },
+        { x: 26, z: 26, tier: 1, name: '高能芯片运输箱' },
+        { x: -48, z: -4, tier: 0, name: '外围巡逻物资箱' },
+        { x: 48, z: 4, tier: 0, name: '外围巡逻物资箱' },
+        { x: 0, z: 9, tier: 2, name: '金库南翼加密箱' },
+        { x: -24, z: -4, tier: 1, name: '西广场星蚀物资箱' },
+        { x: 24, z: 4, tier: 1, name: '东广场星蚀物资箱' },
+        { x: 0, z: 34, tier: 1, name: '南区空投补给箱' }
+      ];
+
+      zoneFn = (x, z) => {
+        if (Math.abs(x) < 14 && Math.abs(z) < 14) return '⚡ 中央量子金库';
+        if (x < -20 && z < -8) return '🏥 医疗研究站';
+        if (x > 20 && z < -8) return '🔫 军械武器库';
+        if (z < -46) return '📡 北门撤离区';
+        if (z > 46) return '📡 南港撤离区';
+        return '零号货运广场';
+      };
+    }
+
+    // ==================== 5x MEGA EXTRACTION & 1800x1800m SQUARE BATTLE ROYALE WORLDS ====================
+    const poiZones = [];
+    const brExtraCrates = [];
+    if (isMegaExtract && activeSpec) {
+      const roster = activeSpec.poiRoster || [];
+      roster.forEach(p => poiZones.push({ ...p }));
+
+      // Build distinct compounds & high-value loot boxes across all outer asymmetric POI districts!
+      const extractPoiBeamGeo = new THREE.CylinderGeometry(0.16, 0.48, 22, 6, 1, true);
+      roster.slice(1).forEach((d, idx) => {
+        if (!isInsidePlayable(d.x, d.z, 24)) return;
+        const useAlt = (idx % 2 === 1);
+        const fMat = useAlt ? matFacadeB : matFacadeA;
+        const nMat = useAlt ? matNeonB : matNeonA;
+        // Main enterable landmark building for the district
+        addSciFiHouse(d.x, d.z, 28, 22, 6.8 + (idx % 3) * 1.4, fMat, nMat, true);
+        // Landmark pylon & flanking cover bunkers (skip any wing touching a cliff edge)
+        if (isInsidePlayable(d.x - 24, d.z - 16, 5)) addCylinderPillar(d.x - 24, d.z - 16, 2.6, 16, matWall);
+        if (isInsidePlayable(d.x + 24, d.z - 14, 7)) {
+          addBox(d.x + 24, 1.4, d.z - 14, 10, 2.8, 2.0, matCover);
+          addBox(d.x + 24, 2.9, d.z - 14, 10, 0.14, 2.0, nMat, false);
+        }
+        if (isInsidePlayable(d.x - 22, d.z + 18, 7)) {
+          addBox(d.x - 22, 1.4, d.z + 18, 9, 2.8, 2.0, matCover);
+        }
+        // Tactical POI Landmarks: stacked supply containers + chevron barricade + subtle tier-2 sky beacon
+        if (isInsidePlayable(d.x + 19, d.z + 16, 7)) {
+          addBox(d.x + 19, 1.5, d.z + 16, 6.2, 3.0, 2.8, useAlt ? matSubA : matSubB);
+          addBox(d.x + 19, 4.4, d.z + 16, 5.4, 2.8, 2.6, matVault);
+          addBox(d.x + 19, 5.88, d.z + 16, 5.6, 0.14, 2.7, nMat, false);
+        }
+        if (d.tier >= 2) {
+          const poiBeam = new THREE.Mesh(
+            extractPoiBeamGeo,
+            new THREE.MeshBasicMaterial({ color: d.color || th.accentB, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide })
+          );
+          poiBeam.position.set(d.x, 18, d.z - 15);
+          mapGroup.add(poiBeam);
+        }
+        addBox(d.x, 12.5, d.z - 15, 2.2, 10, 2.2, nMat, false);
+
+        // 2 High-Value District Loot Crates (inside + exterior cover)
+        const dTier = Math.min(3, d.tier + (mapCfg.tierBoost || 0));
+        crateDefs.push(
+          { x: d.x - 3.5, z: d.z, tier: dTier, name: `${d.name} · 核心保险箱` },
+          { x: d.x + (isInsidePlayable(d.x + 18, d.z + 12, 4) ? 18 : 6), z: d.z + 10, tier: Math.max(0, dTier - 1), name: `${d.name} · 战术补给箱` }
+        );
+
+        // Terminal inside alternating districts
+        if (idx % 2 === 0) {
+          const tKinds = [
+            { type: 'radar', name: `${d.name} · 卫星雷达终端`, color: 0x2cf4ff },
+            { type: 'vault', name: `${d.name} · 加密金库终端`, color: 0xffd038 },
+            { type: 'heal',  name: `${d.name} · 战地医疗终端`, color: 0x18ffa8 },
+            { type: 'vault', name: `${d.name} · 秘藏解锁终端`, color: 0xc070ff }
+          ];
+          const tt = tKinds[idx % 4];
+          const tGrp = new THREE.Group();
+          const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.5, 0.7), matCover);
+          baseMesh.position.set(0, 0.75, 0);
+          tGrp.add(baseMesh);
+          const scr = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.65, 0.08), new THREE.MeshBasicMaterial({ color: tt.color }));
+          scr.position.set(0, 1.35, 0.36);
+          tGrp.add(scr);
+          const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), new THREE.MeshBasicMaterial({ color: tt.color, transparent: true, opacity: 0.9 }));
+          beacon.position.set(0, 2.1, 0);
+          tGrp.add(beacon);
+          tGrp.position.set(d.x + 6, 0, d.z - 5);
+          mapGroup.add(tGrp);
+          colliders.push({ minX: d.x + 6 - 0.6, maxX: d.x + 6 + 0.6, minZ: d.z - 5 - 0.4, maxZ: d.z - 5 + 0.4, maxY: 1.6 });
+          terminals.push({ id: `term_poi_${idx}`, type: tt.type, name: tt.name, label: tt.name, x: d.x + 6, z: d.z - 5, used: false, screen: scr, beacon, mesh: tGrp });
+        }
+      });
+
+      // Dynamic Live Region Detector (Non-Square Merged Named POI Zones)
+      zoneFn = (x, z) => {
+        let best = roster[0] || { name: mapCfg.name, x: 0, z: 0 };
+        let bestD = Infinity;
+        for (const zItem of roster) {
+          const d = Math.hypot(x - zItem.x, z - zItem.z);
+          if (d < bestD) { bestD = d; best = zItem; }
+        }
+        if (bestD <= 110) return best.name;
+        if (Math.abs(x) > mapHalfX - 60 || Math.abs(z) > mapHalfZ - 60) return '📡 外围断崖公路网';
+        return `${mapCfg.name} · 战区公路`;
+      };
+    } else if (isMegaBr) {
+      const brPoiRoster = [
+        { name: '👑 中央星穹塔', x: 0, z: 0, tier: 3, color: 0xffd038 },
+        { name: '🚀 西北航太城', x: -680, z: -680, tier: 3, color: 0x38bdf8 },
+        { name: '📡 北极星雷达站', x: 0, z: -720, tier: 2, color: 0x2cf4ff },
+        { name: '🏗️ 东北重工港', x: 680, z: -680, tier: 3, color: 0xff9f43 },
+        { name: '⛏️ 西翼矿脉基地', x: -720, z: 0, tier: 2, color: 0xa78bfa },
+        { name: '⚛️ 东翼量子塔', x: 720, z: 0, tier: 2, color: 0x34d399 },
+        { name: '📦 西南物流枢纽', x: -680, z: 680, tier: 3, color: 0xfbbf24 },
+        { name: '🌉 南门大桥哨所', x: 0, z: 720, tier: 2, color: 0x2cf4ff },
+        { name: '✈️ 东南军事机场', x: 680, z: 680, tier: 3, color: 0xf43f5e },
+        { name: '🏭 西北反应炉', x: -360, z: -360, tier: 2, color: 0xff7a18 },
+        { name: '🛰️ 北翼通信站', x: 0, z: -370, tier: 1, color: 0x38bdf8 },
+        { name: '🏢 东北科研院', x: 360, z: -360, tier: 2, color: 0xc084fc },
+        { name: '🛡️ 西区堡垒', x: -370, z: 0, tier: 1, color: 0x2cf4ff },
+        { name: '⚡ 东区变电站', x: 370, z: 0, tier: 1, color: 0xfacc15 },
+        { name: '🏕️ 西南前哨营', x: -360, z: 360, tier: 2, color: 0x34d399 },
+        { name: '🚒 南翼补给站', x: 0, z: 370, tier: 1, color: 0xfb923c },
+        { name: '🎯 东南靶训场', x: 360, z: 360, tier: 2, color: 0xff4d66 },
+        { name: '🧪 霓虹毒雾炼厂', x: -540, z: -180, tier: 2, color: 0x10ff88 },
+        { name: '🏯 赛博旧城区', x: 540, z: -180, tier: 3, color: 0xf43f5e },
+        { name: '🛸 坠毁母舰残骸', x: -540, z: 180, tier: 3, color: 0xa78bfa },
+        { name: '🏟️ 星穹机甲竞技场', x: 540, z: 180, tier: 2, color: 0xffd038 }
+      ];
+      brPoiRoster.forEach(p => poiZones.push({ ...p }));
+
+      // Segmented neon highway guide corridors across the 1800x1800m square (chunk-friendly 80m spans)
+      for (let s = -820; s <= 820; s += 80) {
+        addBox(s, 0.04, 0, 76, 0.08, 14, matRoof, false);
+        addBox(s, 0.09, -6.4, 76, 0.06, 0.35, matNeonA, false);
+        addBox(s, 0.09, 6.4, 76, 0.06, 0.35, matNeonA, false);
+        addBox(0, 0.04, s, 14, 0.08, 76, matRoof, false);
+        addBox(-6.4, 0.09, s, 0.35, 0.06, 76, matNeonB, false);
+        addBox(6.4, 0.09, s, 0.35, 0.06, 76, matNeonB, false);
+      }
+      for (let s = -340; s <= 340; s += 80) {
+        addBox(s, 0.04, -370, 76, 0.08, 10, matRoof, false);
+        addBox(s, 0.04, 370, 76, 0.08, 10, matRoof, false);
+        addBox(-370, 0.04, s, 10, 0.08, 76, matRoof, false);
+        addBox(370, 0.04, s, 10, 0.08, 76, matRoof, false);
+      }
+
+      // Build 16 outer & mid-ring POI compounds with enterable buildings, cover & crates
+      const isMobMap = !!(typeof window !== 'undefined' && window.SZ_DEVICE && window.SZ_DEVICE.isMobile);
+      const isLowMap = !!(typeof window !== 'undefined' && window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd);
+      const brPoiBeamGeo = !isLowMap ? new THREE.CylinderGeometry(0.22, 0.6, 36, 6, 1, true) : null;
+      brPoiRoster.slice(1).forEach((d, idx) => {
+        const useAlt = (idx % 2 === 1);
+        const fMat = useAlt ? matFacadeB : matFacadeA;
+        const nMat = useAlt ? matNeonB : matNeonA;
+        addSciFiHouse(d.x, d.z, 30, 24, 7.2 + (idx % 3) * 1.4, fMat, nMat, true);
+        addBox(d.x + 25, 1.4, d.z - 14, 10, 2.8, 2.0, matCover);
+        addBox(d.x - 24, 1.4, d.z + 16, 9, 2.8, 2.0, matCover);
+        addBox(d.x + 20, 1.5, d.z + 18, 6.2, 3.0, 2.8, useAlt ? matSubA : matSubB);
+        addBox(d.x + 20, 4.4, d.z + 18, 5.4, 2.8, 2.6, matVault);
+        if (d.tier >= 2 && brPoiBeamGeo) {
+          const poiBeam = new THREE.Mesh(
+            brPoiBeamGeo,
+            new THREE.MeshBasicMaterial({ color: d.color || th.accentB, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide })
+          );
+          poiBeam.position.set(d.x, 24, d.z - 16);
+          mapGroup.add(poiBeam);
+        }
+        addBox(d.x, 12.5, d.z - 16, 2.2, 10, 2.2, nMat, false);
+        brExtraCrates.push(
+          { x: d.x - 3.5, z: d.z, tier: d.tier, name: `${d.name} · 核心战利箱` },
+          { x: d.x + 17, z: d.z + 10, tier: Math.max(1, d.tier - 1), name: `${d.name} · 战术补给箱` }
+        );
+      });
+
+      zoneFn = (x, z) => {
+        let best = brPoiRoster[0];
+        let bestD = Infinity;
+        for (const zItem of brPoiRoster) {
+          const dist = Math.hypot(x - zItem.x, z - zItem.z);
+          if (dist < bestD) { bestD = dist; best = zItem; }
+        }
+        if (bestD <= 160) return best.name;
+        if (Math.abs(x) > 780 || Math.abs(z) > 780) return '🛣️ 外围环形高速';
+        return '🌌 星蚀吃鸡荒原';
+      };
+    }
+
+    // Distant skyline towers strictly OUTSIDE the playable perimeter (batched into <=4 draw calls; skip inside 3D Collection Hall)
+    if (!isHall) {
+      const isLowSky = !!(typeof window !== 'undefined' && window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd);
+      const skyCount = isLowSky ? 12 : 24;
+      const skyFacA = [], skyFacB = [], skyNeonA = [], skyNeonB = [];
+      for (let i = 0; i < skyCount; i++) {
+        const ang = (i / skyCount) * Math.PI * 2;
+        const rx = (isRange ? 112 : (mapHalfX + (isMegaBr ? 95 : 68))) + (i % 3) * 26;
+        const rz = (isRange ? 112 : (mapHalfZ + (isMegaBr ? 95 : 68))) + ((i + 1) % 3) * 26;
+        const h = ((isMegaExtract || isMegaBr) ? 72 : 38) + (i % 5) * 18;
+        const tx = Math.cos(ang) * rx;
+        const tz = Math.sin(ang) * rz;
+        const tGeo = new THREE.BoxGeometry(16, h, 16);
+        applyWorldBoxUV(tGeo, 16, h, 16, 8);
+        tGeo.translate(tx, h / 2, tz);
+        (i % 2 === 0 ? skyFacA : skyFacB).push(tGeo);
+        const sGeo = new THREE.BoxGeometry(16.3, 1.0, 16.3);
+        sGeo.translate(tx, h - 3, tz);
+        (i % 2 === 0 ? skyNeonA : skyNeonB).push(sGeo);
+      }
+      const addSkyBucket = (geoms, mat) => {
+        if (!geoms.length) return;
+        const m = new THREE.Mesh(mergeChunkGeometries(geoms), mat);
+        m.castShadow = false;
+        m.receiveShadow = false;
+        mapGroup.add(m);
+      };
+      addSkyBucket(skyFacA, matFacadeA);
+      addSkyBucket(skyFacB, matFacadeB);
+      addSkyBucket(skyNeonA, matNeonA);
+      addSkyBucket(skyNeonB, matNeonB);
+    }
+
+    function spawnVehicleAt(type, x, z, yaw = 0) {
+      if (!window.GameModels || !GameModels.createCyberVehicleModel) return null;
+      const mesh = GameModels.createCyberVehicleModel(type);
+      mesh.position.set(x, 0, z);
+      mesh.rotation.y = yaw;
+      mapGroup.add(mesh);
+      const veh = {
+        id: 'veh_' + type + '_' + vehicles.length + '_' + Math.random().toString(36).slice(2, 6),
+        type,
+        x, y: 0, z, yaw,
+        speed: 0,
+        vy: 0,
+        hp: 400,
+        maxHp: 400,
+        mesh
+      };
+      vehicles.push(veh);
+      return veh;
+    }
+
+    // Spawn Crates & Warp Extraction Beacons
+    if (mode === 'extraction') {
+      // Extra high-value mid-ring outpost crates
+      const outerCrates = [
+        { x: -76, z: -72, tier: 2, name: '西北星哨加密箱' },
+        { x: 76, z: -72, tier: 2, name: '东北星哨加密箱' },
+        { x: -76, z: 72, tier: 1, name: '西南星哨补给箱' },
+        { x: 76, z: 72, tier: 1, name: '东南星哨补给箱' },
+        { x: -76, z: 0, tier: 1, name: '西翼前沿空投箱' },
+        { x: 76, z: 0, tier: 1, name: '东翼前沿空投箱' },
+        { x: 0, z: -72, tier: 2, name: '北区星港空投密箱' },
+        { x: 0, z: 72, tier: 2, name: '南区星港空投密箱' }
+      ];
+      crateDefs.concat(outerCrates).forEach((def, idx) => {
+        const effTier = Math.min(3, def.tier + (mapCfg.tierBoost || 0));
+        const mesh = GameModels.createCrateModel(effTier);
+        mesh.position.set(def.x, 0, def.z);
+        mapGroup.add(mesh);
+        crates.push({
+          id: 'crate_' + idx,
+          name: def.name,
+          tier: effTier,
+          x: def.x,
+          z: def.z,
+          mesh,
+          items: generateCrateItems(effTier, [], mapCfg.tierBoost || 0),
+          openedOnce: false
+        });
+      });
+
+      // Extra high-value loot crates inside inner ring buildings (skip any clipped by L/T/Cross cutouts!)
+      if (!isRange && !isHall) {
+        [
+          { x: -108, z: -100, tier: 2, name: '🏢 西北内环科研保险柜' },
+          { x: 108,  z: -100, tier: 2, name: '🏢 东北内环数据金库' },
+          { x: -108, z: 100,  tier: 2, name: '🏢 西南内环战术军械箱' },
+          { x: 108,  z: 100,  tier: 2, name: '🏢 东南内环特级补给箱' },
+          { x: 0,    z: -112, tier: 1, name: '🛰️ 北翼内环中继箱' },
+          { x: 0,    z: 112,  tier: 1, name: '🛰️ 南翼内环中继箱' }
+        ].forEach(cd => {
+          if (!isInsidePlayable(cd.x, cd.z, 6)) return;
+          const mesh = GameModels.createCrateModel(cd.tier, cd.name);
+          mesh.position.set(cd.x, 0, cd.z);
+          mapGroup.add(mesh);
+          const items = generateCrateItems(cd.tier, [], mapCfg.tierBoost || 0);
+          crates.push({ ...cd, mesh, items, opened: false });
+        });
+      }
+
+      const exLocs = (activeSpec && activeSpec.extractPoints) ? activeSpec.extractPoints : [
+        { name: '🟢 北穹免费撤离信标 (6s)', x: 0, z: -138, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🟢 南港免费撤离信标 (6s)', x: 0, z: 138,  exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🔐 西翼拉闸快撤点 (4s · 需启动建筑雷达)', x: -138, z: 0, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+        { name: '💰 东翼付费极速撤离 (3s · ✦5,000)', x: 138, z: 0, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+      ];
+      exLocs.forEach(ex => {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(3.8, 4.7, 36),
+          new THREE.MeshBasicMaterial({ color: ex.ringCol, side: THREE.DoubleSide })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(ex.x, 0.08, ex.z);
+        mapGroup.add(ring);
+
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(4.0, 4.0, 40, 24, 1, true),
+          new THREE.MeshBasicMaterial({ color: ex.beamCol, transparent: true, opacity: 0.17, side: THREE.DoubleSide })
+        );
+        beam.position.set(ex.x, 20, ex.z);
+        mapGroup.add(beam);
+        extractPoints.push({ ...ex, radius: 5.0, paidDone: false, ring, beam });
+      });
+    }
+
+    // 5v5 Bomb Mode: Build A & B Glowing Bomb Sites!
+    const bombSites = [];
+    if (mode === 'bomb') {
+      [
+        { id: 'α', name: 'α 裂隙塔 · 西翼枢纽', x: -42, z: -28, color: 0xff6b35 },
+        { id: 'β', name: 'β 裂隙塔 · 东翼枢纽', x: 42, z: -28, color: 0xffc42e }
+      ].forEach(site => {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(4.2, 5.2, 36),
+          new THREE.MeshBasicMaterial({ color: site.color, side: THREE.DoubleSide })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(site.x, 0.09, site.z);
+        mapGroup.add(ring);
+
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(4.4, 4.4, 28, 20, 1, true),
+          new THREE.MeshBasicMaterial({ color: site.color, transparent: true, opacity: 0.14, side: THREE.DoubleSide })
+        );
+        beam.position.set(site.x, 14, site.z);
+        mapGroup.add(beam);
+
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = 'rgba(12, 18, 32, 0.85)';
+        ctx.beginPath(); ctx.arc(64, 64, 54, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#' + site.color.toString(16).padStart(6, '0');
+        ctx.lineWidth = 8; ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 64px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(site.id, 64, 68);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+        sp.position.set(site.x, 6.5, site.z);
+        sp.scale.set(3.4, 3.4, 1);
+        sp.userData.ignoreHit = true;
+        mapGroup.add(sp);
+
+        bombSites.push({ ...site, radius: 5.5, ring, beam });
+      });
+    }
+
+    // ==================== UNIQUE 3D INTERACTIVE MODE MECHANICS ====================
+    const portals = [];
+    const shieldGenerators = [];
+    let arenaCore = null;
+    let duelRing = null;
+    let brRing = null;
+
+    if (mode === 'extraction') {
+      // Swirling 3D Space-Time Rift Portals tailored to each non-square / irregular map footprint!
+      const pairs = (activeSpec && activeSpec.portals) ? activeSpec.portals : [
+        { a: [-64, -56], b: [64, 56], color: 0x2cf4ff, name: '青穹裂隙门' },
+        { a: [64, -56],  b: [-64, 56], color: 0xd066ff, name: '紫微裂隙门' }
+      ];
+      pairs.forEach(pr => {
+        const makeGate = (pos, target) => {
+          const g = new THREE.Group();
+          const torus = new THREE.Mesh(
+            new THREE.TorusGeometry(2.2, 0.22, 12, 32),
+            new THREE.MeshBasicMaterial({ color: pr.color })
+          );
+          torus.position.y = 2.4;
+          const disc = new THREE.Mesh(
+            new THREE.CircleGeometry(2.05, 24),
+            new THREE.MeshBasicMaterial({ color: pr.color, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+          );
+          disc.position.y = 2.4;
+          g.add(torus, disc);
+          g.position.set(pos[0], 0, pos[1]);
+          mapGroup.add(g);
+          portals.push({ x: pos[0], z: pos[1], tx: target[0], tz: target[1], mesh: g, torus, name: pr.name });
+        };
+        makeGate(pr.a, pr.b);
+        makeGate(pr.b, pr.a);
+      });
+    } else if (mode === 'bomb') {
+      // Destructible 3D Energy Shield Walls guarding α & β Towers (Shoot the glowing generator node to shatter!)
+      [
+        { x: -42, z: -18, site: 'α', color: 0xff6b35 },
+        { x: 42,  z: -18, site: 'β', color: 0xffc42e }
+      ].forEach(sh => {
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(11, 4.2, 0.35),
+          new THREE.MeshBasicMaterial({ color: sh.color, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+        );
+        wall.position.set(sh.x, 2.1, sh.z);
+        mapGroup.add(wall);
+        wallMeshes.push(wall);
+        const col = { minX: sh.x - 5.5, maxX: sh.x + 5.5, minZ: sh.z - 0.5, maxZ: sh.z + 0.5, maxY: 4.5, active: true };
+        colliders.push(col);
+
+        const gen = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.65, 0),
+          new THREE.MeshBasicMaterial({ color: 0xffffff })
+        );
+        gen.position.set(sh.x, 4.5, sh.z);
+        gen.userData.shieldGenRef = true;
+        mapGroup.add(gen);
+        wallMeshes.push(gen);
+        const genObj = { site: sh.site, hp: 100, alive: true, wall, gen, col };
+        gen.userData.genObj = genObj;
+        shieldGenerators.push(genObj);
+      });
+    } else if (mode === 'arena') {
+      // Center Dynamic 3D Star Core (Claim to become Star Overlord: +2 pts/kill + 80 shield!)
+      const cg = new THREE.Group();
+      const oct = new THREE.Mesh(
+        new THREE.OctahedronGeometry(1.1, 0),
+        new THREE.MeshBasicMaterial({ color: 0xffd038 })
+      );
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1.8, 0.12, 10, 28),
+        new THREE.MeshBasicMaterial({ color: 0x2cf4ff })
+      );
+      cg.add(oct, ring);
+      cg.position.set(0, 2.4, 0);
+      mapGroup.add(cg);
+      arenaCore = { mesh: cg, oct, ring, active: true, respawnTimer: 0 };
+    } else if (mode === 'duel') {
+      // Shrinking 3D Crimson Forcefield Arena Ring (48m -> 12m!)
+      const rMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(48, 48, 12, 48, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xff2a55, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+      );
+      rMesh.position.set(0, 6, 0);
+      mapGroup.add(rMesh);
+      duelRing = { mesh: rMesh, radius: 48, minRadius: 12 };
+    } else if (mode === 'br') {
+      // Battle Royale Giant 1800x1800m Square Multi-Phase Toxic Poison Ring (1180m -> 740 -> 420 -> 190 -> 65 -> 16m)
+      const cx = (Math.random() - 0.5) * 420;
+      const cz = (Math.random() - 0.5) * 420;
+      const initR = 1180;
+      const angNext = Math.random() * Math.PI * 2;
+      const distNext = Math.random() * 240;
+      const nextCx = Math.max(-520, Math.min(520, cx + Math.cos(angNext) * distNext));
+      const nextCz = Math.max(-520, Math.min(520, cz + Math.sin(angNext) * distNext));
+      const brMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(initR, initR, 140, 64, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x10ff88, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
+      );
+      brMesh.position.set(cx, 70, cz);
+      mapGroup.add(brMesh);
+      const brGround = new THREE.Mesh(
+        new THREE.RingGeometry(initR - 2.4, initR + 2.4, 64),
+        new THREE.MeshBasicMaterial({ color: 0x10ff88, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
+      );
+      brGround.rotation.x = -Math.PI / 2;
+      brGround.position.set(cx, 0.16, cz);
+      mapGroup.add(brGround);
+      brRing = {
+        mesh: brMesh, groundRing: brGround,
+        cx, cz, radius: initR, initialRadius: initR, minRadius: 16,
+        phase: 1, maxPhase: 5, state: 'wait',
+        waitTimer: 20, shrinkDuration: 36, shrinkElapsed: 0,
+        startCx: cx, startCz: cz, startRadius: initR,
+        nextCx, nextCz, nextRadius: 740,
+        dpsPerTick: 4
+      };
+
+      // Spawn Cyberpunk Vehicles (24 on desktop, 12 on mobile — all 6 types: ATV, Lunar, Truck, Moto, Heli, Jet)
+      const isMobVeh = !!(typeof window !== 'undefined' && window.SZ_DEVICE && window.SZ_DEVICE.isMobile);
+      const vehTypes = ['moto', 'atv', 'lunar', 'truck', 'heli', 'jet'];
+      const vehSpots = [
+        [24, 24], [-24, -24], [32, -28], [-32, 28],
+        [-360, -326], [0, -335], [360, -326], [-335, 0],
+        [335, 0], [-360, 326], [0, 335], [360, 326],
+        [-645, -645], [0, -685], [645, -645], [-685, 0],
+        [685, 0], [-645, 645], [0, 685], [645, 645],
+        [-510, -155], [510, -155], [-510, 155], [510, 155]
+      ];
+      const activeSpots = isMobVeh ? vehSpots.slice(0, 12) : vehSpots;
+      activeSpots.forEach(([vx, vz], idx) => {
+        spawnVehicleAt(vehTypes[idx % vehTypes.length], vx, vz, (idx * 0.9) % (Math.PI * 2));
+      });
+
+      const brCrateDefs = [
+        { x: -12, z: -12, tier: 3, name: '👑 中央星穹空投箱' },
+        { x: 12,  z: 12,  tier: 3, name: '🔫 核心区军火箱' },
+        { x: -76, z: -72, tier: 2, name: '📦 西北高阶补给箱' },
+        { x: 76,  z: -72, tier: 2, name: '📦 东北高阶补给箱' },
+        { x: -76, z: 72,  tier: 2, name: '📦 西南高阶补给箱' },
+        { x: 76,  z: 72,  tier: 2, name: '📦 东南高阶补给箱' },
+        { x: -76, z: 0,   tier: 1, name: '🧰 西翼战术补给箱' },
+        { x: 76,  z: 0,   tier: 1, name: '🧰 东翼战术补给箱' },
+        { x: 0,   z: -72, tier: 1, name: '🧰 北翼战术补给箱' },
+        { x: 0,   z: 72,  tier: 1, name: '🧰 南翼战术补给箱' },
+        { x: -38, z: -38, tier: 2, name: '🛡️ 内环重甲补给箱' },
+        { x: 38,  z: -38, tier: 2, name: '🛡️ 内环重甲补给箱' },
+        { x: -38, z: 38,  tier: 1, name: '🧰 内环战术补给箱' },
+        { x: 38,  z: 38,  tier: 1, name: '🧰 内环战术补给箱' }
+      ].concat(brExtraCrates);
+      brCrateDefs.forEach((def, idx) => {
+        const mesh = GameModels.createCrateModel(def.tier, def.name);
+        mesh.position.set(def.x, 0, def.z);
+        mapGroup.add(mesh);
+        crates.push({
+          id: 'br_crate_' + idx,
+          name: def.name,
+          tier: def.tier,
+          cols: 4,
+          rows: 4,
+          x: def.x,
+          z: def.z,
+          mesh,
+          items: generateCrateItems(def.tier, [], 1),
+          openedOnce: false
+        });
+      });
+    }
+
+    flushStaticBatches();
+    scene.add(mapGroup);
+
+    // 2D Spatial Hash Grid for O(1) local collider lookup (turns 1800m full-array scans into ~2-6 box checks!)
+    const COL_CELL = 24;
+    const colGrid = new Map();
+    const largeColliders = [];
+    for (let ci = 0; ci < colliders.length; ci++) {
+      const c = colliders[ci];
+      if ((c.maxX - c.minX) > 96 || (c.maxZ - c.minZ) > 96) {
+        largeColliders.push(c);
+        continue;
+      }
+      const minCx = Math.floor(c.minX / COL_CELL);
+      const maxCx = Math.floor(c.maxX / COL_CELL);
+      const minCz = Math.floor(c.minZ / COL_CELL);
+      const maxCz = Math.floor(c.maxZ / COL_CELL);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const key = (cx + 32768) * 65536 + (cz + 32768);
+          let bucket = colGrid.get(key);
+          if (!bucket) {
+            bucket = [];
+            colGrid.set(key, bucket);
+          }
+          bucket.push(c);
+        }
+      }
+    }
+    let _colQueryStamp = 0;
+    function queryColliders(x, z, r, out) {
+      const res = out || [];
+      res.length = 0;
+      _colQueryStamp = (_colQueryStamp + 1) | 0;
+      if (_colQueryStamp === 0) _colQueryStamp = 1;
+      for (let i = 0; i < largeColliders.length; i++) {
+        const c = largeColliders[i];
+        c._qs = _colQueryStamp;
+        res.push(c);
+      }
+      const minCx = Math.floor((x - r) / COL_CELL);
+      const maxCx = Math.floor((x + r) / COL_CELL);
+      const minCz = Math.floor((z - r) / COL_CELL);
+      const maxCz = Math.floor((z + r) / COL_CELL);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const bucket = colGrid.get((cx + 32768) * 65536 + (cz + 32768));
+          if (!bucket) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const c = bucket[i];
+            if (c._qs !== _colQueryStamp) {
+              c._qs = _colQueryStamp;
+              res.push(c);
+            }
+          }
+        }
+      }
+      return res;
+    }
+
+    return {
+      group: mapGroup,
+      batchedChunkCount,
+      sunLight: dir,
+      fillLight: fillDir,
+      hemiLight,
+      skyDome,
+      baseSunIntensity,
+      baseFillIntensity,
+      baseHemiIntensity,
+      baseHorizonColor: skyDome.userData.baseHorizonColor,
+      colliders,
+      queryColliders,
+      wallMeshes,
+      crates,
+      terminals,
+      extractPoints,
+      hallPedestals,
+      bombSites,
+      portals,
+      shieldGenerators,
+      arenaCore,
+      duelRing,
+      brRing,
+      mapHalfSize: mapHalf,
+      mapHalfX,
+      mapHalfZ,
+      shapeLabel: isMegaBr ? '1800×1800m 超巨型正方形吃鸡战区' : (activeSpec ? activeSpec.shapeLabel : (isRange ? '战术靶场' : '标准战区')),
+      cutouts: mapCutouts,
+      outlinePoly,
+      playerSpawns: activeSpec ? activeSpec.playerSpawns : null,
+      poiZones,
+      vehicles,
+      spawnVehicleAt,
+      isInsidePlayable,
+      getZoneName: zoneFn,
+      addDynamicCrate(x, z, name, tier, extraItems = [], botLoadout = null) {
+        const mesh = GameModels.createCrateModel(tier);
+        // Make fallen enemy / player death boxes noticeably larger (1.55x) & 6x5 (30 cells)!
+        const isDeathBox = !!botLoadout || name.includes('盒子') || name.includes('战利品');
+        if (isDeathBox) {
+          mesh.scale.setScalar(1.55);
+        }
+        mesh.position.set(x, 0, z);
+        mapGroup.add(mesh);
+        const crate = {
+          id: 'dyn_' + Math.random().toString(36).slice(2, 8),
+          name,
+          tier,
+          cols: isDeathBox ? 6 : 4,
+          rows: isDeathBox ? 5 : 4,
+          x,
+          z,
+          mesh,
+          items: generateCrateItems(tier, extraItems),
+          botLoadout,
+          openedOnce: false
+        };
+        crates.push(crate);
+        return crate;
+      }
+    };
+  }
+
+  return { build };
+})();

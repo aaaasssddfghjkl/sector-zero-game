@@ -1,0 +1,10829 @@
+// Lobby UI, Stash, Black Market, 3D Skin Workshop, and Tarkov-Style Grid Inventory
+window.GameUI = (function () {
+  function showUiToast(msg, tone) {
+    try {
+      const text = String(msg == null ? '' : msg).trim();
+      if (!text) return;
+      let stack = document.getElementById('ui-toast-stack');
+      if (!stack) {
+        stack = document.createElement('div');
+        stack.id = 'ui-toast-stack';
+        stack.className = 'ui-toast-stack';
+        stack.setAttribute('aria-live', 'polite');
+        document.body.appendChild(stack);
+      }
+      let resolvedTone = tone;
+      if (!resolvedTone) {
+        if (/失败|无法|错误|屏蔽|失效|非法|封禁|异常/.test(text)) resolvedTone = 'error';
+        else if (/⚠️|🚨|不足|暂无|请先|请输入|仅限|已满|上限|未配备|没有|至少|不可|不能/.test(text)) resolvedTone = 'warn';
+        else if (/✅|🎉|👑|📥|📮|成功|已装备|已复制|已开启|已保存|已发放|已解锁|恭喜|升级/.test(text)) resolvedTone = 'success';
+        else resolvedTone = 'info';
+      }
+      while (stack.children.length >= 4) {
+        if (stack.firstChild && stack.firstChild._dismissNow) stack.firstChild._dismissNow();
+        else if (stack.firstChild) stack.firstChild.remove();
+        else break;
+      }
+      const el = document.createElement('div');
+      el.className = `ui-toast toast-${resolvedTone}`;
+      el.textContent = text;
+      let gone = false;
+      const removeEl = () => {
+        if (gone) return;
+        gone = true;
+        clearTimeout(timer);
+        el.classList.remove('show');
+        el.classList.add('leaving');
+        setTimeout(() => { try { el.remove(); } catch {} }, 190);
+      };
+      el._dismissNow = () => {
+        if (gone) return;
+        gone = true;
+        clearTimeout(timer);
+        try { el.remove(); } catch {}
+      };
+      const ttl = text.length > 36 ? 4400 : 3200;
+      const timer = setTimeout(removeEl, ttl);
+      el.addEventListener('click', removeEl);
+      stack.appendChild(el);
+      requestAnimationFrame(() => el.classList.add('show'));
+    } catch { }
+  }
+  if (typeof window !== 'undefined') window.showUiToast = showUiToast;
+  const showToast = showUiToast;
+  const alert = (msg) => showUiToast(msg);
+
+  let _activeDialogResolver = null;
+  let _activeDialogCancelVal = false;
+  function showUiDialogInternal(isPrompt, message, defaultVal = '', opts = {}) {
+    return new Promise(resolve => {
+      const modal = document.getElementById('ui-dialog-modal');
+      if (!modal) {
+        resolve(isPrompt ? null : false);
+        return;
+      }
+      if (_activeDialogResolver) {
+        const prevResolve = _activeDialogResolver;
+        const prevVal = _activeDialogCancelVal;
+        _activeDialogResolver = null;
+        try { prevResolve(prevVal); } catch {}
+      }
+      const kickerEl = document.getElementById('ui-dialog-kicker');
+      const titleEl = document.getElementById('ui-dialog-title');
+      const msgEl = document.getElementById('ui-dialog-msg');
+      const inpEl = document.getElementById('ui-dialog-input');
+      const okBtn = document.getElementById('btn-ui-dialog-ok');
+      const cancelBtn = document.getElementById('btn-ui-dialog-cancel');
+      if (kickerEl) kickerEl.textContent = opts.kicker || (opts.danger ? 'CRITICAL ACTION // 危险操作' : (isPrompt ? 'TACTICAL INPUT // 输入确认' : 'TACTICAL CONFIRMATION'));
+      if (titleEl) titleEl.textContent = opts.title || (isPrompt ? '输入信息' : '确认操作');
+      if (msgEl) msgEl.textContent = String(message == null ? '' : message);
+      if (okBtn) {
+        okBtn.textContent = opts.confirmText || '确认';
+        okBtn.classList.toggle('btn-danger-solid', !!opts.danger);
+      }
+      if (cancelBtn) cancelBtn.textContent = opts.cancelText || '取消';
+      if (inpEl) {
+        inpEl.classList.toggle('hidden', !isPrompt);
+        inpEl.value = isPrompt ? String(defaultVal == null ? '' : defaultVal) : '';
+        inpEl.maxLength = opts.maxLength || 32;
+        inpEl.placeholder = opts.placeholder || '';
+      }
+      const cancelVal = isPrompt ? null : false;
+      _activeDialogCancelVal = cancelVal;
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        if (_activeDialogResolver === finish) _activeDialogResolver = null;
+        modal.classList.add('hidden');
+        okBtn && okBtn.removeEventListener('click', onOk);
+        cancelBtn && cancelBtn.removeEventListener('click', onCancel);
+        modal.removeEventListener('click', onBackdrop);
+        window.removeEventListener('keydown', onKeyDown, true);
+        resolve(val);
+      };
+      _activeDialogResolver = finish;
+      const onOk = () => {
+        try { GameAudio && GameAudio.uiClick && GameAudio.uiClick(); } catch {}
+        finish(isPrompt ? (inpEl ? inpEl.value : '') : true);
+      };
+      const onCancel = () => {
+        try { GameAudio && GameAudio.uiClick && GameAudio.uiClick(); } catch {}
+        finish(cancelVal);
+      };
+      const onBackdrop = (e) => {
+        if (e.target === modal) onCancel();
+      };
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onCancel();
+        } else if (e.key === 'Enter' && (!isPrompt || document.activeElement === inpEl)) {
+          e.preventDefault();
+          e.stopPropagation();
+          onOk();
+        }
+      };
+      okBtn && okBtn.addEventListener('click', onOk);
+      cancelBtn && cancelBtn.addEventListener('click', onCancel);
+      modal.addEventListener('click', onBackdrop);
+      window.addEventListener('keydown', onKeyDown, true);
+      modal.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        if (isPrompt && inpEl) {
+          inpEl.focus();
+          inpEl.select();
+        } else if (okBtn) {
+          okBtn.focus();
+        }
+      });
+    });
+  }
+  function showUiConfirm(message, opts = {}) {
+    return showUiDialogInternal(false, message, '', opts);
+  }
+  function showUiPrompt(message, defaultVal = '', opts = {}) {
+    return showUiDialogInternal(true, message, defaultVal, opts);
+  }
+  if (typeof window !== 'undefined') {
+    window.showUiConfirm = showUiConfirm;
+    window.showUiPrompt = showUiPrompt;
+  }
+
+  let selectedMode = 'extraction';
+  let selectedMapId = 'cargo_bay';
+  let selectedSquadSize = 4;
+  let currentMarketTab = 'all';
+  let currentStashScope = 'multi'; // 'multi' | 'solo' (strictly isolated!)
+  let activeHubZone = 'extraction'; // tracks which Mode Zone is selected for independent rank display
+
+  // Raid inventory state
+  let curBag = null;
+  let curSafe = null;
+  let curCrate = null;
+  let searchTimerId = null;
+
+  // 3D Skin Preview Renderer
+  let skinRenderer = null;
+  let skinScene = null;
+  let skinCamera = null;
+  let skinModel = null;
+  let skinAnimId = null;
+  let skinWeaponId = 'ak47';
+  let skinTierFilter = 'all';
+  let workshopSubtab = 'mods';
+  let skinDrag = false;
+  let skinLastX = 0;
+  let skinRotY = 0.6;
+  let previewKnifeId = null;
+  let skinRotX = 0.15;
+
+  if (typeof window !== 'undefined' && !window._blenderAssetsGlobalBound) {
+    window._blenderAssetsGlobalBound = true;
+    window.addEventListener('animeWalkersReady', () => {
+      hero3dLastKey = '';
+      try { renderLobbyHeroShowcase(); } catch {}
+      if (skinScene && workshopSubtab === 'opskins') {
+        try { updateSkinPreviewModel(); } catch {}
+      }
+    });
+    window.addEventListener('blenderWeaponsReady', () => {
+      hero3dLastKey = '';
+      try { renderLobbyHeroShowcase(); } catch {}
+      if (skinScene && (workshopSubtab === 'mods' || workshopSubtab === 'skins' || workshopSubtab === 'compare')) {
+        try { updateSkinPreviewModel(); } catch {}
+      }
+    });
+  }
+
+  function init() {
+    if (('ontouchstart' in window) || (navigator.maxTouchPoints > 0)) {
+      document.body.classList.add('is-touch-device');
+    }
+    // Mobile Unified Function Hub Modal
+    const mHubBtn = document.getElementById('btn-mobile-hub-drawer');
+    const mHubModal = document.getElementById('mobile-hub-modal');
+    const mHubClose = document.getElementById('btn-close-mobile-hub');
+    if (mHubBtn && mHubModal) {
+      mHubBtn.addEventListener('click', () => { GameAudio.uiClick(); mHubModal.classList.remove('hidden'); });
+    }
+    if (mHubClose && mHubModal) {
+      mHubClose.addEventListener('click', () => { GameAudio.uiClick(); mHubModal.classList.add('hidden'); });
+    }
+    document.querySelectorAll('.mhub-item[data-mhub-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        if (mHubModal) mHubModal.classList.add('hidden');
+        const t = document.querySelector(`.nav-btn[data-tab="${btn.dataset.mhubTab}"]`);
+        if (t) t.click();
+      });
+    });
+    const mhubUtils = [
+      ['mhub-btn-account', 'btn-account-pill'],
+      ['mhub-btn-friends', 'btn-open-friends'],
+      ['mhub-btn-mail', 'btn-open-mail'],
+      ['mhub-btn-megaphone', 'btn-open-megaphone'],
+      ['mhub-btn-settings', 'btn-open-settings']
+    ];
+    mhubUtils.forEach(([mId, targetId]) => {
+      const mb = document.getElementById(mId);
+      if (mb) mb.addEventListener('click', () => {
+        if (mHubModal) mHubModal.classList.add('hidden');
+        const tb = document.getElementById(targetId);
+        if (tb) tb.click();
+      });
+    });
+    const mhubForceUpd = document.getElementById('mhub-btn-force-update');
+    if (mhubForceUpd) {
+      mhubForceUpd.addEventListener('click', () => {
+        if (mHubModal) mHubModal.classList.add('hidden');
+        if (window.forceRefreshLatestBuild) window.forceRefreshLatestBuild();
+      });
+    }
+
+    // Mobile Contextual Return Bar wiring
+    const subtabBackBar = document.getElementById('mobile-subtab-backbar');
+    const subtabTitle = document.getElementById('mobile-subtab-title');
+    const btnBackLobby = document.getElementById('btn-mobile-back-lobby');
+    const btnSubtabMenu = document.getElementById('btn-mobile-subtab-menu');
+    const syncSubtabBackBar = (tabId, titleText) => {
+      if (!subtabBackBar) return;
+      const isSecondary = tabId && tabId !== 'multi';
+      subtabBackBar.classList.toggle('hidden', !isSecondary);
+      if (subtabTitle && titleText) subtabTitle.textContent = titleText;
+    };
+    if (btnBackLobby) {
+      btnBackLobby.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const homeBtn = document.querySelector('.nav-btn[data-tab="multi"]');
+        if (homeBtn) homeBtn.click();
+        const lb = document.getElementById('lobby-screen');
+        if (lb) lb.scrollTop = 0;
+      });
+    }
+    if (btnSubtabMenu && mHubModal) {
+      btnSubtabMenu.addEventListener('click', () => {
+        GameAudio.uiClick();
+        mHubModal.classList.remove('hidden');
+      });
+    }
+
+    // Backdrop tap-to-close for closable modals on mobile & desktop
+    ['settings-modal', 'mobile-hub-modal', 'mail-modal', 'friends-modal', 'hall-cabinet-modal', 'app-download-modal', 'career-stats-modal', 'item-3d-inspect-modal', 'exit-confirm-modal', 'account-menu-modal', 'quick-buy-modal', 'gear-ticket-modal', 'tutorial-modal', 'bomb-buy-modal', 'megaphone-modal', 'rename-modal'].forEach(mid => {
+      const mEl = document.getElementById(mid);
+      if (!mEl) return;
+      mEl.addEventListener('click', e => {
+        if (e.target !== mEl) return;
+        if (mid === 'item-3d-inspect-modal') {
+          const close3d = document.getElementById('btn-item-3d-close');
+          if (close3d) close3d.click();
+          else mEl.classList.add('hidden');
+        } else {
+          mEl.classList.add('hidden');
+        }
+      });
+    });
+
+    const initTabsDoneHook = () => initFriendsSystem();
+    setTimeout(initTabsDoneHook, 0);
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        document.getElementById('tab-' + tab).classList.add('active');
+        syncSubtabBackBar(tab, btn.textContent.trim());
+        const lb = document.getElementById('lobby-screen');
+        if (lb) lb.scrollTop = 0;
+        if (tab === 'leaderboard') fetchAndRenderLeaderboard();
+        if (tab === 'exchange') fetchExchangeData();
+        if (tab === 'missions') renderMissionsTab();
+        if (tab === 'collection') renderCollectionTab();
+        if (tab === 'cod-loadout') renderCodLoadoutTab();
+        refreshLobby();
+        if (tab === 'skins') {
+          initSkinPreview();
+          requestAnimationFrame(() => initSkinPreview());
+        }
+      });
+    });
+
+    // Mode selection cards
+    document.querySelectorAll('.mode-card').forEach(card => {
+      card.addEventListener('click', () => {
+        GameAudio.uiClick();
+        document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('selected'));
+        card.classList.add('selected');
+        selectedMode = card.dataset.mode;
+      });
+    });
+
+    // Deploy button & 3D Shooting Range buttons
+    document.getElementById('btn-start-game').addEventListener('click', () => {
+      GameAudio.uiClick();
+      GameEngine.start(selectedMode, null, selectedMapId);
+    });
+    const enterRange = () => {
+      GameAudio.uiClick();
+      GameEngine.start('range', null, 'shooting_range');
+    };
+    const rangeBtnTop = document.getElementById('btn-enter-range-top');
+    const rangeBtnSolo = document.getElementById('btn-enter-range');
+    if (rangeBtnTop) rangeBtnTop.addEventListener('click', enterRange);
+    if (rangeBtnSolo) rangeBtnSolo.addEventListener('click', enterRange);
+
+    // Touch controls are now 100% automatic (Phone = ON, Non-touch PC = OFF, Touchscreen PC = seamless auto-switch on touch/mouse)
+
+    // Auto-heal legacy / boss-dropped / exchange-bought stash items so EVERY equippable item can be equipped!
+    function normalizeStashGearItem(it) {
+      if (!it || typeof it !== 'object') return it;
+      if (it.gearType && it.gearId) return it;
+      if (it.unlockWeaponId && GameData.WEAPONS && GameData.WEAPONS[it.unlockWeaponId]) {
+        it.gearType = 'weapon'; it.gearId = it.unlockWeaponId; return it;
+      }
+      if (it.unlockArmorId && GameData.ARMORS && GameData.ARMORS[it.unlockArmorId]) {
+        it.gearType = 'armor'; it.gearId = it.unlockArmorId; return it;
+      }
+      const rawId = String(it.id || '').replace(/^(gear_|drop_|ex_)/, '');
+      const rawName = String(it.name || '').replace(/^(满改\s*|极品\s*)/, '').trim();
+      const catalogs = [
+        ['weapon', GameData.WEAPONS],
+        ['helmet', GameData.HELMETS],
+        ['armor', GameData.ARMORS],
+        ['backpack', GameData.BACKPACKS],
+        ['magazine', GameData.MAGAZINES],
+        ['ammo', GameData.AMMO_TIERS]
+      ];
+      for (const [gType, mapObj] of catalogs) {
+        if (!mapObj) continue;
+        if (mapObj[rawId]) {
+          it.gearType = gType; it.gearId = rawId; return it;
+        }
+        const byName = Object.values(mapObj).find(cfg => cfg && cfg.name && (cfg.name === rawName || rawName.includes(cfg.name)));
+        if (byName) {
+          it.gearType = gType; it.gearId = byName.id; return it;
+        }
+      }
+      // Check Gunsmith attachments (att_*)
+      if (GameData.ATTACHMENTS) {
+        const cleanAtt = rawId.replace(/^att_/, '');
+        for (const slotKey of Object.keys(GameData.ATTACHMENTS)) {
+          const slotMap = GameData.ATTACHMENTS[slotKey];
+          if (slotMap && slotMap[cleanAtt] && cleanAtt !== 'none') {
+            it.gearType = 'attachment'; it.gearId = cleanAtt; it.attSlot = slotKey; return it;
+          }
+          const byName = Object.values(slotMap || {}).find(a => a && a.id !== 'none' && a.name && (a.name === rawName || rawName.includes(a.name)));
+          if (byName) {
+            it.gearType = 'attachment'; it.gearId = byName.id; it.attSlot = slotKey; return it;
+          }
+        }
+      }
+      return it;
+    }
+
+    // Equipment selects (Helmet / Armor / Weapon / Backpack / Magazine)
+    // Strict physical gear conservation helpers (1 item = 1 physical entity, zero free-equip or dupe!)
+    function unequipSlotToStash(gearType, allowOverflow = false) {
+      const s = GameStorage.get();
+      const fieldMap = { weapon: 'equippedWeapon', magazine: 'equippedMag', helmet: 'equippedHelmet', armor: 'equippedArmor', backpack: 'equippedBackpack' };
+      const cfgMap = { weapon: GameData.WEAPONS, magazine: GameData.MAGAZINES, helmet: GameData.HELMETS, armor: GameData.ARMORS, backpack: GameData.BACKPACKS };
+      const iconMap = { weapon: '🔫', magazine: '📦', helmet: '⛑️', armor: '🛡️', backpack: '🎒' };
+      const f = fieldMap[gearType];
+      const curId = f ? s[f] : '';
+      if (!curId) return true;
+      const cfg = cfgMap[gearType] && cfgMap[gearType][curId];
+      if (!cfg) { s[f] = ''; return true; }
+      const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize(gearType, curId) : { w: 2, h: 2 };
+      if (!allowOverflow && !GameStorage.canFitInStash(sz.w, sz.h, false)) {
+        alert('⚠️ 多人仓库空间不足，无法卸下当前装备，请先清理仓库！');
+        return false;
+      }
+      const stashObj = {
+        id: 'gear_' + curId, name: cfg.name, icon: iconMap[gearType] || '📦',
+        w: sz.w, h: sz.h, value: Math.round((cfg.price || 3000) * 0.65),
+        rarity: (cfg.lv >= 4 || (cfg.price || 0) >= 20000) ? 'gold' : ((cfg.lv >= 3 || (cfg.price || 0) >= 10000) ? 'epic' : 'rare'),
+        gearType, gearId: curId, firVerified: true
+      };
+      if (gearType === 'weapon') {
+        stashObj.mods = Object.assign({ optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none' }, (s.weaponMods && s.weaponMods[curId]) || {});
+        stashObj.skinId = (s.weaponSkins && s.weaponSkins[curId]) || 'default';
+        if (s.weaponMods) s.weaponMods[curId] = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none' };
+      }
+      if (allowOverflow) s.stash.push(stashObj);
+      else GameStorage.addItemToStash(stashObj, false);
+      s[f] = '';
+      return true;
+    }
+
+    function equipPhysicalItemFromStash(gearType, stashIdx) {
+      const s = GameStorage.get();
+      if (!Array.isArray(s.stash) || stashIdx < 0 || stashIdx >= s.stash.length) return false;
+      const item = normalizeStashGearItem(s.stash[stashIdx]);
+      if (!item || !item.gearType || !item.gearId) return false;
+      const effType = gearType || item.gearType;
+      if (item.gearType !== effType) return false;
+
+      // Ammo Box in Stash -> unpack directly into ammoStock & equip!
+      if (effType === 'ammo') {
+        const am = GameData.AMMO_TIERS && GameData.AMMO_TIERS[item.gearId];
+        if (!am) return false;
+        s.stash.splice(stashIdx, 1);
+        if (!s.ammoStock) s.ammoStock = {};
+        const addCnt = item.ammoCount || am.packSize || 60;
+        s.ammoStock[am.id] = (s.ammoStock[am.id] || 0) + addCnt;
+        s.equippedAmmo = am.id;
+        return true;
+      }
+
+      // Gunsmith Attachment in Stash -> unlock & mount directly onto currently equipped weapon!
+      if (effType === 'attachment') {
+        const slotKey = item.attSlot;
+        if (!slotKey || !GameData.ATTACHMENTS || !GameData.ATTACHMENTS[slotKey] || !GameData.ATTACHMENTS[slotKey][item.gearId]) return false;
+        s.stash.splice(stashIdx, 1);
+        if (!s.ownedAttachments) s.ownedAttachments = {};
+        if (!Array.isArray(s.ownedAttachments[slotKey])) s.ownedAttachments[slotKey] = ['none'];
+        if (!s.ownedAttachments[slotKey].includes(item.gearId)) s.ownedAttachments[slotKey].push(item.gearId);
+        if (s.equippedWeapon) {
+          const wm = GameStorage.getWeaponMods(s.equippedWeapon);
+          wm[slotKey] = item.gearId;
+        }
+        return true;
+      }
+
+      // Remove chosen item from stash first so its grid space is freed for any swapped-out equipped item
+      s.stash.splice(stashIdx, 1);
+      // Allow swap overflow cleanly so equipping NEVER gets blocked by tight stash grids!
+      unequipSlotToStash(effType, true);
+      if (effType === 'weapon') {
+        s.equippedWeapon = item.gearId;
+        if (!s.weaponMods) s.weaponMods = {};
+        s.weaponMods[item.gearId] = item.mods ? { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none', ...item.mods } : { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none' };
+        if (item.skinId && GameData.SKINS && GameData.SKINS[item.skinId]) {
+          if (!s.weaponSkins) s.weaponSkins = {};
+          s.weaponSkins[item.gearId] = item.skinId;
+        }
+      } else if (effType === 'helmet') {
+        s.equippedHelmet = item.gearId;
+      } else if (effType === 'armor') {
+        s.equippedArmor = item.gearId;
+      } else if (effType === 'backpack') {
+        s.equippedBackpack = item.gearId;
+      } else if (effType === 'magazine') {
+        s.equippedMag = item.gearId;
+      } else if (effType === 'knife') {
+        if (!Array.isArray(s.ownedKnives)) s.ownedKnives = ['knife_default'];
+        if (!s.ownedKnives.includes(item.gearId)) s.ownedKnives.push(item.gearId);
+        s.equippedKnife = item.gearId;
+      }
+      return true;
+    }
+
+    const bindPhysicalSlotSelect = (elId, gearType) => {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      el.addEventListener('change', e => {
+        const val = e.target.value;
+        if (val === '__equipped__') return;
+        if (val === '') {
+          unequipSlotToStash(gearType);
+        } else if (val.startsWith('stash:')) {
+          const idx = parseInt(val.slice(6), 10);
+          equipPhysicalItemFromStash(gearType, idx);
+        }
+        GameStorage.save();
+        GameAudio.uiClick();
+        refreshLobby();
+      });
+    };
+    bindPhysicalSlotSelect('select-helmet', 'helmet');
+    bindPhysicalSlotSelect('select-weapon', 'weapon');
+    bindPhysicalSlotSelect('select-armor', 'armor');
+    bindPhysicalSlotSelect('select-backpack', 'backpack');
+    bindPhysicalSlotSelect('select-mag', 'magazine');
+    window.__equipPhysicalItemFromStash = equipPhysicalItemFromStash;
+    window.__normalizeStashGearItem = normalizeStashGearItem;
+
+    // ==================== GEAR TICKET SYSTEM (战备券 · 基础每5小时自动补发1张) ====================
+    const BASIC_REFILL_MS = 5 * 3600 * 1000;
+    function ensureAndRefillGearTickets(s) {
+      if (!s.gearTickets || typeof s.gearTickets !== 'object') {
+        s.gearTickets = { basic: 1, elite: 0, legend: 0, lastBasicRefillAt: Date.now() };
+      }
+      const gt = s.gearTickets;
+      if (typeof gt.basic !== 'number') gt.basic = 1;
+      if (typeof gt.elite !== 'number') gt.elite = 0;
+      if (typeof gt.legend !== 'number') gt.legend = 0;
+      if (!gt.lastBasicRefillAt) gt.lastBasicRefillAt = Date.now();
+      const maxBasic = (GameData.GEAR_TICKETS && GameData.GEAR_TICKETS.basic.maxHold) || 5;
+      const now = Date.now();
+      if (gt.basic < maxBasic) {
+        const elapsed = Math.max(0, now - gt.lastBasicRefillAt);
+        const gained = Math.floor(elapsed / BASIC_REFILL_MS);
+        if (gained > 0) {
+          gt.basic = Math.min(maxBasic, gt.basic + gained);
+          gt.lastBasicRefillAt = gt.basic >= maxBasic ? now : (gt.lastBasicRefillAt + gained * BASIC_REFILL_MS);
+          GameStorage.save();
+        }
+      } else {
+        gt.lastBasicRefillAt = now;
+      }
+      let nextRefillText = `已存满 ${gt.basic}/${maxBasic}`;
+      if (gt.basic < maxBasic) {
+        const remMs = Math.max(0, BASIC_REFILL_MS - (now - gt.lastBasicRefillAt));
+        const hrs = Math.floor(remMs / 3600000);
+        const mins = Math.floor((remMs % 3600000) / 60000);
+        nextRefillText = `${hrs}h${String(mins).padStart(2, '0')}m后+1`;
+      }
+      return { basic: gt.basic, elite: gt.elite, legend: gt.legend, nextRefillText };
+    }
+
+    const gtModal = document.getElementById('gear-ticket-modal');
+    const gtTitle = document.getElementById('gt-modal-title');
+    const gtSub = document.getElementById('gt-modal-sub');
+    const gtGrid = document.getElementById('gt-options-grid');
+    const gtRefreshBtn = document.getElementById('btn-gt-refresh');
+    const gtCloseBtn = document.getElementById('btn-gt-close');
+    if (gtCloseBtn && gtModal) gtCloseBtn.addEventListener('click', () => { GameAudio.uiClick(); gtModal.classList.add('hidden'); });
+
+    function useGearTicket(tier) {
+      const cfg = GameData.GEAR_TICKETS && GameData.GEAR_TICKETS[tier];
+      if (!cfg || !gtModal || !gtGrid) return;
+      const s = GameStorage.get();
+      ensureAndRefillGearTickets(s);
+      const count = s.gearTickets[tier] || 0;
+      if (!s.gearTickets.rolledPools) s.gearTickets.rolledPools = {};
+      if (!Array.isArray(s.gearTickets.rolledPools[tier]) || !s.gearTickets.rolledPools[tier].length) {
+        s.gearTickets.rolledPools[tier] = GameData.rollGearTicketOptions ? GameData.rollGearTicketOptions(tier) : [cfg.kit];
+        GameStorage.save();
+      }
+      const options = s.gearTickets.rolledPools[tier];
+      const refreshCost = cfg.refreshCost || 2000;
+
+      if (gtTitle) gtTitle.innerHTML = `🎟️ ${cfg.name} · 4 套方案任选 <small style="color:#2cf4ff;font-size:12px;">(剩余 ×${count})</small>`;
+      if (gtSub) gtSub.textContent = `${cfg.desc}（当前余额 ✦${(s.credits || 0).toLocaleString()}）`;
+      if (gtRefreshBtn) {
+        gtRefreshBtn.textContent = `🔄 花钱刷新方案 (✦${refreshCost.toLocaleString()})`;
+        gtRefreshBtn.onclick = () => {
+          const curS = GameStorage.get();
+          if ((curS.credits || 0) < refreshCost) return alert(`断层币不足！刷新方案需要 ✦${refreshCost.toLocaleString()}`);
+          curS.credits -= refreshCost;
+          if (!curS.gearTickets.rolledPools) curS.gearTickets.rolledPools = {};
+          curS.gearTickets.rolledPools[tier] = GameData.rollGearTicketOptions(tier);
+          GameStorage.save();
+          GameAudio.uiClick();
+          refreshLobby();
+          useGearTicket(tier);
+        };
+      }
+
+      gtGrid.innerHTML = options.map((opt, idx) => {
+        const wN = (GameData.WEAPONS && GameData.WEAPONS[opt.weapon] && GameData.WEAPONS[opt.weapon].name) || opt.weapon;
+        const mN = (GameData.MAGAZINES && GameData.MAGAZINES[opt.mag] && GameData.MAGAZINES[opt.mag].name) || '标准弹匣';
+        const aN = (GameData.ARMORS && GameData.ARMORS[opt.armor] && GameData.ARMORS[opt.armor].name) || '护甲';
+        const hN = (GameData.HELMETS && GameData.HELMETS[opt.helmet] && GameData.HELMETS[opt.helmet].name) || '头盔';
+        const bN = (GameData.BACKPACKS && GameData.BACKPACKS[opt.backpack] && GameData.BACKPACKS[opt.backpack].name) || '背包';
+        const amN = (GameData.AMMO_TIERS && GameData.AMMO_TIERS[opt.ammo] && GameData.AMMO_TIERS[opt.ammo].name) || '弹药';
+        const modTags = [];
+        if (opt.mods && GameData.ATTACHMENTS) {
+          Object.entries(opt.mods).forEach(([sk, mid]) => {
+            if (mid && mid !== 'none' && GameData.ATTACHMENTS[sk] && GameData.ATTACHMENTS[sk][mid]) {
+              modTags.push(GameData.ATTACHMENTS[sk][mid].name);
+            }
+          });
+        }
+        return `
+          <div style="padding:10px 11px;border-radius:8px;background:rgba(12,22,38,0.95);border:1px solid ${cfg.color}66;display:flex;flex-direction:column;gap:5px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <b style="color:${cfg.color};font-size:13px;">${opt.role || ('方案 #' + (idx + 1))}</b>
+              <span style="font-size:10.5px;color:#ffd038;font-weight:700;">方案 ${idx + 1}</span>
+            </div>
+            <div style="font-size:11.5px;color:#e8f6ff;line-height:1.5;">
+              <div>🔫 主武器：<b>${wN}</b></div>
+              <div>📦 弹匣：<b>${mN}</b></div>
+              <div>🛡️ 防护：<b>${aN}</b> + <b>${hN}</b></div>
+              <div>🎒 背包：<b>${bN}</b></div>
+              <div>🔥 弹药：<b>${amN} ×${opt.ammoAmt}发</b> · 💉×${opt.medkit} 🔋×${opt.shield_cell}</div>
+            </div>
+            ${modTags.length ? `<div style="font-size:10.5px;color:#2cf4ff;background:rgba(44,244,255,0.08);border:1px solid rgba(44,244,255,0.25);border-radius:4px;padding:3px 6px;">🔧 预装配件：${modTags.join(' / ')}</div>` : ''}
+            <button class="btn-primary-glow" data-pick-gt-opt="${idx}" style="margin-top:auto;padding:7px 10px;font-size:12px;" ${count <= 0 ? 'disabled' : ''}>
+              ${count > 0 ? '✅ 选择此套并一键配装' : '暂无可用战备券'}
+            </button>
+          </div>`;
+      }).join('');
+
+      gtGrid.querySelectorAll('button[data-pick-gt-opt]:not([disabled])').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.pickGtOpt, 10);
+          const opt = options[idx];
+          if (!opt) return;
+          const curS = GameStorage.get();
+          ensureAndRefillGearTickets(curS);
+          if ((curS.gearTickets[tier] || 0) <= 0) return alert(`暂无【${cfg.name}】！`);
+          const prevFull = curS.gearTickets.basic >= ((GameData.GEAR_TICKETS.basic && GameData.GEAR_TICKETS.basic.maxHold) || 5);
+          curS.gearTickets[tier]--;
+          if (tier === 'basic' && prevFull) curS.gearTickets.lastBasicRefillAt = Date.now();
+          // Return currently worn gear safely to unlimited warehouse!
+          ['weapon', 'magazine', 'helmet', 'armor', 'backpack'].forEach(gt => unequipSlotToStash(gt, true));
+          curS.equippedWeapon = opt.weapon;
+          curS.equippedMag = opt.mag;
+          curS.equippedArmor = opt.armor;
+          curS.equippedHelmet = opt.helmet;
+          curS.equippedBackpack = opt.backpack;
+          curS.equippedAmmo = opt.ammo;
+          if (opt.mods) {
+            if (!curS.weaponMods) curS.weaponMods = {};
+            curS.weaponMods[opt.weapon] = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none', ...opt.mods };
+          }
+          if (!curS.ammoStock) curS.ammoStock = {};
+          curS.ammoStock[opt.ammo] = (curS.ammoStock[opt.ammo] || 0) + (opt.ammoAmt || 90);
+          if (!curS.supplies) curS.supplies = {};
+          curS.supplies.medkit = (curS.supplies.medkit || 0) + (opt.medkit || 2);
+          curS.supplies.shield_cell = (curS.supplies.shield_cell || 0) + (opt.shield_cell || 2);
+          // Roll fresh options for next ticket use!
+          curS.gearTickets.rolledPools[tier] = GameData.rollGearTicketOptions ? GameData.rollGearTicketOptions(tier) : [cfg.kit];
+          GameStorage.save();
+          GameAudio.lootReveal('gold');
+          gtModal.classList.add('hidden');
+          refreshLobby();
+          alert(`✅ 已装备【${opt.role}】！全套枪械、预装配件与 ${opt.ammoAmt} 发弹药已配发到位！`);
+        });
+      });
+
+      gtModal.classList.remove('hidden');
+    }
+
+    window.__ensureAndRefillGearTickets = ensureAndRefillGearTickets;
+    window.__useGearTicket = useGearTicket;
+
+    // Reusable Quick-Buy Modal for Stash & Extraction Lobby (Weapons / Helmets / Armors / Backpacks / Magazines / Ammo / Supplies)
+    const qbModal = document.getElementById('quick-buy-modal');
+    const qbTitle = document.getElementById('qb-modal-title');
+    const qbCredits = document.getElementById('qb-modal-credits');
+    const qbList = document.getElementById('qb-modal-list');
+    const qbClose = document.getElementById('btn-qb-close');
+    if (qbClose && qbModal) qbClose.addEventListener('click', () => { GameAudio.uiClick(); qbModal.classList.add('hidden'); });
+
+    function openQuickBuyModal(category) {
+      if (!qbModal || !qbList) return;
+      const s = GameStorage.get();
+      const titles = {
+        weapon: '🔫 快捷购买主战武器',
+        helmet: '⛑️ 快捷购买战术头盔',
+        armor: '🛡️ 快捷购买战术护甲',
+        backpack: '🎒 快捷购买战术背包',
+        magazine: '📦 快捷购买战术弹匣',
+        ammo: '🔥 快捷购买穿甲弹药（每盒 60 发）',
+        supply: '💉 快捷购买医疗 / 护盾 / 投掷物'
+      };
+      if (qbTitle) qbTitle.textContent = titles[category] || '🛒 快捷军需补给';
+      if (qbCredits) qbCredits.textContent = `✦ ${(s.credits || 0).toLocaleString()}`;
+
+      let items = [];
+      if (category === 'weapon') {
+        const allW = Object.values(GameData.WEAPONS || {});
+        const catOrder = (GameData.WEAPON_CATEGORIES || []).map(c => c.id);
+        items = allW.slice().sort((a, b) => catOrder.indexOf(a.type) - catOrder.indexOf(b.type));
+      }
+      else if (category === 'helmet') items = Object.values(GameData.HELMETS || {});
+      else if (category === 'armor') items = Object.values(GameData.ARMORS || {});
+      else if (category === 'backpack') items = Object.values(GameData.BACKPACKS || {});
+      else if (category === 'magazine') items = Object.values(GameData.MAGAZINES || {});
+      else if (category === 'ammo') items = Object.values(GameData.AMMO_TIERS || {});
+      else if (category === 'supply') items = Object.values(GameData.SUPPLIES || {});
+
+      qbList.innerHTML = items.map(it => {
+        const extra = category === 'ammo'
+          ? `库存 ${(s.ammoStock && s.ammoStock[it.id]) || 0} 发 · 穿甲 ${Math.round((it.pen || 0) * 100)}%`
+          : (category === 'supply' ? `库存 ${(s.supplies && s.supplies[it.id]) || 0} 个` : (it.desc || ''));
+        const wCat = (category === 'weapon' && GameData.getWeaponCategory) ? GameData.getWeaponCategory(it) : null;
+        const catPill = wCat ? `<span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:800;margin-right:5px;color:${wCat.color};background:${wCat.color}22;border:1px solid ${wCat.color}66;">${wCat.icon} ${wCat.name}</span>` : '';
+        return `
+          <div style="padding:9px 10px;border-radius:8px;background:rgba(12,22,38,0.92);border:1px solid rgba(44,244,255,0.28);display:flex;flex-direction:column;gap:5px;">
+            <div style="font-weight:800;font-size:12.5px;color:#e8f6ff;">${catPill}${it.name}</div>
+            <div style="font-size:11px;color:#8cb2d8;line-height:1.35;">${extra}</div>
+            <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center;padding-top:4px;">
+              <span style="color:#ffd038;font-weight:800;font-size:12px;">✦ ${(it.price || 1000).toLocaleString()}</span>
+              <button class="btn-amber" data-qb-buy="${it.id}" style="padding:3px 10px;font-size:11px;">${category === 'ammo' ? '购买 +60发' : (category === 'supply' ? '购买 +1' : '购买并装配')}</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      qbList.querySelectorAll('button[data-qb-buy]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.qbBuy;
+          const it = items.find(x => x.id === id);
+          if (!it) return;
+          const save = GameStorage.get();
+          const price = it.price || 1000;
+          if ((save.credits || 0) < price) return alert(`断层币不足！需要 ✦${price.toLocaleString()}，当前仅有 ✦${(save.credits || 0).toLocaleString()}`);
+          save.credits -= price;
+          if (category === 'ammo') {
+            if (!save.ammoStock) save.ammoStock = {};
+            save.ammoStock[id] = (save.ammoStock[id] || 0) + (it.packSize || 60);
+            save.equippedAmmo = id;
+          } else if (category === 'supply') {
+            if (!save.supplies) save.supplies = {};
+            save.supplies[id] = (save.supplies[id] || 0) + 1;
+          } else {
+            const fieldMap = { weapon: 'equippedWeapon', helmet: 'equippedHelmet', armor: 'equippedArmor', backpack: 'equippedBackpack', magazine: 'equippedMag' };
+            const iconMap = { weapon: '🔫', helmet: '⛑️', armor: '🛡️', backpack: '🎒', magazine: '📦' };
+            const eqField = fieldMap[category];
+            // If slot already has an item, safely move old item to stash and equip new item!
+            if (eqField && save[eqField]) unequipSlotToStash(category, true);
+            if (eqField) {
+              save[eqField] = id;
+              if (category === 'weapon' && !save.ownedWeapons.includes(id)) save.ownedWeapons.push(id);
+              if (category === 'helmet' && !save.ownedHelmets.includes(id)) save.ownedHelmets.push(id);
+              if (category === 'armor' && !save.ownedArmors.includes(id)) save.ownedArmors.push(id);
+              if (category === 'backpack' && !save.ownedBackpacks.includes(id)) save.ownedBackpacks.push(id);
+            } else {
+              const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize(category, id) : { w: 2, h: 2 };
+              save.stash.push({ id: 'gear_' + id, name: it.name, icon: iconMap[category] || '📦', w: sz.w, h: sz.h, value: Math.round(price * 0.7), rarity: it.rarity || 'rare', gearType: category, gearId: id, firVerified: true });
+            }
+          }
+          GameStorage.save();
+          GameAudio.lootReveal('gold');
+          refreshLobby();
+          openQuickBuyModal(category);
+        });
+      });
+
+      qbModal.classList.remove('hidden');
+    }
+    window.__openQuickBuyModal = openQuickBuyModal;
+
+    document.querySelectorAll('[data-quick-buy]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        GameAudio.uiClick();
+        openQuickBuyModal(btn.dataset.quickBuy);
+      });
+    });
+
+    // Pre-Deploy Combat Readiness & Safety Check Modal helper (supports Force Deploy!)
+    let pendingForceLaunch = null;
+    const preModal = document.getElementById('predeploy-modal');
+    const preCancel = document.getElementById('btn-predeploy-cancel');
+    const preStash = document.getElementById('btn-predeploy-stash');
+    const preForce = document.getElementById('btn-predeploy-force');
+    if (preCancel && preModal) preCancel.addEventListener('click', () => { GameAudio.uiClick(); preModal.classList.add('hidden'); pendingForceLaunch = null; });
+    if (preStash && preModal) preStash.addEventListener('click', () => {
+      GameAudio.uiClick();
+      preModal.classList.add('hidden');
+      pendingForceLaunch = null;
+      const stBtn = document.querySelector('.nav-btn[data-tab="stash"]');
+      if (stBtn) stBtn.click();
+    });
+    if (preForce && preModal) preForce.addEventListener('click', () => {
+      GameAudio.uiClick();
+      preModal.classList.add('hidden');
+      const fn = pendingForceLaunch;
+      pendingForceLaunch = null;
+      if (typeof fn === 'function') fn();
+    });
+
+    window.__checkPreDeployAndLaunch = function (mapId, launchFn) {
+      const s = GameStorage.get();
+      const rd = GameData.computeCombatReadiness ? GameData.computeCombatReadiness(s) : null;
+      const mp = (GameData.MAPS && GameData.MAPS[mapId]) || { name: '浮空转运港', minReadiness: 15000, readinessLv: 1 };
+      const warns = [];
+      if (rd) {
+        if (!rd.hasWeapon) warns.push('🔪 当前未装备主武器（仅持近战刀跑刀）');
+        if (rd.hasWeapon && rd.ammoCount <= 0) warns.push('🚨 当前装配弹药库存为 0 发！进图将没有备弹，建议先买子弹或搜刮补给！');
+        else if (rd.hasWeapon && rd.ammoCount < 30) warns.push(`⚠️ 当前装配弹药仅剩 ${rd.ammoCount} 发，火力续航极低！`);
+        if (rd.hasWeapon && !rd.hasMag) warns.push('📦 未装配战术弹匣！建议装配扩容/快拔弹匣提升战备与续航。');
+        if (!rd.hasArmor || !rd.hasHelmet) warns.push(`🛡️ 防护不全（${!rd.hasArmor ? '缺护甲 ' : ''}${!rd.hasHelmet ? '缺头盔' : ''}），易被 Boss 与高智商人机秒杀！`);
+        if (rd.value < (mp.minReadiness || 0)) {
+          warns.push(`🎖️ 战备等级不足！进入【${mp.name}】建议战备 Lv.${mp.readinessLv || 1}（≥ ✦${(mp.minReadiness || 0).toLocaleString()}），你当前为 ${rd.tier.name}（✦${rd.value.toLocaleString()}）。`);
+        }
+      }
+      if (!warns.length || !preModal) {
+        launchFn();
+        return;
+      }
+      const sumEl = document.getElementById('predeploy-readiness-summary');
+      const listEl = document.getElementById('predeploy-warnings-list');
+      if (sumEl && rd) {
+        sumEl.innerHTML = `当前战备：<b style="color:${rd.tier.color};">${rd.tier.name}（✦${rd.value.toLocaleString()}）</b> · 目标战区：<b>${mp.name}</b>（建议 ≥ ✦${(mp.minReadiness || 0).toLocaleString()}）`;
+      }
+      if (listEl) {
+        listEl.innerHTML = warns.map(w => `<div style="padding:6px 8px;border-radius:6px;background:rgba(255,59,78,0.14);border:1px solid rgba(255,59,78,0.4);font-size:12px;color:#ffd2d8;">${w}</div>`).join('');
+      }
+      pendingForceLaunch = launchFn;
+      preModal.classList.remove('hidden');
+    };
+    const ammoSelEl = document.getElementById('select-ammo');
+    if (ammoSelEl) {
+      ammoSelEl.addEventListener('change', e => {
+        const save = GameStorage.get();
+        save.equippedAmmo = e.target.value;
+        GameStorage.save();
+        refreshLobby();
+      });
+    }
+    initLeaderboardUI();
+    initMailboxUI();
+    initExchangeUI();
+    initMissionsAndMegaphoneUI();
+    initModeHubZones();
+
+    // Ranked mode toggle (synced across Extraction / 4v4 Arena / 5v5 Bomb; 1v1 Duel has no ranked)
+    const rankedChks = [
+      document.getElementById('chk-ranked-mode'),
+      document.getElementById('chk-ranked-arena'),
+      document.getElementById('chk-ranked-bomb')
+    ].filter(Boolean);
+    const syncRankedChks = (val) => {
+      rankedChks.forEach(c => { c.checked = !!val; });
+    };
+    syncRankedChks(GameStorage.get().rankedEnabled !== false);
+    rankedChks.forEach(chk => {
+      chk.addEventListener('change', () => {
+        const val = !!chk.checked;
+        GameStorage.get().rankedEnabled = val;
+        syncRankedChks(val);
+        GameStorage.save();
+        GameAudio.uiClick();
+        renderAllModeRankCards();
+        if (typeof syncLobbyDeployCorner === 'function') syncLobbyDeployCorner();
+      });
+    });
+
+    // Clicking top-bar rank pill opens the Ranked & Leaderboard overview
+    const rankPillEl = document.getElementById('ui-rank-pill');
+    if (rankPillEl) {
+      rankPillEl.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const lbBtn = document.querySelector('.nav-btn[data-tab="leaderboard"]');
+        if (lbBtn) lbBtn.click();
+      });
+    }
+
+    // Expandable Stash Size (Spend credits to grow 10x10 -> 10x20!)
+    const expandStashBtn = document.getElementById('btn-expand-stash');
+    if (expandStashBtn) {
+      expandStashBtn.addEventListener('click', async () => {
+        const s = GameStorage.get();
+        const curRows = GameStorage.getStashRows ? GameStorage.getStashRows() : 10;
+        const cost = GameStorage.getStashExpandCost ? GameStorage.getStashExpandCost() : null;
+        if (cost === null || curRows >= 20) return alert('✅ 仓库已扩容至最大规格（10×20 = 200 格）！');
+        if (s.credits < cost) return alert(`✦ 断层币不足！本次扩容（+20 格，升级至 10×${curRows + 2}）需要 ✦${cost.toLocaleString()}！`);
+        if (!(await showUiConfirm(`确认花费 ✦${cost.toLocaleString()} 断层币，将断层突袭仓库扩容 +20 格（升级至 10×${curRows + 2} = ${(curRows + 2) * 10} 格）？`, { title: '仓库扩容确认', confirmText: '确认扩容' }))) return;
+        s.credits -= cost;
+        s.stashRows = curRows + 2;
+        GameStorage.save();
+        GameAudio.lootReveal('gold');
+        refreshLobby();
+        alert(`🎉 仓库扩容成功！当前容量已升级至 10×${s.stashRows}（${s.stashRows * 10} 格）！`);
+      });
+    }
+
+    // Unequip all body gear into multiplayer stash (items on body CANNOT be sold directly!)
+    const unequipAllBtn = document.getElementById('btn-unequip-all');
+    if (unequipAllBtn) {
+      unequipAllBtn.addEventListener('click', () => {
+        const s = GameStorage.get();
+        let moved = 0;
+        const moveGear = (type, id, cfg) => {
+          if (!id || !cfg) return;
+          const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize(type, id) : { w: 2, h: 2 };
+          if (!GameStorage.canFitInStash(sz.w, sz.h, false)) return;
+          GameStorage.addItemToStash({
+            id: id, name: cfg.name, icon: type === 'weapon' ? '🔫' : (type === 'helmet' ? '⛑️' : (type === 'armor' ? '🛡️' : '🎒')),
+            rarity: cfg.lv >= 5 ? 'gold' : (cfg.lv >= 4 ? 'epic' : 'rare'),
+            value: cfg.price || 5000, gearType: type, gearId: id, w: sz.w, h: sz.h
+          }, false);
+          moved++;
+        };
+        if (s.equippedWeapon && GameData.WEAPONS[s.equippedWeapon]) {
+          const curWId = s.equippedWeapon;
+          const curMods = (s.weaponMods && s.weaponMods[curWId]) ? { ...s.weaponMods[curWId] } : { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' };
+          const curSkin = (s.weaponSkins && s.weaponSkins[curWId]) || 'default';
+          const cfg = GameData.WEAPONS[curWId];
+          const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize('weapon', curWId) : { w: 4, h: 2 };
+          if (GameStorage.canFitInStash(sz.w, sz.h, false)) {
+            GameStorage.addItemToStash({
+              id: curWId, name: cfg.name, icon: '🔫', rarity: 'epic',
+              value: cfg.price || 5000, gearType: 'weapon', gearId: curWId, w: sz.w, h: sz.h,
+              mods: curMods, skinId: curSkin // Bind mods strictly to THIS gun instance!
+            }, false);
+            moved++;
+            s.equippedWeapon = '';
+            // Reset weaponMods for this model so any future newly bought gun starts stock (NO inheritance!)
+            if (s.weaponMods) s.weaponMods[curWId] = { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' };
+          }
+        }
+        if (s.equippedHelmet && GameData.HELMETS[s.equippedHelmet]) {
+          moveGear('helmet', s.equippedHelmet, GameData.HELMETS[s.equippedHelmet]);
+          s.equippedHelmet = '';
+        }
+        if (s.equippedArmor && GameData.ARMORS[s.equippedArmor]) {
+          moveGear('armor', s.equippedArmor, GameData.ARMORS[s.equippedArmor]);
+          s.equippedArmor = '';
+        }
+        if (s.equippedBackpack && GameData.BACKPACKS[s.equippedBackpack]) {
+          moveGear('backpack', s.equippedBackpack, GameData.BACKPACKS[s.equippedBackpack]);
+          s.equippedBackpack = '';
+        }
+        if (moved === 0) return alert('当前身上没有穿戴装备，或多人仓库格子已满！');
+        GameStorage.save();
+        GameAudio.uiClick();
+        refreshLobby();
+        alert(`📥 已将身上 ${moved} 件装备卸下并放入【多人正式仓库】，现在可以去交易行上架或回收至黑市！`);
+      });
+    }
+
+    // Stash scope tabs (Multiplayer Official vs Solo Isolated Stash)
+    document.querySelectorAll('#stash-scope-tabs .subtab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        document.querySelectorAll('#stash-scope-tabs .subtab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentStashScope = btn.dataset.stashScope || 'multi';
+        selectedStashIdx = 0;
+        renderStashTab();
+      });
+    });
+    const goMarketBtn = document.getElementById('btn-go-market-gear');
+    if (goMarketBtn) {
+      goMarketBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const exTab = document.querySelector('.nav-btn[data-tab="exchange"]');
+        if (exTab) exTab.click();
+      });
+    }
+
+    // Sell all stash
+    document.getElementById('btn-sell-all').addEventListener('click', () => {
+      handleRecycleAllToBlackMarket();
+    });
+    const mkSellAllBtn = document.getElementById('btn-market-sell-all');
+    if (mkSellAllBtn) {
+      mkSellAllBtn.addEventListener('click', () => {
+        handleRecycleAllToBlackMarket();
+      });
+    }
+
+    // Black Market sell-only category subtabs
+    document.querySelectorAll('#market-sell-tabs .subtab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        document.querySelectorAll('#market-sell-tabs .subtab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentMarketTab = btn.dataset.market || 'all';
+        renderMarket();
+      });
+    });
+
+    // Skin weapon selector
+    document.getElementById('skin-weapon-select').addEventListener('change', e => {
+      skinWeaponId = e.target.value;
+      updateSkinPreviewModel();
+      renderGunsmithMods();
+      renderSkinsGrid();
+    });
+
+    // Workshop subtabs (Mods vs Weapon Compare vs 5-Tier Skins vs Knife Skins vs Operator Skins)
+    const wsModsBtn = document.getElementById('ws-tab-mods');
+    const wsCmpBtn = document.getElementById('ws-tab-compare');
+    const wsSkinsBtn = document.getElementById('ws-tab-skins');
+    const wsKnivesBtn = document.getElementById('ws-tab-knives');
+    const wsThrowBtn = document.getElementById('ws-tab-throwskins');
+    const wsOpSkinsBtn = document.getElementById('ws-tab-opskins');
+    if (wsModsBtn && wsSkinsBtn && wsKnivesBtn && wsOpSkinsBtn) {
+      const switchWs = tab => {
+        GameAudio.uiClick();
+        workshopSubtab = tab;
+        wsModsBtn.classList.toggle('active', tab === 'mods');
+        if (wsCmpBtn) wsCmpBtn.classList.toggle('active', tab === 'compare');
+        wsSkinsBtn.classList.toggle('active', tab === 'skins');
+        wsKnivesBtn.classList.toggle('active', tab === 'knives');
+        if (wsThrowBtn) wsThrowBtn.classList.toggle('active', tab === 'throwskins');
+        wsOpSkinsBtn.classList.toggle('active', tab === 'opskins');
+        document.getElementById('workshop-mods-panel').classList.toggle('hidden', tab !== 'mods');
+        const cmpP = document.getElementById('workshop-compare-panel');
+        if (cmpP) cmpP.classList.toggle('hidden', tab !== 'compare');
+        document.getElementById('workshop-skins-panel').classList.toggle('hidden', tab !== 'skins');
+        document.getElementById('workshop-knives-panel').classList.toggle('hidden', tab !== 'knives');
+        const thP = document.getElementById('workshop-throwskins-panel');
+        if (thP) thP.classList.toggle('hidden', tab !== 'throwskins');
+        document.getElementById('workshop-opskins-panel').classList.toggle('hidden', tab !== 'opskins');
+        if (tab === 'compare') renderWeaponComparePanel();
+        if (tab === 'throwskins') renderThrowableSkinsPanel();
+        const isGunTab = (tab === 'mods' || tab === 'compare' || tab === 'skins');
+        const wSelEl = document.getElementById('skin-weapon-select');
+        const catBarEl = document.getElementById('gunsmith-cat-bar');
+        const callBtnEl = document.getElementById('btn-toggle-callouts');
+        const hintEl = document.getElementById('skin-preview-hint');
+        if (wSelEl) wSelEl.classList.toggle('hidden', !isGunTab);
+        if (catBarEl) catBarEl.classList.toggle('hidden', !isGunTab);
+        if (callBtnEl) callBtnEl.classList.toggle('hidden', tab !== 'mods');
+        if (hintEl) hintEl.textContent = tab === 'mods' ? '手动拖拽旋转 · 点击标注选配' : '按住拖拽 360° 旋转观赏 3D 模型';
+        updateSkinPreviewModel();
+      };
+      wsModsBtn.addEventListener('click', () => switchWs('mods'));
+      if (wsCmpBtn) wsCmpBtn.addEventListener('click', () => switchWs('compare'));
+      wsSkinsBtn.addEventListener('click', () => switchWs('skins'));
+      wsKnivesBtn.addEventListener('click', () => switchWs('knives'));
+      if (wsThrowBtn) wsThrowBtn.addEventListener('click', () => switchWs('throwskins'));
+      wsOpSkinsBtn.addEventListener('click', () => switchWs('opskins'));
+    }
+
+    // Redeem Code Handler
+    const redeemBtn = document.getElementById('btn-redeem-code');
+    if (redeemBtn) {
+      redeemBtn.addEventListener('click', handleRedeemCode);
+    }
+
+    // Custom Top-up Amount Handler
+    initCustomTopup();
+
+    // 5-Tier skin filter buttons
+    document.querySelectorAll('#skin-tier-filters .tier-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        GameAudio.uiClick();
+        document.querySelectorAll('#skin-tier-filters .tier-pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        skinTierFilter = pill.dataset.tier;
+        renderSkinsGrid();
+      });
+    });
+
+    // Pause & Settings sensitivity sliders (sync both Lobby Settings and Pause Menu!)
+    initSettingsAndLayoutEditor();
+
+    document.getElementById('btn-resume-game').addEventListener('click', () => GameEngine.resume());
+    document.getElementById('btn-abort-raid').addEventListener('click', () => GameEngine.stopToLobby());
+
+    // Inventory buttons
+    document.getElementById('btn-close-inv').addEventListener('click', () => {
+      stopSearchTimer();
+      GameEngine.closeInventory();
+    });
+    document.getElementById('btn-loot-all').addEventListener('click', lootAllFromCrate);
+
+    // Result buttons
+    document.getElementById('btn-result-lobby').addEventListener('click', () => {
+      document.getElementById('result-overlay').classList.add('hidden');
+      GameEngine.stopToLobby();
+    });
+    document.getElementById('btn-result-again').addEventListener('click', () => {
+      document.getElementById('result-overlay').classList.add('hidden');
+      const m = GameEngine.getMode ? GameEngine.getMode() : 'extraction';
+      GameEngine.stopToLobby();
+      // "再来一局" now enters real matchmaking instead of bypassing queue!
+      const quickBtnMap = {
+        extraction: 'btn-mp-quick-ext',
+        arena: 'btn-mp-quick-arena',
+        bomb: 'btn-mp-quick-bomb',
+        br: 'btn-mp-quick-br',
+        duel: 'btn-duel-create-room'
+      };
+      const qBtn = document.getElementById(quickBtnMap[m] || 'btn-mp-quick-ext');
+      if (qBtn && GameNet && GameNet.isConnected && GameNet.isConnected()) {
+        qBtn.click();
+      } else {
+        alert('正在重连云端匹配服务器，请在大厅点击「开始游戏」进行匹配！');
+      }
+    });
+
+    initMultiplayerUI();
+    refreshLobby();
+  }
+
+  // ==================== SETTINGS & DRAG-TO-EDIT UNIVERSAL HUD LAYOUT ====================
+  const DRAGGABLE_IDS = [
+    'hud-minimap-wrap', 'hud-top', 'hud-bottom-left', 'hud-bottom-right',
+    'hud-chat-wrap', 'hud-live-ping-pill', 'hud-fps-pill', 'btn-toggle-cam-view',
+    'm-btn-pause', 'm-btn-map', 'm-btn-bag', 'm-btn-unstuck', 'm-btn-interact',
+    'joy-zone', 'm-btn-fire', 'm-btn-ads', 'm-btn-reload',
+    'm-btn-swap', 'm-btn-jump', 'm-btn-slide',
+    'm-btn-med', 'm-btn-shield', 'm-btn-frag', 'm-btn-flash', 'm-btn-smoke', 'm-btn-scan', 'm-btn-inspect'
+  ];
+  const HUD_PANEL_IDS = new Set([
+    'hud-minimap-wrap', 'hud-top', 'hud-bottom-left', 'hud-bottom-right',
+    'hud-chat-wrap', 'hud-live-ping-pill', 'hud-fps-pill', 'btn-toggle-cam-view'
+  ]);
+
+  const HUD_FINGER_PRESETS = {
+    '2finger': {
+      label: '二指常规',
+      desc: '左手拇指移动 + 右拇指开火/开镜/跳铲，单手专注拉枪、新手上手最快',
+      positions: {
+        'hud-minimap-wrap': { leftPct: 1.5, topPct: 2 },
+        'hud-bottom-left': { leftPct: 2, topPct: 21 },
+        'hud-chat-wrap': { leftPct: 2, topPct: 37 },
+        'hud-bottom-right': { leftPct: 72, topPct: 16 },
+        'joy-zone': { leftPct: 2.5, topPct: 53 },
+        'm-btn-fire': { leftPct: 84, topPct: 59 },
+        'm-btn-ads': { leftPct: 73, topPct: 52 },
+        'm-btn-jump': { leftPct: 89, topPct: 39 },
+        'm-btn-slide': { leftPct: 77, topPct: 75 },
+        'm-btn-reload': { leftPct: 66, topPct: 71 },
+        'm-btn-swap': { leftPct: 70, topPct: 38 },
+        'm-btn-med': { leftPct: 24, topPct: 85 },
+        'm-btn-shield': { leftPct: 30, topPct: 85 },
+        'm-btn-scan': { leftPct: 36, topPct: 85 },
+        'm-btn-frag': { leftPct: 42, topPct: 85 },
+        'm-btn-flash': { leftPct: 48, topPct: 85 },
+        'm-btn-smoke': { leftPct: 54, topPct: 85 },
+        'm-btn-inspect': { leftPct: 60, topPct: 85 },
+        'm-btn-bag': { leftPct: 73, topPct: 2 },
+        'm-btn-map': { leftPct: 79.5, topPct: 2 },
+        'm-btn-unstuck': { leftPct: 86, topPct: 2 },
+        'm-btn-pause': { leftPct: 92.5, topPct: 2 }
+      },
+      scales: {
+        'joy-zone': 0.92, 'm-btn-fire': 1.08, 'm-btn-ads': 1.0,
+        'm-btn-jump': 0.94, 'm-btn-slide': 0.94, 'm-btn-reload': 0.90,
+        'm-btn-swap': 0.90, 'hud-minimap-wrap': 0.86, 'hud-bottom-left': 0.86,
+        'hud-chat-wrap': 0.90, 'hud-bottom-right': 0.88
+      }
+    },
+    '3finger': {
+      label: '三指进阶',
+      desc: '左上食指专职开火 + 左拇指移动 + 右拇指专心拉枪开镜，主流上分推荐',
+      positions: {
+        'm-btn-fire': { leftPct: 2.5, topPct: 11 },
+        'joy-zone': { leftPct: 2.5, topPct: 52 },
+        'hud-minimap-wrap': { leftPct: 18, topPct: 2 },
+        'hud-bottom-left': { leftPct: 24, topPct: 67 },
+        'hud-chat-wrap': { leftPct: 44, topPct: 67 },
+        'hud-bottom-right': { leftPct: 72, topPct: 16 },
+        'm-btn-ads': { leftPct: 84, topPct: 53 },
+        'm-btn-jump': { leftPct: 89, topPct: 34 },
+        'm-btn-slide': { leftPct: 78, topPct: 75 },
+        'm-btn-reload': { leftPct: 71, topPct: 52 },
+        'm-btn-swap': { leftPct: 67, topPct: 73 },
+        'm-btn-med': { leftPct: 24, topPct: 85 },
+        'm-btn-shield': { leftPct: 30, topPct: 85 },
+        'm-btn-scan': { leftPct: 36, topPct: 85 },
+        'm-btn-frag': { leftPct: 42, topPct: 85 },
+        'm-btn-flash': { leftPct: 48, topPct: 85 },
+        'm-btn-smoke': { leftPct: 54, topPct: 85 },
+        'm-btn-inspect': { leftPct: 60, topPct: 85 },
+        'm-btn-bag': { leftPct: 73, topPct: 2 },
+        'm-btn-map': { leftPct: 79.5, topPct: 2 },
+        'm-btn-unstuck': { leftPct: 86, topPct: 2 },
+        'm-btn-pause': { leftPct: 92.5, topPct: 2 }
+      },
+      scales: {
+        'joy-zone': 0.92, 'm-btn-fire': 1.14, 'm-btn-ads': 1.06,
+        'm-btn-jump': 0.96, 'm-btn-slide': 0.96, 'm-btn-reload': 0.92,
+        'm-btn-swap': 0.92, 'hud-minimap-wrap': 0.80, 'hud-bottom-left': 0.82,
+        'hud-chat-wrap': 0.88, 'hud-bottom-right': 0.88
+      }
+    },
+    '4finger': {
+      label: '四指战神',
+      desc: '左上食指开火 + 右上食指开镜/跳铲 + 右拇指 100% 空白拉枪区，硬核竞技满血身法',
+      positions: {
+        'm-btn-fire': { leftPct: 2.5, topPct: 11 },
+        'm-btn-swap': { leftPct: 14.5, topPct: 14 },
+        'joy-zone': { leftPct: 2.5, topPct: 52 },
+        'hud-minimap-wrap': { leftPct: 22, topPct: 2 },
+        'hud-bottom-left': { leftPct: 24, topPct: 67 },
+        'hud-chat-wrap': { leftPct: 44, topPct: 67 },
+        'hud-bottom-right': { leftPct: 68, topPct: 84 },
+        'm-btn-bag': { leftPct: 53, topPct: 2 },
+        'm-btn-map': { leftPct: 58.5, topPct: 2 },
+        'm-btn-unstuck': { leftPct: 64, topPct: 2 },
+        'm-btn-pause': { leftPct: 69.5, topPct: 2 },
+        'm-btn-ads': { leftPct: 86, topPct: 11 },
+        'm-btn-jump': { leftPct: 76, topPct: 13 },
+        'm-btn-slide': { leftPct: 76, topPct: 32 },
+        'm-btn-reload': { leftPct: 87, topPct: 34 },
+        'm-btn-med': { leftPct: 24, topPct: 85 },
+        'm-btn-shield': { leftPct: 30, topPct: 85 },
+        'm-btn-scan': { leftPct: 36, topPct: 85 },
+        'm-btn-frag': { leftPct: 42, topPct: 85 },
+        'm-btn-flash': { leftPct: 48, topPct: 85 },
+        'm-btn-smoke': { leftPct: 54, topPct: 85 },
+        'm-btn-inspect': { leftPct: 60, topPct: 85 }
+      },
+      scales: {
+        'joy-zone': 0.92, 'm-btn-fire': 1.14, 'm-btn-ads': 1.10,
+        'm-btn-jump': 0.95, 'm-btn-slide': 0.95, 'm-btn-reload': 0.92,
+        'm-btn-swap': 0.90, 'hud-minimap-wrap': 0.78, 'hud-bottom-left': 0.82,
+        'hud-chat-wrap': 0.88, 'hud-bottom-right': 0.88
+      }
+    }
+  };
+
+  function syncHudPresetButtons(presetKey) {
+    document.querySelectorAll('.hud-preset-btn[data-hud-preset]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.hudPreset === presetKey);
+    });
+    const descEl = document.getElementById('set-hud-preset-desc');
+    if (descEl) {
+      const cfg = HUD_FINGER_PRESETS[presetKey];
+      descEl.textContent = cfg ? `当前：${cfg.label} · ${cfg.desc}` : '当前：自定义键位布局（可在下方随时重置或拖拽微调）';
+    }
+  }
+
+  function applyHudFingerPreset(presetKey) {
+    const cfg = HUD_FINGER_PRESETS[presetKey];
+    if (!cfg) return;
+    const store = GameStorage.get();
+    if (!store.mobileLayout) store.mobileLayout = { scale: 1.0, opacity: 0.85, positions: {}, scales: {}, opacities: {} };
+    const prevOpacity = store.mobileLayout.opacity != null ? store.mobileLayout.opacity : 0.85;
+    const prevScale = store.mobileLayout.scale != null ? store.mobileLayout.scale : 1.0;
+    const nextPos = {};
+    Object.keys(cfg.positions).forEach(k => { nextPos[k] = { ...cfg.positions[k] }; });
+    const nextScales = { ...cfg.scales };
+    store.mobileLayout.preset = presetKey;
+    store.mobileLayout.scale = prevScale;
+    store.mobileLayout.opacity = prevOpacity;
+    store.mobileLayout.positions = nextPos;
+    store.mobileLayout.scales = nextScales;
+    GameStorage.save();
+    applyMobileLayout();
+  }
+
+  function applyMobileLayout() {
+    const layout = GameStorage.get().mobileLayout || { scale: 1.0, opacity: 0.85, positions: {}, scales: {}, opacities: {} };
+    if (!layout.scales) layout.scales = {};
+    if (!layout.opacities) layout.opacities = {};
+    const hasCustomPos = !!(layout.positions && Object.keys(layout.positions).length > 0);
+    document.body.classList.toggle('hud-custom-pos', hasCustomPos);
+    syncHudPresetButtons(layout.preset || '');
+    const mc = document.getElementById('mobile-controls');
+    if (mc) mc.style.opacity = '1';
+
+    const globalAlpha = layout.opacity != null ? layout.opacity : 0.85;
+    DRAGGABLE_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const isHudPanel = HUD_PANEL_IDS.has(id);
+      const gScale = isHudPanel ? 1.0 : (layout.scale || 1.0);
+      const indScale = layout.scales[id] || 1.0;
+      const finalScale = Number((gScale * indScale).toFixed(2));
+      const pos = layout.positions && layout.positions[id];
+      const centeredByCss = (id === 'hud-top' || id === 'm-btn-interact');
+
+      if (pos) {
+        el.style.transformOrigin = 'top left';
+        el.style.transform = finalScale !== 1 ? `scale(${finalScale})` : '';
+        el.style.setProperty('position', 'fixed', 'important');
+        el.style.setProperty('left', pos.leftPct + '%', 'important');
+        el.style.setProperty('top', pos.topPct + '%', 'important');
+        el.style.setProperty('right', 'auto', 'important');
+        el.style.setProperty('bottom', 'auto', 'important');
+      } else {
+        el.style.transformOrigin = '';
+        if (centeredByCss) {
+          el.style.transform = finalScale !== 1 ? `translateX(-50%) scale(${finalScale})` : '';
+        } else {
+          el.style.transform = finalScale !== 1 ? `scale(${finalScale})` : '';
+        }
+        el.style.removeProperty('position');
+        el.style.removeProperty('left');
+        el.style.removeProperty('top');
+        el.style.removeProperty('right');
+        el.style.removeProperty('bottom');
+      }
+
+      const defaultAlpha = isHudPanel ? 1.0 : globalAlpha;
+      const indAlpha = layout.opacities[id] != null ? layout.opacities[id] : defaultAlpha;
+      el.style.opacity = String(indAlpha);
+    });
+  }
+
+  function initSettingsAndLayoutEditor() {
+    const save = GameStorage.get();
+
+    function syncSliders() {
+      const s = GameStorage.get();
+      const pairs = [
+        ['sens-slider', 'sens-val', s.sensitivity || 1.0, v => v.toFixed(2)],
+        ['ads-sens-slider', 'ads-sens-val', s.adsSensitivity || 0.55, v => v.toFixed(2)],
+        ['touch-sens-slider', 'touch-sens-val', s.touchSensitivity || 1.0, v => v.toFixed(1)],
+        ['set-sens-slider', 'set-sens-val', s.sensitivity || 1.0, v => v.toFixed(2)],
+        ['set-ads-slider', 'set-ads-val', s.adsSensitivity || 0.55, v => v.toFixed(2)],
+        ['set-touch-slider', 'set-touch-val', s.touchSensitivity || 1.0, v => v.toFixed(1)],
+        ['set-scale-slider', 'set-scale-val', (s.mobileLayout && s.mobileLayout.scale) || 1.0, v => Math.round(v * 100) + '%'],
+        ['set-alpha-slider', 'set-alpha-val', (s.mobileLayout && s.mobileLayout.opacity) || 0.85, v => Math.round(v * 100) + '%']
+      ];
+      pairs.forEach(([sid, vid, val, fmt]) => {
+        const sl = document.getElementById(sid);
+        const lb = document.getElementById(vid);
+        if (sl) sl.value = val;
+        if (lb) lb.textContent = fmt(Number(val));
+      });
+      const invY = document.getElementById('set-invert-y');
+      if (invY) invY.checked = !!s.invertY;
+      const msSm = document.getElementById('set-mouse-smooth');
+      if (msSm) msSm.checked = !!s.mouseSmooth;
+      const aimAs = document.getElementById('set-ads-aim-assist');
+      if (aimAs) aimAs.checked = s.adsAimAssist !== false;
+      const codmBox = document.getElementById('codm-pro-settings-box');
+      if (codmBox) codmBox.classList.toggle('hidden', !s.codmProUnlocked);
+      const codmAds = document.getElementById('set-codm-auto-ads');
+      if (codmAds) codmAds.checked = !!s.codmAutoAdsFire;
+      const redeemAim = document.getElementById('set-redeem-auto-aim');
+      if (redeemAim) redeemAim.checked = s.redeemAutoAim !== false;
+      const ztBox = document.getElementById('zero-track-settings-box');
+      if (ztBox) ztBox.classList.toggle('hidden', !s.zeroTrackUnlocked);
+      const ztChk = document.getElementById('set-zero-track-enabled');
+      if (ztChk) ztChk.checked = !!s.zeroTrackEnabled;
+      const zgChk = document.getElementById('set-zero-guide-enabled');
+      if (zgChk) zgChk.checked = s.zeroGuideEnabled !== false;
+      const sharedBox = document.getElementById('redeem-shared-settings-box');
+      if (sharedBox) sharedBox.classList.toggle('hidden', !(s.codmProUnlocked || s.zeroTrackUnlocked));
+      const codmNs = document.getElementById('set-codm-no-spread');
+      if (codmNs) codmNs.checked = s.codmNoSpread !== false;
+      const zeroRec = document.getElementById('set-redeem-zero-recoil');
+      if (zeroRec) zeroRec.checked = s.redeemZeroRecoil !== false;
+      const infAmmo = document.getElementById('set-redeem-inf-ammo');
+      if (infAmmo) infAmmo.checked = s.redeemInfAmmo !== false;
+      const espChk = document.getElementById('set-redeem-esp');
+      if (espChk) espChk.checked = s.redeemEsp !== false;
+    }
+
+    function bindRange(id, onVal) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        onVal(parseFloat(el.value));
+        GameStorage.save();
+        syncSliders();
+        applyMobileLayout();
+      });
+    }
+
+    bindRange('sens-slider', v => { GameStorage.get().sensitivity = v; });
+    bindRange('set-sens-slider', v => { GameStorage.get().sensitivity = v; });
+    bindRange('ads-sens-slider', v => { GameStorage.get().adsSensitivity = v; });
+    bindRange('set-ads-slider', v => { GameStorage.get().adsSensitivity = v; });
+    bindRange('touch-sens-slider', v => { GameStorage.get().touchSensitivity = v; });
+    bindRange('set-touch-slider', v => { GameStorage.get().touchSensitivity = v; });
+    bindRange('set-scale-slider', v => { GameStorage.get().mobileLayout.scale = v; });
+    bindRange('set-alpha-slider', v => { GameStorage.get().mobileLayout.opacity = v; });
+
+    // Sensitivity Quick Presets & Mouse Options
+    document.querySelectorAll('.sens-preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const s = GameStorage.get();
+        s.sensitivity = parseFloat(btn.dataset.sensPreset) || 1.0;
+        s.adsSensitivity = parseFloat(btn.dataset.adsPreset) || 0.55;
+        GameStorage.save();
+        syncSliders();
+      });
+    });
+    const invYChk = document.getElementById('set-invert-y');
+    if (invYChk) invYChk.addEventListener('change', () => {
+      GameStorage.get().invertY = !!invYChk.checked;
+      GameStorage.save();
+    });
+    const msSmoothChk = document.getElementById('set-mouse-smooth');
+    if (msSmoothChk) msSmoothChk.addEventListener('change', () => {
+      GameStorage.get().mouseSmooth = !!msSmoothChk.checked;
+      GameStorage.save();
+    });
+    const adsAimChk = document.getElementById('set-ads-aim-assist');
+    if (adsAimChk) adsAimChk.addEventListener('change', () => {
+      GameStorage.get().adsAimAssist = !!adsAimChk.checked;
+      GameStorage.save();
+    });
+    const codmAdsChk = document.getElementById('set-codm-auto-ads');
+    if (codmAdsChk) codmAdsChk.addEventListener('change', () => {
+      GameStorage.get().codmAutoAdsFire = !!codmAdsChk.checked;
+      GameStorage.save();
+    });
+    const redeemAimChk = document.getElementById('set-redeem-auto-aim');
+    if (redeemAimChk) redeemAimChk.addEventListener('change', () => {
+      GameStorage.get().redeemAutoAim = !!redeemAimChk.checked;
+      GameStorage.save();
+    });
+    const codmNsChk = document.getElementById('set-codm-no-spread');
+    if (codmNsChk) codmNsChk.addEventListener('change', () => {
+      GameStorage.get().codmNoSpread = !!codmNsChk.checked;
+      GameStorage.save();
+    });
+    const zeroRecChk = document.getElementById('set-redeem-zero-recoil');
+    if (zeroRecChk) zeroRecChk.addEventListener('change', () => {
+      GameStorage.get().redeemZeroRecoil = !!zeroRecChk.checked;
+      GameStorage.save();
+    });
+    const infAmmoChk = document.getElementById('set-redeem-inf-ammo');
+    if (infAmmoChk) infAmmoChk.addEventListener('change', () => {
+      GameStorage.get().redeemInfAmmo = !!infAmmoChk.checked;
+      GameStorage.save();
+    });
+    const espToggleChk = document.getElementById('set-redeem-esp');
+    if (espToggleChk) espToggleChk.addEventListener('change', () => {
+      GameStorage.get().redeemEsp = !!espToggleChk.checked;
+      GameStorage.save();
+    });
+    const ztEnabledChk = document.getElementById('set-zero-track-enabled');
+    if (ztEnabledChk) ztEnabledChk.addEventListener('change', () => {
+      GameStorage.get().zeroTrackEnabled = !!ztEnabledChk.checked;
+      GameStorage.save();
+    });
+    const zgEnabledChk = document.getElementById('set-zero-guide-enabled');
+    if (zgEnabledChk) zgEnabledChk.addEventListener('change', () => {
+      GameStorage.get().zeroGuideEnabled = !!zgEnabledChk.checked;
+      GameStorage.save();
+    });
+
+    // Settings Modal Sub-Tabs (General / PC+Mouse Keybinds / Crosshair / Mobile)
+    document.querySelectorAll('#settings-tabs-bar .set-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const tab = btn.dataset.setTab;
+        document.querySelectorAll('#settings-tabs-bar .set-tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        ['general', 'keybinds', 'crosshair', 'mobile'].forEach(t => {
+          const panel = document.getElementById('set-panel-' + t);
+          if (panel) {
+            panel.classList.toggle('active', t === tab);
+            panel.classList.toggle('hidden', t !== tab);
+          }
+        });
+        if (tab === 'keybinds') renderKeybindsGrid();
+        if (tab === 'crosshair') syncCrosshairEditor();
+      });
+    });
+
+    // Custom Crosshair Editor + Live Preview
+    function syncCrosshairEditor() {
+      const s = GameStorage.get();
+      if (!s.crosshair) s.crosshair = { color: '#2cf4ff', length: 12, thickness: 2, gap: 6, dot: true, outline: true, dynamic: true };
+      const c = s.crosshair;
+      const colIn = document.getElementById('ch-color-input');
+      if (colIn) colIn.value = c.color || '#2cf4ff';
+      const lenS = document.getElementById('ch-len-slider'), lenV = document.getElementById('ch-len-val');
+      if (lenS) lenS.value = c.length; if (lenV) lenV.textContent = c.length;
+      const thS = document.getElementById('ch-thick-slider'), thV = document.getElementById('ch-thick-val');
+      if (thS) thS.value = c.thickness; if (thV) thV.textContent = c.thickness;
+      const gpS = document.getElementById('ch-gap-slider'), gpV = document.getElementById('ch-gap-val');
+      if (gpS) gpS.value = c.gap; if (gpV) gpV.textContent = c.gap;
+      const dotC = document.getElementById('ch-dot-chk'); if (dotC) dotC.checked = c.dot !== false;
+      const outC = document.getElementById('ch-outline-chk'); if (outC) outC.checked = c.outline !== false;
+      const dynC = document.getElementById('ch-dynamic-chk'); if (dynC) dynC.checked = c.dynamic !== false;
+      const pv = document.getElementById('ch-preview-box');
+      if (pv) {
+        const shadow = c.outline !== false ? '0 0 2px #000, 0 0 3px #000' : 'none';
+        const t = pv.querySelector('.ch-top'), b = pv.querySelector('.ch-bottom');
+        const l = pv.querySelector('.ch-left'), r = pv.querySelector('.ch-right');
+        const d = pv.querySelector('.ch-dot');
+        [t, b].forEach(el => { if (!el) return; el.style.width = c.thickness + 'px'; el.style.height = c.length + 'px'; el.style.background = c.color; el.style.boxShadow = shadow; el.style.left = `calc(50% - ${c.thickness / 2}px)`; });
+        if (t) t.style.bottom = `calc(50% + ${c.gap}px)`;
+        if (b) b.style.top = `calc(50% + ${c.gap}px)`;
+        [l, r].forEach(el => { if (!el) return; el.style.height = c.thickness + 'px'; el.style.width = c.length + 'px'; el.style.background = c.color; el.style.boxShadow = shadow; el.style.top = `calc(50% - ${c.thickness / 2}px)`; });
+        if (l) l.style.right = `calc(50% + ${c.gap}px)`;
+        if (r) r.style.left = `calc(50% + ${c.gap}px)`;
+        if (d) {
+          d.style.display = c.dot !== false ? 'block' : 'none';
+          const ds = Math.max(2, c.thickness + 1);
+          d.style.width = ds + 'px'; d.style.height = ds + 'px'; d.style.background = c.color; d.style.boxShadow = shadow;
+        }
+      }
+      if (window.GameEngine && GameEngine.applyCrosshairStyle) GameEngine.applyCrosshairStyle();
+    }
+    document.querySelectorAll('.ch-swatch').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        GameStorage.get().crosshair.color = btn.dataset.chCol;
+        GameStorage.save();
+        syncCrosshairEditor();
+      });
+    });
+    const chColIn = document.getElementById('ch-color-input');
+    if (chColIn) chColIn.addEventListener('input', () => { GameStorage.get().crosshair.color = chColIn.value; GameStorage.save(); syncCrosshairEditor(); });
+    [['ch-len-slider', 'length'], ['ch-thick-slider', 'thickness'], ['ch-gap-slider', 'gap']].forEach(([id, prop]) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', () => { GameStorage.get().crosshair[prop] = parseInt(el.value, 10) || 0; GameStorage.save(); syncCrosshairEditor(); });
+    });
+    [['ch-dot-chk', 'dot'], ['ch-outline-chk', 'outline'], ['ch-dynamic-chk', 'dynamic']].forEach(([id, prop]) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', () => { GameStorage.get().crosshair[prop] = !!el.checked; GameStorage.save(); syncCrosshairEditor(); });
+    });
+    const resetChBtn = document.getElementById('btn-reset-crosshair');
+    if (resetChBtn) resetChBtn.addEventListener('click', () => {
+      GameAudio.uiClick();
+      GameStorage.get().crosshair = { color: '#2cf4ff', length: 12, thickness: 2, gap: 6, dot: true, outline: true, dynamic: true };
+      GameStorage.save();
+      syncCrosshairEditor();
+    });
+    syncCrosshairEditor();
+
+    // Interactive PC + Mouse Side-Button Keybinds Remapper
+    const KEYBIND_LABELS = [
+      ['moveForward', '⬆️ 向前移动'],
+      ['moveBack', '⬇️ 向后移动'],
+      ['moveLeft', '⬅️ 向左平移'],
+      ['moveRight', '➡️ 向右平移'],
+      ['jump', '🦘 跳跃'],
+      ['sprint', '🏃 战术疾跑'],
+      ['slide', '💨 战术滑铲'],
+      ['leanLeft', '↙️ 左探头（掩体侧身）'],
+      ['leanRight', '↗️ 右探头（掩体侧身）'],
+      ['reload', '🔄 换弹'],
+      ['interact', '🖐️ 互动 / 拾取 / 安拆包'],
+      ['skill', '⚡ 行者技能'],
+      ['stealth', '🤫 静步潜行'],
+      ['inspect', '🔍 检视武器'],
+      ['inventory', '🎒 背包 / 物资箱'],
+      ['map', '🗺️ 战术地图'],
+      ['pause', '⏸️ 暂停菜单'],
+      ['unstuck', '🆘 紧急脱离卡死'],
+      ['slot1', '🔫 切换主武器'],
+      ['slot2', '🔪 切换近战刀'],
+      ['medkit', '🩹 使用医疗包'],
+      ['shield', '🛡️ 使用护盾电池'],
+      ['frag', '💣 投掷破片雷'],
+      ['flash', '⚡ 投掷闪光弹'],
+      ['smoke', '🌫️ 投掷烟雾弹'],
+      ['resonance', '🌌 星蚀共鸣模组'],
+      ['buyMenu', '🛒 爆破买枪商店']
+    ];
+    let capturingAction = null;
+
+    function cancelKeyCapture() {
+      capturingAction = null;
+      window.__keybindCapturing = false;
+    }
+
+    function renderKeybindsGrid() {
+      const grid = document.getElementById('pc-keybinds-grid');
+      if (!grid || !GameStorage.getKeybind) return;
+      grid.innerHTML = KEYBIND_LABELS.map(([action, label]) => {
+        const code = GameStorage.getKeybind(action);
+        const isCap = capturingAction === action;
+        return `<div class="kb-row">
+          <span class="kb-label">${label}</span>
+          <button type="button" class="kb-key-btn ${isCap ? 'capturing' : ''}" data-kb-action="${action}">
+            ${isCap ? '按下任意键…' : GameStorage.formatKeyCode(code)}
+          </button>
+        </div>`;
+      }).join('');
+      grid.querySelectorAll('.kb-key-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          capturingAction = btn.dataset.kbAction;
+          window.__keybindCapturing = true;
+          renderKeybindsGrid();
+        });
+      });
+    }
+
+    window.addEventListener('keydown', e => {
+      if (!capturingAction) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        cancelKeyCapture();
+        renderKeybindsGrid();
+        return;
+      }
+      GameStorage.setKeybind(capturingAction, e.code);
+      GameAudio.uiClick();
+      cancelKeyCapture();
+      renderKeybindsGrid();
+    }, true);
+
+    // Support Mouse Middle / Side Buttons (Mouse2 / Mouse3 / Mouse4) in Keybind Capture!
+    window.addEventListener('mousedown', e => {
+      if (!capturingAction) return;
+      if (e.button === 1 || e.button === 3 || e.button === 4) {
+        e.preventDefault();
+        e.stopPropagation();
+        const mCode = e.button === 1 ? 'Mouse2' : (e.button === 3 ? 'Mouse3' : 'Mouse4');
+        GameStorage.setKeybind(capturingAction, mCode);
+        GameAudio.uiClick();
+        cancelKeyCapture();
+        renderKeybindsGrid();
+      }
+    }, true);
+
+    // UID Copy & GM Targeted Item Grant Modal
+    const copyUidBtn = document.getElementById('btn-acc-copy-uid');
+    if (copyUidBtn) {
+      copyUidBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const u = (window.GameAuth && GameAuth.getUid && GameAuth.getUid()) || 0;
+        if (!u) return alert('当前为游客模式，登录或注册账号后即可获得永久数字 UID！');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(String(u)).catch(() => {});
+        }
+        alert(`✅ 已复制你的专属 UID：${u}`);
+      });
+    }
+    const gmModal = document.getElementById('gm-grant-modal');
+    const openGmBtn = document.getElementById('btn-open-gm-grant');
+    const closeGmBtn = document.getElementById('btn-gm-close');
+    const gmTypeSel = document.getElementById('gm-item-type');
+    const gmItemSel = document.getElementById('gm-item-id');
+    const gmLookupBtn = document.getElementById('btn-gm-lookup');
+    const gmSubmitBtn = document.getElementById('btn-gm-submit');
+    const gmUserInfo = document.getElementById('gm-user-info');
+    const gmResult = document.getElementById('gm-grant-result');
+
+    function populateGmItems() {
+      if (!gmTypeSel || !gmItemSel) return;
+      const t = gmTypeSel.value;
+      let opts = [];
+      if (t === 'weapon') opts = Object.values(GameData.WEAPONS || {}).map(x => [x.id, x.name]);
+      else if (t === 'skin') opts = Object.values(GameData.SKINS || {}).filter(x => x.id !== 'default').map(x => [x.id, x.name]);
+      else if (t === 'knife') opts = Object.values(GameData.KNIFE_SKINS || {}).filter(x => x.id !== 'knife_default').map(x => [x.id, x.name]);
+      else if (t === 'operator_skin') opts = Object.values(GameData.OPERATOR_SKINS || {}).filter(x => x.id !== 'op_default').map(x => [x.id, x.name]);
+      else if (t === 'loot') opts = (GameData.LOOT_ITEMS || []).slice().sort((a, b) => (b.value || 0) - (a.value || 0)).map(x => [x.id, `${x.icon || '💎'} ${x.name} (✦${(x.value || 0).toLocaleString()})`]);
+      gmItemSel.innerHTML = opts.length
+        ? opts.map(([id, name]) => `<option value="${id}">${name}</option>`).join('')
+        : '<option value="">-- 请先选择类型 --</option>';
+    }
+    if (gmTypeSel) gmTypeSel.addEventListener('change', populateGmItems);
+    if (openGmBtn && gmModal) openGmBtn.addEventListener('click', () => {
+      GameAudio.uiClick();
+      const accM = document.getElementById('account-menu-modal');
+      if (accM) accM.classList.add('hidden');
+      const myU = (window.GameAuth && GameAuth.getUid && GameAuth.getUid()) || '';
+      const uidIn = document.getElementById('gm-uid-input');
+      if (uidIn && !uidIn.value && myU) uidIn.value = String(myU);
+      populateGmItems();
+      gmModal.classList.remove('hidden');
+    });
+    if (closeGmBtn && gmModal) closeGmBtn.addEventListener('click', () => { GameAudio.uiClick(); gmModal.classList.add('hidden'); });
+    const gmBaseUrl = () => (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+    if (gmLookupBtn) gmLookupBtn.addEventListener('click', async () => {
+      GameAudio.uiClick();
+      const key = (document.getElementById('gm-secret-input')?.value || '').trim();
+      const uidVal = (document.getElementById('gm-uid-input')?.value || '').trim();
+      if (!uidVal) return;
+      if (gmUserInfo) gmUserInfo.textContent = '正在查询该 UID 玩家信息…';
+      try {
+        const resp = await fetch(gmBaseUrl() + '/api/admin/user?uid=' + encodeURIComponent(uidVal), { headers: { 'x-admin-key': key } });
+        const data = await resp.json();
+        if (resp.ok && data.ok && data.user) {
+          const u = data.user;
+          gmUserInfo.innerHTML = `✅ <b>${u.nickname}</b> (UID: <b style="color:var(--cyan);">${u.uid}</b> · 账号: ${u.username})<br>断层币: <b style="color:#ffd038;">✦${u.credits.toLocaleString()}</b> · 蚀晶: <b style="color:#ff80c8;">◈${u.diamonds.toLocaleString()}</b> · 经验卡: <b>${u.weaponXpCards}</b> · 武器: ${u.ownedWeaponsCount} 把 · 仓库: ${u.stashCount} 件`;
+        } else {
+          gmUserInfo.innerHTML = `<span style="color:#ff5b77;">❌ ${data.message || '查询失败'}</span>`;
+        }
+      } catch {
+        if (gmUserInfo) gmUserInfo.innerHTML = `<span style="color:#ff5b77;">❌ 无法连接云端服务器</span>`;
+      }
+    });
+    if (gmSubmitBtn) gmSubmitBtn.addEventListener('click', async () => {
+      GameAudio.uiClick();
+      const key = (document.getElementById('gm-secret-input')?.value || '').trim();
+      const uidVal = (document.getElementById('gm-uid-input')?.value || '').trim();
+      if (!uidVal) { if (gmResult) gmResult.innerHTML = '<span style="color:#ff5b77;">请先输入目标玩家 UID！</span>'; return; }
+      const selOpt = gmItemSel && gmItemSel.options[gmItemSel.selectedIndex];
+      const payload = {
+        uid: uidVal,
+        credits: Number(document.getElementById('gm-credits-input')?.value) || 0,
+        diamonds: Number(document.getElementById('gm-diamonds-input')?.value) || 0,
+        weaponXpCards: Number(document.getElementById('gm-xpcards-input')?.value) || 0,
+        itemType: gmTypeSel ? gmTypeSel.value : '',
+        itemId: gmItemSel ? gmItemSel.value : '',
+        itemName: selOpt ? selOpt.textContent : '',
+        message: (document.getElementById('gm-msg-input')?.value || '').trim()
+      };
+      if (gmResult) gmResult.innerHTML = '<span style="color:var(--cyan);">正在定向发放…</span>';
+      try {
+        const resp = await fetch(gmBaseUrl() + '/api/admin/grant', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-admin-key': key },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+          gmResult.innerHTML = `<span style="color:#18ffa8;font-weight:800;">✅ ${data.message}</span>`;
+          // If granting to self, pull updated cloud save immediately!
+          const myUid = window.GameAuth && GameAuth.getUid && GameAuth.getUid();
+          if (myUid && data.user && Number(data.user.uid) === Number(myUid) && GameAuth.getToken()) {
+            const rMe = await fetch(gmBaseUrl() + '/api/me?token=' + encodeURIComponent(GameAuth.getToken()));
+            const dMe = await rMe.json();
+            if (rMe.ok && dMe.ok && dMe.saveData) { GameStorage.applyCloudSave(dMe.saveData); refreshLobby(); }
+          }
+          if (gmLookupBtn) gmLookupBtn.click();
+        } else {
+          gmResult.innerHTML = `<span style="color:#ff5b77;">❌ ${data.message || '发放失败'}</span>`;
+        }
+      } catch {
+        if (gmResult) gmResult.innerHTML = '<span style="color:#ff5b77;">❌ 无法连接云端服务器</span>';
+      }
+    });
+
+    const resetKbBtn = document.getElementById('btn-reset-keybinds');
+    if (resetKbBtn) resetKbBtn.addEventListener('click', () => {
+      GameAudio.uiClick();
+      cancelKeyCapture();
+      GameStorage.resetKeybinds();
+      renderKeybindsGrid();
+    });
+
+    const langSel = document.getElementById('set-lang-select');
+    if (langSel) {
+      langSel.value = save.language || 'zh-CN';
+      langSel.addEventListener('change', () => {
+        const s = GameStorage.get();
+        s.language = langSel.value;
+        GameStorage.save();
+        if (window.GameI18n) GameI18n.apply(s.language, !!s.mathMode);
+      });
+    }
+    const mathChk = document.getElementById('set-math-mode');
+    if (mathChk) {
+      mathChk.checked = !!save.mathMode;
+      mathChk.addEventListener('change', () => {
+        const s = GameStorage.get();
+        s.mathMode = !!mathChk.checked;
+        GameStorage.save();
+        if (window.GameI18n && GameI18n.setMathMode) GameI18n.setMathMode(s.mathMode);
+      });
+    }
+
+    // Graphics Quality & Target FPS Controls (Settings Modal + Pause Overlay)
+    const syncGraphicsUI = () => {
+      const s = GameStorage.get();
+      ['set-quality-select', 'pause-quality-select'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = s.graphicsQuality || 'high';
+      });
+      ['set-fps-select', 'pause-fps-select'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = String(typeof s.targetFps === 'number' ? s.targetFps : 60);
+      });
+      const showFpsChk = document.getElementById('set-show-fps');
+      if (showFpsChk) showFpsChk.checked = s.showFps !== false;
+      const presetEl = document.getElementById('set-visual-preset');
+      if (presetEl) presetEl.value = s.visualPreset || 'delta';
+    };
+    ['set-quality-select', 'pause-quality-select'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', () => {
+        GameStorage.get().graphicsQuality = el.value;
+        GameStorage.save();
+        syncGraphicsUI();
+        if (window.GameEngine && GameEngine.applyGraphicsSettings) GameEngine.applyGraphicsSettings();
+      });
+    });
+    ['set-fps-select', 'pause-fps-select'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', () => {
+        GameStorage.get().targetFps = parseInt(el.value, 10) || 0;
+        GameStorage.save();
+        syncGraphicsUI();
+        if (window.GameEngine && GameEngine.applyGraphicsSettings) GameEngine.applyGraphicsSettings();
+      });
+    });
+    const showFpsChk = document.getElementById('set-show-fps');
+    if (showFpsChk) showFpsChk.addEventListener('change', () => {
+      GameStorage.get().showFps = !!showFpsChk.checked;
+      GameStorage.save();
+      if (window.GameEngine && GameEngine.applyGraphicsSettings) GameEngine.applyGraphicsSettings();
+    });
+    const presetEl = document.getElementById('set-visual-preset');
+    if (presetEl) presetEl.addEventListener('change', () => {
+      GameStorage.get().visualPreset = presetEl.value;
+      GameStorage.save();
+      syncGraphicsUI();
+      if (window.GameEngine && GameEngine.applyGraphicsSettings) GameEngine.applyGraphicsSettings();
+    });
+    syncGraphicsUI();
+    if (window.GameI18n) GameI18n.init();
+    initTutorialModal();
+
+    syncSliders();
+    applyMobileLayout();
+
+    const setModal = document.getElementById('settings-modal');
+    const openBtn = document.getElementById('btn-open-settings');
+    const closeBtn = document.getElementById('btn-close-settings');
+    if (openBtn) openBtn.addEventListener('click', () => { GameAudio.uiClick(); syncSliders(); renderKeybindsGrid(); setModal.classList.remove('hidden'); });
+    if (closeBtn) closeBtn.addEventListener('click', () => { GameAudio.uiClick(); cancelKeyCapture(); setModal.classList.add('hidden'); });
+
+    // Exit Game Confirmation & Double-Back-Press Guard (Mobile & Browser Back Button)
+    function performSafeExit() {
+      try { GameStorage.save(); } catch { }
+      try { if (window.Android && typeof window.Android.exitApp === 'function') { window.Android.exitApp(); return; } } catch { }
+      try { window.close(); } catch { }
+      document.body.innerHTML = `
+        <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#050b16;color:#e6f4ff;font-family:sans-serif;text-align:center;padding:24px;">
+          <div style="font-size:42px;margin-bottom:10px;">🌌</div>
+          <h2 style="margin:0 0 8px;color:#2cf4ff;">已安全保存进度并退出《星蚀回响》</h2>
+          <p style="font-size:13px;color:#8ba8c8;margin:0 0 20px;">你现在可以放心关闭此页面或返回桌面。</p>
+          <button onclick="location.reload()" style="padding:10px 22px;border-radius:8px;border:1px solid #2cf4ff;background:rgba(44,244,255,0.16);color:#fff;font-weight:800;cursor:pointer;">🔄 重新进入游戏</button>
+        </div>`;
+    }
+
+    function isInGameSession() {
+      const hs = document.getElementById('hud-screen');
+      return !!(hs && hs.classList.contains('active'));
+    }
+
+    function openExitConfirmModal() {
+      const m = document.getElementById('exit-confirm-modal');
+      if (!m) return;
+      const inGame = isInGameSession();
+      const toLobbyBtn = document.getElementById('btn-exit-to-lobby');
+      if (toLobbyBtn) toLobbyBtn.classList.toggle('hidden', !inGame);
+      m.classList.remove('hidden');
+    }
+
+    const btnExitSet = document.getElementById('btn-exit-game-settings');
+    if (btnExitSet) btnExitSet.addEventListener('click', () => {
+      GameAudio.uiClick();
+      cancelKeyCapture();
+      setModal.classList.add('hidden');
+      openExitConfirmModal();
+    });
+    const btnExitCancel = document.getElementById('btn-exit-cancel');
+    if (btnExitCancel) btnExitCancel.addEventListener('click', () => {
+      GameAudio.uiClick();
+      document.getElementById('exit-confirm-modal').classList.add('hidden');
+    });
+    const btnExitToLobby = document.getElementById('btn-exit-to-lobby');
+    if (btnExitToLobby) btnExitToLobby.addEventListener('click', () => {
+      GameAudio.uiClick();
+      document.getElementById('exit-confirm-modal').classList.add('hidden');
+      if (window.GameEngine && typeof GameEngine.stopToLobby === 'function') {
+        GameEngine.stopToLobby();
+      } else {
+        const abortBtn = document.getElementById('btn-abort-raid');
+        if (abortBtn) abortBtn.click();
+      }
+    });
+    const btnExitConfirm = document.getElementById('btn-exit-confirm');
+    if (btnExitConfirm) btnExitConfirm.addEventListener('click', () => {
+      GameAudio.uiClick();
+      performSafeExit();
+    });
+
+    // Mobile / Browser Back button: hierarchical unwind (Layout Edit -> Open Modal -> In-Game Overlays/Pause -> Lobby Secondary Tab -> Double-Press Exit)
+    let lastBackPressAt = 0;
+    let backToastTimer = null;
+    try { history.pushState({ szGuard: 1 }, ''); } catch { }
+    window.addEventListener('popstate', () => {
+      try { history.pushState({ szGuard: 1 }, ''); } catch { }
+      const mcEl = document.getElementById('mobile-controls');
+      if (mcEl && mcEl.classList.contains('layout-editing')) {
+        const saveBtnEl = document.getElementById('btn-layout-save');
+        if (saveBtnEl) saveBtnEl.click();
+        return;
+      }
+      const openModalIds = [
+        'exit-confirm-modal', 'bomb-buy-modal', 'item-3d-inspect-modal',
+        'career-stats-modal', 'tutorial-reward-modal', 'gear-ticket-modal',
+        'quick-buy-modal', 'tutorial-modal', 'predeploy-modal',
+        'app-download-modal', 'megaphone-modal', 'gm-grant-modal',
+        'mode-gateway-modal', 'deploy-prep-overlay', 'mail-modal', 'friends-modal', 'hall-cabinet-modal', 'mobile-hub-modal',
+        'rename-modal', 'settings-modal', 'queue-overlay', 'account-menu-modal'
+      ];
+      for (const mid of openModalIds) {
+        const el = document.getElementById(mid);
+        if (el && !el.classList.contains('hidden')) {
+          if (mid === 'item-3d-inspect-modal') {
+            const c3d = document.getElementById('btn-item-3d-close');
+            if (c3d) c3d.click();
+            else el.classList.add('hidden');
+          } else {
+            el.classList.add('hidden');
+          }
+          return;
+        }
+      }
+      if (isInGameSession()) {
+        if (document.pointerLockElement && document.exitPointerLock) {
+          try { document.exitPointerLock(); } catch { }
+        }
+        document.body.style.cursor = 'auto';
+        const tmapOv = document.getElementById('tactical-map-overlay');
+        if (tmapOv && !tmapOv.classList.contains('hidden')) {
+          const cMap = document.getElementById('btn-tmap-close');
+          if (cMap) cMap.click();
+          else tmapOv.classList.add('hidden');
+          return;
+        }
+        const invOv = document.getElementById('inventory-overlay');
+        if (invOv && !invOv.classList.contains('hidden')) {
+          const cInv = document.getElementById('btn-close-inv');
+          if (cInv) cInv.click();
+          else invOv.classList.add('hidden');
+          return;
+        }
+        const pauseOv = document.getElementById('pause-overlay');
+        if (pauseOv && !pauseOv.classList.contains('hidden')) {
+          const rBtn = document.getElementById('btn-resume-game');
+          if (rBtn) rBtn.click();
+          else pauseOv.classList.add('hidden');
+          return;
+        }
+        const resOv = document.getElementById('result-overlay');
+        if (resOv && !resOv.classList.contains('hidden')) {
+          if (window.GameEngine && typeof GameEngine.stopToLobby === 'function') GameEngine.stopToLobby();
+          resOv.classList.add('hidden');
+          return;
+        }
+        if (window.GameEngine && typeof GameEngine.togglePause === 'function') {
+          GameEngine.togglePause();
+        } else if (pauseOv) {
+          pauseOv.classList.remove('hidden');
+        }
+        return;
+      }
+      // In Lobby on a secondary tab -> return cleanly to Main Lobby instead of exiting!
+      const multiTab = document.getElementById('tab-multi');
+      if (multiTab && !multiTab.classList.contains('active')) {
+        const homeNavBtn = document.querySelector('.nav-btn[data-tab="multi"]');
+        if (homeNavBtn) homeNavBtn.click();
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackPressAt < 2200) {
+        performSafeExit();
+      } else {
+        lastBackPressAt = now;
+        const bt = document.getElementById('back-exit-toast');
+        if (bt) {
+          bt.classList.remove('hidden');
+          clearTimeout(backToastTimer);
+          backToastTimer = setTimeout(() => bt.classList.add('hidden'), 2200);
+        }
+      }
+    });
+
+    // Enter interactive Drag-to-Customize Mobile HUD Layout Mode
+    let layoutEditing = false;
+    let layoutReturnTarget = 'lobby';
+    const mc = document.getElementById('mobile-controls');
+    const hud = document.getElementById('hud-screen');
+    const bar = document.getElementById('layout-editor-bar');
+
+    function startLayoutEdit(from) {
+      layoutEditing = true;
+      layoutReturnTarget = from;
+      if (setModal) setModal.classList.add('hidden');
+      document.getElementById('pause-overlay').classList.add('hidden');
+      hud.classList.add('active');
+      mc.classList.remove('hidden');
+      mc.classList.add('layout-editing');
+      document.body.classList.add('hud-layout-editing');
+      bar.classList.remove('hidden');
+      applyMobileLayout();
+      selectEditButton(selectedEditBtnId);
+    }
+
+    function stopLayoutEdit() {
+      layoutEditing = false;
+      mc.classList.remove('layout-editing');
+      document.body.classList.remove('hud-layout-editing');
+      bar.classList.add('hidden');
+      GameStorage.save();
+      if (layoutReturnTarget === 'lobby') {
+        hud.classList.remove('active');
+        mc.classList.add('hidden');
+      } else {
+        document.getElementById('pause-overlay').classList.remove('hidden');
+      }
+    }
+
+    const editLobbyBtn = document.getElementById('btn-open-layout-editor');
+    const editPauseBtn = document.getElementById('btn-pause-edit-layout');
+    if (editLobbyBtn) editLobbyBtn.addEventListener('click', () => startLayoutEdit('lobby'));
+    if (editPauseBtn) editPauseBtn.addEventListener('click', () => startLayoutEdit('pause'));
+
+    const saveLayoutBtn = document.getElementById('btn-layout-save');
+    const resetLayoutBtn = document.getElementById('btn-layout-reset');
+    const resetOneBtn = document.getElementById('btn-layout-reset-one');
+    const layoutElSelect = document.getElementById('layout-el-select');
+    let selectedEditBtnId = 'm-btn-fire';
+    const BTN_LABELS = {
+      'hud-minimap-wrap': '战术小地图', 'hud-top': '顶部战局信息',
+      'hud-bottom-left': '血量护盾栏', 'hud-bottom-right': '弹药武器栏',
+      'hud-chat-wrap': '语音文字栏', 'hud-live-ping-pill': '网络延迟',
+      'hud-fps-pill': '帧率画质', 'btn-toggle-cam-view': '视角切换',
+      'm-btn-pause': '设置/暂停键', 'm-btn-map': '大地图键',
+      'm-btn-bag': '背包键', 'm-btn-unstuck': '脱困键', 'm-btn-interact': '交互拾取键',
+      'joy-zone': '方向摇杆', 'm-btn-fire': '开火键', 'm-btn-ads': '开镜键',
+      'm-btn-reload': '换弹键', 'm-btn-swap': '切枪/切刀', 'm-btn-jump': '跳跃键', 'm-btn-slide': '滑铲键',
+      'm-btn-med': '医疗键', 'm-btn-shield': '护盾键', 'm-btn-frag': '手雷键', 'm-btn-flash': '闪光键',
+      'm-btn-smoke': '烟雾键', 'm-btn-scan': '技能键', 'm-btn-inspect': '检视键'
+    };
+    const selNameEl = document.getElementById('layout-sel-name');
+    const sizeRange = document.getElementById('layout-btn-size');
+    const sizeValEl = document.getElementById('layout-btn-size-val');
+    const alphaRange = document.getElementById('layout-btn-alpha');
+    const alphaValEl = document.getElementById('layout-btn-alpha-val');
+
+    if (layoutElSelect) {
+      layoutElSelect.innerHTML = DRAGGABLE_IDS
+        .map(id => `<option value="${id}">${BTN_LABELS[id] || id}</option>`)
+        .join('');
+      layoutElSelect.value = selectedEditBtnId;
+      layoutElSelect.addEventListener('change', () => selectEditButton(layoutElSelect.value));
+    }
+
+    function selectEditButton(id) {
+      selectedEditBtnId = id;
+      DRAGGABLE_IDS.forEach(bid => {
+        const b = document.getElementById(bid);
+        if (b) b.classList.toggle('layout-selected', bid === id);
+      });
+      const layout = GameStorage.get().mobileLayout;
+      if (!layout.scales) layout.scales = {};
+      if (!layout.opacities) layout.opacities = {};
+      const defaultAlpha = HUD_PANEL_IDS.has(id) ? 1.0 : (layout.opacity != null ? layout.opacity : 0.85);
+      const curScale = layout.scales[id] || 1.0;
+      const curAlpha = layout.opacities[id] != null ? layout.opacities[id] : defaultAlpha;
+      if (layoutElSelect) layoutElSelect.value = id;
+      if (selNameEl) selNameEl.textContent = `已选：${BTN_LABELS[id] || id}`;
+      if (sizeRange) sizeRange.value = curScale;
+      if (sizeValEl) sizeValEl.textContent = Math.round(curScale * 100) + '%';
+      if (alphaRange) alphaRange.value = curAlpha;
+      if (alphaValEl) alphaValEl.textContent = Math.round(curAlpha * 100) + '%';
+    }
+
+    function setSelectedBtnScale(val) {
+      const clamped = Math.max(0.45, Math.min(1.80, Number(val) || 1.0));
+      const layout = GameStorage.get().mobileLayout;
+      if (!layout.scales) layout.scales = {};
+      layout.scales[selectedEditBtnId] = Number(clamped.toFixed(2));
+      if (sizeRange) sizeRange.value = layout.scales[selectedEditBtnId];
+      if (sizeValEl) sizeValEl.textContent = Math.round(layout.scales[selectedEditBtnId] * 100) + '%';
+      applyMobileLayout();
+    }
+
+    function setSelectedBtnAlpha(val) {
+      const clamped = Math.max(0.15, Math.min(1.00, Number(val) || 0.85));
+      const layout = GameStorage.get().mobileLayout;
+      if (!layout.opacities) layout.opacities = {};
+      layout.opacities[selectedEditBtnId] = Number(clamped.toFixed(2));
+      if (alphaRange) alphaRange.value = layout.opacities[selectedEditBtnId];
+      if (alphaValEl) alphaValEl.textContent = Math.round(layout.opacities[selectedEditBtnId] * 100) + '%';
+      applyMobileLayout();
+    }
+
+    if (sizeRange) sizeRange.addEventListener('input', () => setSelectedBtnScale(parseFloat(sizeRange.value)));
+    if (alphaRange) alphaRange.addEventListener('input', () => setSelectedBtnAlpha(parseFloat(alphaRange.value)));
+    const smallerBtn = document.getElementById('btn-layout-smaller');
+    const biggerBtn = document.getElementById('btn-layout-bigger');
+    if (smallerBtn) smallerBtn.addEventListener('click', () => {
+      const cur = (GameStorage.get().mobileLayout.scales && GameStorage.get().mobileLayout.scales[selectedEditBtnId]) || 1.0;
+      setSelectedBtnScale(cur - 0.1);
+    });
+    if (biggerBtn) biggerBtn.addEventListener('click', () => {
+      const cur = (GameStorage.get().mobileLayout.scales && GameStorage.get().mobileLayout.scales[selectedEditBtnId]) || 1.0;
+      setSelectedBtnScale(cur + 0.1);
+    });
+
+    document.querySelectorAll('.hud-preset-btn[data-hud-preset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const key = btn.dataset.hudPreset;
+        applyHudFingerPreset(key);
+        if (layoutEditing) selectEditButton(selectedEditBtnId);
+      });
+    });
+
+    if (saveLayoutBtn) saveLayoutBtn.addEventListener('click', () => { GameAudio.uiClick(); stopLayoutEdit(); });
+    if (resetOneBtn) {
+      resetOneBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const layout = GameStorage.get().mobileLayout;
+        if (layout.positions) delete layout.positions[selectedEditBtnId];
+        if (layout.scales) delete layout.scales[selectedEditBtnId];
+        if (layout.opacities) delete layout.opacities[selectedEditBtnId];
+        layout.preset = '';
+        GameStorage.save();
+        applyMobileLayout();
+        selectEditButton(selectedEditBtnId);
+      });
+    }
+    if (resetLayoutBtn) {
+      resetLayoutBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        GameStorage.get().mobileLayout = { scale: 1.0, opacity: 0.85, preset: '', positions: {}, scales: {}, opacities: {} };
+        GameStorage.save();
+        syncSliders();
+        applyMobileLayout();
+        selectEditButton(selectedEditBtnId);
+      });
+    }
+
+    // Bind pointer drag & tap-to-select on ALL 27 customizable HUD panels & buttons (supports virtual-landscape 90deg!)
+    const getLayoutLocalPt = (ev, isVL) => isVL
+      ? { x: ev.clientY, y: window.innerWidth - ev.clientX }
+      : { x: ev.clientX, y: ev.clientY };
+
+    DRAGGABLE_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      let dragging = false;
+      let offX = 0, offY = 0;
+
+      el.addEventListener('pointerdown', e => {
+        if (!layoutEditing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        selectEditButton(id);
+        dragging = true;
+        const isVL = !!(window.isVirtualLandscape && window.isVirtualLandscape());
+        const pt = getLayoutLocalPt(e, isVL);
+        const rect = el.getBoundingClientRect();
+        const elLeft = isVL ? rect.top : rect.left;
+        const elTop = isVL ? (window.innerWidth - rect.right) : rect.top;
+        offX = pt.x - elLeft;
+        offY = pt.y - elTop;
+        try { el.setPointerCapture(e.pointerId); } catch { }
+      });
+
+      el.addEventListener('pointermove', e => {
+        if (!dragging || !layoutEditing) return;
+        e.preventDefault();
+        const isVL = !!(window.isVirtualLandscape && window.isVirtualLandscape());
+        const vpW = isVL ? window.innerHeight : window.innerWidth;
+        const vpH = isVL ? window.innerWidth : window.innerHeight;
+        const pt = getLayoutLocalPt(e, isVL);
+        const x = Math.max(0, Math.min(vpW - 40, pt.x - offX));
+        const y = Math.max(4, Math.min(vpH - 24, pt.y - offY));
+        const leftPct = Number((x / vpW * 100).toFixed(2));
+        const topPct = Number((y / vpH * 100).toFixed(2));
+        el.style.transformOrigin = 'top left';
+        const gScale = HUD_PANEL_IDS.has(id) ? 1.0 : ((GameStorage.get().mobileLayout && GameStorage.get().mobileLayout.scale) || 1.0);
+        const indScale = (GameStorage.get().mobileLayout.scales && GameStorage.get().mobileLayout.scales[id]) || 1.0;
+        const finalScale = Number((gScale * indScale).toFixed(2));
+        el.style.transform = finalScale !== 1 ? `scale(${finalScale})` : '';
+        el.style.setProperty('position', 'fixed', 'important');
+        el.style.setProperty('left', leftPct + '%', 'important');
+        el.style.setProperty('top', topPct + '%', 'important');
+        el.style.setProperty('right', 'auto', 'important');
+        el.style.setProperty('bottom', 'auto', 'important');
+        GameStorage.get().mobileLayout.positions[id] = { leftPct, topPct };
+        document.body.classList.add('hud-custom-pos');
+        GameStorage.get().mobileLayout.preset = '';
+        syncHudPresetButtons('');
+      });
+
+      const endDrag = () => { dragging = false; };
+      el.addEventListener('pointerup', endDrag);
+      el.addEventListener('pointercancel', endDrag);
+    });
+  }
+
+  // ==================== MULTIPLAYER LOBBY UI ====================
+  function initMultiplayerUI() {
+    if (!window.GameNet) return;
+    const nickEl = document.getElementById('mp-nickname');
+    const urlEl = document.getElementById('mp-server-url');
+    const dotEl = document.getElementById('mp-status-dot');
+    const statusTxt = document.getElementById('mp-status-text');
+    const pingBadge = document.getElementById('mp-ping-badge');
+    const roomsList = document.getElementById('mp-rooms-list');
+
+    if (nickEl) {
+      nickEl.value = GameStorage.get().nickname || '特工-001';
+    }
+    initRenameModal();
+    const nodeSel = document.getElementById('mp-node-select');
+    if (urlEl) {
+      urlEl.value = GameNet.defaultServerUrl();
+      if (nodeSel) {
+        const curU = urlEl.value.replace(/\/+$/, '');
+        if (curU === 'wss://eclipse-echo-cn.ryanuu46.workers.dev') {
+          nodeSel.value = 'wss://eclipse-echo-cn.ryanuu46.workers.dev';
+        } else if (curU === 'wss://sector-zero-game.onrender.com') {
+          nodeSel.value = 'wss://sector-zero-game.onrender.com';
+        } else {
+          nodeSel.value = 'custom';
+          urlEl.classList.remove('hidden');
+        }
+        nodeSel.addEventListener('change', () => {
+          GameAudio.uiClick();
+          if (nodeSel.value === 'custom') {
+            urlEl.classList.remove('hidden');
+            urlEl.focus();
+          } else {
+            urlEl.classList.add('hidden');
+            urlEl.value = nodeSel.value;
+            GameNet.connect(nodeSel.value);
+          }
+        });
+      }
+    }
+
+    document.getElementById('btn-mp-connect').addEventListener('click', () => {
+      GameAudio.uiClick();
+      if (nickEl) {
+        const cand = nickEl.value.trim() || '特工-001';
+        if (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(cand)) {
+          alert('⚠️ 该昵称包含系统屏蔽词，请更换其他昵称！');
+          nickEl.value = GameStorage.get().nickname || '特工-001';
+          return;
+        }
+        GameStorage.get().nickname = cand;
+        GameStorage.save();
+      }
+      GameNet.connect(urlEl.value);
+    });
+
+    document.getElementById('btn-mp-refresh').addEventListener('click', () => {
+      GameAudio.uiClick();
+      if (!GameNet.isConnected()) return alert('请先点击「连接」接入联机服务器！');
+      GameNet.refreshRooms();
+    });
+
+    // Squad Size Pills (1 / 2 / 3 / 4)
+    document.querySelectorAll('#mp-squad-pills .sq-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        GameAudio.uiClick();
+        document.querySelectorAll('#mp-squad-pills .sq-pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        selectedSquadSize = parseInt(pill.dataset.sq, 10) || 4;
+        if (typeof syncLobbyDeployCorner === 'function') syncLobbyDeployCorner();
+      });
+    });
+
+    // Matchmaking Queue UI State (No auto-filling bots!)
+    let queueTimerId = null;
+    let queueStartMs = 0;
+    const queueOverlay = document.getElementById('queue-overlay');
+    const queueModeLbl = document.getElementById('queue-mode-label');
+    const queueCountTxt = document.getElementById('queue-count-text');
+    const queueTimerTxt = document.getElementById('queue-timer-text');
+
+    function openQueueOverlay(qMode, qMapId, qSquad) {
+      if (!queueOverlay) return;
+      const mInfo = (GameData.MAPS && GameData.MAPS[qMapId]) || GameData.MAPS.cargo_bay;
+      const modeName = qMode === 'bomb' ? '5v5 星核爆破' : (qMode === 'duel' ? '1v1 单挑' : (qMode === 'arena' ? '4v4 星穹演武' : '排位断层突袭'));
+      const needCount = qMode === 'bomb' ? 10 : (qMode === 'arena' ? 8 : (qMode === 'duel' ? 2 : ((mInfo.squadCount || 3) * (qSquad || 4))));
+      // Only show 单排/双排/三排/四排 for Extraction! 4v4 / 5v5 / 1v1 do NOT use squad size pills.
+      const suffix = qMode === 'extraction' ? ` · ${qSquad}排` : '';
+      if (queueModeLbl) queueModeLbl.textContent = `${modeName} · ${mInfo.name}${suffix}`;
+      if (queueCountTxt) queueCountTxt.textContent = `正在匹配：1 / ${needCount} 玩家`;
+      queueStartMs = Date.now();
+      if (queueTimerId) clearInterval(queueTimerId);
+      queueTimerId = setInterval(() => {
+        const sec = Math.floor((Date.now() - queueStartMs) / 1000);
+        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+        const ss = String(sec % 60).padStart(2, '0');
+        if (qMode === 'duel') {
+          const remain = Math.max(0, 6 - sec);
+          if (queueTimerTxt) queueTimerTxt.textContent = `已等待 ${mm}:${ss} · 正在匹配真人（${remain}秒后未匹配到将自动拉取 1v1 人机对手）`;
+          if (sec >= 6) {
+            GameNet.cancelQueue();
+            closeQueueOverlay();
+            GameEngine.start('duel', null, qMapId);
+          }
+        } else {
+          if (queueTimerTxt) queueTimerTxt.textContent = `已等待 ${mm}:${ss} · 正在寻找实力相近的对手…`;
+        }
+      }, 500);
+      queueOverlay.classList.remove('hidden');
+    }
+
+    function closeQueueOverlay() {
+      if (queueTimerId) { clearInterval(queueTimerId); queueTimerId = null; }
+      if (queueOverlay) queueOverlay.classList.add('hidden');
+    }
+
+    const cancelQueueBtn = document.getElementById('btn-cancel-queue');
+    if (cancelQueueBtn) {
+      cancelQueueBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        GameNet.cancelQueue();
+        closeQueueOverlay();
+      });
+    }
+
+    document.getElementById('btn-mp-quick-ext').addEventListener('click', () => {
+      GameAudio.uiClick();
+      if (!GameNet.isConnected()) return alert('正在连接云端服务器，请稍等 2 秒再试！');
+      const mapEl = document.getElementById('mp-create-map');
+      const mId = mapEl ? mapEl.value : selectedMapId;
+      const go = () => {
+        window.__requestedMatchMode = 'extraction';
+        openQueueOverlay('extraction', mId, selectedSquadSize);
+        GameNet.startQueue('extraction', mId, selectedSquadSize);
+      };
+      if (window.__checkPreDeployAndLaunch) window.__checkPreDeployAndLaunch(mId, go);
+      else go();
+    });
+
+    document.getElementById('btn-mp-quick-arena').addEventListener('click', () => {
+      GameAudio.uiClick();
+      if (!GameNet.isConnected()) return alert('正在连接云端服务器，请稍等 2 秒再试！');
+      const mapEl = document.getElementById('mp-create-map');
+      const mId = mapEl ? mapEl.value : selectedMapId;
+      openQueueOverlay('arena', mId, 4);
+      GameNet.startQueue('arena', mId, 4);
+    });
+
+    const duelCreateBtn = document.getElementById('btn-duel-create-room');
+    if (duelCreateBtn) {
+      duelCreateBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        if (!GameNet.isConnected()) return alert('正在连接云端联机服务器，请稍等 2 秒再试！');
+        GameNet.createRoom('duel', (GameStorage.get().nickname || '特工') + '的单挑房', 'cargo_bay', 1);
+      });
+    }
+    const duelJoinBtn = document.getElementById('btn-duel-join-room');
+    if (duelJoinBtn) {
+      duelJoinBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        if (!GameNet.isConnected()) return alert('请先连接云端联机服务器！');
+        const inp = document.getElementById('duel-join-code-inp');
+        const code = (inp ? inp.value : '').trim().toUpperCase();
+        if (!code) return alert('请输入 4 位单挑房号！');
+        GameNet.joinRoom(code, 'duel', 'cargo_bay', 1);
+      });
+    }
+    const bombBtn = document.getElementById('btn-mp-quick-bomb');
+    if (bombBtn) {
+      bombBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        if (!GameNet.isConnected()) return alert('正在连接云端服务器，请稍等 2 秒再试！');
+        const mapEl = document.getElementById('mp-create-map');
+        const mId = mapEl ? mapEl.value : selectedMapId;
+        openQueueOverlay('bomb', mId, 5);
+        GameNet.startQueue('bomb', mId, 5);
+      });
+    }
+    const brBtn = document.getElementById('btn-mp-quick-br');
+    if (brBtn) {
+      brBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        if (!GameNet.isConnected()) return alert('正在连接云端服务器，请稍等 2 秒再试！');
+        const mapEl = document.getElementById('mp-create-map');
+        const mId = mapEl ? mapEl.value : selectedMapId;
+        openQueueOverlay('br', mId, 1);
+        GameNet.startQueue('br', mId, 1);
+      });
+    }
+
+    document.getElementById('btn-mp-create').addEventListener('click', () => {
+      GameAudio.uiClick();
+      if (!GameNet.isConnected()) return alert('正在连接云端服务器，请稍等 2 秒再试！');
+      const m = document.getElementById('mp-create-mode').value;
+      const mapEl = document.getElementById('mp-create-map');
+      const mapId = mapEl ? mapEl.value : selectedMapId;
+      GameNet.createRoom(m, (GameStorage.get().nickname || '特工') + '的小队', mapId, selectedSquadSize);
+    });
+
+    // Auto-connect to 24/7 cloud multiplayer server on lobby open!
+    setTimeout(() => {
+      if (!GameNet.isConnected() && urlEl && urlEl.value) {
+        GameNet.connect(urlEl.value);
+      }
+    }, 350);
+
+    document.getElementById('btn-mp-join-code').addEventListener('click', () => {
+      GameAudio.uiClick();
+      if (!GameNet.isConnected()) return alert('请先连接联机服务器！');
+      const code = document.getElementById('mp-room-code').value.trim().toUpperCase();
+      if (!code) return alert('请输入 4 位房间号！');
+      GameNet.joinRoom(code);
+    });
+
+    GameNet.on('status', s => {
+      if (dotEl) dotEl.className = 'status-dot ' + (s.state === 'connected' ? 'online' : (s.state === 'connecting' ? 'connecting' : 'offline'));
+      if (statusTxt) statusTxt.textContent = s.text;
+      if (pingBadge) pingBadge.classList.toggle('hidden', s.state !== 'connected');
+      const onlineEl = document.getElementById('ui-online-count');
+      if (onlineEl && s.state !== 'connected') onlineEl.textContent = '连接中…';
+    });
+
+    GameNet.on('online_stats', st => {
+      const onlineEl = document.getElementById('ui-online-count');
+      if (onlineEl) {
+        const total = st.online || 1;
+        const extra = st.queuing > 0 ? ` (${st.queuing}人匹配中)` : (st.inMatch > 0 ? ` (${st.inMatch}人对战中)` : '');
+        onlineEl.textContent = `${total} 人${extra}`;
+      }
+    });
+
+    GameNet.on('ping', ms => {
+      if (!pingBadge) return;
+      pingBadge.textContent = ms + ' ms';
+      pingBadge.classList.remove('ping-good', 'ping-mid', 'ping-bad');
+      pingBadge.classList.add(ms < 90 ? 'ping-good' : (ms < 170 ? 'ping-mid' : 'ping-bad'));
+    });
+
+    GameNet.on('error', msg => {
+      console.warn('[GameNet]', msg);
+      if (msg && /房间|满员|找不到/.test(String(msg))) {
+        alert('⚠️ ' + msg);
+      }
+    });
+
+    GameNet.on('rooms', rooms => {
+      if (!roomsList) return;
+      const publicRooms = (rooms || []).filter(r => r && r.mode !== 'hall');
+      if (publicRooms.length === 0) {
+        roomsList.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:12px 0;">当前暂无在线房间，点左侧「创建私人房间」或「快速匹配」即可秒开新房！</div>`;
+        return;
+      }
+      const modeLbl = { extraction: '断层突袭', arena: '4v4 演武', bomb: '5v5 爆破', br: '星蚀吃鸡', duel: '1v1 单挑' };
+      roomsList.innerHTML = publicRooms.map(r => {
+        const mInfo = (GameData.MAPS && GameData.MAPS[r.mapId]) || GameData.MAPS.cargo_bay;
+        const mTag = modeLbl[r.mode] || '联机';
+        const subMeta = r.mode === 'duel' ? '1v1 单挑决斗' : (r.mode === 'br' ? `${mInfo.name} · 16人吃鸡` : `${mInfo.name} · ${r.squadCount || 3}队/${r.squadSize || 4}排`);
+        return `
+        <div class="mp-room-item">
+          <div class="mp-room-meta">
+            <div><b>[${r.id}] [${mTag}] ${r.name}</b></div>
+            <div>${subMeta} · ${r.players}/${r.maxPlayers} 人</div>
+          </div>
+          <button class="btn-amber sm" data-join-room="${r.id}">加入</button>
+        </div>
+      `;
+      }).join('');
+      roomsList.querySelectorAll('button[data-join-room]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          GameNet.joinRoom(btn.dataset.joinRoom);
+        });
+      });
+
+      const duelListEl = document.getElementById('duel-rooms-list');
+      if (duelListEl) {
+        const duelRooms = (rooms || []).filter(r => r.mode === 'duel');
+        if (!duelRooms.length) {
+          duelListEl.innerHTML = `<div style="font-size:11.5px;color:var(--muted);padding:4px 0;">暂无在线单挑房 · 点击「⚔️ 创建 1v1 单挑房」把房号发给好友即可！</div>`;
+        } else {
+          duelListEl.innerHTML = duelRooms.map(r => `
+            <div class="mp-room-item" style="padding:5px 8px;">
+              <div class="mp-room-meta" style="font-size:12px;">
+                <b>[${r.id}] ${r.name}</b> · <span style="color:var(--cyan);">${r.players}/${r.maxPlayers} 人</span>
+              </div>
+              <button class="btn-amber sm" data-join-duel-room="${r.id}" ${r.players >= r.maxPlayers ? 'disabled' : ''}>${r.players >= r.maxPlayers ? '已满' : '加入单挑'}</button>
+            </div>
+          `).join('');
+          duelListEl.querySelectorAll('button[data-join-duel-room]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              GameAudio.uiClick();
+              GameNet.joinRoom(btn.dataset.joinDuelRoom, 'duel', 'cargo_bay', 1);
+            });
+          });
+        }
+      }
+    });
+
+    GameNet.on('queue_status', msg => {
+      if (queueCountTxt) {
+        queueCountTxt.textContent = `正在匹配：${msg.count || 1} / ${msg.need || 2} 玩家`;
+      }
+    });
+
+    GameNet.on('queue_cancelled', () => {
+      closeQueueOverlay();
+    });
+
+    GameNet.on('joined', data => {
+      closeQueueOverlay();
+      const isHallJoin = (data && data.room && data.room.mode === 'hall') || window.__requestedMatchMode === 'hall';
+      const targetMode = isHallJoin ? 'hall' : ((data && data.room && data.room.mode) || window.__requestedMatchMode || activeHubZone || 'extraction');
+      window.__requestedMatchMode = '';
+      const targetMap = targetMode === 'hall' ? 'collection_hall' : ((data && data.room && data.room.mapId) || 'cargo_bay');
+      const hallOpts = targetMode === 'hall'
+        ? { hallData: (data && data.room && data.room.hallData) || window.__pendingHallData || buildMyHallData() }
+        : null;
+      window.__pendingHallData = null;
+      GameEngine.start(targetMode, data, targetMap, hallOpts);
+      if (targetMode === 'hall' && window.__pendingHallInviteUid && data && data.room && data.room.id) {
+        const invUid = window.__pendingHallInviteUid;
+        window.__pendingHallInviteUid = 0;
+        sendHallInviteToUid(invUid, data.room.id);
+      }
+    });
+  }
+
+  // ==================== LOBBY RENDERING ====================
+  function refreshLobby() {
+    const save = GameStorage.get();
+    document.getElementById('ui-credits').textContent = '¥' + save.credits.toLocaleString();
+    const diaEl = document.getElementById('ui-diamonds');
+    if (diaEl) diaEl.textContent = (save.diamonds || 0).toLocaleString();
+    document.getElementById('ui-stash-value').textContent = '¥' + GameStorage.getStashValue().toLocaleString();
+    document.getElementById('ui-career').textContent = `${save.stats.extractions || 0} / ${save.stats.kills || 0}`;
+    const rankEl = document.getElementById('ui-rank-val');
+    updateMailBadge();
+    renderMissionsTab();
+    if (rankEl && GameData.getRankInfo) {
+      if (activeHubZone === 'duel') {
+        rankEl.textContent = '1v1 单挑 · 无排位';
+        rankEl.style.color = '#d08cff';
+      } else {
+        const rMap = (save.stats && save.stats.rankByMode) || { extraction: (save.stats && save.stats.rankPoints) || 100, arena: 100, bomb: 100, br: 100 };
+        const zoneNames = { extraction: '断层突袭', arena: '死斗', bomb: '爆破', br: '星蚀吃鸡' };
+        const rp = rMap[activeHubZone] != null ? rMap[activeHubZone] : 100;
+        const rkInfo = GameData.getRankInfo(rp);
+        const rk = rkInfo.cur || rkInfo;
+        rankEl.textContent = `${rk.name} · ${rp}分`;
+        rankEl.style.color = rk.color;
+      }
+    }
+
+    const safeRun = fn => { try { fn(); } catch (err) { console.error('[refreshLobby]', err); } };
+    safeRun(renderAllModeRankCards);
+    safeRun(renderCompetitiveLoadoutBars);
+    safeRun(renderLobbyLeftRail);
+    safeRun(syncCodRailCard);
+    safeRun(renderDeploySummary);
+    safeRun(renderStashTab);
+    safeRun(renderLobbyHeroShowcase);
+    safeRun(renderMarket);
+    safeRun(renderSkinsTabMeta);
+    safeRun(renderTopupTab);
+    const colTabEl = document.getElementById('tab-collection');
+    if (colTabEl && colTabEl.classList.contains('active')) safeRun(renderCollectionTab);
+    const codTabEl = document.getElementById('tab-cod-loadout');
+    if (codTabEl && codTabEl.classList.contains('active')) safeRun(renderCodLoadoutTab);
+    if (typeof syncLobbyDeployCorner === 'function') safeRun(syncLobbyDeployCorner);
+  }
+
+  // ==================== TOP-UP (¥0 TEST) & REDEEM CODES ====================
+  function renderTopupTab() {
+    const grid = document.getElementById('topup-packs-grid');
+    if (!grid || !GameData.TOPUP_PACKS) return;
+    grid.innerHTML = GameData.TOPUP_PACKS.map(pk => `
+      <div class="topup-card" data-topup-id="${pk.id}">
+        <span class="topup-tag">${pk.tag}</span>
+        <div class="topup-amt">◈ ${pk.diamonds}</div>
+        <div class="topup-bonus">${pk.bonus > 0 ? `+${pk.bonus} 赠` : '标准'}</div>
+        <div class="topup-price">免费领取</div>
+      </div>
+    `).join('');
+
+    grid.querySelectorAll('.topup-card').forEach(card => {
+      card.addEventListener('click', () => {
+        const pk = GameData.TOPUP_PACKS.find(p => p.id === card.dataset.topupId);
+        if (!pk) return;
+        const total = pk.diamonds + pk.bonus;
+        GameStorage.addMail({
+          title: `🎁 蚀晶补给到账（◈ ${total}）`,
+          body: `您申请的【${pk.tag}补给包】已发放到账：◈ ${pk.diamonds}${pk.bonus > 0 ? ` + 加赠 ${pk.bonus}` : ''} 蚀晶，请点击领取！`,
+          diamonds: total,
+          from: '星蚀补给站'
+        });
+        GameAudio.lootReveal('gold');
+        refreshLobby();
+        alert(`📮 补给已发送至【战术邮箱】！\n请点击顶部「📮 邮箱」领取 ◈ ${total} 蚀晶！`);
+      });
+    });
+
+    renderBattlePass();
+  }
+
+  function grantBattlePassReward(rw) {
+    const save = GameStorage.get();
+    const pushPhysicalGear = (gearType, gearId, cfgMap, icon) => {
+      const cfg = cfgMap && cfgMap[gearId];
+      if (!cfg) return;
+      const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize(gearType, gearId) : { w: 2, h: 2 };
+      save.stash.push({
+        id: 'gear_' + gearId, name: cfg.name, icon,
+        w: sz.w, h: sz.h, value: Math.round((cfg.price || 4000) * 0.7),
+        rarity: (cfg.lv >= 4 ? 'gold' : (cfg.lv >= 3 ? 'epic' : 'rare')),
+        gearType, gearId, firVerified: true
+      });
+    };
+    if (rw.type === 'credits') save.credits += rw.amt;
+    else if (rw.type === 'diamonds') save.diamonds = (save.diamonds || 0) + rw.amt;
+    else if (rw.type === 'rename_card') save.renameCards = (save.renameCards || 0) + rw.amt;
+    else if (rw.type === 'supply') save.supplies[rw.id] = (save.supplies[rw.id] || 0) + rw.amt;
+    else if (rw.type === 'ticket') {
+      if (!save.gearTickets) save.gearTickets = { basic: 1, elite: 0, legend: 0, lastBasicRefillAt: Date.now() };
+      save.gearTickets[rw.tier] = (save.gearTickets[rw.tier] || 0) + (rw.amt || 1);
+    } else if (rw.type === 'ammo') {
+      if (!save.ammoStock) save.ammoStock = {};
+      save.ammoStock[rw.id] = (save.ammoStock[rw.id] || 0) + rw.amt;
+    } else if (rw.type === 'magazine') {
+      pushPhysicalGear('magazine', rw.id, GameData.MAGAZINES, '📦');
+    } else if (rw.type === 'helmet') {
+      if (!save.ownedHelmets.includes(rw.id)) save.ownedHelmets.push(rw.id);
+      pushPhysicalGear('helmet', rw.id, GameData.HELMETS, '⛑️');
+    } else if (rw.type === 'armor') {
+      if (!save.ownedArmors.includes(rw.id)) save.ownedArmors.push(rw.id);
+      pushPhysicalGear('armor', rw.id, GameData.ARMORS, '🛡️');
+    } else if (rw.type === 'backpack') {
+      if (!save.ownedBackpacks.includes(rw.id)) save.ownedBackpacks.push(rw.id);
+      pushPhysicalGear('backpack', rw.id, GameData.BACKPACKS, '🎒');
+    } else if (rw.type === 'skin' && !save.ownedSkins.includes(rw.id)) save.ownedSkins.push(rw.id);
+    else if (rw.type === 'op_skin' && !save.ownedOperatorSkins.includes(rw.id)) save.ownedOperatorSkins.push(rw.id);
+    else if (rw.type === 'bundle_free_50' || rw.type === 'bundle_free_25') {
+      if (!save.gearTickets) save.gearTickets = { basic: 1, elite: 0, legend: 0, lastBasicRefillAt: Date.now() };
+      save.gearTickets.legend = (save.gearTickets.legend || 0) + 1;
+      save.credits += 15000;
+    } else if (rw.type === 'bundle_pro_50' || rw.type === 'bundle_pro_25') {
+      if (!save.ownedOperatorSkins.includes('op_bastion_gold')) save.ownedOperatorSkins.push('op_bastion_gold');
+      if (!save.gearTickets) save.gearTickets = { basic: 1, elite: 0, legend: 0, lastBasicRefillAt: Date.now() };
+      save.gearTickets.legend = (save.gearTickets.legend || 0) + 3;
+      save.diamonds = (save.diamonds || 0) + 1200;
+    }
+  }
+
+  let bpButtonsBound = false;
+  function renderBattlePass() {
+    const listEl = document.getElementById('bp-tiers-list');
+    if (!listEl || !GameData.BATTLE_PASS_TIERS) return;
+    const save = GameStorage.get();
+    if (!save.battlePass) save.battlePass = { xp: 0, premium: false, claimedFree: [], claimedPaid: [] };
+    const bp = save.battlePass;
+    const prog = GameData.getBattlePassProgress ? GameData.getBattlePassProgress(bp.xp || 0) : { lv: 1, maxLv: 50, curXp: 0, nextNeed: 350 };
+    const maxLv = prog.maxLv;
+    const curLv = prog.lv;
+
+    const lvEl = document.getElementById('bp-cur-lv');
+    const xpEl = document.getElementById('bp-xp-text');
+    const proBtn = document.getElementById('btn-bp-unlock-pro');
+    const buyLvBtn = document.getElementById('btn-bp-buy-lv');
+    if (lvEl) lvEl.textContent = `Lv.${curLv} / ${maxLv}`;
+    if (xpEl) xpEl.textContent = curLv >= maxLv ? 'MAX' : `${prog.curXp.toLocaleString()}/${prog.nextNeed.toLocaleString()} XP`;
+    if (buyLvBtn) buyLvBtn.textContent = '+1 级 (◈180)';
+    if (proBtn) {
+      proBtn.textContent = bp.premium ? '进阶已激活' : '开通进阶 (¥0)';
+      proBtn.disabled = !!bp.premium;
+    }
+
+    if (!bpButtonsBound) {
+      bpButtonsBound = true;
+      if (proBtn) {
+        proBtn.addEventListener('click', () => {
+          const s = GameStorage.get();
+          if (!s.battlePass) s.battlePass = { xp: 0, premium: false, claimedFree: [], claimedPaid: [] };
+          if (s.battlePass.premium) return;
+          s.battlePass.premium = true;
+          GameStorage.save();
+          GameAudio.lootReveal('red');
+          refreshLobby();
+          alert('👑 恭喜开通 S1 进阶版超长 50 级赛季手册（测试期 ¥0 免费）！现在可领取所有已达等级的豪华进阶奖励！');
+        });
+      }
+      if (buyLvBtn) {
+        buyLvBtn.addEventListener('click', () => {
+          const s = GameStorage.get();
+          if (!s.battlePass) s.battlePass = { xp: 0, premium: false, claimedFree: [], claimedPaid: [] };
+          const p = GameData.getBattlePassProgress(s.battlePass.xp || 0);
+          if (p.lv >= p.maxLv) return alert(`你的赛季手册已经满级（Lv.${p.maxLv}）啦！`);
+          if ((s.diamonds || 0) < 180) return alert('◈ 蚀晶不足（硬核手册升 1 级需 180 蚀晶）！');
+          s.diamonds -= 180;
+          s.battlePass.xp = (s.battlePass.xp || 0) + (p.nextNeed - p.curXp);
+          GameStorage.save();
+          GameAudio.lootReveal('gold');
+          refreshLobby();
+        });
+      }
+    }
+
+    listEl.innerHTML = GameData.BATTLE_PASS_TIERS.map(t => {
+      const unlocked = curLv >= t.lv;
+      const freeClaimed = bp.claimedFree.includes(t.lv);
+      const paidClaimed = bp.claimedPaid.includes(t.lv);
+      return `
+        <div class="bp-row ${unlocked ? 'unlocked' : 'locked'}">
+          <div class="bp-lv-tag">Lv.${t.lv}</div>
+          <div class="bp-cell free">
+            <span class="bp-track-lbl">免费</span>
+            <span class="bp-rw-name">${t.free.label}</span>
+            <button class="bp-claim-btn ${freeClaimed ? 'done' : ''}" data-bp-track="free" data-bp-lv="${t.lv}" ${(!unlocked || freeClaimed) ? 'disabled' : ''}>
+              ${freeClaimed ? '已领' : (unlocked ? '领取' : '未达')}
+            </button>
+          </div>
+          <div class="bp-cell paid">
+            <span class="bp-track-lbl pro">进阶</span>
+            <span class="bp-rw-name">${t.paid.label}</span>
+            <button class="bp-claim-btn pro ${paidClaimed ? 'done' : ''}" data-bp-track="paid" data-bp-lv="${t.lv}" ${(!unlocked || !bp.premium || paidClaimed) ? 'disabled' : ''}>
+              ${paidClaimed ? '已领' : (!bp.premium ? '需进阶' : (unlocked ? '领取' : '未达'))}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.bp-claim-btn:not([disabled])').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const track = btn.dataset.bpTrack;
+        const lv = parseInt(btn.dataset.bpLv, 10);
+        const tier = GameData.BATTLE_PASS_TIERS.find(x => x.lv === lv);
+        if (!tier) return;
+        const s = GameStorage.get();
+        if (track === 'free') {
+          if (s.battlePass.claimedFree.includes(lv)) return;
+          grantBattlePassReward(tier.free);
+          s.battlePass.claimedFree.push(lv);
+          GameAudio.lootReveal('common');
+        } else {
+          if (!s.battlePass.premium || s.battlePass.claimedPaid.includes(lv)) return;
+          grantBattlePassReward(tier.paid);
+          s.battlePass.claimedPaid.push(lv);
+          GameAudio.lootReveal('gold');
+        }
+        GameStorage.save();
+        refreshLobby();
+      });
+    });
+  }
+
+  function initCustomTopup() {
+    const inp = document.getElementById('custom-topup-input');
+    const prev = document.getElementById('custom-topup-preview');
+    const btn = document.getElementById('btn-custom-topup');
+    if (!inp || !btn) return;
+
+    function calcCustom(rmb) {
+      const base = Math.max(1, Math.min(99999, Math.floor(rmb || 0))) * 10;
+      const bonus = rmb >= 500 ? Math.floor(base * 0.2) : (rmb >= 100 ? Math.floor(base * 0.1) : 0);
+      return { base, bonus, total: base + bonus };
+    }
+
+    function updatePreview() {
+      const val = parseFloat(inp.value);
+      if (!val || val < 1) {
+        if (prev) prev.textContent = '请输入 1 ~ 99,999 之间的整数金额';
+        return;
+      }
+      const c = calcCustom(val);
+      if (prev) {
+        prev.textContent = `预计领取：◈ ${c.total.toLocaleString()}${c.bonus > 0 ? ` (含加赠 ${c.bonus})` : ''} · 免费福利`;
+      }
+    }
+
+    inp.addEventListener('input', updatePreview);
+    document.querySelectorAll('.quick-amt-btn').forEach(qb => {
+      qb.addEventListener('click', () => {
+        GameAudio.uiClick();
+        inp.value = qb.dataset.amt;
+        updatePreview();
+      });
+    });
+
+    btn.addEventListener('click', () => {
+      const val = parseFloat(inp.value);
+      if (!val || val < 1 || val > 99999) {
+        return alert('请输入 1 ~ 99,999 之间的有效充值金额！');
+      }
+      const c = calcCustom(val);
+      GameStorage.addMail({
+        title: `💳 自定义蚀晶补给（◈ ${c.total.toLocaleString()}）`,
+        body: `您领取的自定义蚀晶补给已发放至邮箱：基础 ◈ ${c.base.toLocaleString()}${c.bonus > 0 ? ` + 加赠 ◈ ${c.bonus.toLocaleString()}` : ''}，请及时领取！`,
+        diamonds: c.total,
+        from: '星蚀补给站'
+      });
+      GameAudio.lootReveal('gold');
+      refreshLobby();
+      alert(`📮 补给已发送至【战术邮箱】！请点击右上角「📮 邮箱」查收 ◈ ${c.total.toLocaleString()} 蚀晶！`);
+    });
+
+    updatePreview();
+  }
+
+  async function handleRedeemCode() {
+    const inp = document.getElementById('redeem-code-input');
+    const msgEl = document.getElementById('redeem-msg');
+    if (!inp) return;
+    const code = inp.value.trim();
+    if (!code) return;
+    const reward = GameData.REDEEM_CODES && GameData.REDEEM_CODES[code];
+    if (!reward) {
+      if (msgEl) { msgEl.style.color = 'var(--red)'; msgEl.textContent = '❌ 无效的口令码，请检查大小写与符号。'; }
+      return;
+    }
+
+    const save = GameStorage.get();
+    if (!Array.isArray(save.redeemedCodes)) save.redeemedCodes = [];
+
+    // Device-level persistent list + account-level list: every redeem code strictly ONCE per user!
+    let deviceRedeemed = [];
+    try { deviceRedeemed = JSON.parse(localStorage.getItem('sz_global_redeemed_codes') || '[]'); } catch { deviceRedeemed = []; }
+    if (!Array.isArray(deviceRedeemed)) deviceRedeemed = [];
+
+    if (save.redeemedCodes.includes(code) || deviceRedeemed.includes(code)) {
+      if (msgEl) { msgEl.style.color = 'var(--amber)'; msgEl.textContent = '⚠️ 该兑换码已领取过，每人限领一次！'; }
+      return;
+    }
+
+    // Server-side authoritative once-per-account verification when logged in
+    const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
+    if (token) {
+      try {
+        const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+        const resp = await fetch(base + '/api/redeem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, code })
+        });
+        const resData = await resp.json();
+        if (!resp.ok || !resData.ok) {
+          if (msgEl) { msgEl.style.color = 'var(--amber)'; msgEl.textContent = '⚠️ ' + (resData.message || '该兑换码已领取过，每人限领一次！'); }
+          return;
+        }
+      } catch { /* fallback to local check when offline */ }
+    }
+
+    save.redeemedCodes.push(code);
+    deviceRedeemed.push(code);
+    try { localStorage.setItem('sz_global_redeemed_codes', JSON.stringify(deviceRedeemed)); } catch { }
+
+    if (reward.type === 'zero_track') {
+      save.zeroTrackUnlocked = true;
+      save.zeroTrackEnabled = true;
+      save.zeroGuideEnabled = true;
+      if (save.codmNoSpread === undefined) save.codmNoSpread = true;
+      if (save.redeemZeroRecoil === undefined) save.redeemZeroRecoil = true;
+      if (save.redeemInfAmmo === undefined) save.redeemInfAmmo = true;
+      if (save.redeemEsp === undefined) save.redeemEsp = true;
+      GameStorage.save();
+      GameAudio.extractSuccess();
+      inp.value = '';
+      if (msgEl) { msgEl.style.color = 'var(--green)'; msgEl.textContent = '✅ 已激活【星蚀零延迟智导协议】：实时跟枪 / 弹道制导 / 零后坐力 / 零散布 / 无限子弹均可在「⚙️ 设置/改键」独立开关！'; }
+      return;
+    }
+
+    if (reward.type === 'codm_pro') {
+      save.codmProUnlocked = true;
+      save.codmAutoAdsFire = true;
+      save.redeemAutoAim = true;
+      if (save.codmNoSpread === undefined) save.codmNoSpread = true;
+      if (save.redeemZeroRecoil === undefined) save.redeemZeroRecoil = true;
+      if (save.redeemInfAmmo === undefined) save.redeemInfAmmo = true;
+      if (save.redeemEsp === undefined) save.redeemEsp = true;
+      GameStorage.save();
+      GameAudio.extractSuccess();
+      inp.value = '';
+      if (msgEl) { msgEl.style.color = 'var(--green)'; msgEl.textContent = '✅ 已激活【星蚀超频协议】：瞬镜开火 / 自动锁敌 / 零后坐力 / 零散布 / 无限子弹均可在「⚙️ 设置/改键」独立开关！'; }
+      return;
+    }
+
+    if (reward.type === 'dev_unlock_all') {
+      save.ownedWeapons = Object.keys(GameData.WEAPONS);
+      save.ownedHelmets = Object.keys(GameData.HELMETS);
+      save.ownedArmors = Object.keys(GameData.ARMORS);
+      save.ownedBackpacks = Object.keys(GameData.BACKPACKS);
+      save.ownedSkins = Object.keys(GameData.SKINS);
+      save.ownedKnives = Object.keys(GameData.KNIFE_SKINS);
+      save.ownedOperatorSkins = Object.keys(GameData.OPERATOR_SKINS);
+      save.ownedAttachments = {
+        optic: Object.keys(GameData.ATTACHMENTS.optic),
+        muzzle: Object.keys(GameData.ATTACHMENTS.muzzle),
+        grip: Object.keys(GameData.ATTACHMENTS.grip),
+        mag: Object.keys(GameData.ATTACHMENTS.mag)
+      };
+      save.credits = Math.max(save.credits, 999999);
+      save.diamonds = Math.max(save.diamonds || 0, 99999);
+      save.supplies.medkit = 99;
+      save.supplies.shield_cell = 99;
+      GameStorage.save();
+      GameAudio.extractSuccess();
+      inp.value = '';
+      if (msgEl) { msgEl.style.color = 'var(--green)'; msgEl.textContent = '✅ 开发者检修模式已激活：全图鉴武器/护甲/配件/枪皮/星刃/行者外观已全部解锁！（限领一次）'; }
+      refreshLobby();
+      return;
+    }
+
+    GameStorage.addMail({
+      title: `🎁 兑换码礼包：${code}`,
+      body: reward.desc + '（已发至战术邮箱，请查收领取）',
+      credits: reward.credits || 0,
+      diamonds: reward.diamonds || 0,
+      from: '活动发奖中心'
+    });
+    GameAudio.lootReveal('red');
+    inp.value = '';
+    if (msgEl) { msgEl.style.color = 'var(--green)'; msgEl.textContent = '✅ 兑换成功（每人限领一次）！奖励已发送至右上角「📮 邮箱」查收。'; }
+    refreshLobby();
+  }
+
+  function renderDeploySummary() {
+    renderOperatorSelector();
+    renderMapSelector();
+    const save = GameStorage.get();
+    const w = save.equippedWeapon ? GameData.WEAPONS[save.equippedWeapon] : null;
+    const s = w ? GameData.SKINS[save.weaponSkins[w.id] || 'default'] : null;
+    const h = save.equippedHelmet ? GameData.HELMETS[save.equippedHelmet] : null;
+    const a = save.equippedArmor ? GameData.ARMORS[save.equippedArmor] : null;
+    const b = save.equippedBackpack ? GameData.BACKPACKS[save.equippedBackpack] : null;
+    const warn = '<span style="color:#ff5c72;font-weight:700;">⚠️ 未配备</span>';
+
+    document.getElementById('deploy-loadout-preview').innerHTML = `
+      <div class="loadout-mini-row"><span>🔫 主战武器</span><span>${w ? `${w.name} [${s.name}]` : warn}</span></div>
+      <div class="loadout-mini-row"><span>⛑️ 战术头盔</span><span>${h ? `${h.name} (爆头-${Math.round(h.headDr * 100)}%)` : warn}</span></div>
+      <div class="loadout-mini-row"><span>🛡️ 战术护甲</span><span>${a ? `${a.name} (${a.shield} 护盾)` : warn}</span></div>
+      <div class="loadout-mini-row"><span>🎒 战术背包</span><span>${b ? b.name : warn}</span></div>
+      <div class="loadout-mini-row"><span>💉 携带补给</span><span>急救包 x${Math.min(3, save.supplies.medkit)} / 护盾 x${Math.min(3, save.supplies.shield_cell)}</span></div>
+    `;
+  }
+
+  // ==================== LIVE 3D CYBERPUNK MECHA HERO HANGAR STAGE ====================
+  let hero3dRenderer = null, hero3dScene = null, hero3dCamera = null;
+  let hero3dModel = null, hero3dPedestal = null, hero3dRimLight = null;
+  let hero3dEnvGroup = null, hero3dHaloOuter = null, hero3dHaloInner = null, hero3dParticles = null, hero3dBeams = [];
+  let hero3dLastKey = '', hero3dYaw = -0.26, hero3dYawVel = 0, hero3dPrevYaw = -0.26, hero3dLastTickT = 0, hero3dDragging = false, hero3dLastX = 0, hero3dUserRotated = false;
+
+  function resizeHero3DStage() {
+    if (!hero3dRenderer || !hero3dCamera || !hero3dRenderer.domElement) return;
+    const host = hero3dRenderer.domElement.parentElement;
+    if (!host) return;
+    const w = Math.max(160, host.clientWidth || 320);
+    const h = Math.max(140, host.clientHeight || 240);
+    hero3dRenderer.setSize(w, h, false);
+    hero3dCamera.aspect = w / h;
+    hero3dCamera.updateProjectionMatrix();
+  }
+
+  function ensureHero3DStage(container) {
+    if (hero3dRenderer || !window.THREE || !container) return;
+    const W = Math.max(160, container.clientWidth || 380);
+    const H = Math.max(140, container.clientHeight || 280);
+    const dev = window.SZ_DEVICE || {};
+    const heroR = window.createSafeWebGLRenderer
+      ? window.createSafeWebGLRenderer({ antialias: !dev.isMobile, alpha: true })
+      : new THREE.WebGLRenderer({ antialias: !dev.isMobile, alpha: true });
+    if (!heroR) {
+      container.innerHTML = `<img src="icons/art_intro_hero.jpg?v=214" alt="Hero" style="width:100%;height:100%;object-fit:cover;opacity:0.9;border-radius:8px;" />`;
+      return;
+    }
+    if (typeof ResizeObserver === 'function') {
+      try { new ResizeObserver(() => resizeHero3DStage()).observe(container); } catch { }
+    }
+    container.innerHTML = `<div style="position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:9px;font-family:'JetBrains Mono',monospace;color:rgba(161,161,170,0.45);pointer-events:none;z-index:2;letter-spacing:1.2px;">DRAG 360° TO ROTATE</div>`;
+    hero3dRenderer = heroR;
+    hero3dRenderer.setClearColor(0x000000, 0);
+    const heroDpr = dev.isLowEnd ? 1.0 : (dev.isMobile ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 2));
+    hero3dRenderer.setPixelRatio(heroDpr);
+    hero3dRenderer.setSize(W, H, false);
+    hero3dRenderer.domElement.style.width = '100%';
+    hero3dRenderer.domElement.style.height = '100%';
+    hero3dRenderer.domElement.style.display = 'block';
+    hero3dRenderer.domElement.addEventListener('webglcontextlost', e => e.preventDefault());
+    hero3dRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+    hero3dRenderer.toneMappingExposure = 1.04;
+    container.appendChild(hero3dRenderer.domElement);
+
+    hero3dScene = new THREE.Scene();
+    if (!dev.isLowEnd && window.GameModels && GameModels.createStudioEnvMap) {
+      hero3dScene.environment = GameModels.createStudioEnvMap(hero3dRenderer);
+    }
+    hero3dCamera = new THREE.PerspectiveCamera(32, W / H, 0.1, 40);
+    hero3dCamera.position.set(0, 0.08, 3.55);
+    hero3dCamera.lookAt(0, -0.09, 0);
+
+    // Calibrated 4-Point Cinema Studio Lighting (balanced matte key + crisp amber & cyan edge rims)
+    hero3dScene.add(new THREE.HemisphereLight(0xe2e8f0, 0x0f121a, 0.72));
+    const keyLight = new THREE.DirectionalLight(0xfff2e0, 0.98);
+    keyLight.position.set(1.8, 2.8, 3.2);
+    hero3dScene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
+    fillLight.position.set(-2.8, 1.5, 1.4);
+    hero3dScene.add(fillLight);
+    hero3dRimLight = new THREE.PointLight(0xe8a838, 2.15, 9);
+    hero3dRimLight.position.set(-1.6, 2.2, -1.8);
+    hero3dScene.add(hero3dRimLight);
+    const rimCyan = new THREE.PointLight(0x2cf4ff, 1.35, 8);
+    rimCyan.position.set(1.8, 1.6, -2.0);
+    hero3dScene.add(rimCyan);
+
+    // Grounded Matte Obsidian & Signal Amber Tactical Pedestal
+    hero3dPedestal = new THREE.Group();
+    const baseHex = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.56, 0.64, 0.09, 8),
+      new THREE.MeshStandardMaterial({ color: 0x111217, roughness: 0.42, metalness: 0.72 })
+    );
+    baseHex.position.y = -0.735;
+    const topDeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.50, 0.52, 0.015, 24),
+      new THREE.MeshStandardMaterial({ color: 0x181920, roughness: 0.45, metalness: 0.55 })
+    );
+    topDeck.position.y = -0.688;
+    const ring1 = new THREE.Mesh(
+      new THREE.TorusGeometry(0.54, 0.008, 8, 48),
+      new THREE.MeshBasicMaterial({ color: 0xe8a838, transparent: true, opacity: 0.72 })
+    );
+    ring1.rotation.x = Math.PI / 2;
+    ring1.position.y = -0.686;
+    const ring2 = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.005, 8, 40),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+    );
+    ring2.rotation.x = Math.PI / 2;
+    ring2.position.y = -0.678;
+    hero3dPedestal.add(baseHex, topDeck, ring1, ring2);
+    hero3dPedestal.userData = { ring1, ring2 };
+    hero3dPedestal.scale.setScalar(0.86);
+    hero3dScene.add(hero3dPedestal);
+
+    // Clean Atmospheric Tactical Dust Motes (no blocky rings/pillars cluttering the background!)
+    hero3dEnvGroup = new THREE.Group();
+    hero3dHaloOuter = null;
+    hero3dHaloInner = null;
+    hero3dBeams = [];
+
+    const pCount = 65;
+    const pPos = new Float32Array(pCount * 3);
+    const pCol = new Float32Array(pCount * 3);
+    const cCyan = new THREE.Color(0x7dd3fc);
+    const cAmber = new THREE.Color(0xf6c253);
+    for (let i = 0; i < pCount; i++) {
+      pPos[i * 3] = (Math.random() - 0.5) * 4.4;
+      pPos[i * 3 + 1] = -0.75 + Math.random() * 2.2;
+      pPos[i * 3 + 2] = -2.2 + Math.random() * 1.9;
+      const c = i % 2 === 0 ? cCyan : cAmber;
+      pCol[i * 3] = c.r;
+      pCol[i * 3 + 1] = c.g;
+      pCol[i * 3 + 2] = c.b;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+    hero3dParticles = new THREE.Points(pGeo, new THREE.PointsMaterial({
+      size: 0.022, vertexColors: true, transparent: true, opacity: 0.38,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    hero3dEnvGroup.add(hero3dParticles);
+    hero3dScene.add(hero3dEnvGroup);
+    startLobbyBackdropLoop();
+
+    // Drag to rotate 360° + rotational inertia + secondary hair/accessory physics!
+    const _heroCoord = ev => (window.isVirtualLandscape && window.isVirtualLandscape()) ? ev.clientY : ev.clientX;
+    container.addEventListener('pointerdown', e => { hero3dDragging = true; hero3dUserRotated = true; hero3dYawVel = 0; hero3dLastX = _heroCoord(e); });
+    window.addEventListener('pointermove', e => {
+      if (!hero3dDragging) return;
+      const curX = _heroCoord(e);
+      const dYaw = (curX - hero3dLastX) * 0.014;
+      hero3dYaw += dYaw;
+      hero3dYawVel = hero3dYawVel * 0.45 + (dYaw / 0.016) * 0.55;
+      hero3dLastX = curX;
+    });
+    window.addEventListener('pointerup', () => { hero3dDragging = false; });
+    window.addEventListener('resize', resizeHero3DStage);
+    requestAnimationFrame(resizeHero3DStage);
+
+    const _heroLobbyEl = document.getElementById('lobby-screen');
+    const _heroMultiTab = document.getElementById('tab-multi');
+    const _heroStashTab = document.getElementById('tab-stash');
+    let heroLastRenderMs = 0;
+    function animateHero3D() {
+      requestAnimationFrame(animateHero3D);
+      if (!hero3dRenderer || !hero3dScene || !hero3dCamera || document.hidden) return;
+      const nowMs = performance.now();
+      if (window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd && (nowMs - heroLastRenderMs < 38)) return;
+      heroLastRenderMs = nowMs;
+      const lobbyEl = _heroLobbyEl || document.getElementById('lobby-screen');
+      const multiTab = _heroMultiTab || document.getElementById('tab-multi');
+      const stashTab = _heroStashTab || document.getElementById('tab-stash');
+      const heroVisible = !!(lobbyEl && lobbyEl.classList.contains('active') &&
+        ((multiTab && multiTab.classList.contains('active')) || (stashTab && stashTab.classList.contains('active'))));
+      if (!heroVisible) return;
+      const t = performance.now() * 0.001;
+      const dt = hero3dLastTickT > 0 ? Math.min(0.04, Math.max(0.001, t - hero3dLastTickT)) : 0.016;
+      hero3dLastTickT = t;
+      if (hero3dModel) {
+        if (!hero3dDragging && hero3dUserRotated && Math.abs(hero3dYawVel) > 0.005) {
+          hero3dYaw += hero3dYawVel * dt;
+          hero3dYawVel *= Math.exp(-5.2 * dt);
+          if (Math.abs(hero3dYawVel) < 0.01) hero3dYawVel = 0;
+        }
+        // Calm heroic 3/4 stance with subtle living idle sway (user can still drag 360° freely!)
+        const idleYaw = hero3dUserRotated ? hero3dYaw : (-0.26 + Math.sin(t * 0.65) * 0.16);
+        const frameYawVel = (idleYaw - hero3dPrevYaw) / dt;
+        hero3dPrevYaw = idleYaw;
+        hero3dModel.rotation.y = idleYaw;
+        hero3dModel.position.y = -0.60;
+        // Subtle living breathing scale on Y without lifting boots off pedestal
+        hero3dModel.scale.set(0.56, 0.56 * (1 + Math.sin(t * 2.1) * 0.004), 0.56);
+        if (window.GameModels && GameModels.updateCharacterSecondaryMotion) {
+          GameModels.updateCharacterSecondaryMotion(hero3dModel, { dt, yawVel: frameYawVel, moveSpeed: 0, velY: 0, time: t, isLobby: true });
+        }
+        if (Array.isArray(hero3dModel.userData.spinRings)) {
+          hero3dModel.userData.spinRings.forEach(sr => { if (sr.mesh) sr.mesh.rotation.z = t * (sr.speed || 1.6); });
+        }
+        if (Array.isArray(hero3dModel.userData.fxEmbers)) {
+          hero3dModel.userData.fxEmbers.forEach(em => {
+            if (!em.mesh) return;
+            const a = t * em.spd + em.phase;
+            em.mesh.position.x = Math.cos(a) * em.rad;
+            em.mesh.position.z = Math.sin(a) * em.rad;
+            em.mesh.rotation.y = a * 2;
+          });
+        }
+      }
+      if (hero3dPedestal) {
+        hero3dPedestal.rotation.y = t * 0.25;
+        const pu = hero3dPedestal.userData;
+        if (pu && pu.ring1 && pu.ring1.material) pu.ring1.material.opacity = 0.58 + Math.sin(t * 2.2) * 0.22;
+        if (pu && pu.ring2 && pu.ring2.material) pu.ring2.material.opacity = 0.34 + Math.cos(t * 2.8) * 0.16;
+      }
+      const isStashActive = !!(stashTab && stashTab.classList.contains('active'));
+      if (hero3dEnvGroup) {
+        hero3dEnvGroup.visible = !isStashActive;
+        if (!isStashActive) {
+          if (hero3dHaloOuter) {
+            hero3dHaloOuter.rotation.z = t * 0.18;
+            hero3dHaloOuter.rotation.y = Math.sin(t * 0.35) * 0.18;
+          }
+          if (hero3dHaloInner) {
+            hero3dHaloInner.rotation.z = -t * 0.28;
+            hero3dHaloInner.rotation.x = 0.25 + Math.cos(t * 0.4) * 0.12;
+          }
+          if (hero3dParticles && hero3dParticles.geometry && hero3dParticles.geometry.attributes.position) {
+            const posAttr = hero3dParticles.geometry.attributes.position;
+            const arr = posAttr.array;
+            for (let i = 0; i < arr.length; i += 3) {
+              arr[i + 1] += 0.0035;
+              if (arr[i + 1] > 1.5) arr[i + 1] = -0.8;
+              arr[i] += Math.sin(t + i) * 0.0008;
+            }
+            posAttr.needsUpdate = true;
+          }
+          hero3dBeams.forEach((b, idx) => {
+            if (b && b.material) b.material.opacity = 0.038 + Math.sin(t * 0.9 + idx * 1.7) * 0.014;
+          });
+          hero3dCamera.position.x = Math.sin(t * 0.28) * 0.075;
+          hero3dCamera.position.y = 0.08 + Math.cos(t * 0.36) * 0.024;
+          hero3dCamera.lookAt(0, -0.09, 0);
+        }
+      }
+      if (isStashActive) {
+        hero3dCamera.position.set(0, 0.08, 3.55);
+        hero3dCamera.lookAt(0, -0.09, 0);
+      }
+      hero3dRenderer.render(hero3dScene, hero3dCamera);
+    }
+    animateHero3D();
+    if (!window._animeWalkersBound) {
+      window._animeWalkersBound = true;
+      window.addEventListener('animeWalkersReady', () => {
+        hero3dLastKey = '';
+        try { renderLobbyHeroShowcase(); } catch {}
+      });
+    }
+  }
+
+  let lobbyBgActiveSlot = 'a';
+  let lobbyBgSceneIdx = 0;
+  let lobbyBgTimer = null;
+  function setLobbyBackdropImage(imgUrl) {
+    const a = document.getElementById('ldb-art-a');
+    const b = document.getElementById('ldb-art-b');
+    if (!a || !b || !imgUrl) return;
+    const nextSlot = lobbyBgActiveSlot === 'a' ? 'b' : 'a';
+    const nextEl = nextSlot === 'a' ? a : b;
+    const prevEl = lobbyBgActiveSlot === 'a' ? a : b;
+    nextEl.style.backgroundImage = `url('${imgUrl}')`;
+    requestAnimationFrame(() => {
+      nextEl.classList.add('is-visible');
+      prevEl.classList.remove('is-visible');
+      lobbyBgActiveSlot = nextSlot;
+    });
+  }
+  function startLobbyBackdropLoop() {
+    if (lobbyBgTimer) return;
+    const ver = (window.GameData && GameData.APP_BUILD) || 190;
+    const scenes = [
+      `icons/art_intro_hero.jpg?v=${ver}`,
+      `icons/art_extraction.jpg?v=${ver}`,
+      `icons/art_arena.jpg?v=${ver}`,
+      `icons/art_bomb.jpg?v=${ver}`,
+      `icons/art_market.jpg?v=${ver}`
+    ];
+    lobbyBgTimer = setInterval(() => {
+      const lobbyEl = document.getElementById('lobby-screen');
+      const multiTab = document.getElementById('tab-multi');
+      if (!lobbyEl || !lobbyEl.classList.contains('active') || !multiTab || !multiTab.classList.contains('active')) return;
+      lobbyBgSceneIdx = (lobbyBgSceneIdx + 1) % scenes.length;
+      setLobbyBackdropImage(scenes[lobbyBgSceneIdx]);
+    }, 9000);
+  }
+
+  let lobbyLiveInited = false;
+  let lobbyLiveAccentRgb = [56, 189, 248];
+  function setLobbyLiveAccent(hex) {
+    if (typeof hex === 'string') {
+      const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+      if (m) {
+        const n = parseInt(m[1], 16);
+        lobbyLiveAccentRgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+    }
+    const bgEl = document.querySelector('.lobby-dynamic-bg');
+    if (bgEl) {
+      bgEl.style.setProperty('--ldb-accent', `rgba(${lobbyLiveAccentRgb[0]}, ${lobbyLiveAccentRgb[1]}, ${lobbyLiveAccentRgb[2]}, 0.18)`);
+    }
+  }
+
+  function initLobbyLiveCanvas() {
+    if (lobbyLiveInited) return;
+    const canvas = document.getElementById('ldb-live-canvas');
+    const lobbyEl = document.getElementById('lobby-screen');
+    const multiTab = document.getElementById('tab-multi');
+    if (!canvas || !lobbyEl || !multiTab) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    lobbyLiveInited = true;
+
+    const dev = window.SZ_DEVICE || {};
+    const isLow = !!dev.isLowEnd;
+    const isMob = !!dev.isMobile;
+    const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const dprCap = isLow ? 1.0 : (isMob ? 1.2 : 1.5);
+    const minStep = isLow ? 42 : (isMob ? 33 : 16);
+
+    let W = 640, H = 360, dpr = 1;
+    let px = 0, py = 0, tx = 0, ty = 0;
+
+    function resizeCanvas() {
+      const host = canvas.parentElement || lobbyEl;
+      W = Math.max(200, host.clientWidth || window.innerWidth || 640);
+      H = Math.max(200, host.clientHeight || window.innerHeight || 360);
+      dpr = Math.min(window.devicePixelRatio || 1, dprCap);
+      const pw = Math.round(W * dpr);
+      const ph = Math.round(H * dpr);
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+    if (typeof ResizeObserver === 'function') {
+      try { new ResizeObserver(() => resizeCanvas()).observe(canvas.parentElement || lobbyEl); } catch {}
+    }
+
+    if (!isMob) {
+      lobbyEl.addEventListener('pointermove', e => {
+        if (!W || !H) return;
+        tx = Math.max(-1, Math.min(1, (e.clientX / W - 0.5) * 2));
+        ty = Math.max(-1, Math.min(1, (e.clientY / H - 0.5) * 2));
+      }, { passive: true });
+    }
+
+    const pCount = isLow ? 22 : (isMob ? 34 : 56);
+    const particles = new Array(pCount);
+    for (let i = 0; i < pCount; i++) {
+      const tier = i % 3;
+      particles[i] = {
+        x: Math.random(),
+        y: Math.random(),
+        vy: 0.015 + tier * 0.012 + Math.random() * 0.015,
+        r: tier === 0 ? 0.9 : (tier === 1 ? 1.4 : 2.2),
+        tier,
+        phase: Math.random() * Math.PI * 2,
+        drift: 0.6 + Math.random() * 0.8
+      };
+    }
+
+    const patrolCraft = [
+      { x: 0.18, y: 0.19, vx: 0.018, size: 1.0, phase: 0.4 },
+      { x: 0.78, y: 0.27, vx: -0.013, size: 0.75, phase: 2.3 }
+    ];
+
+    let lastDrawMs = 0;
+    let lastTickMs = 0;
+
+    function renderLiveFrame(nowMs) {
+      if (!reducedMotion) requestAnimationFrame(renderLiveFrame);
+      if (document.hidden || !lobbyEl.classList.contains('active') || !multiTab.classList.contains('active')) return;
+      if (nowMs - lastDrawMs < minStep) return;
+      const dt = lastTickMs > 0 ? Math.min(0.1, Math.max(0.004, (nowMs - lastTickMs) * 0.001)) : 0.016;
+      lastDrawMs = nowMs;
+      lastTickMs = nowMs;
+      const t = nowMs * 0.001;
+
+      px += (tx - px) * 0.06;
+      py += (ty - py) * 0.06;
+
+      const ar = lobbyLiveAccentRgb[0], ag = lobbyLiveAccentRgb[1], ab = lobbyLiveAccentRgb[2];
+      ctx.clearRect(0, 0, W, H);
+
+      // 1. Scrolling Perspective Tactical Grid Floor (bottom ~30% of viewport)
+      const horizonY = H * 0.70 + py * 5;
+      const vpX = W * 0.5 + px * 22;
+      const floorH = H - horizonY;
+      if (floorH > 10) {
+        ctx.save();
+        const hGrad = ctx.createLinearGradient(0, horizonY - 2, 0, H);
+        hGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.28)`);
+        hGrad.addColorStop(0.25, `rgba(${ar}, ${ag}, ${ab}, 0.07)`);
+        hGrad.addColorStop(1, 'rgba(6, 10, 18, 0.0)');
+        ctx.fillStyle = hGrad;
+        ctx.fillRect(0, horizonY, W, floorH);
+
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.22)`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY);
+        ctx.lineTo(W, horizonY);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.14)`;
+        for (let i = -6; i <= 5; i++) {
+          const frac = (i + 0.5) / 5.5;
+          const bx = vpX + frac * W * 1.15;
+          ctx.beginPath();
+          ctx.moveTo(vpX + frac * W * 0.18, horizonY);
+          ctx.lineTo(bx, H);
+          ctx.stroke();
+        }
+        const scrollOff = (t * 0.32) % 1;
+        for (let j = 0; j < 7; j++) {
+          const p = (j + scrollOff) / 7;
+          const yLine = horizonY + p * p * floorH;
+          ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${(0.04 + p * 0.16).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(0, yLine);
+          ctx.lineTo(W, yLine);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 2. Volumetric Sweeping Searchlights
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const sw1 = Math.sin(t * 0.34) * W * 0.18;
+      const b1X = W * 0.18 + px * 14;
+      const g1 = ctx.createLinearGradient(b1X, 0, b1X + sw1 + W * 0.12, H * 0.85);
+      g1.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.14)`);
+      g1.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`);
+      ctx.fillStyle = g1;
+      ctx.beginPath();
+      ctx.moveTo(b1X - 18, -10);
+      ctx.lineTo(b1X + 24, -10);
+      ctx.lineTo(b1X + sw1 + W * 0.24, H * 0.88);
+      ctx.lineTo(b1X + sw1 - W * 0.04, H * 0.88);
+      ctx.closePath();
+      ctx.fill();
+
+      const sw2 = Math.cos(t * 0.27) * W * 0.16;
+      const b2X = W * 0.82 + px * 10;
+      const g2 = ctx.createLinearGradient(b2X, 0, b2X + sw2 - W * 0.12, H * 0.82);
+      g2.addColorStop(0, 'rgba(232, 168, 56, 0.11)');
+      g2.addColorStop(1, 'rgba(232, 168, 56, 0)');
+      ctx.fillStyle = g2;
+      ctx.beginPath();
+      ctx.moveTo(b2X - 22, -10);
+      ctx.lineTo(b2X + 18, -10);
+      ctx.lineTo(b2X + sw2 + W * 0.04, H * 0.85);
+      ctx.lineTo(b2X + sw2 - W * 0.24, H * 0.85);
+      ctx.closePath();
+      ctx.fill();
+
+      // 3. Center Holographic Orbital Eclipse & Radar Arcs
+      const cx = W * 0.5 + px * 10;
+      const cy = H * 0.47 + py * 6;
+      const baseR = Math.min(W, H) * 0.28;
+      const corona = ctx.createRadialGradient(cx, cy, baseR * 0.18, cx, cy, baseR * 1.35);
+      corona.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.14)`);
+      corona.addColorStop(0.55, `rgba(${ar}, ${ag}, ${ab}, 0.045)`);
+      corona.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = corona;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR * 1.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle rotating radar sweep wedge
+      const sweepAng = t * 0.55;
+      const wedgeGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, baseR);
+      wedgeGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.01)`);
+      wedgeGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0.13)`);
+      ctx.fillStyle = wedgeGrad;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, baseR, sweepAng, sweepAng + 0.48);
+      ctx.closePath();
+      ctx.fill();
+
+      // Counter-rotating segmented tactical HUD arcs
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.28)`;
+      for (let s = 0; s < 3; s++) {
+        const a0 = t * 0.24 + s * (Math.PI * 2 / 3);
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR * 0.92, a0, a0 + 1.15);
+        ctx.stroke();
+      }
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = 'rgba(232, 168, 56, 0.26)';
+      for (let s = 0; s < 4; s++) {
+        const a1 = -t * 0.36 + s * (Math.PI * 0.5);
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR * 0.74, a1, a1 + 0.72);
+        ctx.stroke();
+      }
+
+      // 4. Gliding Distant Dropship / Drone Nav-Lights
+      for (let ci = 0; ci < patrolCraft.length; ci++) {
+        const cr = patrolCraft[ci];
+        cr.x += cr.vx * dt;
+        if (cr.x > 1.12) cr.x = -0.12;
+        else if (cr.x < -0.12) cr.x = 1.12;
+        const sx = cr.x * W + px * (6 * cr.size);
+        const sy = cr.y * H + Math.sin(t * 1.1 + cr.phase) * 5 + py * 3;
+        const dir = cr.vx >= 0 ? 1 : -1;
+        const trailLen = 34 * cr.size;
+        const trGrad = ctx.createLinearGradient(sx, sy, sx - dir * trailLen, sy);
+        trGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.36)`);
+        trGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.strokeStyle = trGrad;
+        ctx.lineWidth = 1.6 * cr.size;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx - dir * trailLen, sy);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 0.85)`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.8 * cr.size, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (Math.sin(t * 5.2 + cr.phase) > 0.15) {
+          ctx.fillStyle = 'rgba(255, 72, 96, 0.85)';
+          ctx.beginPath();
+          ctx.arc(sx - dir * 5 * cr.size, sy - 1.5, 1.4 * cr.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 5. 3-Layer Rising Embers & Bokeh Dust Motes
+      for (let i = 0; i < particles.length; i++) {
+        const pt = particles[i];
+        pt.y -= pt.vy * dt;
+        if (pt.y < -0.04) {
+          pt.y = 1.04;
+          pt.x = Math.random();
+        }
+        const xPos = pt.x * W + Math.sin(t * pt.drift + pt.phase) * (8 + pt.tier * 6) + px * (6 + pt.tier * 10);
+        const yPos = pt.y * H + py * (4 + pt.tier * 6);
+        const tw = 0.38 + 0.52 * (0.5 + 0.5 * Math.sin(t * 2.4 + pt.phase));
+        if (pt.tier === 0) ctx.fillStyle = `rgba(226, 232, 240, ${(tw * 0.45).toFixed(3)})`;
+        else if (pt.tier === 1) ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${(tw * 0.65).toFixed(3)})`;
+        else ctx.fillStyle = `rgba(246, 194, 83, ${(tw * 0.55).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(xPos, yPos, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (reducedMotion) {
+      renderLiveFrame(performance.now());
+    } else {
+      requestAnimationFrame(renderLiveFrame);
+    }
+  }
+
+  function renderLobbyLeftRail() {
+    const save = GameStorage.get();
+    const bpEl = document.getElementById('lobby-left-bp');
+    if (bpEl) {
+      const xp = (save.battlePass && save.battlePass.xp) || 0;
+      const prog = GameData.getBattlePassProgress ? GameData.getBattlePassProgress(xp) : { lv: 1, maxLv: 50, curXp: 0, nextNeed: 350 };
+      const pct = Math.min(99, Math.round(((prog.curXp || 0) / Math.max(1, prog.nextNeed || 350)) * 100));
+      bpEl.textContent = `Lv.${prog.lv} · ${pct}%`;
+    }
+    const misEl = document.getElementById('lobby-left-missions');
+    if (misEl) {
+      const pr = (save.missions && save.missions.progress) || {};
+      misEl.textContent = `杀 ${pr.kills || 0} · 局 ${pr.matches || 0} · 撤 ${pr.extractions || 0}`;
+    }
+    const prBox = document.getElementById('lobby-left-prices');
+    if (prBox) {
+      if (cachedMarketStocks && cachedMarketStocks.length) {
+        const top3 = cachedMarketStocks.slice(0, 3);
+        const wIdx = cachedSectorIndices && cachedSectorIndices.IDX_WEAPON;
+        prBox.innerHTML = [
+          wIdx ? `<div class="aaa-price-row"><span>枪械期货</span><b style="color:${(wIdx.changePct || 0) >= 0 ? '#f87171' : '#34d399'};">✦${wIdx.price} (${(wIdx.changePct || 0) >= 0 ? '+' : ''}${wIdx.changePct || 0}%)</b></div>` : '',
+          ...top3.slice(0, 2).map(st => `<div class="aaa-price-row"><span>${st.name.replace(/股$/, '')}</span><b style="color:${(st.changePct || 0) >= 0 ? '#f87171' : '#34d399'};">✦${st.price} (${(st.changePct || 0) >= 0 ? '+' : ''}${st.changePct || 0}%)</b></div>`)
+        ].join('');
+      } else {
+        prBox.innerHTML = `<div class="aaa-price-row"><span>星穹个股</span><b style="color:#38bdf8;">查看 →</b></div>`;
+      }
+    }
+  }
+
+  function getActiveCharacterGear(save, forceExtraction = false) {
+    const s = save || GameStorage.get();
+    if (!forceExtraction && activeHubZone === 'bomb') {
+      const bm = s.bombLoadout || {};
+      const wId = (bm.weaponId && GameData.WEAPONS && GameData.WEAPONS[bm.weaponId]) ? bm.weaponId : 'ak47';
+      return {
+        weaponId: wId,
+        skinId: (s.equippedSkins && s.equippedSkins[wId]) || (s.weaponSkins && s.weaponSkins[wId]) || 'default',
+        mods: bm.mods || {},
+        helmetId: bm.helmetId || 'helmet_lv3',
+        armorId: bm.armorId || 'armor_lv3',
+        backpackId: ''
+      };
+    }
+    if (!forceExtraction && activeHubZone === 'arena') {
+      const ar = s.arenaLoadout || {};
+      const wId = (ar.weaponId && GameData.WEAPONS && GameData.WEAPONS[ar.weaponId]) ? ar.weaponId : 'm4a1';
+      return {
+        weaponId: wId,
+        skinId: (s.equippedSkins && s.equippedSkins[wId]) || (s.weaponSkins && s.weaponSkins[wId]) || 'default',
+        mods: ar.mods || {},
+        helmetId: ar.helmetId || 'helmet_lv2',
+        armorId: ar.armorId || 'armor_lv2',
+        backpackId: ''
+      };
+    }
+    if (!forceExtraction && activeHubZone === 'br') {
+      return {
+        weaponId: 'mp5',
+        skinId: (s.equippedSkins && s.equippedSkins.mp5) || (s.weaponSkins && s.weaponSkins.mp5) || 'default',
+        mods: {},
+        helmetId: 'helmet_lv1',
+        armorId: 'armor_lv1',
+        backpackId: 'bag_lv1'
+      };
+    }
+    if (!forceExtraction && activeHubZone === 'duel') {
+      const dl = s.duelLoadout || {};
+      const startWid = dl.preset === 'sniper_duel' ? 'm24' : (dl.preset === 'rifle_duel' ? (dl.weaponId || 'ak47') : 'ak47');
+      const wId = (GameData.WEAPONS && GameData.WEAPONS[startWid]) ? startWid : 'ak47';
+      return {
+        weaponId: wId,
+        skinId: (s.equippedSkins && s.equippedSkins[wId]) || (s.weaponSkins && s.weaponSkins[wId]) || 'default',
+        mods: {},
+        helmetId: 'helmet_lv2',
+        armorId: 'armor_lv2',
+        backpackId: ''
+      };
+    }
+    const eqW = (s.equippedWeapon && GameData.WEAPONS && GameData.WEAPONS[s.equippedWeapon]) ? s.equippedWeapon : '';
+    return {
+      weaponId: eqW || 'melee_katana',
+      skinId: (eqW && ((s.equippedSkins && s.equippedSkins[eqW]) || (s.weaponSkins && s.weaponSkins[eqW]))) || 'default',
+      mods: (eqW && s.weaponMods && s.weaponMods[eqW]) || {},
+      knifeId: s.equippedKnife || 'knife_default',
+      helmetId: s.equippedHelmet || '',
+      armorId: s.equippedArmor || '',
+      backpackId: s.equippedBackpack || ''
+    };
+  }
+
+  function renderLobbyHeroShowcase() {
+    const artEl = document.getElementById('lobby-hero-art');
+    const stashHost = document.getElementById('stash-hero-3d');
+    const stashActive = !!document.getElementById('tab-stash')?.classList.contains('active');
+    const mountHost = (stashActive && stashHost) ? stashHost : artEl;
+    if (!mountHost) return;
+    const save = GameStorage.get();
+    const curOpId = save.equippedOperator || 'phantom';
+    const op = GameData.OPERATORS[curOpId] || GameData.OPERATORS.phantom;
+    const skId = (save.operatorSkinsByWalker && save.operatorSkinsByWalker[curOpId]) || save.equippedOperatorSkin || 'op_default';
+    const sk = GameData.OPERATOR_SKINS[skId] || GameData.OPERATOR_SKINS.op_default;
+
+    const gearToggleBtn = document.getElementById('btn-lobby-toggle-gear');
+    if (gearToggleBtn && !gearToggleBtn._bound) {
+      gearToggleBtn._bound = true;
+      gearToggleBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        GameAudio.uiClick();
+        const curSave = GameStorage.get();
+        curSave.hideLobbyGear = !curSave.hideLobbyGear;
+        GameStorage.save();
+        renderLobbyHeroShowcase();
+      });
+    }
+
+    const hideGear = !stashActive && !!save.hideLobbyGear;
+    if (gearToggleBtn) {
+      gearToggleBtn.textContent = hideGear ? '🛡️ 显示装备' : '👁️ 隐藏装备';
+      gearToggleBtn.classList.toggle('is-hidden-gear', hideGear);
+    }
+
+    const gearState = getActiveCharacterGear(save, stashActive);
+    const equippedLoadout = {
+      ...gearState,
+      hideGear
+    };
+
+    initLobbyLiveCanvas();
+    startLobbyBackdropLoop();
+    setLobbyLiveAccent((sk && sk.accentHex) || '#2cf4ff');
+
+    if (window.THREE && window.GameModels && GameModels.createOperatorPreviewModel) {
+      ensureHero3DStage(artEl || mountHost);
+      // Reparent the live 3D WebGL canvas seamlessly between Lobby and Stash Paper-Doll (0 extra WebGL contexts!)
+      if (hero3dRenderer && hero3dRenderer.domElement && hero3dRenderer.domElement.parentElement !== mountHost) {
+        mountHost.innerHTML = '';
+        mountHost.appendChild(hero3dRenderer.domElement);
+        const w = Math.max(200, mountHost.clientWidth || 240);
+        const h = Math.max(220, mountHost.clientHeight || 300);
+        hero3dRenderer.setSize(w, h, false);
+        if (hero3dCamera) { hero3dCamera.aspect = w / h; hero3dCamera.updateProjectionMatrix(); }
+        if (!mountHost._heroDragBound) {
+          mountHost._heroDragBound = true;
+          mountHost.addEventListener('pointerdown', e => { hero3dDragging = true; hero3dLastX = (window.isVirtualLandscape && window.isVirtualLandscape()) ? e.clientY : e.clientX; });
+        }
+      }
+      const modelKey = `${curOpId}_${skId}_${equippedLoadout.weaponId}_${equippedLoadout.skinId}_${equippedLoadout.helmetId}_${equippedLoadout.armorId}_${equippedLoadout.backpackId}_${hideGear ? 'H' : 'S'}_${stashActive ? 'ST' : activeHubZone}_${JSON.stringify(equippedLoadout.mods || {})}`;
+      if (hero3dScene && modelKey !== hero3dLastKey) {
+        hero3dLastKey = modelKey;
+        if (hero3dModel) hero3dScene.remove(hero3dModel);
+        hero3dModel = GameModels.createOperatorPreviewModel(skId, curOpId, equippedLoadout);
+        hero3dModel.scale.setScalar(0.56);
+        hero3dModel.position.set(0, -0.60, 0);
+        hero3dScene.add(hero3dModel);
+        if (hero3dRimLight && sk.accent) hero3dRimLight.color.setHex(sk.accent);
+        resizeHero3DStage();
+      }
+    } else if (GameData.renderAnimeWalkerSVG) {
+      mountHost.innerHTML = GameData.renderAnimeWalkerSVG(curOpId, sk, 'idle');
+    }
+
+    const roleEl = document.getElementById('lobby-hero-role');
+    const nameEl = document.getElementById('lobby-hero-name');
+    const skinEl = document.getElementById('lobby-hero-skin');
+    const quoteEl = document.getElementById('lobby-hero-quote');
+    const quotes = {
+      vanguard: '“全速突破，谁也别想挡在星蚀断层之前！”',
+      phantom:  '“在阴影锁定你的那一刻，胜负已经分晓。”',
+      aegis:    '“放心冲锋吧，圣光力场会一直守护着你！”',
+      bastion:  '“有我的泰坦巨盾在，谁也休想越雷池一步。”'
+    };
+    if (roleEl) roleEl.textContent = `${op.role}`;
+    if (nameEl) nameEl.textContent = op.name;
+    if (skinEl) { skinEl.textContent = `${sk.name}`; skinEl.style.color = sk.accentHex || '#94a3b8'; }
+    if (quoteEl) quoteEl.textContent = quotes[curOpId] || op.personality || '';
+  }
+
+  function renderOperatorSelector() {
+    const row = document.getElementById('operator-selector-row');
+    if (!row || !GameData.OPERATORS) return;
+    const save = GameStorage.get();
+    const curOp = save.equippedOperator || 'phantom';
+    row.innerHTML = Object.values(GameData.OPERATORS).map((op, idx) => {
+      const portrait = `<img src="icons/walker_${op.id}.png?v=161" class="op-tile-img" alt="${op.name}" loading="lazy" />`;
+      return `
+      <div class="op-card op-tile-clean ${op.id === curOp ? 'selected' : ''}" data-op-id="${op.id}">
+        <div class="op-tile-meta">
+          <span class="op-idx-tag">0${idx + 1} // ${op.role}</span>
+          <div class="op-tile-name">${op.name}</div>
+        </div>
+        <div class="op-tile-avatar">${portrait}</div>
+      </div>
+    `;
+    }).join('');
+    row.querySelectorAll('.op-card').forEach(card => {
+      card.addEventListener('click', () => {
+        GameAudio.uiClick();
+        save.equippedOperator = card.dataset.opId;
+        GameStorage.save();
+        renderOperatorSelector();
+        renderLobbyHeroShowcase();
+      });
+    });
+
+    // Minimalist single-row skill pill strip below 4-walker selector (hover tooltip holds full lore/stats)
+    const detailEl = document.getElementById('selected-walker-detail');
+    const selOp = GameData.OPERATORS[curOp] || Object.values(GameData.OPERATORS)[0];
+    if (detailEl && selOp) {
+      detailEl.innerHTML = `
+        <div class="swd-skills ee-skill-pills">
+          <div class="swd-skill-box ee-pill" title="${selOp.skillDesc || ''}">
+            <span class="swd-k">${selOp.skillName} <em>[Q]</em></span>
+          </div>
+          <div class="swd-skill-box ee-pill" title="${selOp.passiveDesc || ''}">
+            <span class="swd-k is-passive">专属被动</span>
+          </div>
+        </div>
+      `;
+    }
+    renderLobbyHeroShowcase();
+  }
+
+  function buildItemThumbHtml(item, wCells = 1, hCells = 1, thumbKey = '') {
+    if (!item) return '';
+    const wC = Math.max(1, Number(wCells) || 1);
+    const hC = Math.max(1, Number(hCells) || 1);
+    const cached = (window.GameModels && GameModels.getCachedItemThumb)
+      ? GameModels.getCachedItemThumb(item, wC, hC)
+      : null;
+    if (cached) {
+      return `<div class="item-3d-wrap thumb-ready"><img class="item-3d-thumb loaded" src="${cached}" alt="${item.name || ''}" /></div>`;
+    }
+    const fallbackSvg = (window.GameData && GameData.renderItemGraphicSVG) ? GameData.renderItemGraphicSVG(item) : '';
+    const keyAttr = thumbKey !== '' ? `data-thumb-key="${String(thumbKey).replace(/"/g, '&quot;')}"` : '';
+    return `<div class="item-3d-wrap" ${keyAttr} data-thumb-w="${wC}" data-thumb-h="${hC}">${fallbackSvg}<img class="item-3d-thumb" alt="${item.name || ''}" /></div>`;
+  }
+
+  function renderMapSelector() {
+    const row = document.getElementById('map-selector-row');
+    if (!row || !GameData.MAPS) return;
+    row.innerHTML = Object.values(GameData.MAPS).map(m => {
+      const bArm = GameData.ARMORS[m.bossArmor];
+      const bWpn = GameData.WEAPONS[m.bossWeapon];
+      return `
+        <div class="map-card ${m.id === selectedMapId ? 'selected' : ''}" data-map-id="${m.id}">
+          <div class="map-card-top">
+            <b>${m.name}</b>
+            <span class="map-diff-pill" style="color:${m.diffColor};background:${m.diffColor}22;border:1px solid ${m.diffColor}66;">${m.diffLabel}</span>
+          </div>
+          <div class="map-gear-info" style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:4px;">
+            ${m.shapeLabel ? `<span class="map-shape-pill">${m.shapeLabel}</span>` : ''}
+            <span><b style="color:#ffd038">${m.rankLabel || '×1.0'}</b> · Boss Lv${bArm.lv} ${bWpn.name.split(' ')[0]}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+    row.querySelectorAll('.map-card').forEach(card => {
+      card.addEventListener('click', () => {
+        GameAudio.uiClick();
+        selectedMapId = card.dataset.mapId;
+        renderMapSelector();
+      });
+    });
+  }
+
+  const ITEM_RARITY_META = {
+    red:      { key: 'red',      short: '红', label: '红·传说', full: '传说大红', rank: 6, color: '#ff3b4e' },
+    gold:     { key: 'gold',     short: '金', label: '金·史诗', full: '史诗大金', rank: 5, color: '#ffd038' },
+    epic:     { key: 'epic',     short: '紫', label: '紫·稀有', full: '稀有紫品', rank: 4, color: '#c070ff' },
+    rare:     { key: 'rare',     short: '蓝', label: '蓝·精良', full: '精良蓝品', rank: 3, color: '#38a8ff' },
+    uncommon: { key: 'uncommon', short: '绿', label: '绿·优良', full: '优良绿品', rank: 2, color: '#38d986' },
+    common:   { key: 'common',   short: '白', label: '白·普通', full: '普通白品', rank: 1, color: '#cbd5e1' }
+  };
+
+  function resolveItemRarity(it) {
+    if (!it || typeof it !== 'object') return ITEM_RARITY_META.common;
+    let rKey = String(it.rarity || '').toLowerCase();
+    if (rKey === 'legendary' || rKey === 'mythic') rKey = 'red';
+    if (ITEM_RARITY_META[rKey]) return ITEM_RARITY_META[rKey];
+    const id = it.gearId || it.unlockWeaponId || it.id || '';
+    if (window.GameData) {
+      if (Array.isArray(GameData.LOOT_ITEMS)) {
+        const l = GameData.LOOT_ITEMS.find(x => x.id === id);
+        if (l && ITEM_RARITY_META[l.rarity]) return ITEM_RARITY_META[l.rarity];
+      }
+      const lv = Number(
+        it.lv ||
+        (GameData.HELMETS && GameData.HELMETS[id] && GameData.HELMETS[id].lv) ||
+        (GameData.ARMORS && GameData.ARMORS[id] && GameData.ARMORS[id].lv) ||
+        (GameData.AMMO_TIERS && GameData.AMMO_TIERS[id] && GameData.AMMO_TIERS[id].lv) ||
+        (GameData.MAGAZINES && GameData.MAGAZINES[id] && GameData.MAGAZINES[id].lv) ||
+        (GameData.BACKPACKS && GameData.BACKPACKS[id] && (GameData.BACKPACKS[id].lv + 1)) ||
+        0
+      );
+      if (lv >= 5) return ITEM_RARITY_META.red;
+      if (lv === 4) return ITEM_RARITY_META.gold;
+      if (lv === 3) return ITEM_RARITY_META.epic;
+      if (lv === 2) return ITEM_RARITY_META.rare;
+      if (lv === 1) return ITEM_RARITY_META.uncommon;
+      const wCfg = GameData.WEAPONS && GameData.WEAPONS[id];
+      const price = Number(it.value || it.currentPrice || it.price || (wCfg && wCfg.price) || 0);
+      if (price >= 30000) return ITEM_RARITY_META.red;
+      if (price >= 20000) return ITEM_RARITY_META.gold;
+      if (price >= 14000) return ITEM_RARITY_META.epic;
+      if (price >= 9000) return ITEM_RARITY_META.rare;
+      if (price >= 4000) return ITEM_RARITY_META.uncommon;
+    }
+    return ITEM_RARITY_META.common;
+  }
+
+  function rarityTagHtml(meta, compact = true) {
+    const m = meta || ITEM_RARITY_META.common;
+    return `<span class="rarity-tag r-${m.key}">${compact ? m.short : m.label}</span>`;
+  }
+
+  let selectedStashIdx = 0;
+  function renderStashTab() {
+    const save = GameStorage.get();
+    // Auto-heal every item in stash so boss-dropped / exchange-bought gear & ammo ALWAYS show up as equippable!
+    if (window.__normalizeStashGearItem && Array.isArray(save.stash)) {
+      save.stash.forEach(it => window.__normalizeStashGearItem(it));
+    }
+
+    function syncPaperDollSlot(key, hasItem, badgeText, statText, rarityMeta) {
+      const cls = hasItem ? 'equipped' : 'missing';
+      ['line', 'dot', 'zone', 'card'].forEach(part => {
+        const el = document.getElementById(`pd-${part}-${key}`);
+        if (!el) return;
+        el.classList.remove('equipped', 'missing');
+        el.classList.add(cls);
+        if (part === 'card') {
+          if (hasItem && rarityMeta) el.setAttribute('data-rarity', rarityMeta.key);
+          else el.removeAttribute('data-rarity');
+        }
+      });
+      const badge = document.getElementById(`pd-badge-${key}`);
+      if (badge) {
+        badge.textContent = badgeText;
+        badge.classList.toggle('ok', hasItem);
+        badge.style.color = (hasItem && rarityMeta) ? rarityMeta.color : '';
+        badge.style.borderColor = (hasItem && rarityMeta) ? rarityMeta.color + '88' : '';
+      }
+      const statBox = document.getElementById(key === 'bag' ? 'bag-stats-box' : `${key}-stats-box`);
+      if (statBox) statBox.textContent = statText;
+    }
+
+    // Populate slot dropdowns STRICTLY from currently equipped item + actual physical items in save.stash (NO free owned catalog!)
+    const buildPhysicalSlotOptions = (gearType, curId, cfgMap, emptyLabel) => {
+      const curCfg = curId ? cfgMap[curId] : null;
+      let html = `<option value="" ${!curCfg ? 'selected' : ''}>${curCfg ? '-- 卸下回仓库 --' : emptyLabel}</option>`;
+      if (curCfg) {
+        html += `<option value="__equipped__" selected>[已穿戴] ${curCfg.name}</option>`;
+      }
+      (save.stash || []).forEach((it, idx) => {
+        if (it && it.gearType === gearType && it.gearId && cfgMap[it.gearId]) {
+          html += `<option value="stash:${idx}">[仓库] ${it.name || cfgMap[it.gearId].name}</option>`;
+        }
+      });
+      return html;
+    };
+
+    const hSel = document.getElementById('select-helmet');
+    if (hSel) hSel.innerHTML = buildPhysicalSlotOptions('helmet', save.equippedHelmet, GameData.HELMETS || {}, '-- 未装备头盔 (请去黑市/交易行购买) --');
+    const curH = save.equippedHelmet ? GameData.HELMETS[save.equippedHelmet] : null;
+    const rMetaH = curH ? resolveItemRarity({ gearId: curH.id, lv: curH.lv, value: curH.price }) : null;
+    syncPaperDollSlot('helmet', !!curH, curH ? `${rMetaH.short}·Lv${curH.lv}` : '缺少头盔', curH ? `护盾 +${curH.shield} · 爆头减伤 ${Math.round(curH.headDr * 100)}%` : '⚠️ 头部无防护，易被爆头', rMetaH);
+
+    const wSel = document.getElementById('select-weapon');
+    if (wSel) wSel.innerHTML = buildPhysicalSlotOptions('weapon', save.equippedWeapon, GameData.WEAPONS || {}, '-- 未装备武器 (请去黑市/交易行购买) --');
+    const curW = save.equippedWeapon ? GameData.WEAPONS[save.equippedWeapon] : null;
+    const rMetaW = curW ? resolveItemRarity({ gearId: curW.id, value: curW.price }) : null;
+    syncPaperDollSlot('weapon', !!curW, curW ? `${rMetaW.short}·${curW.type}` : '未配枪', curW ? `伤害 ${curW.damage}${curW.pellets > 1 ? '×' + curW.pellets : ''} · ${curW.rpm} RPM` : '⚠️ 仅携带近战刀（跑刀）', rMetaW);
+
+    const aSel = document.getElementById('select-armor');
+    if (aSel) aSel.innerHTML = buildPhysicalSlotOptions('armor', save.equippedArmor, GameData.ARMORS || {}, '-- 未装备护甲 (请去黑市/交易行购买) --');
+    const curA = save.equippedArmor ? GameData.ARMORS[save.equippedArmor] : null;
+    const rMetaA = curA ? resolveItemRarity({ gearId: curA.id, lv: curA.lv, value: curA.price }) : null;
+    syncPaperDollSlot('armor', !!curA, curA ? `${rMetaA.short}·Lv${curA.lv}` : '缺少护甲', curA ? `护盾 +${curA.shield} · 躯干减伤 ${Math.round(curA.dr * 100)}%` : '⚠️ 躯干裸奔，极易阵亡', rMetaA);
+
+    const bSel = document.getElementById('select-backpack');
+    if (bSel) bSel.innerHTML = buildPhysicalSlotOptions('backpack', save.equippedBackpack, GameData.BACKPACKS || {}, '-- 未装备背包 (请去黑市/交易行购买) --');
+    const curB = save.equippedBackpack ? GameData.BACKPACKS[save.equippedBackpack] : null;
+    const rMetaB = curB ? resolveItemRarity({ gearId: curB.id, lv: (curB.lv || 1) + 1, value: curB.price }) : null;
+    syncPaperDollSlot('bag', !!curB, curB ? `${rMetaB.short}·${curB.cols}×${curB.rows}` : '无背包', curB ? `${curB.cols * curB.rows} 格战术扩容空间` : '⚠️ 仅 2×2 贴身口袋', rMetaB);
+
+    // Sync Equipped Magazine Selector & Readiness Box
+    const mSel = document.getElementById('select-mag');
+    if (mSel && GameData.MAGAZINES) {
+      mSel.innerHTML = buildPhysicalSlotOptions('magazine', save.equippedMag, GameData.MAGAZINES, '-- 未装配弹匣 (点右侧买弹匣) --');
+    }
+    const curM = (save.equippedMag && GameData.MAGAZINES) ? GameData.MAGAZINES[save.equippedMag] : null;
+    const magStatsEl = document.getElementById('mag-stats-box');
+    if (magStatsEl) {
+      magStatsEl.textContent = curM
+        ? `弹容 ${Math.round(curM.magMult * 100)}% · 换弹 ${Math.round(curM.reloadMult * 100)}% · +${curM.extraMags}匣`
+        : '未装配弹匣';
+    }
+    const rdBox = document.getElementById('stash-readiness-box');
+    if (rdBox && GameData.computeCombatReadiness) {
+      const rd = GameData.computeCombatReadiness(save);
+      const gt = window.__ensureAndRefillGearTickets ? window.__ensureAndRefillGearTickets(save) : { basic: 1, elite: 0, legend: 0, nextRefillText: '' };
+      rdBox.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <span>战备 <b style="color:${rd.tier.color};">${rd.tier.name}</b></span>
+          <span style="color:#9eb7d8;font-family:'JetBrains Mono',monospace;">✦${rd.value.toLocaleString()}</span>
+        </div>
+        <div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:5px;align-items:center;">
+          <span style="color:#ffd038;font-weight:800;">战备券</span>
+          <button class="btn-outline" data-use-ticket="basic" style="padding:2px 7px;font-size:10.5px;border-color:#38d98688;color:#38d986;">基础×${gt.basic}</button>
+          <button class="btn-outline" data-use-ticket="elite" style="padding:2px 7px;font-size:10.5px;border-color:#38a8ff88;color:#38a8ff;">精锐×${gt.elite}</button>
+          <button class="btn-outline" data-use-ticket="legend" style="padding:2px 7px;font-size:10.5px;border-color:#ffd03888;color:#ffd038;">至尊×${gt.legend}</button>
+        </div>`;
+      rdBox.querySelectorAll('button[data-use-ticket]').forEach(b => {
+        b.addEventListener('click', () => window.__useGearTicket && window.__useGearTicket(b.dataset.useTicket));
+      });
+    }
+
+    // Seasonal Safe Container Row (S1 Safebox Protocol + Resonance Modules)
+    const sbRow = document.getElementById('stash-safebox-row');
+    if (sbRow && GameData.SAFE_CONTAINERS) {
+      const curSb = GameData.getActiveSafeContainer ? GameData.getActiveSafeContainer(save) : (GameData.SAFE_CONTAINERS[save.safeContainerId || 'safe_2x2'] || GameData.SAFE_CONTAINERS.safe_2x2);
+      const curModId = save.resonanceModule || 'pulse_scan';
+      const modHtml = GameData.RESONANCE_MODULES ? `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed rgba(44,244,255,0.22);width:100%;">
+          <span style="font-size:11px;color:#2cf4ff;font-weight:800;">共鸣 [9]</span>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${Object.values(GameData.RESONANCE_MODULES).map(m => `
+              <button data-res-mod="${m.id}" title="${m.desc}" style="padding:2px 8px;border-radius:5px;font-size:10.5px;font-weight:800;cursor:pointer;background:${curModId === m.id ? m.color + '33' : 'rgba(10,18,32,0.85)'};border:1px solid ${curModId === m.id ? m.color : 'rgba(255,255,255,0.16)'};color:${curModId === m.id ? '#fff' : '#8cb2d8'};">${m.icon} ${m.name}</button>
+            `).join('')}
+          </div>
+        </div>` : '';
+      sbRow.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;width:100%;">
+          <span>${GameData.CURRENT_SEASON || 'S1'} 安全箱 <b style="color:${curSb.color};">${curSb.cols}×${curSb.rows}</b></span>
+          <button id="btn-open-safebox-modal" class="btn-amber sm" style="padding:3px 9px;font-size:10.5px;">${curSb.id === 'safe_3x3' ? 'S1 已满配 ▸' : 'S1 赛季获取 ▸'}</button>
+        </div>
+        ${modHtml}
+      `;
+      sbRow.querySelectorAll('button[data-res-mod]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const s2 = GameStorage.get();
+          s2.resonanceModule = btn.dataset.resMod;
+          GameStorage.save();
+          GameAudio.uiClick();
+          renderStashTab();
+        });
+      });
+      const openSbBtn = sbRow.querySelector('#btn-open-safebox-modal');
+      if (openSbBtn) {
+        openSbBtn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          openSafeboxModal();
+        });
+      }
+    }
+
+    // Sync Equipped Ammo Selector
+    const amSel = document.getElementById('select-ammo');
+    if (amSel && GameData.AMMO_TIERS) {
+      const stock = save.ammoStock || {};
+      amSel.innerHTML = `<option value="">-- 未装配弹药 (请去黑市购买) --</option>` +
+        Object.values(GameData.AMMO_TIERS).map(am => {
+          const cnt = stock[am.id] || 0;
+          return `<option value="${am.id}" ${am.id === save.equippedAmmo ? 'selected' : ''}>${am.name} (库存 ${cnt} 发 · 穿甲 ${Math.round(am.pen * 100)}%)</option>`;
+        }).join('');
+    }
+
+    // Apply Equipped Rift Walker Skin visual colors to the Center Paper-Doll Silhouette!
+    const curOpId = save.equippedOperator || 'phantom';
+    const opObj = GameData.OPERATORS[curOpId] || GameData.OPERATORS.phantom;
+    const skId = (save.operatorSkinsByWalker && save.operatorSkinsByWalker[curOpId]) || save.equippedOperatorSkin || 'op_default';
+    const skObj = GameData.OPERATOR_SKINS[skId] || GameData.OPERATOR_SKINS.op_default;
+    const bannerEl = document.getElementById('pd-skin-banner');
+    if (bannerEl) {
+      bannerEl.textContent = `${opObj.icon} ${opObj.name} · ${skObj.name}`;
+      bannerEl.style.borderColor = skObj.accentHex || '#2cf4ff';
+      bannerEl.style.color = skObj.accentHex || '#2cf4ff';
+    }
+    ['pd-skin-legs', 'pd-skin-armL', 'pd-skin-armR'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.setAttribute('fill', skObj.bodyHex || '#253b5e');
+        el.setAttribute('stroke', skObj.accentHex || '#2cf4ff');
+      }
+    });
+    const visorEl = document.getElementById('pd-skin-visor');
+    if (visorEl) visorEl.setAttribute('fill', skObj.visorHex || '#2cf4ff');
+    const ringEl = document.getElementById('pd-skin-ring');
+    if (ringEl) {
+      ringEl.setAttribute('stroke', skObj.accentHex || '#2cf4ff');
+      ringEl.setAttribute('fill', (skObj.accentHex || '#2cf4ff') + '26');
+    }
+
+    // Distinct Walker Morphology SVG Layer (炽弧 / 聆渊 / 织光 / 穹盾)
+    const formEl = document.getElementById('pd-walker-form');
+    if (formEl) {
+      const ac = skObj.accentHex || '#2cf4ff';
+      const bd = skObj.bodyHex || '#253b5e';
+      if (curOpId === 'vanguard') {
+        // ⚡ 炽弧: Twin swept thruster wings + V-crest
+        formEl.innerHTML = `
+          <polygon points="204,112 132,74 148,108 198,136" fill="${bd}" stroke="${ac}" stroke-width="2" />
+          <polygon points="256,112 328,74 312,108 262,136" fill="${bd}" stroke="${ac}" stroke-width="2" />
+          <line x1="142" y1="84" x2="196" y2="118" stroke="${ac}" stroke-width="3" />
+          <line x1="318" y1="84" x2="264" y2="118" stroke="${ac}" stroke-width="3" />
+          <polyline points="214,34 230,44 246,34" fill="none" stroke="${ac}" stroke-width="3" />
+        `;
+      } else if (curOpId === 'phantom') {
+        // 📡 聆渊: Twin stealth assassin horns + flowing cyber cloak + wrist blade
+        formEl.innerHTML = `
+          <path d="M196,104 L168,262 L230,242 L292,262 L264,104 Z" fill="${bd}aa" stroke="${ac}" stroke-width="1.8" />
+          <polygon points="212,38 198,14 220,34" fill="${ac}" />
+          <polygon points="248,38 262,14 240,34" fill="${ac}" />
+          <polygon points="174,174 152,208 184,186" fill="${ac}" />
+        `;
+      } else if (curOpId === 'aegis') {
+        // 💉 织光: Floating sacred halo + curved levitating med-wings
+        formEl.innerHTML = `
+          <circle cx="230" cy="56" r="36" fill="none" stroke="${ac}" stroke-width="2.5" stroke-dasharray="10 4" />
+          <path d="M196,104 Q146,96 140,136 Q168,138 194,126 Z" fill="${bd}" stroke="${ac}" stroke-width="2" />
+          <path d="M264,104 Q314,96 320,136 Q292,138 266,126 Z" fill="${bd}" stroke="${ac}" stroke-width="2" />
+          <path d="M196,136 Q156,144 152,172 Q176,166 198,154 Z" fill="${ac}55" stroke="${ac}" stroke-width="1.5" />
+          <path d="M264,136 Q304,144 308,172 Q284,166 262,154 Z" fill="${ac}55" stroke="${ac}" stroke-width="1.5" />
+        `;
+      } else {
+        // 🛡️ 穹盾: Massive hexagonal titan shoulder shields + dorsal fortress pylon
+        formEl.innerHTML = `
+          <rect x="206" y="70" width="48" height="34" rx="5" fill="${bd}" stroke="${ac}" stroke-width="2" />
+          <polygon points="164,96 196,88 202,154 166,160 154,128" fill="${bd}" stroke="${ac}" stroke-width="2.5" />
+          <polygon points="296,96 264,88 258,154 294,160 306,128" fill="${bd}" stroke="${ac}" stroke-width="2.5" />
+          <line x1="166" y1="108" x2="166" y2="146" stroke="${ac}" stroke-width="3.5" />
+          <line x1="294" y1="108" x2="294" y2="146" stroke="${ac}" stroke-width="3.5" />
+        `;
+      }
+      // Visible Equipped Gear Overlays on Stash Paper-Doll (Helmet / Armor / Backpack / Weapon)
+      const hexOf = (n, fb) => (typeof n === 'number' ? '#' + n.toString(16).padStart(6, '0') : fb);
+      let gearSvg = '';
+      if (curB) {
+        const bCells = (curB.cols || 3) * (curB.rows || 3);
+        const bw = bCells >= 30 ? 34 : (bCells >= 20 ? 28 : 22);
+        const bh = bCells >= 30 ? 78 : (bCells >= 20 ? 68 : 56);
+        const bc = bCells >= 30 ? '#ffb800' : (bCells >= 20 ? '#c070ff' : '#2cf4ff');
+        gearSvg += `<rect x="246" y="${96 - (bh - 56) / 3}" width="${bw}" height="${bh}" rx="6" fill="#162235" stroke="${bc}" stroke-width="2.2" />`;
+        gearSvg += `<line x1="250" y1="${112}" x2="${242 + bw}" y2="${112}" stroke="${bc}" stroke-width="2" />`;
+      }
+      if (curA) {
+        const acCol = hexOf(curA.color, '#2cf4ff');
+        const heavy = (curA.lv || 1) >= 3;
+        gearSvg += `<path d="M198,96 L262,96 L256,196 L204,196 Z" fill="${acCol}44" stroke="${acCol}" stroke-width="${heavy ? 2.6 : 1.8}" />`;
+        gearSvg += `<rect x="210" y="142" width="12" height="16" rx="2" fill="#0d1522" stroke="${acCol}" stroke-width="1.2" />`;
+        gearSvg += `<rect x="224" y="142" width="12" height="16" rx="2" fill="#0d1522" stroke="${acCol}" stroke-width="1.2" />`;
+        gearSvg += `<rect x="238" y="142" width="12" height="16" rx="2" fill="#0d1522" stroke="${acCol}" stroke-width="1.2" />`;
+        if (heavy) {
+          gearSvg += `<polygon points="184,96 202,94 202,132 182,124" fill="${acCol}55" stroke="${acCol}" stroke-width="2" />`;
+          gearSvg += `<polygon points="276,96 258,94 258,132 278,124" fill="${acCol}55" stroke="${acCol}" stroke-width="2" />`;
+        }
+      }
+      if (curH) {
+        const hcCol = hexOf(curH.color, '#2cf4ff');
+        const hLv = curH.lv || 1;
+        gearSvg += `<path d="M204,54 A26,26 0 0,1 256,54 L256,64 L204,64 Z" fill="${hcCol}55" stroke="${hcCol}" stroke-width="${hLv >= 3 ? 2.6 : 1.8}" />`;
+        if (hLv >= 3) {
+          gearSvg += `<rect x="210" y="50" width="40" height="10" rx="3" fill="${hcCol}bb" stroke="#fff" stroke-width="0.9" />`;
+        }
+        if (hLv >= 4) {
+          gearSvg += `<polygon points="222,28 230,18 238,28" fill="${hcCol}" />`;
+        }
+      }
+      if (curW) {
+        gearSvg += `<path d="M248,154 L308,154 L308,162 L286,162 L284,174 L274,174 L276,162 L264,162 L260,178 L252,178 L255,162 L248,162 Z" fill="#182538" stroke="#ffd038" stroke-width="1.8" />`;
+      }
+      formEl.innerHTML += gearSvg;
+    }
+
+    document.getElementById('stash-medkits').textContent = save.supplies.medkit || 0;
+    document.getElementById('stash-shields').textContent = save.supplies.shield_cell || 0;
+
+    // Live unified Player Combat Stats bar in Stash (HP / Shield / Armor / Weight / Speed)
+    const statsBarEl = document.getElementById('stash-player-stats-bar');
+    if (statsBarEl) {
+      const eqW = save.equippedWeapon && GameData.WEAPONS ? GameData.WEAPONS[save.equippedWeapon] : null;
+      const eqH = save.equippedHelmet && GameData.HELMETS ? GameData.HELMETS[save.equippedHelmet] : null;
+      const eqA = save.equippedArmor && GameData.ARMORS ? GameData.ARMORS[save.equippedArmor] : null;
+      const eqB = save.equippedBackpack && GameData.BACKPACKS ? GameData.BACKPACKS[save.equippedBackpack] : null;
+      const isBastion = (save.equippedOperator === 'bastion');
+      const totalShield = 50 + (eqA ? (eqA.shield || eqA.maxShield || eqA.lv * 25) : 0) + (eqH ? (eqH.shield || eqH.lv * 10) : 0) + (isBastion ? 30 : 0);
+      const gearKg = (eqW ? 3.8 : 0) + (eqA ? (2.2 + eqA.lv * 1.1) : 0) + (eqH ? (0.8 + eqH.lv * 0.3) : 0) + (eqB ? (1.0 + eqB.lv * 0.4) : 0)
+        + (save.backpackItems || []).reduce((s, it) => s + Math.max(0.4, ((it.w || 1) * (it.h || 1)) * 0.6), 0);
+      const maxKg = 34 + (eqB ? eqB.lv * 4 : 0);
+      const speedPct = gearKg > maxKg ? 80 : (gearKg > maxKg * 0.75 ? 92 : 100);
+      statsBarEl.innerHTML = `
+        <span>生命 <b>100</b></span>
+        <span>护盾 <b>${totalShield}</b></span>
+        <span>护甲 <b>${eqH ? 'Lv.' + eqH.lv : '无'} / ${eqA ? 'Lv.' + eqA.lv : '无'}</b></span>
+        <span>负重 <b>${gearKg.toFixed(1)}/${maxKg}kg</b></span>
+        <span>移速 <b style="color:${speedPct < 95 ? '#ffd038' : '#18ffa8'};">${speedPct}%</b></span>
+      `;
+    }
+
+    const grid = document.getElementById('stash-items-grid');
+    const isSoloView = currentStashScope === 'solo';
+    if (!Array.isArray(save.soloStash)) save.soloStash = [];
+    const activeList = isSoloView ? save.soloStash : save.stash;
+    const usedCells = GameStorage.getStashUsedCells ? GameStorage.getStashUsedCells(isSoloView) : 0;
+    const COLS = 10;
+    const ROWS = GameStorage.getStashRows ? GameStorage.getStashRows() : 10;
+    const maxCells = COLS * ROWS;
+    const expandBtn = document.getElementById('btn-expand-stash');
+    if (expandBtn) {
+      expandBtn.textContent = '∞ 仓库已无限容量';
+      expandBtn.disabled = true;
+    }
+    const whTitle = document.querySelector('.warehouse-column h3');
+    if (whTitle) {
+      const scopeLabel = isSoloView ? '单人仓库' : '多人仓库';
+      whTitle.innerHTML = `${scopeLabel} <span style="font-size:11px;color:var(--cyan);">(${usedCells}格 · ∞)</span>`;
+    }
+
+    // Fit 10-column warehouse grid cleanly across Portrait (32px), Landscape Phone (40px), and Desktop (54px)
+    const vp = (window.getGameViewportSize && window.getGameViewportSize()) || { width: window.innerWidth, height: window.innerHeight };
+    const isLandscapePhone = (window.isVirtualLandscape && window.isVirtualLandscape()) || (vp.height <= 500 && vp.width > vp.height);
+    const isNarrowPhone = !isLandscapePhone && vp.width <= 640;
+    const CELL = isNarrowPhone ? 32 : (isLandscapePhone ? 40 : 54);
+    const GAP = (isNarrowPhone || isLandscapePhone) ? 2 : 3;
+    const PAD = (isNarrowPhone || isLandscapePhone) ? 4 : 6;
+    if (!renderStashTab._resizeHooked) {
+      renderStashTab._resizeHooked = true;
+      let _stTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(_stTimer);
+        _stTimer = setTimeout(() => {
+          const stashTab = document.getElementById('tab-stash');
+          if (stashTab && stashTab.classList.contains('active')) renderStashTab();
+        }, 120);
+      });
+    }
+    grid.style.gridTemplateColumns = `repeat(${COLS}, ${CELL}px)`;
+    grid.style.gridTemplateRows = `repeat(${ROWS}, ${CELL}px)`;
+    let bgCellsHtml = '';
+    for (let i = 0; i < COLS * ROWS; i++) bgCellsHtml += `<div class="stash-bg-cell"></div>`;
+
+    // Real 2D Tetris Bin-Packing placement on 10xROWS matrix (auto-grows display rows if overflow so ZERO items are ever hidden!)
+    let displayRows = ROWS;
+    const occ = Array.from({ length: displayRows }, () => Array(COLS).fill(false));
+    function ensureOccRows(needed) {
+      while (occ.length < needed) {
+        occ.push(Array(COLS).fill(false));
+        displayRows = occ.length;
+      }
+    }
+    function placeInStashMatrix(w, h) {
+      const tryFit = (tw, th) => {
+        for (let r = 0; r <= displayRows - th; r++) {
+          for (let c = 0; c <= COLS - tw; c++) {
+            let ok = true;
+            for (let dr = 0; dr < th && ok; dr++) {
+              for (let dc = 0; dc < tw; dc++) {
+                if (occ[r + dr][c + dc]) { ok = false; break; }
+              }
+            }
+            if (ok) {
+              for (let dr = 0; dr < th; dr++) for (let dc = 0; dc < tw; dc++) occ[r + dr][c + dc] = true;
+              return { gx: c, gy: r, w: tw, h: th };
+            }
+          }
+        }
+        return null;
+      };
+      let res = tryFit(w, h) || (w !== h ? tryFit(h, w) : null);
+      if (!res) {
+        const startR = displayRows;
+        ensureOccRows(startR + h);
+        for (let dr = 0; dr < h; dr++) for (let dc = 0; dc < w; dc++) occ[startR + dr][dc] = true;
+        res = { gx: 0, gy: startR, w, h };
+      }
+      return res;
+    }
+
+    if (activeList.length === 0) selectedStashIdx = 0;
+    else selectedStashIdx = Math.max(0, Math.min(activeList.length - 1, selectedStashIdx));
+
+    const placedItemsHtml = activeList.map((it, idx) => {
+      const rawW = Math.max(1, Math.min(COLS, it.w || 1));
+      const rawH = Math.max(1, Math.min(ROWS, it.h || 1));
+      const pos = placeInStashMatrix(rawW, rawH);
+      const left = PAD + pos.gx * (CELL + GAP);
+      const top = PAD + pos.gy * (CELL + GAP);
+      const width = pos.w * CELL + (pos.w - 1) * GAP;
+      const height = pos.h * CELL + (pos.h - 1) * GAP;
+      const cellCount = pos.w * pos.h;
+      const thumbHtml = buildItemThumbHtml(it, pos.w, pos.h, String(idx));
+      const rMeta = resolveItemRarity(it);
+      const isSel = idx === selectedStashIdx;
+      return `
+        <div class="stash-grid-item rarity-${rMeta.key} ${isSel ? 'selected' : ''}" data-stash-select-idx="${idx}" style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;" title="[${rMeta.label}] ${it.name} (${pos.w}×${pos.h} · ✦${(it.value || 0).toLocaleString()}) · 点击选中 / 双击 3D 检视">
+          ${thumbHtml}
+          <div class="sgi-head">
+            ${rarityTagHtml(rMeta, true)}
+            <span class="sgi-name" style="color:${rMeta.color};">${it.name}</span>
+            ${pos.w >= 2 ? `<span class="sgi-size">${cellCount}格</span>` : ''}
+          </div>
+          <div class="sgi-foot">
+            <span class="sgi-val">✦${((it.value || 0) >= 1000 ? ((it.value / 1000).toFixed(1) + 'k') : (it.value || 0))}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    grid.style.gridTemplateRows = `repeat(${displayRows}, ${CELL}px)`;
+    bgCellsHtml = '';
+    for (let i = 0; i < COLS * displayRows; i++) bgCellsHtml += `<div class="stash-bg-cell"></div>`;
+    grid.innerHTML = bgCellsHtml + placedItemsHtml;
+    if (window.GameModels && GameModels.hydrateItemThumbs) {
+      GameModels.hydrateItemThumbs(grid, wrap => {
+        const i = parseInt(wrap.dataset.thumbKey, 10);
+        return Number.isFinite(i) ? activeList[i] : null;
+      });
+    }
+
+    // Render Persistent Tactical Backpack Box (transfer freely between Backpack <-> Warehouse!)
+    if (!Array.isArray(save.backpackItems)) save.backpackItems = [];
+    const bagBox = document.getElementById('stash-backpack-box');
+    const bagCapEl = document.getElementById('stash-backpack-cap');
+    const bagListEl = document.getElementById('stash-backpack-list');
+    const bagAllBtn = document.getElementById('btn-bag-to-stash-all');
+    const eqBagCfg = (save.equippedBackpack && GameData.BACKPACKS) ? GameData.BACKPACKS[save.equippedBackpack] : null;
+    const bagCols = eqBagCfg ? eqBagCfg.cols : 2;
+    const bagRows = eqBagCfg ? eqBagCfg.rows : 2;
+    const maxBagCells = bagCols * bagRows;
+    const usedBagCells = save.backpackItems.reduce((s, it) => s + Math.max(1, (it.w || 1) * (it.h || 1)), 0);
+    if (bagBox) bagBox.classList.remove('hidden');
+    if (bagCapEl) bagCapEl.textContent = `(${usedBagCells}/${maxBagCells}格)`;
+    if (bagListEl) {
+      // Quick 1-click Ammo Pack bar so players can ALWAYS bring bullets from ammoStock directly into backpack!
+      const stockEntries = Object.entries(save.ammoStock || {}).filter(([aid, cnt]) => cnt > 0 && GameData.AMMO_TIERS && GameData.AMMO_TIERS[aid]);
+      const ammoQuickHtml = stockEntries.length ? `
+        <div style="width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed rgba(44,244,255,0.22);">
+          <span style="font-size:11px;color:#ffd038;font-weight:800;">装弹：</span>
+          ${stockEntries.map(([aid, cnt]) => {
+            const am = GameData.AMMO_TIERS[aid];
+            const packAmt = Math.min(am.packSize || 60, cnt);
+            return `<button class="btn-outline" data-pack-ammo-id="${aid}" style="padding:2px 8px;font-size:10.5px;border-color:rgba(255,208,56,0.55);color:#ffe484;">+ ${am.name} ×${packAmt}</button>`;
+          }).join('')}
+        </div>` : '';
+
+      if (!save.backpackItems.length) {
+        bagListEl.innerHTML = ammoQuickHtml + `<span style="font-size:11px;color:var(--muted);">背包为空 · 点击仓库物品装入</span>`;
+      } else {
+        bagListEl.innerHTML = ammoQuickHtml + save.backpackItems.map((it, bIdx) => {
+          const c = Math.max(1, (it.w || 1) * (it.h || 1));
+          const rMeta = resolveItemRarity(it);
+          return `
+            <div style="display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border-radius:4px;background:rgba(12,20,36,0.92);border:1px solid ${rMeta.color}88;font-size:11px;">
+              ${rarityTagHtml(rMeta, true)}
+              <b style="color:${rMeta.color};">${it.name}</b>
+              <span style="color:var(--muted);font-size:10px;">${c}格</span>
+              <span style="color:#ffd038;font-size:10px;">✦${((it.value || 0) >= 1000 ? ((it.value / 1000).toFixed(1) + 'k') : (it.value || 0))}</span>
+              <button class="btn-outline" data-inspect-bag-idx="${bIdx}" style="padding:1px 6px;font-size:10px;">🧊 3D</button>
+              <button class="btn-outline" data-unpack-idx="${bIdx}" style="padding:1px 6px;font-size:10px;">📥 放仓库</button>
+              <button class="btn-amber" data-sell-bag-idx="${bIdx}" style="padding:1px 6px;font-size:10px;">💰 卖</button>
+            </div>`;
+        }).join('');
+        bagListEl.querySelectorAll('button[data-inspect-bag-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const bIdx = parseInt(btn.dataset.inspectBagIdx, 10);
+            const it = save.backpackItems[bIdx];
+            if (it) openItem3DInspect(it);
+          });
+        });
+        bagListEl.querySelectorAll('button[data-unpack-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const bIdx = parseInt(btn.dataset.unpackIdx, 10);
+            const it = save.backpackItems[bIdx];
+            if (!it) return;
+            save.backpackItems.splice(bIdx, 1);
+            if (it.gearType === 'ammo' && it.gearId && it.fromStock) {
+              if (!save.ammoStock) save.ammoStock = {};
+              save.ammoStock[it.gearId] = (save.ammoStock[it.gearId] || 0) + (it.ammoCount || 60);
+            } else {
+              save.stash.push(it);
+            }
+            GameStorage.save();
+            GameAudio.uiClick();
+            refreshLobby();
+          });
+        });
+        bagListEl.querySelectorAll('button[data-sell-bag-idx]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const bIdx = parseInt(btn.dataset.sellBagIdx, 10);
+            const it = save.backpackItems.splice(bIdx, 1)[0];
+            if (!it) return;
+            const val = Math.max(100, Math.round((it.value || 1000) * 0.75));
+            save.credits = (save.credits || 0) + val;
+            GameStorage.save();
+            GameAudio.lootReveal('gold');
+            refreshLobby();
+          });
+        });
+      }
+      bagListEl.querySelectorAll('button[data-pack-ammo-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const aid = btn.dataset.packAmmoId;
+          const am = GameData.AMMO_TIERS && GameData.AMMO_TIERS[aid];
+          if (!am) return;
+          const curStock = (save.ammoStock && save.ammoStock[aid]) || 0;
+          if (curStock <= 0) return;
+          const curBagUsed = (save.backpackItems || []).reduce((s, it) => s + Math.max(1, (it.w || 1) * (it.h || 1)), 0);
+          if (curBagUsed + 1 > maxBagCells) {
+            return alert(`随身背包空间不足（当前 ${curBagUsed}/${maxBagCells} 格，弹药盒占 1 格）！请先穿戴更大背包或腾出 1 格空间。`);
+          }
+          const packAmt = Math.min(am.packSize || 60, curStock);
+          save.ammoStock[aid] = Math.max(0, curStock - packAmt);
+          save.equippedAmmo = aid;
+          const rByLv = ['common', 'uncommon', 'rare', 'gold'];
+          save.backpackItems.push({
+            id: aid, name: `${am.name} ×${packAmt}`, icon: '🔥', w: 1, h: 1,
+            value: Math.round((am.price || 1200) * 0.7), rarity: rByLv[Math.min(3, (am.lv || 1) - 1)],
+            gearType: 'ammo', gearId: aid, ammoCount: packAmt, fromStock: true, firVerified: true
+          });
+          GameStorage.save();
+          GameAudio.uiClick();
+          refreshLobby();
+        });
+      });
+    }
+    if (bagAllBtn) {
+      bagAllBtn.onclick = () => {
+        if (!save.backpackItems.length) return;
+        save.backpackItems.forEach(it => save.stash.push(it));
+        save.backpackItems = [];
+        GameStorage.save();
+        GameAudio.uiClick();
+        refreshLobby();
+      };
+    }
+
+    const selBarEl = document.getElementById('stash-selected-bar');
+    function renderStashSelectedBar() {
+      if (!selBarEl) return;
+      const it = activeList[selectedStashIdx];
+      if (!it) {
+        selBarEl.innerHTML = `<span class="ssb-empty">仓库为空 · 断层突袭带出或交易行购入物品将显示于此</span>`;
+        return;
+      }
+      const rMeta = resolveItemRarity(it);
+      const isGear = !!it.gearType && !isSoloView;
+      const isLootCollectible = !isSoloView && !isGear && rMeta.key === 'red' && GameData.LOOT_ITEMS && GameData.LOOT_ITEMS.some(l => l.id === it.id && l.rarity === 'red');
+      const thumbHtml = buildItemThumbHtml(it, Math.max(1, it.w || 1), Math.max(1, it.h || 1), String(selectedStashIdx));
+      selBarEl.innerHTML = `
+        <div class="ssb-info">
+          <div class="ssb-thumb rarity-${rMeta.key}">${thumbHtml}</div>
+          <div class="ssb-meta">
+            <div class="ssb-title">${rarityTagHtml(rMeta, false)} <span style="color:${rMeta.color};">${it.name}</span></div>
+            <div class="ssb-sub">${it.w || 1}×${it.h || 1} 格 · ✦${(it.value || 0).toLocaleString()}</div>
+          </div>
+        </div>
+        <div class="ssb-actions">
+          <button class="btn-outline sm" data-inspect-idx="${selectedStashIdx}">3D 检视</button>
+          ${isLootCollectible ? `<button class="btn-outline sm" data-collect-idx="${selectedStashIdx}" style="border-color:rgba(255,59,78,0.75);color:#ff6b7d;">🏛️ 入藏大红大厅</button>` : ''}
+          ${isGear ? `<button class="btn-amber sm" data-equip-idx="${selectedStashIdx}">立即穿戴</button>` : ''}
+          ${!isSoloView ? `<button class="btn-outline sm" data-pack-idx="${selectedStashIdx}">装入背包</button>` : ''}
+          <button class="btn-outline sm" data-sell-idx="${selectedStashIdx}" style="border-color:rgba(255,92,114,0.5);color:#ff7b8e;">${isSoloView ? '丢弃' : '出售'}</button>
+        </div>
+      `;
+      if (window.GameModels && GameModels.hydrateItemThumbs) {
+        GameModels.hydrateItemThumbs(selBarEl, wrap => {
+          const i = parseInt(wrap.dataset.thumbKey, 10);
+          return Number.isFinite(i) ? activeList[i] : null;
+        });
+      }
+      selBarEl.querySelectorAll('button[data-inspect-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.inspectIdx, 10);
+          const item = activeList[idx];
+          if (item) openItem3DInspect(item);
+        });
+      });
+      selBarEl.querySelectorAll('button[data-collect-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (isSoloView) return;
+          const idx = parseInt(btn.dataset.collectIdx, 10);
+          const item = save.stash[idx];
+          if (!item || resolveItemRarity(item).key !== 'red') {
+            return alert('仅最高级【红·传说大红】珍宝可入藏红色收藏大厅！');
+          }
+          if (!save.lootCollection || typeof save.lootCollection !== 'object') save.lootCollection = {};
+          if (!save.lootCollection[item.id]) {
+            save.lootCollection[item.id] = { count: 1, deposited: 0, firstAt: Date.now(), pinned: false };
+          }
+          save.lootCollection[item.id].deposited = (save.lootCollection[item.id].deposited || 0) + 1;
+          save.stash.splice(idx, 1);
+          GameStorage.save();
+          GameAudio.lootReveal(item.rarity || 'gold');
+          refreshLobby();
+        });
+      });
+      selBarEl.querySelectorAll('button[data-pack-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (isSoloView) return;
+          const idx = parseInt(btn.dataset.packIdx, 10);
+          const item = save.stash[idx];
+          if (!item) return;
+          const need = Math.max(1, (item.w || 1) * (item.h || 1));
+          const curBagUsed = (save.backpackItems || []).reduce((s, x) => s + Math.max(1, (x.w || 1) * (x.h || 1)), 0);
+          if (curBagUsed + need > maxBagCells) {
+            return alert(`随身背包空间不足（当前 ${curBagUsed}/${maxBagCells} 格，装入【${item.name}】需 ${need} 格）！请先穿戴更大背包或清空背包。`);
+          }
+          save.stash.splice(idx, 1);
+          save.backpackItems.push(item);
+          GameStorage.save();
+          GameAudio.uiClick();
+          refreshLobby();
+        });
+      });
+      selBarEl.querySelectorAll('button[data-equip-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (isSoloView) return;
+          const idx = parseInt(btn.dataset.equipIdx, 10);
+          const item = save.stash[idx];
+          if (!item || !item.gearType) return;
+          if (window.__equipPhysicalItemFromStash && window.__equipPhysicalItemFromStash(item.gearType, idx)) {
+            GameStorage.save();
+            GameAudio.uiClick();
+            refreshLobby();
+          }
+        });
+      });
+      selBarEl.querySelectorAll('button[data-sell-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.sellIdx, 10);
+          if (isSoloView) {
+            save.soloStash.splice(idx, 1);
+            GameStorage.save();
+            GameAudio.uiClick();
+            renderStashTab();
+            return;
+          }
+          const item = save.stash.splice(idx, 1)[0];
+          if (item) {
+            pruneOwnedIfGone(save, item);
+            const val = Math.round((item.value || 0) * 0.75);
+            GameStorage.addMail({
+              title: `♻️ 黑市回收回款：${item.name}`,
+              body: `您将【${item.name}】回收至黑市（75% 回收价），货款 ✦${val.toLocaleString()} 星尘币已结算至邮箱！物品已永久回收。`,
+              credits: val,
+              from: '黑市回收商'
+            });
+            GameStorage.save();
+            GameAudio.uiClick();
+            refreshLobby();
+          }
+        });
+      });
+    }
+    renderStashSelectedBar();
+
+    grid.querySelectorAll('.stash-grid-item[data-stash-select-idx]').forEach(card => {
+      card.addEventListener('click', () => {
+        const idx = parseInt(card.dataset.stashSelectIdx, 10);
+        if (isNaN(idx)) return;
+        selectedStashIdx = idx;
+        grid.querySelectorAll('.stash-grid-item').forEach(el => el.classList.remove('selected'));
+        card.classList.add('selected');
+        GameAudio.uiClick();
+        renderStashSelectedBar();
+      });
+      card.addEventListener('dblclick', () => {
+        const idx = parseInt(card.dataset.stashSelectIdx, 10);
+        const item = activeList[idx];
+        if (item) openItem3DInspect(item);
+      });
+    });
+  }
+
+  function renderMarket() {
+    const save = GameStorage.get();
+    const list = document.getElementById('market-list');
+    if (!list) return;
+    let html = '';
+
+    const stash = Array.isArray(save.stash) ? save.stash : [];
+    const tab = currentMarketTab || 'all';
+
+    // Build sellable items from player's physical stash (Black Market is SELL-ONLY!)
+    const sellEntries = [];
+    stash.forEach((it, idx) => {
+      const gType = it.gearType || '';
+      const isAmmo = gType === 'ammo';
+      const isGear = ['weapon', 'magazine', 'helmet', 'armor', 'backpack'].includes(gType);
+      const isLoot = !gType;
+      if (tab === 'loot' && !isLoot) return;
+      if (tab === 'gear' && !isGear) return;
+      if (tab === 'ammo' && !isAmmo) return;
+      const sellPrice = Math.max(100, Math.round(it.value || 1000));
+      sellEntries.push({ kind: 'stash', idx, item: it, sellPrice, isAmmo, isGear, isLoot });
+    });
+
+    sellEntries.forEach(entry => {
+      const it = entry.item;
+      const szText = `${it.w || 1}×${it.h || 1}格`;
+      const rMeta = resolveItemRarity(it);
+      html += `
+        <div class="market-card rarity-${rMeta.key}" style="border-color:${rMeta.color}88;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <h4 style="margin:0;color:${rMeta.color};display:flex;align-items:center;gap:5px;">${rarityTagHtml(rMeta, false)}<span>${it.name}</span></h4>
+            <span class="mk-chip">${szText}</span>
+          </div>
+          <div class="price-row">
+            <span class="price" style="color:#ffd038;">+✦${entry.sellPrice.toLocaleString()}</span>
+            <button class="btn-buy" style="background:linear-gradient(135deg,#ff9f1c,#ff5400);color:#fff;" data-sell-stash-idx="${entry.idx}">出售</button>
+          </div>
+        </div>`;
+    });
+
+    // Also allow selling medical supplies in 'all' or 'ammo' tab
+    if ((tab === 'all' || tab === 'ammo') && GameData.SUPPLIES) {
+      Object.values(GameData.SUPPLIES).forEach(sp => {
+        const count = (save.supplies && save.supplies[sp.id]) || 0;
+        if (count <= 0) return;
+        const unitSell = Math.max(200, Math.round((sp.price || 1000) * 0.75));
+        html += `
+          <div class="market-card" style="border-color:rgba(24,255,168,0.4);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <h4 style="margin:0;color:#18ffa8;">${sp.name}</h4>
+              <span class="mk-chip">×${count}</span>
+            </div>
+            <div class="price-row">
+              <span class="price" style="color:#ffd038;">+✦${unitSell.toLocaleString()}</span>
+              <button class="btn-buy" style="background:linear-gradient(135deg,#ff9f1c,#ff5400);color:#fff;" data-sell-supply-id="${sp.id}" data-sell-price="${unitSell}">出售 ×1</button>
+            </div>
+          </div>`;
+      });
+    }
+
+    if (!html) {
+      html = `
+        <div class="market-card" style="grid-column:1 / -1;text-align:center;padding:24px 16px;border-color:rgba(255,208,56,0.35);">
+          <h4 style="color:#ffd038;margin-bottom:10px;">当前分类暂无可售物品</h4>
+          <button class="btn-amber" id="btn-mk-empty-goto-ex">前往 24H 交易行</button>
+        </div>`;
+    }
+
+    list.innerHTML = html;
+
+    const gotoEx = document.getElementById('btn-mk-empty-goto-ex');
+    if (gotoEx) {
+      gotoEx.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const exTab = document.querySelector('.nav-btn[data-tab="exchange"]');
+        if (exTab) exTab.click();
+      });
+    }
+
+    list.querySelectorAll('button[data-sell-stash-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.sellStashIdx, 10);
+        const s = GameStorage.get();
+        const item = s.stash && s.stash[idx];
+        if (!item) return;
+        const payout = Math.max(100, Math.round(item.value || 1000));
+        s.stash.splice(idx, 1);
+        if (item.gearType === 'ammo' && item.gearId && s.ammoStock) {
+          const pack = item.packSize || 60;
+          s.ammoStock[item.gearId] = Math.max(0, (s.ammoStock[item.gearId] || 0) - pack);
+        }
+        s.credits = (s.credits || 0) + payout;
+        GameStorage.save();
+        GameAudio.pickup();
+        refreshLobby();
+      });
+    });
+
+    list.querySelectorAll('button[data-sell-supply-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const spId = btn.dataset.sellSupplyId;
+        const unitSell = parseInt(btn.dataset.sellPrice, 10) || 500;
+        const s = GameStorage.get();
+        if (!s.supplies || (s.supplies[spId] || 0) <= 0) return;
+        s.supplies[spId] -= 1;
+        s.credits = (s.credits || 0) + unitSell;
+        GameStorage.save();
+        GameAudio.pickup();
+        refreshLobby();
+      });
+    });
+  }
+
+  const RENAME_CARD_DIAMONDS = 15; // 约 ¥1.5
+
+  function openRenameModal() {
+    const modal = document.getElementById('rename-modal');
+    const stEl = document.getElementById('rename-status-text');
+    const inp = document.getElementById('rename-new-input');
+    const confirmBtn = document.getElementById('btn-confirm-rename');
+    if (!modal) return;
+    const save = GameStorage.get();
+    const cards = save.renameCards || 0;
+    if (stEl) {
+      stEl.innerHTML = cards > 0
+        ? `当前拥有改名卡：<b style="color:var(--green)">${cards} 张</b>（本次将消耗 1 张）`
+        : `当前拥有改名卡：<b>0 张</b> · 可直接支付 <b style="color:var(--cyan)">💎 ${RENAME_CARD_DIAMONDS} 点券 (约¥1.5)</b> 购买并立即改名`;
+    }
+    if (confirmBtn) {
+      confirmBtn.textContent = cards > 0 ? '🏷️ 消耗 1 张改名卡修改' : `💎 支付 ${RENAME_CARD_DIAMONDS} 点券立即改名`;
+    }
+    if (inp) {
+      inp.value = save.nickname || '';
+      setTimeout(() => inp.focus(), 50);
+    }
+    modal.classList.remove('hidden');
+  }
+
+  function initRenameModal() {
+    const cancelBtn = document.getElementById('btn-cancel-rename');
+    const confirmBtn = document.getElementById('btn-confirm-rename');
+    const modal = document.getElementById('rename-modal');
+    const inp = document.getElementById('rename-new-input');
+
+    if (cancelBtn) cancelBtn.addEventListener('click', () => { GameAudio.uiClick(); if (modal) modal.classList.add('hidden'); });
+    if (confirmBtn) {
+      confirmBtn.addEventListener('click', async () => {
+        const newName = (inp ? inp.value : '').trim().slice(0, 14);
+        if (!newName) return alert('请输入有效的新昵称（1~14个字符）！');
+        if (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(newName)) {
+          return alert('⚠️ 该昵称包含系统屏蔽词，请更换其他昵称！');
+        }
+        const save = GameStorage.get();
+        if (newName === save.nickname) return alert('新昵称与当前昵称相同，无需修改！');
+
+        // Strictly check server-wide nickname uniqueness before charging rename card / diamonds!
+        if (window.GameAuth && GameAuth.getToken && GameAuth.getToken()) {
+          try {
+            const origin = (window.GameNet && GameNet.getFastestHttpOrigin) ? GameNet.getFastestHttpOrigin() : '';
+            const resp = await fetch(origin + '/api/rename', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: GameAuth.getToken(), nickname: newName })
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.ok) {
+              return alert('⚠️ ' + (data.message || '该昵称已被其他玩家使用，全服昵称不可重复！'));
+            }
+          } catch {
+            return alert('⚠️ 无法连接服务器校验昵称唯一性，请稍后重试。');
+          }
+        }
+
+        if ((save.renameCards || 0) > 0) {
+          save.renameCards -= 1;
+        } else {
+          if ((save.diamonds || 0) < RENAME_CARD_DIAMONDS) {
+            return alert(`你当前没有改名卡，且零号点券不足（需要 💎 ${RENAME_CARD_DIAMONDS} 点券，约¥1.5）。\n可前往「💳 充值与手册」领取测试点券。`);
+          }
+          const ok = await showUiConfirm(`你当前没有改名卡，是否花费 💎 ${RENAME_CARD_DIAMONDS} 零号点券（约 ¥1.5）购买并立即改名为「${newName}」？`, { title: '购买改名卡并改名', confirmText: '确认购买' });
+          if (!ok) return;
+          save.diamonds -= RENAME_CARD_DIAMONDS;
+        }
+
+        save.nickname = newName;
+        GameStorage.save();
+        const nickEl = document.getElementById('mp-nickname');
+        if (nickEl) nickEl.value = newName;
+        if (window.GameAuth && GameAuth.updateAccountPill) GameAuth.updateAccountPill();
+        if (modal) modal.classList.add('hidden');
+        GameAudio.lootReveal('gold');
+        refreshLobby();
+        alert(`🎉 改名成功！你的新特工昵称已更新为：${newName}`);
+      });
+    }
+  }
+
+  async function buyItem(type, id) {
+    const save = GameStorage.get();
+    if (type === 'rename_card') {
+      if ((save.diamonds || 0) < RENAME_CARD_DIAMONDS) {
+        return alert(`零号点券不足！特工改名卡需 💎 ${RENAME_CARD_DIAMONDS} 点券（约¥1.5），可前往「💳 充值与手册」领取。`);
+      }
+      save.diamonds -= RENAME_CARD_DIAMONDS;
+      save.renameCards = (save.renameCards || 0) + 1;
+      GameStorage.save();
+      GameAudio.lootReveal('gold');
+      refreshLobby();
+      alert(`✅ 购买成功！已获得 🏷️ 特工改名卡 ×1（当前库存：${save.renameCards} 张）`);
+      return;
+    }
+    if (type === 'weapon') {
+      const w = GameData.WEAPONS[id];
+      const sz = GameStorage.getItemGridSize('weapon', id);
+      if (save.credits < w.price) return alert('断层币不足！去断层突袭赚取资金吧。');
+      if (!GameStorage.canFitInStash(sz.w, sz.h)) return alert(`⚠️ 仓库空间不足！该武器占 ${sz.w}×${sz.h} (${sz.w * sz.h} 格)，请先清理仓库！`);
+      if (!(await showUiConfirm(`确认花费 ✦${w.price.toLocaleString()} 断层币购买【${w.name}】存入断层突袭仓库？`, { title: '黑市购买确认', confirmText: '确认购买' }))) return;
+      save.credits -= w.price;
+      GameStorage.addItemToStash({
+        id: 'gear_' + id, name: w.name, icon: '🔫', w: sz.w, h: sz.h,
+        value: Math.round(w.price * 0.65), rarity: w.price >= 20000 ? 'gold' : (w.price >= 10000 ? 'purple' : 'rare'),
+        gearType: 'weapon', gearId: id, mods: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' }, firVerified: true
+      });
+    } else if (type === 'helmet') {
+      const h = GameData.HELMETS[id];
+      const sz = GameStorage.getItemGridSize('helmet', id);
+      if (save.credits < h.price) return alert('断层币不足！');
+      if (!GameStorage.canFitInStash(sz.w, sz.h)) return alert(`⚠️ 仓库空间不足！该头盔占 ${sz.w}×${sz.h} 格，请先清理仓库！`);
+      if (!(await showUiConfirm(`确认花费 ✦${h.price.toLocaleString()} 断层币购买【${h.name}】存入断层突袭仓库？`, { title: '黑市购买确认', confirmText: '确认购买' }))) return;
+      save.credits -= h.price;
+      const rByLv = ['common', 'uncommon', 'rare', 'epic', 'gold', 'red'];
+      GameStorage.addItemToStash({
+        id: 'gear_' + id, name: h.name, icon: '⛑️', w: sz.w, h: sz.h,
+        value: Math.round(h.price * 0.65), rarity: rByLv[Math.min(5, h.lv)],
+        gearType: 'helmet', gearId: id, firVerified: true
+      });
+    } else if (type === 'armor') {
+      const a = GameData.ARMORS[id];
+      const sz = GameStorage.getItemGridSize('armor', id);
+      if (save.credits < a.price) return alert('断层币不足！');
+      if (!GameStorage.canFitInStash(sz.w, sz.h)) return alert(`⚠️ 仓库空间不足！该护甲占 ${sz.w}×${sz.h} 格，请先清理仓库！`);
+      if (!(await showUiConfirm(`确认花费 ✦${a.price.toLocaleString()} 断层币购买【${a.name}】存入断层突袭仓库？`, { title: '黑市购买确认', confirmText: '确认购买' }))) return;
+      save.credits -= a.price;
+      const rByLv = ['common', 'uncommon', 'rare', 'epic', 'gold', 'red'];
+      GameStorage.addItemToStash({
+        id: 'gear_' + id, name: a.name, icon: '🛡️', w: sz.w, h: sz.h,
+        value: Math.round(a.price * 0.65), rarity: rByLv[Math.min(5, a.lv)],
+        gearType: 'armor', gearId: id, firVerified: true
+      });
+    } else if (type === 'backpack') {
+      const b = GameData.BACKPACKS[id];
+      const sz = GameStorage.getItemGridSize('backpack', id);
+      if (save.credits < b.price) return alert('断层币不足！');
+      if (!GameStorage.canFitInStash(sz.w, sz.h)) return alert(`⚠️ 仓库空间不足！该背包占 ${sz.w}×${sz.h} 格，请先清理仓库！`);
+      if (!(await showUiConfirm(`确认花费 ✦${b.price.toLocaleString()} 断层币购买【${b.name}】存入断层突袭仓库？`, { title: '黑市购买确认', confirmText: '确认购买' }))) return;
+      save.credits -= b.price;
+      const rByLv = ['common', 'uncommon', 'rare', 'epic', 'gold', 'red'];
+      GameStorage.addItemToStash({
+        id: 'gear_' + id, name: b.name, icon: '🎒', w: sz.w, h: sz.h,
+        value: Math.round(b.price * 0.65), rarity: rByLv[Math.min(5, b.lv || 1)],
+        gearType: 'backpack', gearId: id, firVerified: true
+      });
+    } else if (type === 'ammo') {
+      const am = GameData.AMMO_TIERS[id];
+      if (!am) return;
+      if (save.credits < am.price) return alert('断层币不足，无法购买该等级弹药！');
+      if (!GameStorage.canFitInStash(1, 1)) return alert('⚠️ 仓库空间不足（弹药箱占 1×1 格），请先扩容或清理仓库！');
+      save.credits -= am.price;
+      if (!save.ammoStock) save.ammoStock = {};
+      save.ammoStock[id] = (save.ammoStock[id] || 0) + am.packSize;
+      save.equippedAmmo = id;
+      const rByLv = ['common', 'uncommon', 'rare', 'gold'];
+      GameStorage.addItemToStash({
+        id: id, name: `${am.name} ×${am.packSize}`, icon: '🔥', w: 1, h: 1,
+        value: Math.round(am.price * 0.7), rarity: rByLv[Math.min(3, (am.lv || 1) - 1)],
+        gearType: 'ammo', gearId: id, ammoCount: am.packSize, firVerified: true
+      });
+    } else if (type === 'supply') {
+      const sp = GameData.SUPPLIES[id];
+      if (save.credits < sp.price) return alert('信用点不足！');
+      save.credits -= sp.price;
+      save.supplies[id] = (save.supplies[id] || 0) + 1;
+    }
+    GameStorage.save();
+    GameAudio.lootReveal('gold');
+    refreshLobby();
+  }
+
+  // ==================== 3D GUNSMITH & 5-TIER SKINS WORKSHOP ====================
+  let currentGunsmithCat = 'all';
+  function renderSkinsTabMeta() {
+    const sel = document.getElementById('skin-weapon-select');
+    const catBar = document.getElementById('gunsmith-cat-bar');
+    if (catBar && GameData.WEAPON_CATEGORIES) {
+      const allW = Object.values(GameData.WEAPONS || {});
+      catBar.innerHTML = `<button class="gcat-pill ${currentGunsmithCat === 'all' ? 'active' : ''}" data-gcat="all">全部 (${allW.length})</button>` +
+        GameData.WEAPON_CATEGORIES.map(c => {
+          const cnt = allW.filter(w => w.type === c.id).length;
+          return `<button class="gcat-pill ${currentGunsmithCat === c.id ? 'active' : ''}" data-gcat="${c.id}" style="--cat-col:${c.color};">${c.name} (${cnt})</button>`;
+        }).join('');
+      catBar.querySelectorAll('button[data-gcat]').forEach(btn => {
+        btn.onclick = () => {
+          GameAudio.uiClick();
+          currentGunsmithCat = btn.dataset.gcat || 'all';
+          if (currentGunsmithCat !== 'all') {
+            const firstMatch = allW.find(w => w.type === currentGunsmithCat);
+            if (firstMatch && (!GameData.WEAPONS[skinWeaponId] || GameData.WEAPONS[skinWeaponId].type !== currentGunsmithCat)) {
+              skinWeaponId = firstMatch.id;
+            }
+          }
+          renderSkinsTabMeta();
+          updateSkinPreviewModel();
+        };
+      });
+    }
+    if (!GameData.WEAPONS[skinWeaponId]) skinWeaponId = 'ak47';
+    if (sel) {
+      sel.innerHTML = GameData.buildWeaponOptgroupsHtml
+        ? GameData.buildWeaponOptgroupsHtml(skinWeaponId, currentGunsmithCat)
+        : Object.values(GameData.WEAPONS).map(w => `<option value="${w.id}">${w.name}</option>`).join('');
+      sel.value = skinWeaponId;
+    }
+    renderGunsmithMods();
+    renderSkinsGrid();
+    renderKnivesGrid();
+    renderOpSkinsGrid();
+  }
+
+  function renderOpSkinsGrid() {
+    const grid = document.getElementById('opskins-grid');
+    if (!grid || !GameData.OPERATOR_SKINS) return;
+    const save = GameStorage.get();
+    const curOpId = save.equippedOperator || 'phantom';
+    const curOp = GameData.OPERATORS[curOpId] || GameData.OPERATORS.phantom;
+    const curSk = (save.operatorSkinsByWalker && save.operatorSkinsByWalker[curOpId]) || save.equippedOperatorSkin || 'op_default';
+
+    const walkerSwitcherHtml = `
+      <div style="grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;align-items:center;">
+        <span style="font-size:12px;color:var(--muted);">切换行者形态：</span>
+        ${Object.values(GameData.OPERATORS).map(op => `
+          <button class="subtab-btn ${op.id === curOpId ? 'active' : ''}" data-pick-walker="${op.id}" style="padding:4px 10px;font-size:12px;">
+            ${op.icon} ${op.name}
+          </button>
+        `).join('')}
+      </div>
+      <div style="grid-column:1/-1;font-size:11.5px;color:var(--cyan);margin-bottom:4px;">
+        当前【${curOp.icon} ${curOp.name}】拥有独立 3D 形态与专属双皮肤：🟡 黄色皮肤由赛季手册免费/进阶解锁 · 🔴 红色典藏皮肤商店直购
+      </div>
+    `;
+
+    const list = Object.values(GameData.OPERATOR_SKINS).filter(sk => sk.walkerId === 'all' || sk.walkerId === curOpId);
+    grid.innerHTML = walkerSwitcherHtml +
+      list.map(sk => {
+        const owned = (save.ownedOperatorSkins || ['op_default']).includes(sk.id);
+        const isEq = curSk === sk.id;
+        const tInfo = GameData.SKIN_TIERS[sk.tier] || GameData.SKIN_TIERS.green;
+        const priceLabel = owned
+          ? (isEq ? '已穿戴' : '已解锁')
+          : (sk.battlePassOnly ? `📖 手册 Lv.${sk.bpLv}` : ('◈ ' + sk.diamondPrice));
+        const btnLabel = isEq
+          ? '使用中'
+          : (owned ? '穿戴' : (sk.battlePassOnly ? '去手册解锁' : '购买'));
+        return `
+          <div class="skin-card ${tInfo.css} ${isEq ? 'equipped' : ''}">
+            <span class="skin-tier-badge" style="color:${tInfo.color};background:${tInfo.color}22;border:1px solid ${tInfo.color}66;">${tInfo.name}</span>
+            <div class="skin-swatch" style="background:${sk.swatch}"></div>
+            <div style="font-weight:800;font-size:13.5px;">${sk.name}</div>
+            <div style="font-size:10.5px;color:var(--muted);">${sk.desc}</div>
+            <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center;">
+              <span style="color:${sk.battlePassOnly && !owned ? 'var(--amber)' : '#ff5ca8'};font-size:12px;font-weight:800;">
+                ${priceLabel}
+              </span>
+              <button class="btn-buy ${isEq ? 'owned' : ''}" data-opskin-action="${sk.id}">
+                ${btnLabel}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+    grid.querySelectorAll('button[data-pick-walker]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const wid = btn.dataset.pickWalker;
+        save.equippedOperator = wid;
+        if (!save.operatorSkinsByWalker) save.operatorSkinsByWalker = {};
+        save.equippedOperatorSkin = save.operatorSkinsByWalker[wid] || 'op_default';
+        GameStorage.save();
+        updateSkinPreviewModel();
+        refreshLobby();
+      });
+    });
+
+    grid.querySelectorAll('button[data-opskin-action]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const oid = btn.dataset.opskinAction;
+        const sk = GameData.OPERATOR_SKINS[oid];
+        if (!save.ownedOperatorSkins.includes(oid)) {
+          if (sk.battlePassOnly) {
+            GameAudio.uiClick();
+            const bpNav = document.querySelector('.nav-btn[data-tab="topup"]');
+            if (bpNav) bpNav.click();
+            return;
+          }
+          if ((save.diamonds || 0) < sk.diamondPrice) return alert('◈ 蚀晶不足！请先去「💳 充值与手册」领取。');
+          save.diamonds -= sk.diamondPrice;
+          save.ownedOperatorSkins.push(oid);
+          GameAudio.lootReveal('red');
+        } else {
+          GameAudio.uiClick();
+        }
+        save.equippedOperatorSkin = oid;
+        if (!save.operatorSkinsByWalker) save.operatorSkinsByWalker = {};
+        save.operatorSkinsByWalker[curOpId] = oid;
+        GameStorage.save();
+        updateSkinPreviewModel();
+        refreshLobby();
+      });
+    });
+  }
+
+  // ==================== PER-MODE INDEPENDENT RANKED CARDS & LEADERBOARD ====================
+  function buildModeRankCardHTML(modeKey, save, compact) {
+    const rMap = (save.stats && save.stats.rankByMode) || { extraction: (save.stats && save.stats.rankPoints) || 100, arena: 100, bomb: 100, br: 100 };
+    const msAll = (save.stats && save.stats.modeStats) || {};
+    const rp = rMap[modeKey] != null ? rMap[modeKey] : 100;
+    const info = GameData.getRankInfo ? GameData.getRankInfo(rp) : { cur: { icon: '✦', name: '微尘行者', minRp: 0, color: '#2cf4ff' }, next: { name: '星辉斥候', minRp: 300 }, rp };
+    const cur = info.cur;
+    const next = info.next;
+    const pct = next ? Math.max(0, Math.min(100, Math.round(((rp - cur.minRp) / Math.max(1, next.minRp - cur.minRp)) * 100))) : 100;
+    const nextTxt = next ? `距 ${next.icon || ''} ${next.name} 还差 ${Math.max(0, next.minRp - rp)} 分` : '已达最高段位！';
+
+    const meta = {
+      extraction: {
+        title: '断层突袭排位',
+        accent: '#e8a838',
+        ms: msAll.extraction || { kills: save.stats.kills || 0, extractions: save.stats.extractions || 0, matches: save.stats.raids || 0 },
+        statHtml: (m) => `
+          <span>撤离 <b>${m.extractions || 0}</b></span>
+          <span>击杀 <b>${m.kills || 0}</b></span>
+          <span>场次 <b>${m.matches || 0}</b></span>`
+      },
+      arena: {
+        title: '4v4 演武排位',
+        accent: '#38bdf8',
+        ms: msAll.arena || { kills: 0, wins: save.stats.arenaWins || 0, matches: save.stats.arenaWins || 0 },
+        statHtml: (m) => `
+          <span>击杀 <b>${m.kills || 0}</b></span>
+          <span>胜场 <b>${m.wins || 0}</b></span>
+          <span>场次 <b>${m.matches || 0}</b></span>`
+      },
+      bomb: {
+        title: '5v5 爆破排位',
+        accent: '#e8a838',
+        ms: msAll.bomb || { kills: 0, wins: 0, matches: 0 },
+        statHtml: (m) => `
+          <span>击杀 <b>${m.kills || 0}</b></span>
+          <span>胜场 <b>${m.wins || 0}</b></span>
+          <span>场次 <b>${m.matches || 0}</b></span>`
+      },
+      br: {
+        title: '星蚀吃鸡排位',
+        accent: '#f59e0b',
+        ms: msAll.br || { kills: 0, wins: 0, matches: 0 },
+        statHtml: (m) => `
+          <span>击杀 <b>${m.kills || 0}</b></span>
+          <span>吃鸡 <b>${m.wins || 0}</b></span>
+          <span>场次 <b>${m.matches || 0}</b></span>`
+      }
+    }[modeKey];
+    if (!meta) return '';
+    const rankedOn = save.rankedEnabled !== false;
+    return `
+      <div class="stitch-rank-card" style="background:#0d0e12;border:1px solid rgba(255,255,255,0.08);border-radius:4px;padding:${compact ? '7px 10px' : '11px 13px'};">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:11.5px;font-weight:800;color:#f1f5f9;">${rkNameFallback(cur)}</span>
+            <span style="font-size:10px;font-family:'JetBrains Mono',monospace;color:#71717a;">${meta.title}</span>
+          </div>
+          <span style="font-size:12px;font-family:'JetBrains Mono',monospace;font-weight:700;color:#e8a838;">${rp} RP</span>
+        </div>
+        <div style="margin:5px 0 4px;height:3px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden;">
+          <div style="height:100%;width:${pct}%;background:#e8a838;transition:width .3s;"></div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;color:#94a3b8;font-family:'JetBrains Mono',monospace;white-space:nowrap;overflow:hidden;">
+          <div style="display:flex;gap:8px;flex-shrink:0;">${meta.statHtml(meta.ms)}</div>
+          <span style="color:${rankedOn ? '#e8a838' : '#71717a'};">${rankedOn ? '● 排位' : '○ 娱乐'}</span>
+        </div>
+      </div>`;
+    function rkNameFallback(r) { return `${r.name}`; }
+  }
+
+  function renderAllModeRankCards() {
+    const save = GameStorage.get();
+    const rMap = (save.stats && save.stats.rankByMode) || { extraction: (save.stats && save.stats.rankPoints) || 100, arena: 100, bomb: 100, br: 100 };
+    ['extraction', 'arena', 'bomb', 'br'].forEach(mk => {
+      const rp = rMap[mk] != null ? rMap[mk] : 100;
+      const rk = GameData.getRankInfo ? GameData.getRankInfo(rp).cur : { icon: '✦', name: '微尘行者', color: '#2cf4ff' };
+      const pill = document.getElementById('mz-rank-' + mk);
+      if (pill) {
+        pill.textContent = `${rk.icon} ${rk.name} · ${rp} 分`;
+        pill.style.color = rk.color;
+      }
+      const card = document.getElementById('rank-card-' + mk);
+      if (card) card.innerHTML = buildModeRankCardHTML(mk, save, true);
+    });
+    const ov = document.getElementById('my-ranks-overview');
+    if (ov) {
+      ov.innerHTML = ['extraction', 'arena', 'bomb', 'br'].map(mk => buildModeRankCardHTML(mk, save, false)).join('');
+    }
+  }
+
+  let currentLbTab = 'extraction';
+  let cachedLbData = null;
+
+  function initLeaderboardUI() {
+    document.querySelectorAll('#lb-subtabs .subtab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        document.querySelectorAll('#lb-subtabs .subtab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentLbTab = btn.dataset.lb;
+        renderLeaderboardTable();
+      });
+    });
+    const refBtn = document.getElementById('btn-lb-refresh');
+    if (refBtn) refBtn.addEventListener('click', () => { GameAudio.uiClick(); fetchAndRenderLeaderboard(); });
+  }
+
+  async function fetchAndRenderLeaderboard() {
+    renderAllModeRankCards();
+    const wrap = document.getElementById('lb-table-wrap');
+    if (wrap) wrap.innerHTML = `<div style="color:var(--muted);padding:20px;text-align:center;">正在拉取全服最新排位榜单…</div>`;
+    const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+    try {
+      const resp = await fetch(base + '/api/leaderboard');
+      const data = await resp.json();
+      if (resp.ok && data.ok) cachedLbData = data;
+    } catch { }
+    renderLeaderboardTable();
+  }
+
+  function renderLeaderboardTable() {
+    renderAllModeRankCards();
+    const wrap = document.getElementById('lb-table-wrap');
+    const podiumWrap = document.getElementById('lb-podium-wrap');
+    const myBar = document.getElementById('lb-my-rank-bar');
+    if (!wrap) return;
+    const save = GameStorage.get();
+    if (currentLbTab === 'weapons') {
+      const wList = Object.values(GameData.WEAPONS || {});
+      const selW = (window.__lbWeaponFilter && GameData.WEAPONS[window.__lbWeaponFilter]) ? window.__lbWeaponFilter : (wList[0] ? wList[0].id : 'ak47');
+      window.__lbWeaponFilter = selW;
+      const curGun = GameData.WEAPONS[selW] || wList[0];
+      const myNickW = save.nickname || '行者';
+      const myUid = (window.GameAuth && GameAuth.getUid && GameAuth.getUid()) || 0;
+
+      // 100% REAL PLAYERS ONLY (Zero fake NPC holders! Each gun has its own dedicated board!)
+      const serverBoard = (cachedLbData && cachedLbData.weaponBoards && Array.isArray(cachedLbData.weaponBoards[selW]))
+        ? cachedLbData.weaponBoards[selW]
+        : [];
+      const entries = [];
+      const seenKeys = new Set();
+
+      serverBoard.forEach(r => {
+        const isMe = (myUid && Number(r.uid) === Number(myUid)) || (!myUid && r.nickname === myNickW);
+        const key = r.uid ? ('u_' + r.uid) : ('n_' + r.nickname);
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        const wN = (curGun && curGun.name) || selW;
+        const gunLabel = r.customName ? `${r.customName} (${wN.split(' ')[0]})` : wN;
+        entries.push({
+          uid: r.uid || 0,
+          nick: r.nickname || '行者',
+          wid: selW,
+          gunLabel,
+          lv: r.lv || 1,
+          score: r.score || 0,
+          kills: r.kills || 0,
+          isMe
+        });
+      });
+
+      // Merge current player's local real stats for this gun if they have kills or XP
+      const myKills = (save.weaponKills && Number(save.weaponKills[selW])) || 0;
+      const myXp = (save.weaponXp && Number(save.weaponXp[selW])) || 0;
+      if (myKills > 0 || myXp > 0) {
+        const pInfo = GameData.getWeaponPowerScore ? GameData.getWeaponPowerScore(selW, save) : { score: Math.round(myKills * 18 + myXp * 0.6), lv: Math.min(10, Math.floor(myXp / 180) + 1), kills: myKills };
+        const disp = GameData.getWeaponDisplayName ? GameData.getWeaponDisplayName(selW, save) : curGun.name;
+        const customTag = (save.weaponCustomNames && save.weaponCustomNames[selW]) ? `${disp} (${curGun.name.split(' ')[0]})` : curGun.name;
+        const meIdx = entries.findIndex(e => e.isMe);
+        const meRow = { uid: myUid, nick: myNickW, wid: selW, gunLabel: customTag, lv: pInfo.lv, score: pInfo.score, kills: pInfo.kills, isMe: true };
+        if (meIdx >= 0) {
+          if (meRow.score >= entries[meIdx].score) entries[meIdx] = meRow;
+        } else {
+          entries.push(meRow);
+        }
+      }
+
+      entries.sort((a, b) => (b.score - a.score) || (b.kills - a.kills));
+      const myIdx = entries.findIndex(e => e.isMe);
+      const myEntry = myIdx >= 0 ? entries[myIdx] : null;
+
+      if (myBar) {
+        myBar.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:8px;background:rgba(44,244,255,0.07);border:1px solid rgba(44,244,255,0.32);border-radius:9px;padding:9px 12px;font-size:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+              <div>🔫 <b>${curGun.name}</b> 专属真实榜（共 <b>${entries.length}</b> 位真实上榜行者 · 零虚假人机）</div>
+              <div>我的排名：<b style="color:#ffd038;">${myIdx >= 0 ? ('#' + (myIdx + 1)) : '未上榜'}</b> ${myEntry ? `· Lv.${myEntry.lv} · 战力 <b style="color:#2cf4ff;">${myEntry.score}</b> · 🎯 ${myEntry.kills}杀` : '（使用该枪实战击杀即可上榜）'}</div>
+            </div>
+            <div class="lb-gun-pills" id="lb-gun-pills" style="display:flex;flex-wrap:wrap;gap:5px;">
+              ${wList.map(w => {
+                const cnt = (cachedLbData && cachedLbData.weaponBoards && cachedLbData.weaponBoards[w.id]) ? cachedLbData.weaponBoards[w.id].length : 0;
+                const active = w.id === selW;
+                return `<button type="button" class="gcat-pill ${active ? 'active' : ''}" data-lb-gun="${w.id}" style="font-size:11px;padding:4px 9px;">${w.name.split(' ')[0]} <span style="opacity:0.7;">(${cnt})</span></button>`;
+              }).join('')}
+            </div>
+          </div>`;
+        myBar.querySelectorAll('[data-lb-gun]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            GameAudio.uiClick();
+            window.__lbWeaponFilter = btn.dataset.lbGun;
+            renderLeaderboardTable();
+          });
+        });
+      }
+      if (podiumWrap) {
+        const top3 = entries.slice(0, 3);
+        const medals = ['🥇', '🥈', '🥉'];
+        podiumWrap.innerHTML = top3.length > 0 ? top3.map((e, i) => `
+          <div style="padding:10px 12px;border-radius:10px;background:linear-gradient(135deg,rgba(20,32,56,0.92),rgba(10,16,30,0.95));border:1px solid ${e.isMe ? '#18ffa8' : 'rgba(255,208,56,0.4)'};">
+            <div style="font-size:13px;font-weight:900;color:#ffd038;">${medals[i]} #${i + 1} ${e.nick}${e.isMe ? ' (我)' : ''} ${e.uid ? `<span style="font-size:10px;color:var(--muted);">UID:${e.uid}</span>` : ''}</div>
+            <div style="font-size:12px;color:#2cf4ff;margin-top:3px;font-weight:800;">🔫 ${e.gunLabel}</div>
+            <div style="font-size:11.5px;color:#cfe4ff;margin-top:4px;">战力分 <b style="color:#ff5ca8;">${e.score}</b> · Lv.${e.lv} · 击杀 ${e.kills}</div>
+          </div>`).join('') : `<div style="grid-column:1/-1;text-align:center;padding:14px;color:var(--muted);font-size:12.5px;background:rgba(10,18,34,0.65);border-radius:10px;border:1px dashed rgba(44,244,255,0.28);">🏆 【${curGun.name}】专属榜虚位以待！携带该枪械进入对局拿下击杀，即可成为全服真实榜一！</div>`;
+      }
+      wrap.innerHTML = entries.length > 0 ? `
+        <table class="lb-table">
+          <thead><tr><th>排名</th><th>真实持有行者</th><th>武器名称（含专属冠名）</th><th>枪械战力分 / 等级 / 击杀</th></tr></thead>
+          <tbody>
+            ${entries.slice(0, 30).map((e, i) => {
+              const tCol = e.score >= 4500 ? '#ff3b4e' : (e.score >= 2600 ? '#ffd038' : (e.score >= 1400 ? '#c066ff' : '#2cf4ff'));
+              return `<tr class="${e.isMe ? 'me-row' : ''}">
+                <td><b>#${i + 1}</b></td>
+                <td>${e.nick}${e.isMe ? ' <span style="color:#18ffa8;font-size:10px;">(我)</span>' : ''}${e.uid ? ` <span style="font-size:10px;color:var(--muted);">UID:${e.uid}</span>` : ''}</td>
+                <td style="color:#e6f4ff;font-weight:700;">🔫 ${e.gunLabel}</td>
+                <td><b style="color:${tCol};font-size:13.5px;">${e.score} 分</b> · Lv.${e.lv} · 🎯 ${e.kills} 杀</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>` : `<div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">暂无真实玩家使用「${curGun.name}」取得击杀记录。快去实战抢占该枪械专属榜一吧！</div>`;
+      return;
+    }
+    const rbm = (save.stats && save.stats.rankByMode) || { extraction: save.stats.rankPoints || 100, arena: 100, bomb: 100 };
+    const ms = (save.stats && save.stats.modeStats) || {};
+    const myNick = save.nickname || '行者';
+    const myNetWorth = Math.round((save.credits || 0) + (GameStorage.getStashValue ? GameStorage.getStashValue() : 0));
+    const myRow = {
+      nickname: myNick,
+      extRank: rbm.extraction || 100,
+      arenaRank: rbm.arena || 100,
+      bombRank: rbm.bomb || 100,
+      brRank: rbm.br || 100,
+      extractions: (ms.extraction && ms.extraction.extractions) != null ? ms.extraction.extractions : (save.stats.extractions || 0),
+      extKills: (ms.extraction && ms.extraction.kills) != null ? ms.extraction.kills : (save.stats.kills || 0),
+      extMatches: (ms.extraction && ms.extraction.matches) || (save.stats.raids || 0),
+      arenaWins: (ms.arena && ms.arena.wins) != null ? ms.arena.wins : (save.stats.arenaWins || 0),
+      arenaKills: (ms.arena && ms.arena.kills) || 0,
+      arenaMatches: (ms.arena && ms.arena.matches) || 0,
+      bombWins: (ms.bomb && ms.bomb.wins) || 0,
+      bombKills: (ms.bomb && ms.bomb.kills) || 0,
+      bombMatches: (ms.bomb && ms.bomb.matches) || 0,
+      brWins: (ms.br && ms.br.wins) || 0,
+      brKills: (ms.br && ms.br.kills) || 0,
+      brMatches: (ms.br && ms.br.matches) || 0,
+      kills: save.stats.kills || 0,
+      netWorth: myNetWorth,
+      isSelf: true
+    };
+
+    const sortKeyFn = {
+      extraction: r => (r.extRank || 100) * 10000 + (r.extractions || 0) * 100 + (r.extKills || 0),
+      arena: r => (r.arenaRank || 100) * 10000 + (r.arenaKills || 0) * 100 + (r.arenaWins || 0),
+      bomb: r => (r.bombRank || 100) * 10000 + (r.bombWins || 0) * 100 + (r.bombKills || 0),
+      br: r => (r.brRank || 100) * 10000 + (r.brWins || 0) * 100 + (r.brKills || 0),
+      kills: r => (r.kills || 0) * 1000 + (r.extractions || 0),
+      wealth: r => (r.netWorth || 0)
+    }[currentLbTab] || (r => r.extRank || 100);
+
+    let rows = (cachedLbData && Array.isArray(cachedLbData[currentLbTab])) ? cachedLbData[currentLbTab].map(r => Object.assign({}, r)) : [];
+    const selfIdxInCloud = rows.findIndex(r => String(r.nickname || '').trim() === myNick);
+    if (selfIdxInCloud !== -1) {
+      rows[selfIdxInCloud] = Object.assign(rows[selfIdxInCloud], myRow);
+    } else {
+      rows.push(myRow);
+    }
+    rows.sort((a, b) => sortKeyFn(b) - sortKeyFn(a));
+
+    const myRankPos = rows.findIndex(r => r.isSelf) + 1;
+    const totalCount = Math.max(rows.length, (cachedLbData && cachedLbData.totalPlayers) || rows.length);
+
+    const fmtRk = (pts) => {
+      const rk = GameData.getRankInfo ? GameData.getRankInfo(pts || 100).cur : { icon: '✦', name: '微尘行者', color: '#2cf4ff' };
+      return `<span style="color:${rk.color};font-weight:800;">${rk.icon} ${rk.name} · ${pts || 100} 分</span>`;
+    };
+    const fmtMain = (r) => {
+      if (currentLbTab === 'arena') return fmtRk(r.arenaRank);
+      if (currentLbTab === 'bomb') return fmtRk(r.bombRank);
+      if (currentLbTab === 'br') return fmtRk(r.brRank);
+      if (currentLbTab === 'kills') return `<b style="color:#ff8a65;font-size:14px;">🎯 ${r.kills || 0} 击杀</b>`;
+      if (currentLbTab === 'wealth') return `<b style="color:#ffd038;font-size:14px;">✦ ${(r.netWorth || 0).toLocaleString()}</b>`;
+      return fmtRk(r.extRank != null ? r.extRank : r.rankPoints);
+    };
+    const fmtSub = (r) => {
+      if (currentLbTab === 'arena') return `<b style="color:var(--cyan)">${r.arenaWins || 0} 胜场</b> · 击杀 ${r.arenaKills || 0}`;
+      if (currentLbTab === 'bomb') return `<b style="color:#ff5ca8">${r.bombWins || 0} 胜场</b> · 击杀 ${r.bombKills || 0}`;
+      if (currentLbTab === 'br') return `<b style="color:#f59e0b">${r.brWins || 0} 吃鸡</b> · 击杀 ${r.brKills || 0}`;
+      if (currentLbTab === 'kills') return `<b style="color:var(--green)">${r.extractions || 0} 次撤离</b> · 胜场 ${(r.arenaWins || 0) + (r.bombWins || 0) + (r.brWins || 0)}`;
+      if (currentLbTab === 'wealth') return `断层突袭 ${fmtRk(r.extRank)}`;
+      return `<b style="color:var(--green)">${r.extractions || 0} 次撤离</b> · 击杀 ${r.extKills != null ? r.extKills : (r.kills || 0)}`;
+    };
+
+    if (myBar) {
+      myBar.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:rgba(44,244,255,0.08);border:1px solid rgba(44,244,255,0.35);border-radius:9px;padding:8px 12px;font-size:12px;">
+          <div>🏅 我的当前排名：<b style="color:#ffd038;font-size:14px;">#${myRankPos}</b> <span style="color:var(--muted);">/ 共 ${totalCount} 位云端行者</span></div>
+          <div>${fmtMain(myRow)} &nbsp;|&nbsp; ${fmtSub(myRow)}</div>
+        </div>`;
+    }
+
+    if (podiumWrap) {
+      const top3 = rows.slice(0, 3);
+      const podiumColors = [
+        { medal: '🥇 榜首', border: '#ffd038', bg: 'rgba(255,208,56,0.12)' },
+        { medal: '🥈 亚军', border: '#c4d4e8', bg: 'rgba(196,212,232,0.09)' },
+        { medal: '🥉 季军', border: '#e08b4f', bg: 'rgba(224,139,79,0.09)' }
+      ];
+      podiumWrap.innerHTML = top3.map((r, idx) => {
+        const pc = podiumColors[idx];
+        const safeNick = String(r.nickname || '行者').replace(/</g, '&lt;') + (r.isSelf ? ' (你)' : '');
+        return `
+          <div style="background:${pc.bg};border:1px solid ${pc.border}88;border-radius:10px;padding:10px 12px;text-align:center;">
+            <div style="font-size:12px;font-weight:900;color:${pc.border};margin-bottom:3px;">${pc.medal}</div>
+            <div style="font-size:14px;font-weight:800;color:#fff;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${safeNick}</div>
+            <div style="font-size:12px;margin-bottom:2px;">${fmtMain(r)}</div>
+            <div style="font-size:11px;color:#b8cbe0;">${fmtSub(r)}</div>
+          </div>`;
+      }).join('');
+    }
+
+    const col2Label = {
+      extraction: '断层突袭段位 / 积分',
+      arena: '4v4 死斗段位 / 积分',
+      bomb: '5v5 爆破段位 / 积分',
+      kills: '全模式总击杀',
+      wealth: '星尘总资产 (现金+仓库)'
+    }[currentLbTab] || '核心战绩';
+    const col3Label = {
+      extraction: '撤离次数 / 击杀数',
+      arena: '死斗胜场 / 击杀数',
+      bomb: '爆破胜场 / 击杀数',
+      kills: '撤离 / 胜场',
+      wealth: '断层突袭段位'
+    }[currentLbTab] || '详细数据';
+
+    wrap.innerHTML = `
+      <table class="lb-table">
+        <thead>
+          <tr><th>排名</th><th>行者代号</th><th>${col2Label}</th><th>${col3Label}</th></tr>
+        </thead>
+        <tbody>
+          ${rows.map((r, i) => {
+            const medal = i === 0 ? '🥇' : (i === 1 ? '🥈' : (i === 2 ? '🥉' : `#${i + 1}`));
+            const safeNick = String(r.nickname || '行者').replace(/</g, '&lt;') + (r.isSelf ? ' <span style="color:var(--cyan);font-size:10px;">(你)</span>' : '');
+            return `<tr class="${r.isSelf ? 'lb-self' : ''}"><td><b>${medal}</b></td><td>${safeNick}</td><td>${fmtMain(r)}</td><td>${fmtSub(r)}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table>`;
+  }
+
+  function renderKnivesGrid() {
+    const grid = document.getElementById('knives-grid');
+    if (!grid || !GameData.KNIFE_SKINS) return;
+    const save = GameStorage.get();
+    const curK = save.equippedKnife || 'knife_default';
+
+    grid.innerHTML = Object.values(GameData.KNIFE_SKINS).map(k => {
+      const owned = (save.ownedKnives || ['knife_default']).includes(k.id);
+      const isEq = curK === k.id;
+      const isPrev = (previewKnifeId || curK) === k.id;
+      const tInfo = GameData.SKIN_TIERS[k.tier] || GameData.SKIN_TIERS.green;
+      return `
+        <div class="skin-card ${tInfo.css} ${isEq ? 'equipped' : ''}" data-preview-knife="${k.id}" style="cursor:pointer;${isPrev && !isEq ? 'outline:1.5px solid var(--cyan);' : ''}">
+          <span class="skin-tier-badge" style="color:${tInfo.color};background:${tInfo.color}22;border:1px solid ${tInfo.color}66;">${tInfo.name} · 伤害 ${k.damage}</span>
+          <div class="skin-swatch" style="background:${k.swatch}"></div>
+          <div style="font-weight:800;font-size:13.5px;">${k.name}</div>
+          <div style="font-size:11px;color:var(--cyan);">✨ F键检视：${k.inspectName}</div>
+          <div style="font-size:10.5px;color:var(--muted);">${k.desc}</div>
+          <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:#ff5ca8;font-size:12px;font-weight:800;">
+              ${owned ? (isEq ? '已装备' : '已解锁') : '◈ ' + k.diamondPrice}
+            </span>
+            <button class="btn-buy ${isEq ? 'owned' : ''}" data-knife-action="${k.id}">
+              ${isEq ? '使用中' : (owned ? '装备' : '购买')}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.skin-card[data-preview-knife]').forEach(card => {
+      card.addEventListener('click', () => {
+        previewKnifeId = card.dataset.previewKnife;
+        GameAudio.uiClick();
+        updateSkinPreviewModel();
+        renderKnivesGrid();
+      });
+    });
+
+    grid.querySelectorAll('button[data-knife-action]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const kid = btn.dataset.knifeAction;
+        const k = GameData.KNIFE_SKINS[kid];
+        if (!save.ownedKnives.includes(kid)) {
+          if ((save.diamonds || 0) < k.diamondPrice) return alert('◈ 蚀晶不足！请先去「🎁 补给与手册」免费领取蚀晶。');
+          save.diamonds -= k.diamondPrice;
+          save.ownedKnives.push(kid);
+          GameAudio.lootReveal('red');
+        } else {
+          GameAudio.inspectKnife(k.inspectType);
+        }
+        save.equippedKnife = kid;
+        previewKnifeId = kid;
+        GameStorage.save();
+        updateSkinPreviewModel();
+        refreshLobby();
+      });
+    });
+  }
+
+  function renderGunsmithMods() {
+    const panel = document.getElementById('workshop-mods-panel');
+    if (!panel) return;
+    const save = GameStorage.get();
+    const curMods = GameStorage.getWeaponMods(skinWeaponId);
+    const slotLabels = {
+      optic:  '瞄具 · OPTIC',
+      rail:   '战术磁轨 · RAIL',
+      barrel: '枪管 · BARREL',
+      muzzle: '枪口 · MUZZLE',
+      grip:   '下挂握把 · GRIP',
+      mag:    '弹匣 · MAGAZINE',
+      stock:  '枪托 · STOCK'
+    };
+
+    const isBombZone = (activeHubZone === 'bomb');
+    const presets = Array.isArray(save.gunsmithPresets) ? save.gunsmithPresets : [];
+    const wXpMap = save.weaponXp || {};
+    const wLvInfo = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo(wXpMap[skinWeaponId] || 0) : { lv: 1, curXp: 0, nextNeed: 100, maxLv: 10 };
+    const wPower = GameData.getWeaponPowerScore ? GameData.getWeaponPowerScore(skinWeaponId, save) : { score: 100, lv: 1, kills: 0, tierName: '新晋射手', tierColor: '#9aa7b8' };
+    const wDispName = GameData.getWeaponDisplayName ? GameData.getWeaponDisplayName(skinWeaponId, save) : skinWeaponId;
+    const freeRenameUsed = !!(save.weaponFreeRenameUsed && save.weaponFreeRenameUsed[skinWeaponId]);
+    const xpCards = save.weaponXpCards != null ? save.weaponXpCards : 0;
+    const hasCustomGlb = window.GameGLB && GameGLB.hasCustom('weapon_' + skinWeaponId);
+    const lvPct = wLvInfo.nextNeed > 0 ? Math.min(100, Math.round((wLvInfo.curXp / wLvInfo.nextNeed) * 100)) : 100;
+    const renameBtnLabel = wLvInfo.lv < 5
+      ? 'Lv.5 改名'
+      : (!freeRenameUsed ? '免费改名' : '改名 (✦8,000)');
+
+    const xpMasteryHtml = isBombZone ? `
+      <div class="mod-group stitch-preset-group">
+        <div class="mod-group-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;color:#f1f5f9;">
+          <span>5v5 爆破专属 · <b>${wDispName}</b> · <b style="color:#e8a838;">Lv.${wLvInfo.lv}/${wLvInfo.maxLv}</b> · 经验卡 <b>${xpCards}</b></span>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button id="btn-use-wxp-card" class="btn-amber sm" style="padding:3px 8px;font-size:10.5px;">+100XP</button>
+            <button id="btn-buy-wxp-card" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;">买卡 ✦3,500</button>
+            <button id="btn-rename-weapon" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;">${renameBtnLabel}</button>
+            <button id="btn-open-weapon-lb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;">枪械榜</button>
+            <button id="btn-import-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;" title="导入本地真实 .glb 3D 枪械模型">${hasCustomGlb ? '换 .glb' : '导入 .glb'}</button>
+            ${hasCustomGlb ? '<button id="btn-reset-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;color:#f87171;">还原</button>' : ''}
+          </div>
+        </div>
+        <div style="height:3px;border-radius:2px;background:rgba(255,255,255,0.08);overflow:hidden;margin:4px 0;">
+          <div style="height:100%;width:${lvPct}%;background:#e8a838;"></div>
+        </div>
+        <input id="inp-glb-file" type="file" accept=".glb" style="display:none;" />
+      </div>` : `<input id="inp-glb-file" type="file" accept=".glb" style="display:none;" />`;
+
+    const presetsHtml = xpMasteryHtml + `
+      <div class="mod-group stitch-preset-group">
+        <div class="mod-group-title" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;color:#e8a838;">
+          <span>PRESETS // 配装 (${presets.length}/5)</span>
+          <div style="display:flex;gap:5px;align-items:center;">
+            ${!isBombZone ? `<button id="btn-import-glb" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;" title="导入本地真实 .glb 3D 枪械模型">${hasCustomGlb ? '换 .glb' : '导入 .glb'}</button>${hasCustomGlb ? '<button id="btn-reset-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;color:#f87171;">还原</button>' : ''}` : ''}
+            <button id="btn-save-gs-preset" class="btn-amber sm" style="padding:3px 9px;font-size:10.5px;">+ 保存配装</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          ${presets.length ? presets.map((p, i) => `
+            <div style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:3px;background:#0c0d11;border:1px solid rgba(255,255,255,0.12);font-size:11px;">
+              <button data-load-preset="${i}" style="background:none;border:none;color:#38bdf8;font-weight:700;cursor:pointer;padding:0;">${p.name}</button>
+              <button data-del-preset="${i}" style="background:none;border:none;color:#f87171;cursor:pointer;font-size:10px;padding:0 2px;">✕</button>
+            </div>`).join('') : '<span style="font-size:10.5px;color:#71717a;">暂无预设 · 配好后点击保存</span>'}
+        </div>
+      </div>`;
+
+    panel.innerHTML = presetsHtml + Object.keys(slotLabels).map(slotKey => {
+      const optsHtml = Object.values(GameData.ATTACHMENTS[slotKey] || {}).map(att => {
+        const eq = (curMods[slotKey] || 'none') === att.id;
+        const lockedByLv = isBombZone && att.reqLv && wLvInfo.lv < att.reqLv;
+        const cleanDesc = isBombZone ? att.desc : String(att.desc || '').replace(/^【枪械\s*Lv\.\d+\s*解锁】/, '');
+        return `
+          <button class="mod-btn ${eq ? 'equipped' : ''}" data-mod-slot="${slotKey}" data-mod-id="${att.id}" title="${cleanDesc}" style="${lockedByLv ? 'opacity:0.6;' : ''}">
+            <div class="mod-btn-top">
+              <b>${att.name}</b>
+              <span class="m-price" style="${lockedByLv ? 'color:#f87171;' : ''}">${eq ? '已装配' : (lockedByLv ? `Lv.${att.reqLv}` : '可用')}</span>
+            </div>
+            <span class="m-desc">${cleanDesc}</span>
+          </button>
+        `;
+      }).join('');
+      return `<div class="mod-group" data-slot-group="${slotKey}"><div class="mod-group-title">${slotLabels[slotKey]}</div><div class="mod-options">${optsHtml}</div></div>`;
+    }).join('');
+
+    const useXpBtn = panel.querySelector('#btn-use-wxp-card');
+    if (useXpBtn) {
+      useXpBtn.addEventListener('click', () => {
+        const s = GameStorage.get();
+        if (!s.weaponXp) s.weaponXp = {};
+        if ((s.weaponXpCards || 0) <= 0) return alert('🎟️ 武器经验卡不足！可通过「5v5 爆破模式」获胜/完赛获取，或使用该枪实战击杀慢慢累积经验，也可以点击右侧直接购买。');
+        const infoBefore = GameData.getWeaponLevelInfo(s.weaponXp[skinWeaponId] || 0);
+        if (infoBefore.lv >= infoBefore.maxLv) return alert('该枪械已达满级 Lv.10！');
+        s.weaponXpCards--;
+        s.weaponXp[skinWeaponId] = (s.weaponXp[skinWeaponId] || 0) + 100;
+        GameStorage.save();
+        const infoAfter = GameData.getWeaponLevelInfo(s.weaponXp[skinWeaponId]);
+        GameAudio.lootReveal(infoAfter.lv > infoBefore.lv ? 'gold' : 'rare');
+        renderGunsmithMods();
+        updateSkinPreviewModel();
+      });
+    }
+    const buyXpBtn = panel.querySelector('#btn-buy-wxp-card');
+    if (buyXpBtn) {
+      buyXpBtn.addEventListener('click', () => {
+        const s = GameStorage.get();
+        if ((s.credits || 0) < 3500) return alert('✦ 断层币不足（需要 ✦3,500）！');
+        s.credits -= 3500;
+        s.weaponXpCards = (s.weaponXpCards || 0) + 1;
+        GameStorage.save();
+        GameAudio.uiClick();
+        refreshLobby();
+        renderGunsmithMods();
+      });
+    }
+    const renameWBtn = panel.querySelector('#btn-rename-weapon');
+    if (renameWBtn) {
+      renameWBtn.addEventListener('click', async () => {
+        const s = GameStorage.get();
+        const lv = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo((s.weaponXp && s.weaponXp[skinWeaponId]) || 0).lv : 1;
+        if (lv < 5) return alert('🔒 请先将该枪械升级至 Lv.5，即可解锁 1 次免费专属冠名！');
+        if (!s.weaponCustomNames) s.weaponCustomNames = {};
+        if (!s.weaponFreeRenameUsed) s.weaponFreeRenameUsed = {};
+        const usedFree = !!s.weaponFreeRenameUsed[skinWeaponId];
+        if (usedFree) {
+          if ((s.credits || 0) < 8000) return alert('✦ 断层币不足！该枪的免费改名已使用，再次改名需 ✦8,000 断层币。');
+          if (!(await showUiConfirm('该枪械的 1 次免费改名已用完，再次改名将花费 ✦8,000 断层币，确认继续？', { title: '枪械再次改名', confirmText: '确认花费 ✦8,000' }))) return;
+        }
+        const curN = GameData.getWeaponDisplayName ? GameData.getWeaponDisplayName(skinWeaponId, s) : skinWeaponId;
+        const nextN = await showUiPrompt(usedFree ? '输入新的枪械专属名称（最多 12 字，花费 ✦8,000）：' : '🎁 Lv.5 免费专属冠名（仅此 1 次！最多 12 字）：', curN, { title: '枪械专属冠名', maxLength: 12 });
+        if (!nextN || !nextN.trim()) return;
+        if (usedFree) s.credits -= 8000;
+        else s.weaponFreeRenameUsed[skinWeaponId] = true;
+        s.weaponCustomNames[skinWeaponId] = nextN.trim().slice(0, 12);
+        GameStorage.save();
+        GameAudio.lootReveal('gold');
+        refreshLobby();
+        renderGunsmithMods();
+        updateSkinPreviewModel();
+      });
+    }
+    const openWLbBtn = panel.querySelector('#btn-open-weapon-lb');
+    if (openWLbBtn) {
+      openWLbBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        window.__lbWeaponFilter = skinWeaponId;
+        currentLbTab = 'weapons';
+        const lbNavBtn = document.querySelector('[data-tab="leaderboard"]');
+        if (lbNavBtn) lbNavBtn.click();
+        document.querySelectorAll('#lb-subtabs .subtab-btn').forEach(b => b.classList.toggle('active', b.dataset.lb === 'weapons'));
+        renderLeaderboardTable();
+      });
+    }
+
+    const impGlbBtn = panel.querySelector('#btn-import-glb');
+    const inpGlb = panel.querySelector('#inp-glb-file');
+    if (impGlbBtn && inpGlb) {
+      impGlbBtn.addEventListener('click', () => inpGlb.click());
+      inpGlb.addEventListener('change', async () => {
+        const file = inpGlb.files && inpGlb.files[0];
+        if (!file || !window.GameGLB) return;
+        try {
+          await GameGLB.importFile('weapon_' + skinWeaponId, file);
+          GameAudio.lootReveal('gold');
+          renderGunsmithMods();
+          updateSkinPreviewModel();
+          alert(`✅ 已成功导入自定义 3D 模型「${file.name}」并持久化保存！进靶场/战局即刻生效。`);
+        } catch (err) {
+          alert('❌ 导入 .glb 失败：' + (err && err.message ? err.message : err));
+        }
+      });
+    }
+    const rstGlbBtn = panel.querySelector('#btn-reset-glb');
+    if (rstGlbBtn) {
+      rstGlbBtn.addEventListener('click', async () => {
+        if (window.GameGLB) await GameGLB.deleteRaw('weapon_' + skinWeaponId);
+        GameAudio.uiClick();
+        renderGunsmithMods();
+        updateSkinPreviewModel();
+      });
+    }
+
+    const savePreBtn = panel.querySelector('#btn-save-gs-preset');
+    if (savePreBtn) {
+      savePreBtn.addEventListener('click', async () => {
+        const s = GameStorage.get();
+        if (!Array.isArray(s.gunsmithPresets)) s.gunsmithPresets = [];
+        if (s.gunsmithPresets.length >= 5) return alert('最多保存 5 套改枪预设方案，请先删除旧方案！');
+        const wN = (GameData.WEAPONS && GameData.WEAPONS[skinWeaponId] && GameData.WEAPONS[skinWeaponId].name.split(' ')[0]) || skinWeaponId;
+        const pName = await showUiPrompt('为这套改枪方案起个名字：', `${wN} 满改方案#${s.gunsmithPresets.length + 1}`, { title: '保存改枪预设', maxLength: 14 });
+        if (!pName) return;
+        s.gunsmithPresets.push({ name: pName.slice(0, 14), weaponId: skinWeaponId, mods: { ...GameStorage.getWeaponMods(skinWeaponId) } });
+        GameStorage.save();
+        GameAudio.lootReveal('gold');
+        renderGunsmithMods();
+      });
+    }
+    panel.querySelectorAll('button[data-del-preset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.delPreset, 10);
+        const s = GameStorage.get();
+        if (Array.isArray(s.gunsmithPresets)) s.gunsmithPresets.splice(idx, 1);
+        GameStorage.save();
+        GameAudio.uiClick();
+        renderGunsmithMods();
+      });
+    });
+    panel.querySelectorAll('button[data-load-preset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.loadPreset, 10);
+        const s = GameStorage.get();
+        const pre = s.gunsmithPresets && s.gunsmithPresets[idx];
+        if (!pre) return;
+        const curLv = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo((s.weaponXp && s.weaponXp[pre.weaponId]) || 0).lv : 1;
+        const appliedMods = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none' };
+        const skippedLocked = [];
+        Object.entries(pre.mods || {}).forEach(([sk, mid]) => {
+          if (!mid || mid === 'none') return;
+          const att = GameData.ATTACHMENTS && GameData.ATTACHMENTS[sk] && GameData.ATTACHMENTS[sk][mid];
+          if (!att) return;
+          if (isBombZone && att.reqLv && curLv < att.reqLv) {
+            skippedLocked.push(`${att.name}(需Lv.${att.reqLv})`);
+            return;
+          }
+          appliedMods[sk] = mid;
+        });
+        skinWeaponId = pre.weaponId;
+        const wSel = document.getElementById('skin-weapon-select');
+        if (wSel) wSel.value = skinWeaponId;
+        if (!s.weaponMods) s.weaponMods = {};
+        s.weaponMods[skinWeaponId] = appliedMods;
+        GameStorage.save();
+        GameAudio.lootReveal('gold');
+        updateSkinPreviewModel();
+        refreshLobby();
+        alert(skippedLocked.length
+          ? `✅ 已应用【${pre.name}】！以下配件在 5v5 爆破中尚未达到解锁等级已跳过：${skippedLocked.join('、')}`
+          : `✅ 已一键复刻【${pre.name}】全部 7 槽位配件！`);
+      });
+    });
+
+    panel.querySelectorAll('button[data-mod-slot]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const slotKey = btn.dataset.modSlot;
+        const modId = btn.dataset.modId;
+        const att = GameData.ATTACHMENTS[slotKey][modId];
+        if (isBombZone) {
+          const curLv = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo((save.weaponXp && save.weaponXp[skinWeaponId]) || 0).lv : 1;
+          if (att && att.reqLv && curLv < att.reqLv) {
+            return alert(`🔒【${att.name}】在 5v5 爆破模式中需要将该枪械升级至 Lv.${att.reqLv} 解锁！\n请点击上方「⬆️ 吃经验卡 (+100XP)」或使用该枪实战升级。`);
+          }
+        }
+        GameAudio.uiClick();
+        curMods[slotKey] = modId;
+        GameStorage.save();
+        updateSkinPreviewModel();
+        refreshLobby();
+      });
+    });
+  }
+
+  function initSkinPreview() {
+    const canvas = document.getElementById('skin-preview-canvas');
+    if (!canvas) return;
+    const dev = window.SZ_DEVICE || {};
+    if (!skinRenderer) {
+      skinRenderer = window.createSafeWebGLRenderer
+        ? window.createSafeWebGLRenderer({ canvas, antialias: !dev.isMobile, alpha: true })
+        : new THREE.WebGLRenderer({ canvas, antialias: !dev.isMobile, alpha: true });
+      if (!skinRenderer) return;
+      canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+      skinRenderer.setPixelRatio(dev.isLowEnd ? 1.0 : (dev.isMobile ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 2)));
+      skinRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      skinRenderer.toneMappingExposure = 1.05;
+      skinScene = new THREE.Scene();
+      if (!dev.isLowEnd && GameModels.createStudioEnvMap) skinScene.environment = GameModels.createStudioEnvMap(skinRenderer);
+      skinCamera = new THREE.PerspectiveCamera(45, 1, 0.1, 50);
+      skinCamera.position.set(0, 0.25, 1.35);
+
+      const hemi = new THREE.HemisphereLight(0xf4f8ff, 0x263244, 1.05);
+      const key = new THREE.DirectionalLight(0xffffff, 1.35);
+      key.position.set(2.6, 3.8, 3.6);
+      const rim = new THREE.DirectionalLight(0x9ad8f0, 0.75);
+      rim.position.set(-3.2, 1.4, -2.6);
+      const fill = new THREE.DirectionalLight(0xffe4c4, 0.38);
+      fill.position.set(1.2, -2.0, 2.2);
+      skinScene.add(hemi, key, rim, fill);
+
+      let skinLastY = 0;
+      canvas.style.touchAction = 'none';
+      const rotatePreviewByDelta = (rawDx, rawDy, scale) => {
+        const isVL = !!(window.isVirtualLandscape && window.isVirtualLandscape());
+        const dx = isVL ? rawDy : rawDx;
+        const dy = isVL ? -rawDx : rawDy;
+        skinRotY += dx * scale;
+        skinRotX = Math.max(-0.65, Math.min(0.65, skinRotX + dy * scale * 0.68));
+      };
+      canvas.addEventListener('mousedown', e => { skinDrag = true; skinLastX = e.clientX; skinLastY = e.clientY; canvas.style.cursor = 'grabbing'; });
+      window.addEventListener('mouseup', () => { skinDrag = false; if (canvas) canvas.style.cursor = 'grab'; });
+      window.addEventListener('mousemove', e => {
+        if (!skinDrag) return;
+        rotatePreviewByDelta(e.clientX - skinLastX, e.clientY - skinLastY, 0.012);
+        skinLastX = e.clientX;
+        skinLastY = e.clientY;
+      });
+      canvas.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1) return;
+        e.preventDefault();
+        skinDrag = true;
+        skinLastX = e.touches[0].clientX;
+        skinLastY = e.touches[0].clientY;
+      }, { passive: false });
+      canvas.addEventListener('touchmove', e => {
+        if (!skinDrag || e.touches.length !== 1) return;
+        e.preventDefault();
+        rotatePreviewByDelta(e.touches[0].clientX - skinLastX, e.touches[0].clientY - skinLastY, 0.014);
+        skinLastX = e.touches[0].clientX;
+        skinLastY = e.touches[0].clientY;
+      }, { passive: false });
+      canvas.addEventListener('touchend', () => { skinDrag = false; });
+      skinRotY = Math.PI * 0.5;
+    }
+
+    const stage = document.getElementById('skin-preview-stage') || canvas;
+    const rect = stage.getBoundingClientRect();
+    const w = Math.max(300, Math.round(rect.width || 420));
+    const h = Math.max(260, Math.round(rect.height || 280));
+    skinRenderer.setSize(w, h, false);
+    skinCamera.aspect = w / h;
+    skinCamera.updateProjectionMatrix();
+
+    updateSkinPreviewModel();
+
+    if (!window._blenderGunsmithBound) {
+      window._blenderGunsmithBound = true;
+      window.addEventListener('blenderWeaponsReady', () => {
+        if (skinScene) {
+          try { updateSkinPreviewModel(); } catch {}
+        }
+      });
+    }
+
+    if (!skinAnimId) {
+      let lastCW = w, lastCH = h, skinLastT = performance.now() * 0.001, skinPrevYaw = skinRotY;
+      const renderLoop = () => {
+        skinAnimId = requestAnimationFrame(renderLoop);
+        const lobbyEl = document.getElementById('lobby-screen');
+        const skinsTab = document.getElementById('tab-skins');
+        if (document.hidden || !lobbyEl || !lobbyEl.classList.contains('active') || !skinsTab || !skinsTab.classList.contains('active')) return;
+        const stEl = document.getElementById('skin-preview-stage');
+        if (stEl && stEl.clientWidth > 50 && stEl.clientHeight > 50) {
+          const nw = Math.round(stEl.clientWidth), nh = Math.round(stEl.clientHeight);
+          if (Math.abs(nw - lastCW) > 2 || Math.abs(nh - lastCH) > 2) {
+            lastCW = nw; lastCH = nh;
+            skinRenderer.setSize(nw, nh, false);
+            skinCamera.aspect = nw / nh;
+            skinCamera.updateProjectionMatrix();
+          }
+        }
+        const nowT = performance.now() * 0.001;
+        const skinDt = Math.min(0.04, Math.max(0.001, nowT - skinLastT));
+        skinLastT = nowT;
+        if (skinModel) {
+          // NEVER auto-spin on weapon attachments/mods tab — user rotates manually at will!
+          if (!skinDrag && workshopSubtab !== 'mods') skinRotY += 0.006;
+          const skinYawVel = (skinRotY - skinPrevYaw) / skinDt;
+          skinPrevYaw = skinRotY;
+          skinModel.rotation.y = skinRotY;
+          skinModel.rotation.x = skinRotX;
+          if (workshopSubtab === 'opskins' && window.GameModels && GameModels.updateCharacterSecondaryMotion) {
+            GameModels.updateCharacterSecondaryMotion(skinModel, { dt: skinDt, yawVel: skinYawVel, moveSpeed: 0, velY: 0, time: nowT, isLobby: true });
+          }
+          if (skinModel.userData) {
+            if (skinModel.userData.flowTex) {
+              skinModel.userData.flowTex.offset.x = (nowT * 0.28) % 1;
+            }
+            if (Array.isArray(skinModel.userData.spinRings)) {
+              skinModel.userData.spinRings.forEach(sr => {
+                if (sr && sr.mesh) sr.mesh.rotation.z += sr.speed * 0.016;
+              });
+            }
+            if (Array.isArray(skinModel.userData.fxEmbers)) {
+              skinModel.userData.fxEmbers.forEach(em => {
+                if (!em || !em.mesh) return;
+                const a = em.phase + nowT * em.spd;
+                em.mesh.position.x = Math.cos(a) * em.rad;
+                em.mesh.position.y = 0.016 + Math.sin(a) * (em.rad * 0.85);
+                em.mesh.rotation.y = a * 2;
+              });
+            }
+          }
+        }
+        skinRenderer.render(skinScene, skinCamera);
+        updateGunsmithCallouts();
+      };
+      renderLoop();
+    }
+  }
+
+  let _calloutPillsKey = '';
+  let _calloutsEnabled = true;
+  let _calloutToggleBound = false;
+  function updateGunsmithCallouts() {
+    const svg = document.getElementById('gunsmith-callout-svg');
+    const layer = document.getElementById('gunsmith-callout-layer');
+    const canvas = document.getElementById('skin-preview-canvas');
+    if (!svg || !layer || !canvas) return;
+
+    if (!_calloutToggleBound) {
+      const tBtn = document.getElementById('btn-toggle-callouts');
+      if (tBtn) {
+        _calloutToggleBound = true;
+        tBtn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          _calloutsEnabled = !_calloutsEnabled;
+          tBtn.textContent = _calloutsEnabled ? '标注线：开' : '标注线：关';
+          if (!_calloutsEnabled) {
+            svg.innerHTML = '';
+            layer.innerHTML = '';
+            _calloutPillsKey = '';
+          }
+        });
+      }
+    }
+
+    // ONLY show callouts on 'mods' tab, NEVER on rotating skin preview, and HIDE cleanly while dragging!
+    const show = _calloutsEnabled && !skinDrag && !!(skinModel && skinModel.userData && skinModel.userData.slotAnchors && workshopSubtab === 'mods');
+    if (!show) {
+      if (svg.innerHTML !== '') svg.innerHTML = '';
+      if (layer.style.opacity !== '0') layer.style.opacity = '0';
+      layer.style.pointerEvents = 'none';
+      return;
+    }
+    layer.style.opacity = '1';
+
+    const w = canvas.clientWidth || 420;
+    const h = canvas.clientHeight || 280;
+    const curMods = GameStorage.getWeaponMods(skinWeaponId);
+    const anchors = skinModel.userData.slotAnchors;
+    skinModel.updateMatrixWorld(true);
+
+    // Project every anchor FIRST, then sort top/bottom groups left-to-right by actual screen X so lines NEVER cross!
+    const projectSlot = (key, label, side) => {
+      const aLocal = anchors[key];
+      if (!aLocal) return null;
+      const wp = aLocal.clone().applyMatrix4(skinModel.matrixWorld);
+      wp.project(skinCamera);
+      const ax = (wp.x * 0.5 + 0.5) * w;
+      const ay = (-wp.y * 0.5 + 0.5) * h;
+      if (!Number.isFinite(ax) || !Number.isFinite(ay)) return null;
+      return {
+        key, label, side,
+        ax: Math.max(8, Math.min(w - 8, ax)),
+        ay: Math.max(8, Math.min(h - 8, ay))
+      };
+    };
+
+    const topSlots = [
+      projectSlot('stock',  '枪托', 'top'),
+      projectSlot('optic',  '瞄具', 'top'),
+      projectSlot('rail',   '导轨', 'top'),
+      projectSlot('muzzle', '枪口', 'top')
+    ].filter(Boolean).sort((a, b) => a.ax - b.ax);
+
+    const botSlots = [
+      projectSlot('mag',    '弹匣', 'bot'),
+      projectSlot('grip',   '下挂', 'bot'),
+      projectSlot('barrel', '枪管', 'bot')
+    ].filter(Boolean).sort((a, b) => a.ax - b.ax);
+
+    const topXs = [0.13, 0.37, 0.63, 0.87];
+    const botXs = [0.20, 0.50, 0.80];
+    topSlots.forEach((s, i) => { s.px = topXs[i] || 0.5; s.py = 0.09; });
+    botSlots.forEach((s, i) => { s.px = botXs[i] || 0.5; s.py = 0.91; });
+    const allSlots = topSlots.concat(botSlots);
+
+    const keySig = skinWeaponId + ':' + allSlots.map(s => `${s.key}@${Math.round(s.px * 100)}:${curMods[s.key] || 'none'}`).join('|');
+    if (_calloutPillsKey !== keySig) {
+      _calloutPillsKey = keySig;
+      layer.innerHTML = allSlots.map(m => {
+        const mId = curMods[m.key] || 'none';
+        const att = (GameData.ATTACHMENTS[m.key] && GameData.ATTACHMENTS[m.key][mId]) || { name: '原厂' };
+        const isUp = mId !== 'none';
+        return `<button data-callout-slot="${m.key}" style="position:absolute;left:${m.px * 100}%;top:${m.py * 100}%;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;padding:2px 7px;border-radius:4px;font-size:10.5px;line-height:1.25;white-space:nowrap;background:rgba(8,16,30,0.9);border:1px solid ${isUp ? 'rgba(44,244,255,0.85)' : 'rgba(130,160,195,0.45)'};color:${isUp ? '#e8fbff' : '#9eb7d8'};"><b style="color:${isUp ? '#2cf4ff' : '#cbd5e1'};">${m.label}</b>·${att.name.slice(0, 6)}</button>`;
+      }).join('');
+      layer.querySelectorAll('button[data-callout-slot]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          const sk = btn.dataset.calloutSlot;
+          openGunsmithSlotPopover(sk);
+          const grp = document.querySelector(`#workshop-mods-panel [data-slot-group="${sk}"]`);
+          if (grp) {
+            grp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            grp.style.outline = '2px solid #2cf4ff';
+            setTimeout(() => { grp.style.outline = ''; }, 1100);
+          }
+        });
+      });
+    }
+
+    let linesSvg = '';
+    for (const m of allSlots) {
+      const lx = m.px * w;
+      const ly = m.py * h + (m.side === 'top' ? 12 : -12);
+      const isUp = (curMods[m.key] || 'none') !== 'none';
+      const stroke = isUp ? '#2cf4ff' : 'rgba(148,176,208,0.55)';
+      linesSvg += `<line x1="${m.ax.toFixed(1)}" y1="${m.ay.toFixed(1)}" x2="${lx.toFixed(1)}" y2="${ly.toFixed(1)}" stroke="${stroke}" stroke-width="${isUp ? 1.25 : 0.9}" stroke-dasharray="${isUp ? '' : '3 2'}" />`;
+      linesSvg += `<circle cx="${m.ax.toFixed(1)}" cy="${m.ay.toFixed(1)}" r="${isUp ? 3.2 : 2.4}" fill="${stroke}" stroke="#06101f" stroke-width="1" />`;
+    }
+    svg.innerHTML = linesSvg;
+  }
+
+  function openGunsmithSlotPopover(slotKey) {
+    const pop = document.getElementById('gunsmith-slot-popover');
+    if (!pop || !GameData.ATTACHMENTS || !GameData.ATTACHMENTS[slotKey]) return;
+    const save = GameStorage.get();
+    const isBombZone = (activeHubZone === 'bomb');
+    const curLv = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo((save.weaponXp && save.weaponXp[skinWeaponId]) || 0).lv : 1;
+    const curMods = GameStorage.getWeaponMods(skinWeaponId);
+    const names = { optic: '🎯 瞄具', rail: '🛤️ 战术导轨', barrel: '📏 枪管', muzzle: '🔇 枪口', grip: '✊ 下挂/镭射', mag: '🔋 弹匣', stock: '📐 枪托' };
+    const opts = Object.values(GameData.ATTACHMENTS[slotKey]);
+    pop.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <b style="color:#2cf4ff;font-size:12px;">${names[slotKey] || slotKey} · 点击直接选配</b>
+        <button id="btn-pop-close" class="btn-outline" style="padding:1px 7px;font-size:10.5px;">✕</button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;">
+        ${opts.map(att => {
+          const eq = (curMods[slotKey] || 'none') === att.id;
+          const lockedByLv = isBombZone && att.reqLv && curLv < att.reqLv;
+          return `<button data-pop-mod="${att.id}" style="padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;opacity:${lockedByLv ? '0.6' : '1'};background:${eq ? 'rgba(44,244,255,0.22)' : 'rgba(18,32,54,0.92)'};border:1px solid ${eq ? '#2cf4ff' : (lockedByLv ? 'rgba(255,92,114,0.5)' : 'rgba(120,155,195,0.4)')};color:#e6f4ff;">
+            <b>${att.name}</b> <small style="color:${eq ? '#18ffa8' : (lockedByLv ? '#ff7b8e' : '#ffd038')};">${eq ? '✓已装' : (lockedByLv ? `🔒Lv.${att.reqLv}` : '装配')}</small>
+          </button>`;
+        }).join('')}
+      </div>`;
+    pop.classList.remove('hidden');
+    const cBtn = pop.querySelector('#btn-pop-close');
+    if (cBtn) cBtn.addEventListener('click', () => pop.classList.add('hidden'));
+    pop.querySelectorAll('button[data-pop-mod]').forEach(b => {
+      b.addEventListener('click', () => {
+        const modId = b.dataset.popMod;
+        const att = GameData.ATTACHMENTS[slotKey][modId];
+        if (isBombZone && att && att.reqLv && curLv < att.reqLv) {
+          return alert(`🔒【${att.name}】在 5v5 爆破模式中需要将该枪械升级至 Lv.${att.reqLv} 解锁！`);
+        }
+        GameAudio.uiClick();
+        GameStorage.getWeaponMods(skinWeaponId)[slotKey] = modId;
+        GameStorage.save();
+        updateSkinPreviewModel();
+        refreshLobby();
+        openGunsmithSlotPopover(slotKey);
+      });
+    });
+  }
+
+  function updateSkinPreviewModel() {
+    if (!skinScene) return;
+    if (skinModel) skinScene.remove(skinModel);
+    const save = GameStorage.get();
+
+    if (workshopSubtab === 'opskins') {
+      const rBox = document.getElementById('weapon-radar-box');
+      if (rBox) rBox.classList.add('hidden');
+      const curOpId = save.equippedOperator || 'phantom';
+      const curOp = GameData.OPERATORS[curOpId] || GameData.OPERATORS.phantom;
+      const oId = (save.operatorSkinsByWalker && save.operatorSkinsByWalker[curOpId]) || save.equippedOperatorSkin || 'op_default';
+      const sk = GameData.OPERATOR_SKINS[oId] || GameData.OPERATOR_SKINS.op_default;
+      const tInfo = GameData.SKIN_TIERS[sk.tier] || GameData.SKIN_TIERS.green;
+      skinModel = GameModels.createOperatorPreviewModel(oId, curOpId, { ...getActiveCharacterGear(save, true), hideGear: false });
+      skinRotY = 0;
+      skinModel.rotation.y = 0;
+      skinModel.position.set(0, -0.78, 0);
+      skinModel.scale.setScalar(0.82);
+      if (skinCamera) {
+        skinCamera.position.set(0, 0.14, 2.55);
+        skinCamera.lookAt(0, -0.02, 0);
+      }
+      skinScene.add(skinModel);
+      document.getElementById('skin-preview-info').innerHTML =
+        `<b>${curOp.icon} ${curOp.name} · ${sk.name}</b> · <span style="color:${tInfo.color}">[${tInfo.name}]</span> — ${sk.desc}`;
+      const statsEl = document.getElementById('gunsmith-live-stats');
+      if (statsEl) {
+        const srcText = sk.battlePassOnly ? `赛季手册 Lv.${sk.bpLv}` : (sk.diamondPrice > 0 ? `◈ ${sk.diamondPrice}` : '默认免费');
+        statsEl.innerHTML = `<span>品质：<b>${tInfo.name}</b></span><span>获取：<b>${srcText}</b></span><span>形态：<b>${curOp.name}专属</b></span>`;
+      }
+      return;
+    }
+
+    if (workshopSubtab === 'throwskins') {
+      const rBox = document.getElementById('weapon-radar-box');
+      if (rBox) rBox.classList.add('hidden');
+      const gType = window.__currentThrowSkinType || 'frag';
+      const defMap = { frag: 'throw_default', flash: 'flash_default', smoke: 'smoke_default' };
+      const typeNames = { frag: '💣 高爆手雷', flash: '⚡ 致盲闪光弹', smoke: '☁️ 战术烟雾弹' };
+      const tId = (save.equippedThrowableSkins && save.equippedThrowableSkins[gType]) || (gType === 'frag' ? save.equippedThrowableSkin : null) || defMap[gType];
+      const sk = (GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[tId]) || GameData.THROWABLE_SKINS[defMap[gType]];
+      const tInfo = GameData.SKIN_TIERS[sk.tier] || GameData.SKIN_TIERS.green;
+      skinModel = GameModels.createThrowableModel(gType, tId);
+      skinModel.scale.setScalar(2.4);
+      skinScene.add(skinModel);
+      document.getElementById('skin-preview-info').innerHTML =
+        `<b>${typeNames[gType]} · ${sk.name}</b> · <span style="color:${tInfo.color}">[${tInfo.name}]</span> — ${sk.desc}`;
+      const statsEl = document.getElementById('gunsmith-live-stats');
+      if (statsEl) {
+        statsEl.innerHTML = `<span>专属投掷物：<b>${typeNames[gType]}</b></span><span>品质：<b>${tInfo.name}</b></span><span>形态：<b>专属3D投出与引爆/烟幕形态</b></span>`;
+      }
+      return;
+    }
+
+    if (workshopSubtab === 'knives') {
+      const rBox = document.getElementById('weapon-radar-box');
+      if (rBox) rBox.classList.add('hidden');
+      const kId = previewKnifeId || save.equippedKnife || 'knife_default';
+      const k = GameData.KNIFE_SKINS[kId] || GameData.KNIFE_SKINS.knife_default;
+      const tInfo = GameData.SKIN_TIERS[k.tier] || GameData.SKIN_TIERS.green;
+      if (skinCamera) {
+        skinCamera.position.set(0, 0.22, 1.55);
+        skinCamera.lookAt(0, 0, 0);
+      }
+      skinModel = GameModels.createKnifeModel(kId);
+      skinModel.scale.setScalar(1.25);
+      skinScene.add(skinModel);
+      document.getElementById('skin-preview-info').innerHTML =
+        `<b>${k.name}</b> · <span style="color:${tInfo.color}">[${tInfo.name}]</span> · F键检视：<b>${k.inspectName}</b>`;
+      const statsEl = document.getElementById('gunsmith-live-stats');
+      if (statsEl) {
+        statsEl.innerHTML = `
+          <span>近战伤害：<b>${k.damage}</b></span>
+          <span>攻击距离：<b>${k.range}m</b></span>
+          <span>检视特效：<b>${k.inspectName}</b></span>
+        `;
+      }
+      return;
+    }
+
+    const skinId = save.weaponSkins[skinWeaponId] || 'default';
+    const mods = GameStorage.getWeaponMods(skinWeaponId);
+    const rawWep = GameModels.createWeaponModel(skinWeaponId, skinId, mods);
+    const box = new THREE.Box3().setFromObject(rawWep);
+    const sz = new THREE.Vector3();
+    const ct = new THREE.Vector3();
+    box.getSize(sz);
+    box.getCenter(ct);
+    const maxSpan = Math.max(0.35, sz.x, sz.y, sz.z);
+    const fitScale = 1.08 / maxSpan;
+    rawWep.scale.setScalar(fitScale);
+    rawWep.position.set(-ct.x * fitScale, -ct.y * fitScale, -ct.z * fitScale);
+    const holder = new THREE.Group();
+    holder.add(rawWep);
+    if (rawWep.userData.slotAnchors) {
+      const scaledAnchors = {};
+      for (const [k, v] of Object.entries(rawWep.userData.slotAnchors)) {
+        scaledAnchors[k] = v.clone().multiplyScalar(fitScale).add(rawWep.position);
+      }
+      holder.userData.slotAnchors = scaledAnchors;
+    }
+    holder.userData.flowTex = rawWep.userData.flowTex;
+    holder.userData.spinRings = rawWep.userData.spinRings;
+    holder.userData.fxEmbers = rawWep.userData.fxEmbers;
+    skinModel = holder;
+    if (skinCamera) {
+      skinCamera.position.set(0, 0.14, 1.72);
+      skinCamera.lookAt(0, 0.01, 0);
+    }
+    skinScene.add(skinModel);
+
+    const eff = GameData.getModifiedWeapon(skinWeaponId, mods);
+    const s = GameData.SKINS[skinId] || GameData.SKINS.default;
+    const tInfo = GameData.SKIN_TIERS[s.tier] || GameData.SKIN_TIERS.green;
+    document.getElementById('skin-preview-info').innerHTML =
+      `<b>${eff.name}</b> · 涂装：<span style="color:${tInfo.color}">[${tInfo.name}] ${s.name}</span>`;
+
+    const statsEl = document.getElementById('gunsmith-live-stats');
+    if (statsEl) {
+      statsEl.innerHTML = `
+        <div class="gs-metric"><span class="gs-m-lbl">伤害</span><b class="gs-m-val">${eff.damage}${eff.pellets > 1 ? '×' + eff.pellets : ''}</b></div>
+        <div class="gs-metric"><span class="gs-m-lbl">射速</span><b class="gs-m-val">${eff.rpm}</b><span class="gs-m-sub">RPM</span></div>
+        <div class="gs-metric"><span class="gs-m-lbl">弹匣</span><b class="gs-m-val">${eff.magSize}</b><span class="gs-m-sub">发</span></div>
+        <div class="gs-metric"><span class="gs-m-lbl">换弹</span><b class="gs-m-val">${eff.reloadTime}s</b></div>
+        <div class="gs-metric"><span class="gs-m-lbl">后坐力</span><b class="gs-m-val" style="color:#38bdf8;">${(eff.recoil * 1000).toFixed(1)}</b></div>
+        <div class="gs-metric"><span class="gs-m-lbl">消音</span><b class="gs-m-val" style="color:${eff.silenced ? '#e8a838' : '#71717a'};">${eff.silenced ? '开启' : '关闭'}</b></div>
+      `;
+    }
+    renderWeaponHexRadar(skinWeaponId, mods);
+  }
+
+  function renderWeaponHexRadar(weaponId, mods) {
+    const box = document.getElementById('weapon-radar-box');
+    if (!box || !GameData.getWeaponRadarStats) return;
+    box.classList.remove('hidden');
+    const st = GameData.getWeaponRadarStats(weaponId, mods);
+    const axes = [
+      { key: 'damage',   label: '伤害', val: st.damage },
+      { key: 'fireRate', label: '射速', val: st.fireRate },
+      { key: 'stability',label: '稳定', val: st.stability },
+      { key: 'range',    label: '射程', val: st.range },
+      { key: 'mobility', label: '机动', val: st.mobility },
+      { key: 'capacity', label: '续航', val: st.capacity }
+    ];
+    const cx = 86, cy = 78, R = 48;
+    const pt = (i, r) => {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
+      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+    };
+    const ringPoly = frac => axes.map((_, i) => pt(i, R * frac).map(n => n.toFixed(1)).join(',')).join(' ');
+    const dataPoly = axes.map((ax, i) => pt(i, R * (ax.val / 100)).map(n => n.toFixed(1)).join(',')).join(' ');
+    const linesHtml = axes.map((_, i) => {
+      const [x, y] = pt(i, R);
+      return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>`;
+    }).join('');
+    const dotsHtml = axes.map((ax, i) => {
+      const [x, y] = pt(i, R * (ax.val / 100));
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#e8a838"/>`;
+    }).join('');
+    const labelsHtml = axes.map((ax, i) => {
+      const [x, y] = pt(i, R + 17);
+      return `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" fill="#94a3b8" font-size="9.5" font-weight="700" text-anchor="middle">${ax.label}${ax.val}</text>`;
+    }).join('');
+
+    box.innerHTML = `
+      <svg viewBox="0 0 172 156" width="152" height="138">
+        <polygon points="${ringPoly(1)}" fill="rgba(255,255,255,0.02)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+        <polygon points="${ringPoly(0.66)}" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="1"/>
+        <polygon points="${ringPoly(0.33)}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+        ${linesHtml}
+        <polygon points="${dataPoly}" fill="rgba(232,168,56,0.22)" stroke="#e8a838" stroke-width="1.8"/>
+        ${dotsHtml}
+        ${labelsHtml}
+      </svg>
+    `;
+  }
+
+  // ==================== MAINSTREAM 4-ZONE INDEPENDENT GEAR / WEAPON / AMMO SYSTEMS ====================
+  function renderCompetitiveLoadoutBars() {
+    const save = GameStorage.get();
+    if (!save.arenaLoadout) save.arenaLoadout = { weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', perk: 'vampire_ammo' };
+    if (!save.bombLoadout) save.bombLoadout = { weaponId: 'ak47', mods: { optic: 'holo', muzzle: 'silencer', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'defuse_kit' };
+    if (!save.duelLoadout) save.duelLoadout = { preset: 'evolution', weaponId: 'ak47', ammoId: 'ammo_lv2' };
+
+    const allWeapons = Object.values(GameData.WEAPONS || {});
+    const allAmmo = Object.values(GameData.AMMO_TIERS || {});
+    const allArmors = Object.values(GameData.ARMORS || {});
+    const allHelmets = Object.values(GameData.HELMETS || {});
+
+    const mkWeaponOpts = (curId) => GameData.buildWeaponOptgroupsHtml
+      ? GameData.buildWeaponOptgroupsHtml(curId, 'all')
+      : allWeapons.map(w => `<option value="${w.id}" ${w.id === curId ? 'selected' : ''}>${w.name}</option>`).join('');
+    const mkModOpts = (slot, curId) => Object.values((GameData.ATTACHMENTS && GameData.ATTACHMENTS[slot]) || {}).map(a => `<option value="${a.id}" ${a.id === (curId || 'none') ? 'selected' : ''}>${a.name}</option>`).join('');
+    const mkAmmoOpts = (curId) => allAmmo.map(a => `<option value="${a.id}" ${a.id === curId ? 'selected' : ''}>${a.name} (穿甲 ${Math.round((a.pen || 0.2) * 100)}%)</option>`).join('');
+    const mkArmorOpts = (curId) => allArmors.map(a => `<option value="${a.id}" ${a.id === curId ? 'selected' : ''}>${a.name} (盾 ${a.shield})</option>`).join('');
+    const mkHelmetOpts = (curId) => allHelmets.map(h => `<option value="${h.id}" ${h.id === curId ? 'selected' : ''}>${h.name} (盾 ${h.shield})</option>`).join('');
+
+    // 0) 战备等级与战备券一键配装条（Stitch 极简双行面板）
+    const rdBanner = document.getElementById('ext-readiness-banner');
+    if (rdBanner && GameData.computeCombatReadiness) {
+      const rd = GameData.computeCombatReadiness(save);
+      const gt = window.__ensureAndRefillGearTickets ? window.__ensureAndRefillGearTickets(save) : { basic: 1, elite: 0, legend: 0, nextRefillText: '' };
+      rdBanner.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;">
+          <span style="font-size:11px;color:#94a3b8;">战备等级 <b style="color:${rd.tier.color};">${rd.tier.name}</b> <small style="color:#e8a838;font-family:'JetBrains Mono',monospace;">✦${rd.value.toLocaleString()}</small></span>
+          <span style="font-size:10.5px;font-family:'JetBrains Mono',monospace;color:${rd.ammoCount <= 0 ? '#f87171' : '#38bdf8'};">${rd.ammoCount <= 0 ? '库存 0 发' : `备弹 ${rd.ammoCount} 发`}</span>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center;padding-top:5px;border-top:1px solid rgba(255,255,255,0.07);">
+          <span style="font-size:10.5px;color:#71717a;flex-shrink:0;">战备券</span>
+          <button class="btn-outline" data-use-ticket="basic" style="flex:1;padding:3px 6px;font-size:10.5px;color:#34d399;">基础×${gt.basic}</button>
+          <button class="btn-outline" data-use-ticket="elite" style="flex:1;padding:3px 6px;font-size:10.5px;color:#38bdf8;">精锐×${gt.elite}</button>
+          <button class="btn-outline" data-use-ticket="legend" style="flex:1;padding:3px 6px;font-size:10.5px;color:#e8a838;">至尊×${gt.legend}</button>
+        </div>`;
+      rdBanner.querySelectorAll('button[data-use-ticket]').forEach(b => {
+        b.addEventListener('click', () => window.__useGearTicket && window.__useGearTicket(b.dataset.useTicket));
+      });
+    }
+
+    // 1) 断层突袭专属出战配置摘要（Stitch ACTIVE LOADOUT 单屏简洁布局）
+    const extBox = document.getElementById('ext-loadout-summary');
+    if (extBox) {
+      const wCfg = save.equippedWeapon && GameData.WEAPONS[save.equippedWeapon];
+      const mCfg = save.equippedMag && GameData.MAGAZINES && GameData.MAGAZINES[save.equippedMag];
+      const aCfg = save.equippedArmor && GameData.ARMORS[save.equippedArmor];
+      const hCfg = save.equippedHelmet && GameData.HELMETS[save.equippedHelmet];
+      const bCfg = save.equippedBackpack && GameData.BACKPACKS[save.equippedBackpack];
+      const eqAmmoId = save.equippedAmmo || 'ammo_lv1';
+      const ammoStock = save.ammoStock || {};
+      const extAmmoOpts = allAmmo.map(a => `<option value="${a.id}" ${a.id === eqAmmoId ? 'selected' : ''}>${a.name}（余 ${ammoStock[a.id] || 0}）</option>`).join('');
+      extBox.innerHTML = `
+        <div style="width:100%;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-family:'JetBrains Mono',monospace;color:#71717a;letter-spacing:0.06em;">
+            <span>ACTIVE LOADOUT</span>
+            <span style="color:#38bdf8;">仓 ${(save.stash || []).length} / 单 ${(save.soloStash || []).length}</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:11px;color:#cbd5e1;">
+            <span>主枪 <b style="color:${wCfg ? '#f8fafc' : '#f87171'}">${wCfg ? wCfg.name.split(' ')[0] : '无'}</b></span>
+            <span>弹匣 <b style="color:${mCfg ? '#38bdf8' : '#e8a838'}">${mCfg ? mCfg.name : '无'}</b></span>
+            <span>甲 <b>${aCfg ? aCfg.name : '无'}</b></span>
+            <span>盔 <b>${hCfg ? hCfg.name : '无'}</b></span>
+            <span>包 <b>${bCfg ? bCfg.name : '无'}</b></span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;width:100%;">
+            <select id="ext-sel-ammo" class="cyber-select" style="flex:1;min-width:130px;height:30px;padding:3px 8px;font-size:11px;">${extAmmoOpts}</select>
+            <button id="btn-ext-quick-buy-cur-ammo" class="btn-amber sm" style="height:30px;padding:0 9px;font-size:11px;white-space:nowrap;">买60发 ✦${((GameData.AMMO_TIERS && GameData.AMMO_TIERS[eqAmmoId] && GameData.AMMO_TIERS[eqAmmoId].price) || 1200).toLocaleString()}</button>
+            <button id="btn-ext-quick-buy-all-ammo" class="btn-outline sm" style="height:30px;padding:0 9px;font-size:11px;white-space:nowrap;">补给</button>
+          </div>
+        </div>`;
+      const extAmmoSel = extBox.querySelector('#ext-sel-ammo');
+      if (extAmmoSel) {
+        extAmmoSel.addEventListener('change', () => {
+          GameStorage.get().equippedAmmo = extAmmoSel.value;
+          GameStorage.save();
+          GameAudio.uiClick();
+          refreshLobby();
+        });
+      }
+      const extBuyCurBtn = extBox.querySelector('#btn-ext-quick-buy-cur-ammo');
+      if (extBuyCurBtn) {
+        extBuyCurBtn.addEventListener('click', () => {
+          const s = GameStorage.get();
+          const aId = (extAmmoSel && extAmmoSel.value) || s.equippedAmmo || 'ammo_lv1';
+          const am = GameData.AMMO_TIERS && GameData.AMMO_TIERS[aId];
+          if (!am) return;
+          if ((s.credits || 0) < am.price) return alert(`断层币不足！购买 60 发【${am.name}】需要 ✦${am.price.toLocaleString()}`);
+          s.credits -= am.price;
+          if (!s.ammoStock) s.ammoStock = {};
+          s.ammoStock[aId] = (s.ammoStock[aId] || 0) + (am.packSize || 60);
+          s.equippedAmmo = aId;
+          GameStorage.save();
+          GameAudio.lootReveal('gold');
+          refreshLobby();
+        });
+      }
+      const extBuyAllBtn = extBox.querySelector('#btn-ext-quick-buy-all-ammo');
+      if (extBuyAllBtn) {
+        extBuyAllBtn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          if (window.__openQuickBuyModal) window.__openQuickBuyModal('ammo');
+        });
+      }
+    }
+
+    // 2) 4v4 死斗独立枪械 + 弹药 + 护甲 + 专精系统
+    const arenaBox = document.getElementById('comp-loadout-arena');
+    if (arenaBox) {
+      const ar = save.arenaLoadout;
+      if (!ar.mods) ar.mods = { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' };
+      arenaBox.innerHTML = `
+        <div style="width:100%;font-size:11.5px;color:var(--cyan);font-weight:800;margin-bottom:2px;">⚔️ 4v4 死斗独立枪械与弹药系统（免费自由搭配 · 与爆破/断层突袭完全独立）</div>
+        <label>🔫 死斗主战枪械<select class="cyber-select ar-sel-weapon">${mkWeaponOpts(ar.weaponId)}</select></label>
+        <label>🔥 死斗弹药系统<select class="cyber-select ar-sel-ammo">${mkAmmoOpts(ar.ammoId || 'ammo_lv3')}</select></label>
+        <label>🎯 瞄具<select class="cyber-select ar-sel-mod" data-slot="optic">${mkModOpts('optic', ar.mods.optic)}</select></label>
+        <label>🔇 枪口<select class="cyber-select ar-sel-mod" data-slot="muzzle">${mkModOpts('muzzle', ar.mods.muzzle)}</select></label>
+        <label>✊ 握把<select class="cyber-select ar-sel-mod" data-slot="grip">${mkModOpts('grip', ar.mods.grip)}</select></label>
+        <label>🔋 弹匣<select class="cyber-select ar-sel-mod" data-slot="mag">${mkModOpts('mag', ar.mods.mag)}</select></label>
+        <label>🛡️ 死斗护甲<select class="cyber-select ar-sel-armor">${mkArmorOpts(ar.armorId || 'armor_lv2')}</select></label>
+        <label>⚡ 死斗战术专精
+          <select class="cyber-select ar-sel-perk">
+            <option value="vampire_ammo" ${(ar.perk || 'vampire_ammo') === 'vampire_ammo' ? 'selected' : ''}>🩸 击杀回盾（+20 护盾）</option>
+            <option value="fast_reload" ${ar.perk === 'fast_reload' ? 'selected' : ''}>⚡ 极速换弹（换弹 +25%）</option>
+            <option value="overcharge" ${ar.perk === 'overcharge' ? 'selected' : ''}>🔥 火力过载（伤害 +10%）</option>
+          </select>
+        </label>`;
+      const bind = (sel, fn) => { const el = arenaBox.querySelector(sel); if (el) el.addEventListener('change', () => { const s = GameStorage.get(); fn(el.value); mirrorLegacyToActiveCodSlot(s, 'arena'); GameStorage.save(); GameAudio.uiClick(); syncCodRailCard(); }); };
+      bind('.ar-sel-weapon', v => { GameStorage.get().arenaLoadout.weaponId = v; });
+      bind('.ar-sel-ammo', v => { GameStorage.get().arenaLoadout.ammoId = v; });
+      bind('.ar-sel-armor', v => { GameStorage.get().arenaLoadout.armorId = v; });
+      bind('.ar-sel-perk', v => { GameStorage.get().arenaLoadout.perk = v; });
+      arenaBox.querySelectorAll('.ar-sel-mod').forEach(ms => {
+        ms.addEventListener('change', () => { const s = GameStorage.get(); s.arenaLoadout.mods[ms.dataset.slot] = ms.value; mirrorLegacyToActiveCodSlot(s, 'arena'); GameStorage.save(); GameAudio.uiClick(); syncCodRailCard(); });
+      });
+    }
+
+    // 3) 5v5 爆破独立装备系统（枪械 + 配件 + 弹药 + 防爆头甲 + 爆破专属套件）
+    const bombBox = document.getElementById('comp-loadout-bomb');
+    if (bombBox) {
+      const bm = save.bombLoadout;
+      if (!bm.mods) bm.mods = { optic: 'holo', muzzle: 'silencer', grip: 'angled', mag: 'extended' };
+      bombBox.innerHTML = `
+        <div style="width:100%;font-size:11.5px;color:#ff5ca8;font-weight:800;margin-bottom:2px;">💣 5v5 爆破独立装备系统（爆破专属枪械 / 穿甲弹药 / 防爆头甲 / 装拆包套件）</div>
+        <label>🔫 爆破主战枪械<select class="cyber-select bm-sel-weapon">${mkWeaponOpts(bm.weaponId)}</select></label>
+        <label>🔥 爆破穿甲弹药<select class="cyber-select bm-sel-ammo">${mkAmmoOpts(bm.ammoId || 'ammo_lv3')}</select></label>
+        <label>🎯 瞄具<select class="cyber-select bm-sel-mod" data-slot="optic">${mkModOpts('optic', bm.mods.optic)}</select></label>
+        <label>🔇 枪口<select class="cyber-select bm-sel-mod" data-slot="muzzle">${mkModOpts('muzzle', bm.mods.muzzle)}</select></label>
+        <label>✊ 握把<select class="cyber-select bm-sel-mod" data-slot="grip">${mkModOpts('grip', bm.mods.grip)}</select></label>
+        <label>🔋 弹匣<select class="cyber-select bm-sel-mod" data-slot="mag">${mkModOpts('mag', bm.mods.mag)}</select></label>
+        <label>⛑️ 防爆头盔<select class="cyber-select bm-sel-helmet">${mkHelmetOpts(bm.helmetId || 'helmet_lv3')}</select></label>
+        <label>🛡️ 防爆护甲<select class="cyber-select bm-sel-armor">${mkArmorOpts(bm.armorId || 'armor_lv3')}</select></label>
+        <label>🧰 爆破专属套件
+          <select class="cyber-select bm-sel-kit">
+            <option value="defuse_kit" ${(bm.bombKit || 'defuse_kit') === 'defuse_kit' ? 'selected' : ''}>🔧 疾速装拆包器（装包耗时 -40%）</option>
+            <option value="heavy_shield" ${bm.bombKit === 'heavy_shield' ? 'selected' : ''}>🛡️ 重型防爆盾（额外 +35 护盾）</option>
+            <option value="utility_pack" ${bm.bombKit === 'utility_pack' ? 'selected' : ''}>💣 战术投掷包（雷/闪/烟各 3 枚）</option>
+          </select>
+        </label>`;
+      const bind = (sel, fn) => { const el = bombBox.querySelector(sel); if (el) el.addEventListener('change', () => { const s = GameStorage.get(); fn(el.value); mirrorLegacyToActiveCodSlot(s, 'bomb'); GameStorage.save(); GameAudio.uiClick(); syncCodRailCard(); }); };
+      bind('.bm-sel-weapon', v => { GameStorage.get().bombLoadout.weaponId = v; });
+      bind('.bm-sel-ammo', v => { GameStorage.get().bombLoadout.ammoId = v; });
+      bind('.bm-sel-helmet', v => { GameStorage.get().bombLoadout.helmetId = v; });
+      bind('.bm-sel-armor', v => { GameStorage.get().bombLoadout.armorId = v; });
+      bind('.bm-sel-kit', v => { GameStorage.get().bombLoadout.bombKit = v; });
+      bombBox.querySelectorAll('.bm-sel-mod').forEach(ms => {
+        ms.addEventListener('change', () => { const s = GameStorage.get(); s.bombLoadout.mods[ms.dataset.slot] = ms.value; mirrorLegacyToActiveCodSlot(s, 'bomb'); GameStorage.save(); GameAudio.uiClick(); syncCodRailCard(); });
+      });
+    }
+
+    // 4) 1v1 单挑独立枪械与弹药配置（无排位）
+    const duelBox = document.getElementById('comp-loadout-duel');
+    if (duelBox) {
+      const dl = save.duelLoadout;
+      duelBox.innerHTML = `
+        <div style="width:100%;font-size:11.5px;color:#d08cff;font-weight:800;margin-bottom:2px;">🤺 1v1 单挑独立枪械与弹药配置（纯娱乐切磋 · 无排位）</div>
+        <label>⚔️ 单挑武器规则
+          <select class="cyber-select dl-sel-preset">
+            <option value="evolution" ${(dl.preset || 'evolution') === 'evolution' ? 'selected' : ''}>🔄 经典 5 阶进化（AK→MP5→M870→左轮→M24）</option>
+            <option value="rifle_duel" ${dl.preset === 'rifle_duel' ? 'selected' : ''}>🔫 全程自选枪械对枪</option>
+            <option value="sniper_duel" ${dl.preset === 'sniper_duel' ? 'selected' : ''}>🎯 狙霰硬核决斗（M24 / M870）</option>
+          </select>
+        </label>
+        <label>🔫 单挑自选枪械<select class="cyber-select dl-sel-weapon">${mkWeaponOpts(dl.weaponId || 'ak47')}</select></label>
+        <label>🔥 单挑弹药系统<select class="cyber-select dl-sel-ammo">${mkAmmoOpts(dl.ammoId || 'ammo_lv2')}</select></label>`;
+      const bind = (sel, fn) => { const el = duelBox.querySelector(sel); if (el) el.addEventListener('change', () => { const s = GameStorage.get(); fn(el.value); mirrorLegacyToActiveCodSlot(s, 'duel'); GameStorage.save(); GameAudio.uiClick(); syncCodRailCard(); }); };
+      bind('.dl-sel-preset', v => { GameStorage.get().duelLoadout.preset = v; });
+      bind('.dl-sel-weapon', v => { GameStorage.get().duelLoadout.weaponId = v; });
+      bind('.dl-sel-ammo', v => { GameStorage.get().duelLoadout.ammoId = v; });
+    }
+  }
+
+  // ==================== COD-STYLE MODE BACKPACKS & ARMORY ====================
+  const COD_MODE_META = {
+    bomb: {
+      hall: '爆破大厅',
+      loadoutNav: '爆破背包',
+      lbNav: '爆破排行',
+      kicker: 'TACTICAL ARMORY // 5V5 STARCORE BOMB',
+      title: '爆破仓库与战术背包',
+      sub: '5 组战术背包随时切换 · 全枪械配件、防爆头甲与装拆包套件免费自由配装',
+      art: 'icons/art_bomb.jpg?v=213',
+      railTitle: '爆破背包 · 仓库'
+    },
+    arena: {
+      hall: '演武大厅',
+      loadoutNav: '演武背包',
+      lbNav: '演武排行',
+      kicker: 'TACTICAL ARMORY // 4V4 STAR ARENA',
+      title: '演武仓库与战术背包',
+      sub: '5 组战术背包随时切换 · 全枪械配件、穿甲弹药与死斗战术专精免费自由配装',
+      art: 'icons/art_arena.jpg?v=213',
+      railTitle: '演武背包 · 仓库'
+    },
+    duel: {
+      hall: '单挑大厅',
+      loadoutNav: '单挑背包',
+      lbNav: '排行',
+      kicker: 'TACTICAL ARMORY // 1V1 FATE DUEL',
+      title: '单挑仓库与战术背包',
+      sub: '5 组切磋预设自由切换 · 武器规则、自选主枪与穿甲弹药即选即用',
+      art: 'icons/art_duel.jpg?v=213',
+      railTitle: '单挑背包 · 仓库'
+    }
+  };
+
+  let codCatFilter = 'all';
+
+  function validModId(slot, id, fallback) {
+    const tbl = (GameData.ATTACHMENTS && GameData.ATTACHMENTS[slot]) || {};
+    const alias = id === 'holo' ? 'holo_2x' : (id === 'silencer' ? 'suppressor' : id);
+    if (tbl[alias]) return alias;
+    if (tbl[fallback]) return fallback;
+    return 'none';
+  }
+
+  function validateCodSlot(raw, fallback) {
+    const wMap = GameData.WEAPONS || {};
+    const aMap = GameData.AMMO_TIERS || {};
+    const arMap = GameData.ARMORS || {};
+    const hMap = GameData.HELMETS || {};
+    const src = raw || {};
+    const fb = fallback || {};
+    const wId = wMap[src.weaponId] ? src.weaponId : (wMap[fb.weaponId] ? fb.weaponId : 'ak47');
+    const rm = src.mods || {};
+    const fm = fb.mods || {};
+    return {
+      name: src.name || fb.name || '战术背包',
+      weaponId: wId,
+      mods: {
+        optic: validModId('optic', rm.optic, fm.optic || 'red_dot'),
+        muzzle: validModId('muzzle', rm.muzzle, fm.muzzle || 'compensator'),
+        grip: validModId('grip', rm.grip, fm.grip || 'vertical'),
+        mag: validModId('mag', rm.mag, fm.mag || 'extended')
+      },
+      ammoId: aMap[src.ammoId] ? src.ammoId : (aMap[fb.ammoId] ? fb.ammoId : 'ammo_lv3'),
+      armorId: arMap[src.armorId] ? src.armorId : (arMap[fb.armorId] ? fb.armorId : 'armor_lv3'),
+      helmetId: hMap[src.helmetId] ? src.helmetId : (hMap[fb.helmetId] ? fb.helmetId : 'helmet_lv3'),
+      bombKit: src.bombKit || fb.bombKit || 'defuse_kit',
+      perk: src.perk || fb.perk || 'vampire_ammo',
+      preset: src.preset || fb.preset || 'evolution'
+    };
+  }
+
+  function getCodDefaultPresets(mode) {
+    if (mode === 'bomb') {
+      return [
+        { name: '破点突击', weaponId: 'ak47', mods: { optic: 'holo_2x', muzzle: 'suppressor', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'defuse_kit' },
+        { name: '静音潜行', weaponId: 'mp5', mods: { optic: 'red_dot', muzzle: 'suppressor', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'utility_pack' },
+        { name: '重盾防爆', weaponId: 'm4a1', mods: { optic: 'holo_2x', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv4', armorId: 'armor_lv4', helmetId: 'helmet_lv3', bombKit: 'heavy_shield' },
+        { name: '架点狙击', weaponId: 'm24', mods: { optic: 'acog_4x', muzzle: 'suppressor', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv4', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'defuse_kit' },
+        { name: '巷战冲锋', weaponId: 'm870', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'utility_pack' }
+      ];
+    }
+    if (mode === 'arena') {
+      return [
+        { name: '全能突击', weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', perk: 'vampire_ammo' },
+        { name: '极速腰射', weaponId: 'vector', mods: { optic: 'reflex_coyote', muzzle: 'flash_hider', grip: 'laser', mag: 'fast_pull' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', perk: 'fast_reload' },
+        { name: '重火压制', weaponId: 'm249', mods: { optic: 'holo_2x', muzzle: 'heavy_brake', grip: 'bipod_grip', mag: 'dual_drum' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv2', perk: 'overcharge' },
+        { name: '远距秒杀', weaponId: 'm24', mods: { optic: 'lpvo_6x', muzzle: 'compensator', grip: 'angled', mag: 'fast_pull' }, ammoId: 'ammo_lv4', armorId: 'armor_lv2', helmetId: 'helmet_lv2', perk: 'vampire_ammo' },
+        { name: '高伤点射', weaponId: 'scar', mods: { optic: 'holo_2x', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv4', armorId: 'armor_lv3', helmetId: 'helmet_lv2', perk: 'overcharge' }
+      ];
+    }
+    return [
+      { name: '5阶进化', weaponId: 'ak47', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv2', armorId: 'armor_lv2', helmetId: 'helmet_lv2', preset: 'evolution' },
+      { name: '步枪对决', weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', preset: 'rifle_duel' },
+      { name: '光束瞬狙', weaponId: 'm24', mods: { optic: 'acog_4x', muzzle: 'compensator', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', preset: 'sniper_duel' },
+      { name: '近身霰弹', weaponId: 'm870', mods: { optic: 'reflex_coyote', muzzle: 'compensator', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', preset: 'sniper_duel' },
+      { name: '左轮决斗', weaponId: 'revolver357', mods: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', preset: 'rifle_duel' }
+    ];
+  }
+
+  function ensureCodBackpacks(save) {
+    if (!save.codBackpacks) save.codBackpacks = {};
+    if (!save.codActiveSlot) save.codActiveSlot = {};
+    ['bomb', 'arena', 'duel'].forEach(m => {
+      const defs = getCodDefaultPresets(m);
+      if (!Array.isArray(save.codBackpacks[m]) || save.codBackpacks[m].length !== 5) {
+        const legacy = m === 'bomb' ? save.bombLoadout : (m === 'arena' ? save.arenaLoadout : save.duelLoadout);
+        save.codBackpacks[m] = defs.map((d, idx) => validateCodSlot(idx === 0 && legacy ? Object.assign({}, d, legacy) : d, d));
+      } else {
+        save.codBackpacks[m] = defs.map((d, idx) => validateCodSlot(save.codBackpacks[m][idx], d));
+      }
+      const idx = Number(save.codActiveSlot[m]);
+      save.codActiveSlot[m] = (idx >= 0 && idx < 5) ? idx : 0;
+    });
+  }
+
+  function syncActiveCodSlotToLegacy(save, mode) {
+    if (!['bomb', 'arena', 'duel'].includes(mode)) return;
+    ensureCodBackpacks(save);
+    const idx = save.codActiveSlot[mode] || 0;
+    const slot = save.codBackpacks[mode][idx];
+    if (!slot) return;
+    const copyMods = Object.assign({ optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, slot.mods || {});
+    if (mode === 'bomb') {
+      save.bombLoadout = { weaponId: slot.weaponId, mods: copyMods, ammoId: slot.ammoId, armorId: slot.armorId, helmetId: slot.helmetId, bombKit: slot.bombKit || 'defuse_kit' };
+    } else if (mode === 'arena') {
+      save.arenaLoadout = { weaponId: slot.weaponId, mods: copyMods, ammoId: slot.ammoId, armorId: slot.armorId, helmetId: slot.helmetId || 'helmet_lv2', perk: slot.perk || 'vampire_ammo' };
+    } else {
+      save.duelLoadout = { preset: slot.preset || 'evolution', weaponId: slot.weaponId, ammoId: slot.ammoId };
+    }
+  }
+
+  function mirrorLegacyToActiveCodSlot(save, mode) {
+    if (!['bomb', 'arena', 'duel'].includes(mode)) return;
+    ensureCodBackpacks(save);
+    const idx = save.codActiveSlot[mode] || 0;
+    const slot = save.codBackpacks[mode][idx];
+    const leg = mode === 'bomb' ? save.bombLoadout : (mode === 'arena' ? save.arenaLoadout : save.duelLoadout);
+    if (!slot || !leg) return;
+    Object.assign(slot, leg, leg.mods ? { mods: Object.assign({}, leg.mods) } : {});
+  }
+
+  function syncCodRailCard() {
+    if (activeHubZone === 'extraction') return;
+    const meta = COD_MODE_META[activeHubZone];
+    if (!meta) return;
+    const save = GameStorage.get();
+    ensureCodBackpacks(save);
+    const idx = save.codActiveSlot[activeHubZone] || 0;
+    const slot = save.codBackpacks[activeHubZone][idx];
+    const wCfg = (GameData.WEAPONS && GameData.WEAPONS[slot.weaponId]) || { name: slot.weaponId };
+    const wShort = String(wCfg.name || '').split(' ')[0];
+    const tagEl = document.getElementById('lobby-cod-loadout-tag');
+    const titleEl = document.getElementById('lobby-cod-loadout-title');
+    const subEl = document.getElementById('lobby-cod-loadout-sub');
+    if (tagEl) tagEl.textContent = `LOADOUT // 0${idx + 1}`;
+    if (titleEl) titleEl.textContent = meta.railTitle;
+    if (subEl) subEl.textContent = `背包 ${idx + 1} · ${slot.name} · ${wShort}`;
+  }
+
+  function renderCodLoadoutTab() {
+    const mode = activeHubZone;
+    if (!['bomb', 'arena', 'duel'].includes(mode)) return;
+    const meta = COD_MODE_META[mode];
+    const save = GameStorage.get();
+    ensureCodBackpacks(save);
+    if (!save.weaponSkins) save.weaponSkins = {};
+    const activeIdx = save.codActiveSlot[mode] || 0;
+    const slot = save.codBackpacks[mode][activeIdx];
+
+    const heroArt = document.getElementById('cod-hero-art');
+    const kickerEl = document.getElementById('cod-loadout-kicker');
+    const titleEl = document.getElementById('cod-loadout-title');
+    const subEl = document.getElementById('cod-loadout-sub');
+    if (heroArt) heroArt.style.backgroundImage = `url('${meta.art}')`;
+    if (kickerEl) kickerEl.textContent = meta.kicker;
+    if (titleEl) titleEl.textContent = meta.title;
+    if (subEl) subEl.textContent = meta.sub;
+
+    const slotsBar = document.getElementById('cod-backpack-slots');
+    if (slotsBar) {
+      slotsBar.innerHTML = save.codBackpacks[mode].map((bp, i) => {
+        const w = (GameData.WEAPONS && GameData.WEAPONS[bp.weaponId]) || { name: bp.weaponId };
+        const wShort = String(w.name || '').split(' ')[0];
+        return `
+          <button type="button" class="cod-slot-btn ${i === activeIdx ? 'active' : ''}" data-cod-slot="${i}">
+            <div class="cod-slot-num">0${i + 1}</div>
+            <div class="cod-slot-info">
+              <div class="cod-slot-name">${bp.name}</div>
+              <div class="cod-slot-weapon">${wShort}</div>
+            </div>
+          </button>`;
+      }).join('');
+      slotsBar.querySelectorAll('[data-cod-slot]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.codSlot);
+          const s = GameStorage.get();
+          s.codActiveSlot[mode] = idx;
+          syncActiveCodSlotToLegacy(s, mode);
+          GameStorage.save();
+          GameAudio.uiClick();
+          syncCodRailCard();
+          renderCompetitiveLoadoutBars();
+          renderCodLoadoutTab();
+        });
+      });
+    }
+
+    const bodyEl = document.getElementById('cod-loadout-body');
+    if (!bodyEl) return;
+
+    const allWeapons = Object.values(GameData.WEAPONS || {});
+    const cats = GameData.WEAPON_CATEGORIES || [];
+    const filteredWeapons = codCatFilter === 'all' ? allWeapons : allWeapons.filter(w => w.type === codCatFilter);
+    const curWeapon = (GameData.WEAPONS && GameData.WEAPONS[slot.weaponId]) || allWeapons[0] || { id: 'ak47', name: 'AK47', damage: 30, rpm: 600, magSize: 30 };
+    const mkModOpts = (slotName, curId) => Object.values((GameData.ATTACHMENTS && GameData.ATTACHMENTS[slotName]) || {}).map(a => `<option value="${a.id}" ${a.id === (curId || 'none') ? 'selected' : ''}>${a.name}</option>`).join('');
+    const allAmmo = Object.values(GameData.AMMO_TIERS || {});
+    const allArmors = Object.values(GameData.ARMORS || {});
+    const allHelmets = Object.values(GameData.HELMETS || {});
+
+    const ownedSkins = Array.isArray(save.ownedSkins) && save.ownedSkins.length ? save.ownedSkins : ['default'];
+    const curSkinId = save.weaponSkins[slot.weaponId] || 'default';
+    const skinChipsHtml = ownedSkins.map(sid => {
+      const sk = (GameData.SKINS && GameData.SKINS[sid]) || { id: sid, name: sid === 'default' ? '原厂涂装' : sid, swatch: '#475569' };
+      return `
+        <button type="button" class="cod-skin-chip ${curSkinId === sid ? 'active' : ''}" data-cod-skin="${sid}">
+          <span class="cod-skin-dot" style="background:${sk.swatch || '#475569'}"></span>
+          <span>${sk.name}</span>
+        </button>`;
+    }).join('');
+
+    const specialtyMap = {
+      bomb: {
+        title: '爆破专属套件',
+        field: 'bombKit',
+        items: [
+          { id: 'defuse_kit', name: '🔧 疾速装拆包器', desc: '安装与拆除星核爆破弹耗时 -40%' },
+          { id: 'heavy_shield', name: '🛡️ 重型防爆盾', desc: '每回合开局额外提供 +35 点防爆护盾' },
+          { id: 'utility_pack', name: '💣 战术投掷包', desc: '手雷 / 闪光弹 / 烟雾弹各携带 3 枚' }
+        ]
+      },
+      arena: {
+        title: '演武战术专精',
+        field: 'perk',
+        items: [
+          { id: 'vampire_ammo', name: '🩸 击杀回盾', desc: '每次击杀敌人立刻恢复 +20 点护盾' },
+          { id: 'fast_reload', name: '⚡ 极速换弹', desc: '全武器换弹速度提升 +25%' },
+          { id: 'overcharge', name: '🔥 火力过载', desc: '全武器基础伤害提升 +10%' }
+        ]
+      },
+      duel: {
+        title: '1v1 单挑规则',
+        field: 'preset',
+        items: [
+          { id: 'evolution', name: '🔄 经典 5 阶进化', desc: '每击杀自动换枪：步枪→冲锋→霰弹→左轮→狙击' },
+          { id: 'rifle_duel', name: '🔫 全程自选对枪', desc: '始终使用下方选定的主战武器与弹药决斗' },
+          { id: 'sniper_duel', name: '🎯 狙霰硬核决斗', desc: '苍穹-99 光束狙 / 裂空-12 霰弹硬核对决' }
+        ]
+      }
+    };
+    const spCfg = specialtyMap[mode];
+    const curSpVal = slot[spCfg.field];
+
+    const ammoObj = GameData.AMMO_TIERS && GameData.AMMO_TIERS[slot.ammoId];
+    const armorObj = GameData.ARMORS && GameData.ARMORS[slot.armorId];
+    const helmetObj = GameData.HELMETS && GameData.HELMETS[slot.helmetId];
+    const totalShield = (mode === 'bomb' ? ((armorObj ? armorObj.shield : 0) + (helmetObj ? helmetObj.shield : 0) + (slot.bombKit === 'heavy_shield' ? 35 : 0)) : (mode === 'arena' ? (armorObj ? armorObj.shield : 0) : 0));
+
+    bodyEl.innerHTML = `
+      <div class="cod-panel">
+        <div class="cod-panel-head">
+          <span>🔫 主战枪械仓库（免费全解锁）</span>
+          <span class="cod-panel-sub">${curWeapon.name}</span>
+        </div>
+        <div class="cod-cat-bar">
+          <button type="button" class="cod-cat-btn ${codCatFilter === 'all' ? 'active' : ''}" data-cod-cat="all">全部 (${allWeapons.length})</button>
+          ${cats.map(c => `<button type="button" class="cod-cat-btn ${codCatFilter === c.id ? 'active' : ''}" data-cod-cat="${c.id}">${c.short}</button>`).join('')}
+        </div>
+        <div class="cod-weapon-grid">
+          ${filteredWeapons.map(w => {
+            const cat = GameData.getWeaponCategory ? GameData.getWeaponCategory(w) : { short: w.type || '枪械', color: '#38bdf8' };
+            const isSel = w.id === slot.weaponId;
+            return `
+              <button type="button" class="cod-weapon-card ${isSel ? 'active' : ''}" data-cod-weapon="${w.id}">
+                <div class="cod-wc-top">
+                  <span class="cod-wc-tag" style="color:${cat.color};">${cat.short}</span>
+                  ${isSel ? '<span class="cod-wc-eq">装备中</span>' : ''}
+                </div>
+                <div class="cod-wc-name">${w.name}</div>
+                <div class="cod-wc-stats">伤 ${w.damage}${w.pellets > 1 ? '×' + w.pellets : ''} · ${w.rpm} RPM · ${w.magSize}发</div>
+              </button>`;
+          }).join('')}
+        </div>
+        ${mode !== 'duel' ? `
+          <div class="cod-panel-head" style="margin-top:12px;">
+            <span>🔧 战术配件工坊</span>
+            <span class="cod-panel-sub">瞄具 · 枪口 · 握把 · 弹匣</span>
+          </div>
+          <div class="cod-mods-grid">
+            <label>🎯 瞄具<select class="cyber-select cod-mod-sel" data-slot="optic">${mkModOpts('optic', slot.mods.optic)}</select></label>
+            <label>🔇 枪口<select class="cyber-select cod-mod-sel" data-slot="muzzle">${mkModOpts('muzzle', slot.mods.muzzle)}</select></label>
+            <label>✊ 握把<select class="cyber-select cod-mod-sel" data-slot="grip">${mkModOpts('grip', slot.mods.grip)}</select></label>
+            <label>🔋 弹匣<select class="cyber-select cod-mod-sel" data-slot="mag">${mkModOpts('mag', slot.mods.mag)}</select></label>
+          </div>` : ''}
+        <div class="cod-panel-head" style="margin-top:12px;">
+          <span>🎨 武器涂装（已解锁）</span>
+          <span class="cod-panel-sub">${curWeapon.name.split(' ')[0]}</span>
+        </div>
+        <div class="cod-skin-strip">${skinChipsHtml}</div>
+      </div>
+
+      <div class="cod-panel">
+        <div class="cod-panel-head">
+          <span>🧰 ${spCfg.title}</span>
+          <span class="cod-panel-sub">${slot.name}</span>
+        </div>
+        <div class="cod-specialty-grid">
+          ${spCfg.items.map(it => `
+            <button type="button" class="cod-spec-card ${curSpVal === it.id ? 'active' : ''}" data-cod-spec="${it.id}">
+              <div class="cod-spec-name">${it.name}</div>
+              <div class="cod-spec-desc">${it.desc}</div>
+            </button>`).join('')}
+        </div>
+
+        <div class="cod-panel-head" style="margin-top:12px;">
+          <span>🛡️ 防护与穿甲弹药</span>
+          <span class="cod-panel-sub">零损耗免费配置</span>
+        </div>
+        <div class="cod-gear-stack">
+          ${mode === 'bomb' ? `<label>⛑️ 防爆头盔<select id="cod-sel-helmet" class="cyber-select">${allHelmets.map(h => `<option value="${h.id}" ${h.id === slot.helmetId ? 'selected' : ''}>${h.name} (盾 ${h.shield})</option>`).join('')}</select></label>` : ''}
+          ${mode !== 'duel' ? `<label>🛡️ 战术护甲<select id="cod-sel-armor" class="cyber-select">${allArmors.map(a => `<option value="${a.id}" ${a.id === slot.armorId ? 'selected' : ''}>${a.name} (盾 ${a.shield})</option>`).join('')}</select></label>` : ''}
+          <label>🔥 穿甲弹药<select id="cod-sel-ammo" class="cyber-select">${allAmmo.map(a => `<option value="${a.id}" ${a.id === slot.ammoId ? 'selected' : ''}>${a.name} (穿甲 ${Math.round((a.pen || 0.2) * 100)}%)</option>`).join('')}</select></label>
+        </div>
+
+        <div class="cod-summary-box">
+          <div class="cod-sum-row"><span>当前背包</span><b>0${activeIdx + 1} · ${slot.name}</b></div>
+          <div class="cod-sum-row"><span>主战武器</span><b>${curWeapon.name}</b></div>
+          <div class="cod-sum-row"><span>弹药穿透</span><b>${Math.round(((ammoObj && ammoObj.pen) || 0.2) * 100)}%</b></div>
+          ${mode !== 'duel' ? `<div class="cod-sum-row"><span>开局护盾加成</span><b>+${totalShield}</b></div>` : ''}
+        </div>
+      </div>`;
+
+    const applyEdit = (fn) => {
+      const s = GameStorage.get();
+      ensureCodBackpacks(s);
+      fn(s.codBackpacks[mode][activeIdx], s);
+      syncActiveCodSlotToLegacy(s, mode);
+      GameStorage.save();
+      GameAudio.uiClick();
+      syncCodRailCard();
+      renderCompetitiveLoadoutBars();
+      renderCodLoadoutTab();
+    };
+
+    bodyEl.querySelectorAll('[data-cod-cat]').forEach(b => {
+      b.addEventListener('click', () => { codCatFilter = b.dataset.codCat || 'all'; GameAudio.uiClick(); renderCodLoadoutTab(); });
+    });
+    bodyEl.querySelectorAll('[data-cod-weapon]').forEach(b => {
+      b.addEventListener('click', () => applyEdit(sl => { sl.weaponId = b.dataset.codWeapon; }));
+    });
+    bodyEl.querySelectorAll('.cod-mod-sel').forEach(sel => {
+      sel.addEventListener('change', () => applyEdit(sl => { sl.mods[sel.dataset.slot] = sel.value; }));
+    });
+    bodyEl.querySelectorAll('[data-cod-skin]').forEach(b => {
+      b.addEventListener('click', () => applyEdit((sl, s) => { if (!s.weaponSkins) s.weaponSkins = {}; s.weaponSkins[sl.weaponId] = b.dataset.codSkin; }));
+    });
+    bodyEl.querySelectorAll('[data-cod-spec]').forEach(b => {
+      b.addEventListener('click', () => applyEdit(sl => { sl[spCfg.field] = b.dataset.codSpec; }));
+    });
+    const hSel = bodyEl.querySelector('#cod-sel-helmet');
+    if (hSel) hSel.addEventListener('change', () => applyEdit(sl => { sl.helmetId = hSel.value; }));
+    const arSel = bodyEl.querySelector('#cod-sel-armor');
+    if (arSel) arSel.addEventListener('change', () => applyEdit(sl => { sl.armorId = arSel.value; }));
+    const amSel = bodyEl.querySelector('#cod-sel-ammo');
+    if (amSel) amSel.addEventListener('change', () => applyEdit(sl => { sl.ammoId = amSel.value; }));
+
+    const resetBtn = document.getElementById('btn-cod-reset-slot');
+    if (resetBtn) {
+      resetBtn.onclick = () => applyEdit((_sl, s) => {
+        const defs = getCodDefaultPresets(mode);
+        s.codBackpacks[mode][activeIdx] = validateCodSlot(defs[activeIdx], defs[activeIdx]);
+      });
+    }
+    const goMatchBtn = document.getElementById('btn-cod-go-match');
+    if (goMatchBtn) {
+      goMatchBtn.onclick = () => {
+        GameAudio.uiClick();
+        const homeBtn = document.querySelector('.nav-btn[data-tab="multi"]');
+        if (homeBtn) homeBtn.click();
+        openDeployPrepHub();
+      };
+    }
+  }
+
+  function applyLockedMode(zone) {
+    const validZones = ['extraction', 'arena', 'bomb', 'duel', 'br'];
+    const z = validZones.includes(zone) ? zone : 'extraction';
+    activeHubZone = z;
+    try { sessionStorage.setItem('sz_locked_mode', z); } catch { }
+
+    // 1. Hide the hub switcher bar so other modes NEVER appear inside the lobby!
+    const switcher = document.getElementById('mode-hub-switcher');
+    if (switcher) switcher.classList.add('hidden');
+
+    // 2. Show ONLY the chosen mode's dedicated matching/lobby panel
+    validZones.forEach(m => {
+      const p = document.getElementById('zone-panel-' + m);
+      if (p) {
+        p.classList.toggle('hidden', m !== z);
+        p.classList.toggle('active', m === z);
+      }
+    });
+
+    // 3. Lock Friend Room creator mode selector strictly to the current mode
+    const cm = document.getElementById('mp-create-mode');
+    if (cm) {
+      cm.value = z;
+      Array.from(cm.options).forEach(opt => { opt.hidden = (opt.value !== z); opt.disabled = (opt.value !== z); });
+    }
+
+    // 4. Rename primary lobby tab & strictly show ONLY mode-appropriate tabs & economy pills
+    const isExt = (z === 'extraction');
+    const isBr = (z === 'br');
+    const isDuel = (z === 'duel');
+    const hasCodBackpack = !isExt && !isBr;
+    const mainTabLabels = {
+      extraction: '突袭大厅',
+      arena: '演武大厅',
+      bomb: '爆破大厅',
+      br: '吃鸡大厅',
+      duel: '单挑大厅'
+    };
+    const multiBtn = document.querySelector('.nav-btn[data-tab="multi"]');
+    if (multiBtn) multiBtn.textContent = mainTabLabels[z] || '模式大厅';
+    const mhubMultiBtn = document.getElementById('mhub-btn-multi');
+    if (mhubMultiBtn) mhubMultiBtn.textContent = `🎮 ${mainTabLabels[z] || '对局大厅'}`;
+
+    const codNavBtn = document.getElementById('nav-btn-cod-loadout');
+    const codMhubBtn = document.getElementById('mhub-btn-cod-loadout');
+    const codMeta = COD_MODE_META[z];
+    if (codNavBtn) {
+      codNavBtn.classList.toggle('hidden', !hasCodBackpack);
+      if (codMeta) codNavBtn.textContent = codMeta.loadoutNav;
+    }
+    if (codMhubBtn) {
+      codMhubBtn.classList.toggle('hidden', !hasCodBackpack);
+      if (codMeta) codMhubBtn.textContent = `🎒 ${codMeta.loadoutNav}`;
+    }
+
+    // Sync Right-Rail Image-Led Mode Visual Hero
+    const heroBox = document.getElementById('zone-visual-hero');
+    const heroImg = document.getElementById('zone-visual-img');
+    const heroTag = document.getElementById('zone-visual-tag');
+    const heroTitle = document.getElementById('zone-visual-title');
+    const heroTutBtn = document.getElementById('btn-zone-visual-tut');
+    const zoneVisualMeta = {
+      extraction: { tag: 'RIFT EXTRACTION', title: '断层突袭', img: 'icons/art_extraction.jpg?v=213' },
+      arena:      { tag: '4V4 OVERCLOCK',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=213' },
+      bomb:       { tag: '5V5 DEMOLITION',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=213' },
+      br:         { tag: '1800m² BR · 3P', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=216' },
+      duel:       { tag: '1V1 DUEL BRIDGE', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=213' }
+    }[z];
+    if (zoneVisualMeta && heroBox) {
+      heroBox.dataset.zone = z;
+      if (heroTag) heroTag.textContent = zoneVisualMeta.tag;
+      if (heroTitle) heroTitle.textContent = zoneVisualMeta.title;
+      if (heroImg && heroImg.getAttribute('src') !== zoneVisualMeta.img) {
+        heroImg.classList.add('is-swapping');
+        heroImg.src = zoneVisualMeta.img;
+        setTimeout(() => heroImg.classList.remove('is-swapping'), 45);
+      }
+      if (heroTutBtn) {
+        heroTutBtn.onclick = () => {
+          const proxy = document.querySelector(`#zone-panel-${z} [data-open-mode-tut]`);
+          if (proxy) proxy.click();
+        };
+      }
+    }
+    const createSel = document.getElementById('mp-create-mode');
+    if (createSel && typeof activeHubZone === 'string' && createSel.value !== activeHubZone) createSel.value = activeHubZone;
+    syncLobbyDeployCorner();
+
+    // Extraction-only tabs & left-rail/dock cards: 仓库 / 收藏馆 / 黑市 / 交易行 / 任务 / 改枪涂装 / 手册补给
+    ['stash', 'collection', 'market', 'exchange', 'missions', 'skins', 'topup'].forEach(t => {
+      const btn = document.querySelector(`.nav-btn[data-tab="${t}"]`);
+      if (btn) btn.classList.toggle('hidden', !isExt);
+    });
+    document.querySelectorAll('[data-ext-only="1"]').forEach(el => {
+      el.classList.toggle('hidden', !isExt);
+    });
+    document.querySelectorAll('[data-comp-only="1"]').forEach(el => {
+      el.classList.toggle('hidden', !hasCodBackpack);
+    });
+    // Duel has no ranked leaderboard; Bomb/Arena/BR show mode-named Leaderboard tab
+    const lbBtn = document.querySelector('.nav-btn[data-tab="leaderboard"]');
+    const mhubLbBtn = document.getElementById('mhub-btn-leaderboard');
+    const lbLabels = { extraction: '排行', bomb: '爆破排行', arena: '演武排行', br: '吃鸡排行', duel: '排行' };
+    if (lbBtn) {
+      lbBtn.classList.toggle('hidden', isDuel);
+      lbBtn.textContent = lbLabels[z] || '排行';
+    }
+    if (mhubLbBtn) {
+      mhubLbBtn.classList.toggle('hidden', isDuel);
+      mhubLbBtn.textContent = `🏆 ${lbLabels[z] || '全服排行'}`;
+    }
+    if (z === 'extraction' || z === 'arena' || z === 'bomb' || z === 'br') {
+      currentLbTab = z;
+      document.querySelectorAll('#lb-subtabs .subtab-btn').forEach(b => b.classList.toggle('active', b.dataset.lb === z));
+    }
+
+    if (hasCodBackpack) {
+      syncActiveCodSlotToLegacy(GameStorage.get(), z);
+      syncCodRailCard();
+      renderCodLoadoutTab();
+    }
+
+    // Hide Extraction-only top-bar currency & stash value pills outside Extraction mode!
+    document.querySelectorAll('.stat-pill.credits, .stat-pill.stash-val').forEach(el => {
+      el.classList.toggle('hidden', !isExt);
+    });
+    // Hide rank pill in 1v1 Duel
+    const rankPill = document.getElementById('ui-rank-pill');
+    if (rankPill) rankPill.classList.toggle('hidden', isDuel);
+
+    // Ensure user lands on the dedicated mode lobby hall
+    if (multiBtn) multiBtn.click();
+    refreshLobby();
+  }
+
+  function syncLobbyDeployCorner() {
+    const z = activeHubZone || 'extraction';
+    const metaMap = {
+      extraction: { tag: 'RIFT EXTRACTION', title: '断层突袭', img: 'icons/art_extraction.jpg?v=213' },
+      arena:      { tag: '4V4 OVERCLOCK',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=213' },
+      bomb:       { tag: '5V5 DEMOLITION',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=213' },
+      br:         { tag: '1800m² BR · 3P', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=216' },
+      duel:       { tag: '1V1 DUEL BRIDGE', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=213' }
+    };
+    const m = metaMap[z] || metaMap.extraction;
+    setLobbyBackdropImage(m.img);
+    const qdImg = document.getElementById('lobby-qd-img');
+    const qdTag = document.getElementById('lobby-qd-tag');
+    const qdTitle = document.getElementById('lobby-qd-title');
+    const qdRank = document.getElementById('lobby-qd-rank');
+    const qdMeta = document.getElementById('lobby-qd-meta');
+    const prepTitle = document.getElementById('deploy-prep-title');
+
+    if (qdImg && qdImg.getAttribute('src') !== m.img) qdImg.src = m.img;
+    if (qdTag) qdTag.textContent = m.tag;
+    if (qdTitle) qdTitle.textContent = m.title;
+    if (prepTitle) prepTitle.textContent = `${m.title} · 战前整备与匹配`;
+
+    const save = GameStorage.get();
+    const rMap = (save.stats && save.stats.rankByMode) || { extraction: (save.stats && save.stats.rankPoints) || 100, arena: 100, bomb: 100, br: 100 };
+    if (qdRank) {
+      if (z === 'duel') qdRank.textContent = '纯娱乐';
+      else qdRank.textContent = `✦ ${rMap[z] != null ? rMap[z] : 100} RP`;
+    }
+    if (qdMeta) {
+      if (z === 'extraction') {
+        const mapSel = document.getElementById('mp-create-map');
+        const mapOpt = mapSel && mapSel.options[mapSel.selectedIndex];
+        const mapShort = mapOpt ? mapOpt.text.replace(/^\[.*?\]\s*/, '').split('·')[0].trim() : '浮空转运港';
+        const sqBtn = document.querySelector('#mp-squad-pills .sq-pill.active');
+        const sqLbl = sqBtn ? sqBtn.textContent.trim() : '四排';
+        const rkLbl = (save.rankedEnabled !== false) ? '排位' : '匹配';
+        qdMeta.textContent = `${mapShort} · ${sqLbl} · ${rkLbl}`;
+      } else if (z === 'duel') {
+        qdMeta.textContent = '仅限开房 / 进房 · 零奖励切磋';
+      } else if (z === 'bomb') {
+        const rkLbl = (save.rankedEnabled !== false) ? '排位' : '匹配';
+        qdMeta.textContent = `BO9 攻防爆破 · 免费配装 · ${rkLbl}`;
+      } else if (z === 'br') {
+        const rkLbl = (save.rankedEnabled !== false) ? '排位' : '匹配';
+        qdMeta.textContent = `1800×1800m 超大正方形 · 专属第三人称 · ${rkLbl}`;
+      } else {
+        const rkLbl = (save.rankedEnabled !== false) ? '排位' : '匹配';
+        qdMeta.textContent = `击杀超频 · 免费配装 · ${rkLbl}`;
+      }
+    }
+    const startBtn = document.getElementById('btn-open-deploy-hub');
+    const soloBtn = document.getElementById('btn-quick-solo-home');
+    if (startBtn) startBtn.innerHTML = z === 'duel' ? '⚔️ 创建 / 进房单挑' : '▶ 开始匹配';
+    if (soloBtn) soloBtn.classList.toggle('hidden', z === 'duel');
+  }
+
+  function openDeployPrepHub() {
+    const ov = document.getElementById('deploy-prep-overlay');
+    if (!ov) return;
+    const createSel = document.getElementById('mp-create-mode');
+    if (createSel && typeof activeHubZone === 'string' && createSel.value !== activeHubZone) createSel.value = activeHubZone;
+    syncLobbyDeployCorner();
+    renderAllModeRankCards();
+    renderCompetitiveLoadoutBars();
+    ov.classList.remove('hidden');
+  }
+
+  function closeDeployPrepHub() {
+    const ov = document.getElementById('deploy-prep-overlay');
+    if (ov) ov.classList.add('hidden');
+  }
+
+  function openModeGateway(forceOpen = false) {
+    const modal = document.getElementById('mode-gateway-modal');
+    if (!modal) return;
+    let savedMode = null;
+    try { savedMode = sessionStorage.getItem('sz_locked_mode'); } catch { }
+    if (!forceOpen && savedMode && ['extraction', 'arena', 'bomb', 'duel', 'br'].includes(savedMode)) {
+      applyLockedMode(savedMode);
+      return;
+    }
+    modal.classList.remove('hidden');
+  }
+
+  function initModeHubZones() {
+    // Bind login mode gateway cards + dismiss controls (X, backdrop, Escape)
+    const gwModal = document.getElementById('mode-gateway-modal');
+    const gwCloseBtn = document.getElementById('btn-mode-gateway-close');
+    const closeGw = () => { if (gwModal) gwModal.classList.add('hidden'); };
+    if (gwCloseBtn) {
+      gwCloseBtn.addEventListener('click', () => { GameAudio.uiClick(); closeGw(); });
+    }
+    if (gwModal) {
+      gwModal.addEventListener('click', e => {
+        if (e.target === gwModal) { GameAudio.uiClick(); closeGw(); }
+      });
+    }
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && gwModal && !gwModal.classList.contains('hidden')) {
+        e.preventDefault();
+        closeGw();
+      }
+    });
+    document.querySelectorAll('#mode-gateway-modal .gw-mode-card').forEach(card => {
+      card.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const mode = card.dataset.gwMode || 'extraction';
+        closeGw();
+        applyLockedMode(mode);
+      });
+    });
+
+    // Discreet mode switch button inside Settings modal
+    const swModeBtn = document.getElementById('btn-switch-game-mode');
+    if (swModeBtn) {
+      swModeBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const sm = document.getElementById('settings-modal');
+        if (sm) sm.classList.add('hidden');
+        openModeGateway(true);
+      });
+    }
+
+    document.querySelectorAll('#mode-hub-switcher .mode-zone-card').forEach(card => {
+      card.addEventListener('click', () => {
+        GameAudio.uiClick();
+        applyLockedMode(card.dataset.zone || 'extraction');
+      });
+    });
+
+    // Apply locked mode on initial boot (hides switcher immediately)
+    let initLocked = null;
+    try { initLocked = sessionStorage.getItem('sz_locked_mode'); } catch { }
+    applyLockedMode(initLocked || 'extraction');
+
+    document.querySelectorAll('[data-jump-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const t = document.querySelector(`.nav-btn[data-tab="${btn.dataset.jumpTab}"]`);
+        if (t) t.click();
+      });
+    });
+
+    const getMap = () => {
+      const el = document.getElementById('mp-create-map');
+      return (el && el.value) || selectedMapId || 'cargo_bay';
+    };
+    const bindSolo = (id, m) => {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const mp = getMap();
+        const go = () => GameEngine.start(m, null, mp);
+        if (m === 'extraction' && window.__checkPreDeployAndLaunch) window.__checkPreDeployAndLaunch(mp, go);
+        else go();
+      });
+    };
+    bindSolo('btn-zone-solo-ext', 'extraction');
+    bindSolo('btn-zone-solo-arena', 'arena');
+    bindSolo('btn-zone-solo-bomb', 'bomb');
+    bindSolo('btn-zone-solo-br', 'br');
+    bindSolo('btn-zone-solo-duel', 'duel');
+
+    // AAA Clean Home <-> Step-2 Tactical Deployment Prep Hub bindings
+    const openHubBtn = document.getElementById('btn-open-deploy-hub');
+    const qdCard = document.getElementById('lobby-qd-card');
+    const closeHubBtn = document.getElementById('btn-close-deploy-prep');
+    const hubBackdrop = document.getElementById('deploy-prep-backdrop');
+    const quickSoloHome = document.getElementById('btn-quick-solo-home');
+    const quickSwHome = document.getElementById('btn-quick-switch-mode');
+    const prepSwMode = document.getElementById('btn-deploy-prep-switch-mode');
+    const mapSel = document.getElementById('mp-create-map');
+
+    if (openHubBtn) openHubBtn.addEventListener('click', () => { GameAudio.uiClick(); openDeployPrepHub(); });
+    if (qdCard) {
+      qdCard.addEventListener('click', () => { GameAudio.uiClick(); openDeployPrepHub(); });
+      qdCard.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); GameAudio.uiClick(); openDeployPrepHub(); }
+      });
+    }
+    if (closeHubBtn) closeHubBtn.addEventListener('click', () => { GameAudio.uiClick(); closeDeployPrepHub(); });
+    if (hubBackdrop) hubBackdrop.addEventListener('click', () => closeDeployPrepHub());
+    if (quickSwHome) quickSwHome.addEventListener('click', () => { GameAudio.uiClick(); closeDeployPrepHub(); openModeGateway(true); });
+    if (prepSwMode) prepSwMode.addEventListener('click', () => { GameAudio.uiClick(); closeDeployPrepHub(); openModeGateway(true); });
+    if (quickSoloHome) {
+      quickSoloHome.addEventListener('click', () => {
+        if (activeHubZone === 'duel') {
+          GameAudio.uiClick();
+          openDeployPrepHub();
+          showToast('1v1 单挑仅限创建房间或输入房号加入');
+          return;
+        }
+        const soloIdMap = { extraction: 'btn-zone-solo-ext', arena: 'btn-zone-solo-arena', bomb: 'btn-zone-solo-bomb', br: 'btn-zone-solo-br' };
+        const soloBtn = document.getElementById(soloIdMap[activeHubZone] || 'btn-zone-solo-ext');
+        if (soloBtn) soloBtn.click();
+      });
+    }
+    if (mapSel) mapSel.addEventListener('change', () => syncLobbyDeployCorner());
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        const ov = document.getElementById('deploy-prep-overlay');
+        if (ov && !ov.classList.contains('hidden')) closeDeployPrepHub();
+      }
+    });
+    ['btn-mp-quick-ext', 'btn-mp-quick-arena', 'btn-mp-quick-bomb', 'btn-mp-quick-br', 'btn-mp-quick-duel', 'btn-zone-solo-ext', 'btn-zone-solo-arena', 'btn-zone-solo-bomb', 'btn-zone-solo-br', 'btn-zone-solo-duel', 'btn-mp-create', 'btn-mp-join-code'].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener('click', () => closeDeployPrepHub());
+    });
+
+    const createSel = document.getElementById('mp-create-mode');
+    if (createSel && typeof activeHubZone === 'string' && createSel.value !== activeHubZone) createSel.value = activeHubZone;
+    syncLobbyDeployCorner();
+    renderCompetitiveLoadoutBars();
+  }
+
+  // ==================== NPC MISSIONS, BP TASKS & CYBERPUNK STATIC MEGAPHONE ====================
+  let megaphoneBannerTimer = null;
+  function showCyberMegaphoneBanner(sender, text) {
+    const el = document.getElementById('cyber-megaphone-banner');
+    const sEl = document.getElementById('mega-banner-sender');
+    const tEl = document.getElementById('mega-banner-text');
+    if (!el) return;
+    if (sEl) sEl.textContent = `[${sender || '行者'}]`;
+    if (tEl) tEl.textContent = text;
+    el.classList.remove('hidden');
+    if (window.GameAudio && GameAudio.cyberMegaphone) GameAudio.cyberMegaphone();
+    clearTimeout(megaphoneBannerTimer);
+    megaphoneBannerTimer = setTimeout(() => el.classList.add('hidden'), 6500);
+  }
+
+  function initMissionsAndMegaphoneUI() {
+    const topBtn = document.getElementById('btn-open-megaphone');
+    if (topBtn) {
+      topBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const mTab = document.querySelector('.nav-btn[data-tab="missions"]');
+        if (mTab) mTab.click();
+      });
+    }
+    if (window.GameNet && GameNet.on) {
+      GameNet.on('megaphone', msg => {
+        showCyberMegaphoneBanner(msg.from, msg.text);
+      });
+    }
+  }
+
+  function renderMissionsTab() {
+    const listEl = document.getElementById('missions-list');
+    const megaEl = document.getElementById('megaphone-panel-body');
+    const bpPill = document.getElementById('missions-bp-pill');
+    if (!listEl || !GameData.MISSIONS) return;
+    const save = GameStorage.get();
+    if (!save.missions) save.missions = { progress: { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 }, claimed: [] };
+    const prog = save.missions.progress || {};
+    const claimed = save.missions.claimed || [];
+
+    if (bpPill && save.battlePass) {
+      const p = GameData.getBattlePassProgress ? GameData.getBattlePassProgress(save.battlePass.xp || 0) : { lv: 1, maxLv: 50, curXp: 0, nextNeed: 350 };
+      bpPill.textContent = p.lv >= p.maxLv ? `手册 Lv.${p.maxLv} MAX` : `手册 Lv.${p.lv}/${p.maxLv} · ${p.curXp}/${p.nextNeed} XP`;
+    }
+
+    listEl.innerHTML = GameData.MISSIONS.map(m => {
+      const npc = (GameData.NPCS && GameData.NPCS[m.npcId]) || { icon: '📋', name: '战术指挥部', role: '任务', color: '#2cf4ff', quote: '' };
+      const cur = Math.min(m.target, prog[m.stat] || 0);
+      const pct = Math.min(100, Math.round((cur / m.target) * 100));
+      const isDone = cur >= m.target;
+      const isClaimed = claimed.includes(m.id);
+      const rwChips = [];
+      if (m.reward.ticket && GameData.GEAR_TICKETS && GameData.GEAR_TICKETS[m.reward.ticket.tier]) {
+        rwChips.push(`<span class="rw-chip">${GameData.GEAR_TICKETS[m.reward.ticket.tier].name}×${m.reward.ticket.amt}</span>`);
+      }
+      if (m.reward.bpXp) rwChips.push(`<span class="rw-chip">+${m.reward.bpXp} 积分</span>`);
+      if (m.reward.credits) rwChips.push(`<span class="rw-chip">✦${m.reward.credits.toLocaleString()}</span>`);
+      if (m.reward.diamonds) rwChips.push(`<span class="rw-chip">◈${m.reward.diamonds}</span>`);
+      return `
+        <div class="mission-card ${m.group === 'bp' ? 'bp-task' : ''} ${isClaimed ? 'claimed' : ''}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <span style="font-size:11px;font-weight:800;color:${npc.color};">${npc.name}</span>
+            <span style="font-size:11px;color:var(--cyan);font-weight:800;font-family:'JetBrains Mono',monospace;">${cur}/${m.target}</span>
+          </div>
+          <div style="font-weight:800;font-size:13.5px;">${m.title}</div>
+          <div style="font-size:11.5px;color:var(--muted);">${m.desc}</div>
+          <div class="mission-prog-bar"><div class="mission-prog-fill" style="width:${pct}%"></div></div>
+          <div class="mission-rw-chips">${rwChips.join('')}</div>
+          <button class="${isDone && !isClaimed ? 'btn-primary-glow sm-btn' : 'btn-outline'}" style="width:100%;margin-top:4px;" data-claim-mission="${m.id}" ${(!isDone || isClaimed) ? 'disabled' : ''}>
+            ${isClaimed ? '已领取' : (isDone ? '领取奖励' : '进行中')}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('button[data-claim-mission]:not([disabled])').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mid = btn.dataset.claimMission;
+        const m = GameData.MISSIONS.find(x => x.id === mid);
+        if (!m) return;
+        const s = GameStorage.get();
+        if (s.missions.claimed.includes(mid)) return;
+        s.missions.claimed.push(mid);
+        if (m.reward.bpXp) {
+          if (!s.battlePass) s.battlePass = { xp: 0, premium: false, claimedFree: [], claimedPaid: [] };
+          s.battlePass.xp = (s.battlePass.xp || 0) + m.reward.bpXp;
+        }
+        let ticketMsg = '';
+        if (m.reward.ticket) {
+          if (!s.gearTickets) s.gearTickets = { basic: 1, elite: 0, legend: 0, lastBasicRefillAt: Date.now() };
+          s.gearTickets[m.reward.ticket.tier] = (s.gearTickets[m.reward.ticket.tier] || 0) + (m.reward.ticket.amt || 1);
+          const tkName = (GameData.GEAR_TICKETS && GameData.GEAR_TICKETS[m.reward.ticket.tier]) ? GameData.GEAR_TICKETS[m.reward.ticket.tier].name : '战备券';
+          ticketMsg = `\n🎟️ 获得 ${tkName} ×${m.reward.ticket.amt || 1}（可在大厅/仓库直接一键配装）！`;
+        }
+        if (m.reward.credits || m.reward.diamonds) {
+          GameStorage.addMail({
+            title: `📋 任务完成奖励：${m.title}`,
+            body: `您完成了任务【${m.title}】！星尘币/蚀晶奖励已送达邮箱，战备券与手册积分已直接到账！`,
+            credits: m.reward.credits || 0,
+            diamonds: m.reward.diamonds || 0,
+            from: (GameData.NPCS[m.npcId] && GameData.NPCS[m.npcId].name) || '任务中心'
+          });
+        }
+        GameStorage.save();
+        GameAudio.lootReveal('gold');
+        refreshLobby();
+        alert(`🎉 任务【${m.title}】奖励已领取！${ticketMsg}${m.reward.bpXp ? `\n👑 手册积分 +${m.reward.bpXp} XP！` : ''}${(m.reward.credits || m.reward.diamonds) ? '\n📮 货币奖励已发至右上角「📮 邮箱」查收！' : ''}`);
+      });
+    });
+
+    // Render Cyberpunk Static-Noise Megaphone Unlock / Broadcast Console
+    if (megaEl && GameData.CYBER_MEGAPHONE) {
+      const cfg = GameData.CYBER_MEGAPHONE;
+      if (!save.ownedMegaphone) {
+        megaEl.innerHTML = `
+          <div style="background:rgba(8,12,26,0.8);border:1px solid rgba(255,92,168,0.35);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:12.5px;color:#ff99cc;font-weight:800;">未解锁</div>
+            <button id="btn-unlock-mega-dia" class="btn-primary-glow" style="width:100%;">◈ ${cfg.diamondPrice} 解锁</button>
+            <button id="btn-unlock-mega-crd" class="btn-amber" style="width:100%;">✦ ${cfg.creditsPrice.toLocaleString()} 解锁</button>
+          </div>
+        `;
+        const bDia = document.getElementById('btn-unlock-mega-dia');
+        const bCrd = document.getElementById('btn-unlock-mega-crd');
+        if (bDia) bDia.addEventListener('click', () => {
+          const s = GameStorage.get();
+          if ((s.diamonds || 0) < cfg.diamondPrice) return alert(`◈ 蚀晶不足（需要 ${cfg.diamondPrice} 蚀晶）！`);
+          s.diamonds -= cfg.diamondPrice;
+          s.ownedMegaphone = true;
+          GameStorage.save();
+          if (window.GameAudio && GameAudio.cyberMegaphone) GameAudio.cyberMegaphone();
+          refreshLobby();
+          alert('📢 恭喜解锁【赛博朋克 · 故障杂音喇叭】！现在可以随时向全服发广播啦！');
+        });
+        if (bCrd) bCrd.addEventListener('click', () => {
+          const s = GameStorage.get();
+          if ((s.credits || 0) < cfg.creditsPrice) return alert(`✦ 星尘币不足（需要 ${cfg.creditsPrice.toLocaleString()} 星尘币）！`);
+          s.credits -= cfg.creditsPrice;
+          s.ownedMegaphone = true;
+          GameStorage.save();
+          if (window.GameAudio && GameAudio.cyberMegaphone) GameAudio.cyberMegaphone();
+          refreshLobby();
+          alert('📢 恭喜使用星尘币解锁【赛博朋克 · 故障杂音喇叭】！现在可以随时向全服发广播啦！');
+        });
+      } else {
+        megaEl.innerHTML = `
+          <div style="background:rgba(8,14,28,0.85);border:1px solid rgba(44,244,255,0.45);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:12px;color:#18ffa8;font-weight:800;">✅ 已解锁 · 频道信号满格</div>
+            <input id="mega-msg-input" class="cyber-input" maxlength="64" placeholder="输入全服赛博广播内容（最多64字）…" />
+            <button id="btn-send-megaphone" class="btn-primary-glow" style="width:100%;">📡 发送全服杂音广播</button>
+            <button id="btn-test-mega-sfx" class="btn-outline" style="width:100%;font-size:11.5px;">🔊 试听赛博电流杂音特效</button>
+          </div>
+        `;
+        const sendBtn = document.getElementById('btn-send-megaphone');
+        const testBtn = document.getElementById('btn-test-mega-sfx');
+        if (sendBtn) sendBtn.addEventListener('click', () => {
+          const inp = document.getElementById('mega-msg-input');
+          const txt = inp ? inp.value.trim() : '';
+          if (!txt) return alert('请输入要广播的内容！');
+          const sender = (window.GameAuth && GameAuth.getDisplayName) ? GameAuth.getDisplayName() : (GameStorage.get().nickname || '行者');
+          const sent = (window.GameNet && GameNet.sendMegaphone) ? GameNet.sendMegaphone(txt, sender) : false;
+          if (!sent) showCyberMegaphoneBanner(sender, txt);
+          if (inp) inp.value = '';
+        });
+        if (testBtn) testBtn.addEventListener('click', () => {
+          showCyberMegaphoneBanner(GameStorage.get().nickname || '行者', '⚡ 信号接入测试：全频段赛博电台已上线！');
+        });
+      }
+    }
+  }
+
+  // ==================== TACTICAL MAILBOX SYSTEM ====================
+  function updateMailBadge() {
+    const badge = document.getElementById('mail-unread-badge');
+    if (!badge || !GameStorage.getUnreadMailCount) return;
+    const cnt = GameStorage.getUnreadMailCount();
+    badge.textContent = cnt > 99 ? '99+' : String(cnt);
+    badge.classList.toggle('hidden', cnt <= 0);
+  }
+
+  async function syncServerMail() {
+    const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
+    if (!token) return;
+    try {
+      const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+      const r = await fetch(base + '/api/mail?token=' + encodeURIComponent(token));
+      const d = await r.json();
+      if (r.ok && d.ok && Array.isArray(d.mailbox)) {
+        const s = GameStorage.get();
+        if (!Array.isArray(s.mailbox)) s.mailbox = [];
+        const localIds = new Set(s.mailbox.map(m => m.id));
+        let added = false;
+        d.mailbox.forEach(m => {
+          if (m && m.id && !localIds.has(m.id)) { s.mailbox.unshift(m); added = true; }
+        });
+        if (added) {
+          GameStorage.save(false);
+          updateMailBadge();
+    renderMissionsTab();
+        }
+      }
+    } catch { }
+  }
+
+  function renderMailbox() {
+    const listEl = document.getElementById('mail-list');
+    if (!listEl) return;
+    const s = GameStorage.get();
+    const mails = Array.isArray(s.mailbox) ? s.mailbox : [];
+    if (mails.length === 0) {
+      listEl.innerHTML = `<div style="text-align:center;color:var(--muted);padding:32px 12px;">📮 邮箱空空如也，充值补给、兑换礼包与交易行售出回款都会发到这里！</div>`;
+      return;
+    }
+    listEl.innerHTML = mails.map(m => {
+      const dt = new Date(m.createdAt || Date.now());
+      const timeStr = `${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      return `
+        <div class="mail-item ${m.claimed ? 'claimed' : ''}">
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:800;font-size:13.5px;color:${m.claimed ? 'var(--muted)' : '#fff'};">${m.title}</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${m.body}</div>
+            <div class="mail-attach">
+              ${m.credits ? `<span style="color:#ffd038;">✦ ${m.credits.toLocaleString()} 星尘币</span>` : ''}
+              ${m.diamonds ? `<span style="color:#ff5ca8;">◈ ${m.diamonds.toLocaleString()} 蚀晶</span>` : ''}
+              ${m.item ? `<span style="color:var(--cyan);">📦 ${m.item.name}</span>` : ''}
+              <span style="color:var(--muted);font-weight:400;margin-left:auto;">${m.from || '系统'} · ${timeStr}</span>
+            </div>
+          </div>
+          <button class="${m.claimed ? 'btn-outline' : 'btn-primary-glow sm-btn'}" data-claim-mail="${m.id}" ${m.claimed ? 'disabled' : ''}>
+            ${m.claimed ? '已领取' : '领取'}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('button[data-claim-mail]:not([disabled])').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const res = GameStorage.claimMail(btn.dataset.claimMail);
+        if (res && res.error) return alert(res.error);
+        GameAudio.lootReveal('gold');
+        renderMailbox();
+        refreshLobby();
+      });
+    });
+  }
+
+  function initMailboxUI() {
+    const openBtn = document.getElementById('btn-open-mail');
+    const modal = document.getElementById('mail-modal');
+    const closeBtn = document.getElementById('btn-mail-close');
+    const claimAllBtn = document.getElementById('btn-mail-claim-all');
+    const clearBtn = document.getElementById('btn-mail-clear');
+    if (openBtn && modal) {
+      openBtn.addEventListener('click', async () => {
+        GameAudio.uiClick();
+        modal.classList.remove('hidden');
+        renderMailbox();
+        await syncServerMail();
+        renderMailbox();
+      });
+    }
+    if (closeBtn && modal) closeBtn.addEventListener('click', () => modal.classList.add('hidden'));
+    if (claimAllBtn) {
+      claimAllBtn.addEventListener('click', () => {
+        const res = GameStorage.claimAllMail();
+        if (res.count === 0) return alert('当前没有未领取的邮件附件。');
+        GameAudio.lootReveal('gold');
+        renderMailbox();
+        refreshLobby();
+        alert(`✨ 已一键领取 ${res.count} 封邮件！共获得 ✦${res.credits.toLocaleString()} 星尘币、◈${res.diamonds.toLocaleString()} 蚀晶！`);
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        GameStorage.clearClaimedMail();
+        renderMailbox();
+        updateMailBadge();
+    renderMissionsTab();
+      });
+    }
+    // Periodically pull any new cloud exchange payouts every 25s
+    setInterval(() => { syncServerMail(); }, 25000);
+  }
+
+  // ==================== REAL-TIME EXCHANGE (K-LINE + FUTURES + ATTACHMENTS + BATCH LIST + RECYCLE) ====================
+  let currentExchangeCat = 'all';
+  let exchangeSearchQuery = '';
+  let cachedExchangeItems = [];
+  let cachedMyListings = [];
+  let selectedKlineItemId = 'ak47';
+  const EXCHANGE_COMM = 0.08;
+
+  function pruneOwnedIfGone(save, stItem) {
+    if (!stItem || !stItem.gearType || !stItem.gearId) return;
+    const gid = stItem.gearId;
+    const stillInStash = (save.stash || []).some(x => x.gearType === stItem.gearType && x.gearId === gid);
+    if (stItem.gearType === 'weapon' && !stillInStash && save.equippedWeapon !== gid) {
+      save.ownedWeapons = (save.ownedWeapons || []).filter(id => id !== gid);
+    } else if (stItem.gearType === 'helmet' && !stillInStash && save.equippedHelmet !== gid) {
+      save.ownedHelmets = (save.ownedHelmets || []).filter(id => id !== gid);
+    } else if (stItem.gearType === 'armor' && !stillInStash && save.equippedArmor !== gid) {
+      save.ownedArmors = (save.ownedArmors || []).filter(id => id !== gid);
+    } else if (stItem.gearType === 'backpack' && !stillInStash && save.equippedBackpack !== gid) {
+      save.ownedBackpacks = (save.ownedBackpacks || []).filter(id => id !== gid);
+    }
+  }
+
+  function initExchangeUI() {
+    document.querySelectorAll('#exchange-cat-tabs .subtab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        document.querySelectorAll('#exchange-cat-tabs .subtab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentExchangeCat = btn.dataset.excat || 'all';
+        renderExchangeBoard();
+      });
+    });
+    const refBtn = document.getElementById('btn-exchange-refresh');
+    if (refBtn) refBtn.addEventListener('click', () => { GameAudio.uiClick(); fetchExchangeData(); });
+    const searchInp = document.getElementById('ex-search-input');
+    if (searchInp) {
+      searchInp.addEventListener('input', () => {
+        exchangeSearchQuery = String(searchInp.value || '').trim().toLowerCase();
+        renderExchangeBoard();
+      });
+    }
+
+    const sellSel = document.getElementById('ex-sell-select');
+    const priceInp = document.getElementById('ex-sell-price-input');
+    const submitBtn = document.getElementById('btn-ex-submit-sell');
+    const batchBtn = document.getElementById('btn-ex-batch-list');
+    const recycleBtn = document.getElementById('btn-ex-recycle-all');
+    const longBtn = document.getElementById('btn-futures-long');
+    const shortBtn = document.getElementById('btn-futures-short');
+
+    if (sellSel) sellSel.addEventListener('change', updateExchangeSellPreview);
+    if (priceInp) priceInp.addEventListener('input', updateExchangeSellPreview);
+    if (submitBtn) submitBtn.addEventListener('click', handleExchangeSellSubmit);
+    if (batchBtn) batchBtn.addEventListener('click', handleBatchListExchange);
+    if (recycleBtn) recycleBtn.addEventListener('click', handleRecycleAllToBlackMarket);
+    if (longBtn) longBtn.addEventListener('click', () => openFuturesPosition('long'));
+    if (shortBtn) shortBtn.addEventListener('click', () => openFuturesPosition('short'));
+
+    // Quick margin preset buttons
+    document.querySelectorAll('.ex-m-preset').forEach(pb => {
+      pb.addEventListener('click', () => {
+        const inp = document.getElementById('ex-futures-margin');
+        if (inp) inp.value = pb.dataset.m;
+      });
+    });
+
+    // Switch between Futures Desk, Sector Stocks Desk, Options Desk, Banks Desk, and Top-3 / Experts Column
+    const fDeskBtn = document.getElementById('btn-ex-desk-futures');
+    const sDeskBtn = document.getElementById('btn-ex-desk-stocks');
+    const oDeskBtn = document.getElementById('btn-ex-desk-options');
+    const bDeskBtn = document.getElementById('btn-ex-desk-banks');
+    const cDeskBtn = document.getElementById('btn-ex-desk-column');
+    const fPanel = document.getElementById('ex-desk-futures-panel');
+    const sPanel = document.getElementById('ex-desk-stocks-panel');
+    const oPanel = document.getElementById('ex-desk-options-panel');
+    const bPanel = document.getElementById('ex-desk-banks-panel');
+    const cPanel = document.getElementById('ex-desk-column-panel');
+    const switchDesk = (which) => {
+      [fDeskBtn, sDeskBtn, oDeskBtn, bDeskBtn, cDeskBtn].forEach(b => b && b.classList.remove('active'));
+      [fPanel, sPanel, oPanel, bPanel, cPanel].forEach(p => p && p.classList.add('hidden'));
+      if (which === 'futures') { fDeskBtn && fDeskBtn.classList.add('active'); fPanel && fPanel.classList.remove('hidden'); renderFuturesList(); }
+      else if (which === 'stocks') { sDeskBtn && sDeskBtn.classList.add('active'); sPanel && sPanel.classList.remove('hidden'); renderSectorStocksList(); }
+      else if (which === 'options') { oDeskBtn && oDeskBtn.classList.add('active'); oPanel && oPanel.classList.remove('hidden'); renderOptionsList(); }
+      else if (which === 'banks') { bDeskBtn && bDeskBtn.classList.add('active'); bPanel && bPanel.classList.remove('hidden'); renderBanksDesk(); }
+      else if (which === 'column') { cDeskBtn && cDeskBtn.classList.add('active'); cPanel && cPanel.classList.remove('hidden'); fetchAndRenderMarketColumn(); }
+    };
+    if (fDeskBtn) fDeskBtn.addEventListener('click', () => { GameAudio.uiClick(); switchDesk('futures'); });
+    if (sDeskBtn) sDeskBtn.addEventListener('click', () => { GameAudio.uiClick(); switchDesk('stocks'); });
+    if (oDeskBtn) oDeskBtn.addEventListener('click', () => { GameAudio.uiClick(); switchDesk('options'); });
+    if (bDeskBtn) bDeskBtn.addEventListener('click', () => { GameAudio.uiClick(); switchDesk('banks'); });
+    if (cDeskBtn) cDeskBtn.addEventListener('click', () => { GameAudio.uiClick(); switchDesk('column'); });
+
+    // Options buy/sell buttons
+    const bOptCall = document.getElementById('btn-opt-buy-call');
+    const bOptPut = document.getElementById('btn-opt-buy-put');
+    const sOptCall = document.getElementById('btn-opt-sell-call');
+    const sOptPut = document.getElementById('btn-opt-sell-put');
+    if (bOptCall) bOptCall.addEventListener('click', () => openOptionContract('buy', 'call'));
+    if (bOptPut) bOptPut.addEventListener('click', () => openOptionContract('buy', 'put'));
+    if (sOptCall) sOptCall.addEventListener('click', () => openOptionContract('sell', 'call'));
+    if (sOptPut) sOptPut.addEventListener('click', () => openOptionContract('sell', 'put'));
+  }
+
+  function buildLocalFallbackExchange() {
+    const out = [];
+    const mk = (id, name, category, icon, rarity, basePrice, extra = {}) => {
+      const candles = [];
+      let p = basePrice || 2000;
+      for (let i = 0; i < 16; i++) {
+        const o = p, c = Math.max(50, Math.round(o * (1 + (Math.random() - 0.5) * 0.04)));
+        candles.push({ o, h: Math.max(o, c) + 60, l: Math.max(40, Math.min(o, c) - 60), c });
+        p = c;
+      }
+      const sysListings = [
+        { id: 'sys_' + id + '_1', itemId: id, name, price: Math.round(p * 0.98), sellerName: '断层做市商' },
+        { id: 'sys_' + id + '_2', itemId: id, name, price: Math.round(p * 1.04), sellerName: '星轨商行' }
+      ];
+      out.push({ id, name, category, icon, rarity: rarity || 'common', w: 1, h: 1, basePrice: basePrice || 2000, currentPrice: p, minPrice: Math.max(80, Math.round(p * 0.8)), maxPrice: Math.round(p * 1.25), changePct: 0, lowestPrice: sysListings[0].price, listingsCount: sysListings.length, topListings: sysListings, candles, ...extra });
+    };
+    const lvRar = { 1: 'common', 2: 'uncommon', 3: 'rare', 4: 'epic', 5: 'gold' };
+    const tierRar = { green: 'common', blue: 'rare', purple: 'epic', gold: 'gold', red: 'red' };
+    Object.values(GameData.WEAPONS || {}).forEach(w => mk(w.id, w.name, 'weapon', w.type === 'SNIPER' ? '🎯' : '🔫', 'epic', w.price, { gearType: 'weapon', gearId: w.id, w: 4, h: 2 }));
+    Object.values(GameData.KNIFE_SKINS || {}).forEach(k => { if (k.id !== 'knife_default') mk(k.id, k.name, 'weapon', '🗡️', tierRar[k.tier] || 'epic', Math.max(8000, (k.diamondPrice || 400) * 42), { gearType: 'knife', gearId: k.id, w: 2, h: 1 }); });
+    Object.values(GameData.HELMETS || {}).forEach(h => mk(h.id, h.name, 'armor', '⛑️', lvRar[h.lv] || 'rare', h.price, { gearType: 'helmet', gearId: h.id, w: 2, h: 2 }));
+    Object.values(GameData.ARMORS || {}).forEach(a => mk(a.id, a.name, 'armor', '🛡️', lvRar[a.lv] || 'rare', a.price, { gearType: 'armor', gearId: a.id, w: 3, h: 3 }));
+    Object.values(GameData.BACKPACKS || {}).forEach(b => mk(b.id, b.name, 'backpack', '🎒', lvRar[b.lv] || 'rare', b.price, { gearType: 'backpack', gearId: b.id, w: 3, h: 3 }));
+    Object.values(GameData.MAGAZINES || {}).forEach(m => mk(m.id, m.name, 'magazine', '📦', m.rarity || 'rare', m.price, { gearType: 'magazine', gearId: m.id, w: m.w || 1, h: m.h || 2 }));
+    Object.values(GameData.AMMO_TIERS || {}).forEach(am => mk(am.id, am.name + ' (60发)', 'ammo', '🔥', lvRar[am.lv] || 'common', am.price, { gearType: 'ammo', gearId: am.id, ammoCount: am.packSize || 60 }));
+    Object.values(GameData.SUPPLIES || {}).forEach(s => mk(s.id, s.name, 'supply', '💉', 'uncommon', s.price, { gearType: 'supply', gearId: s.id }));
+    Object.entries(GameData.ATTACHMENTS || {}).forEach(([slot, obj]) => {
+      Object.entries(obj).forEach(([id, a]) => { if (id !== 'none') mk('att_' + id, a.name, 'attachment', '🔧', 'rare', a.price, { attSlot: slot, attId: id }); });
+    });
+    (GameData.LOOT_ITEMS || []).forEach(l => mk(l.id, l.name, 'loot', l.icon || '💎', l.rarity || 'common', l.value, { w: l.w || 1, h: l.h || 1 }));
+    return out;
+  }
+
+  function fmtHaltRem(haltedUntil) {
+    const rem = Math.max(0, Math.ceil(((haltedUntil || 0) - Date.now()) / 1000));
+    if (rem <= 0) return '';
+    const mm = String(Math.floor(rem / 60)).padStart(2, '0');
+    const ss = String(rem % 60).padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+
+  function populateFuturesTargetSelect() {
+    const sel = document.getElementById('ex-futures-target');
+    if (!sel) return;
+    const prevVal = sel.value;
+    sel.innerHTML = SECTOR_INDEX_DEFS.map(d => {
+      const info = getFuturesTargetPrice(d.id);
+      const chg = info.changePct != null ? ` ${info.changePct >= 0 ? '+' : ''}${info.changePct}%` : '';
+      const circ = info.totalCirculation ? ` · 存量${info.totalCirculation}` : '';
+      const hRem = fmtHaltRem(info.haltedUntil);
+      const haltTag = hRem ? ` [⛔熔断 ${hRem}]` : '';
+      return `<option value="${d.id}">${d.idxName} (指数 ✦${info.price.toLocaleString()}${chg}${circ})${haltTag}</option>`;
+    }).join('');
+    const valid = SECTOR_INDEX_DEFS.some(d => d.id === prevVal);
+    sel.value = valid ? prevVal : 'IDX_WEAPON';
+  }
+
+  let cachedMarketNews = [];
+  let cachedMarketStocks = [];
+  let cachedMarketBanks = [];
+  let cachedSectorIndices = {};
+  let activeStockSectorFilter = 'all';
+  let exchangeCycleResetAt = Date.now() + 24 * 60 * 60 * 1000;
+  let exTimerInterval = null;
+
+  function updateExchange24HTimer() {
+    const el = document.getElementById('ex-24h-timer');
+    if (!el) return;
+    const rem = Math.max(0, exchangeCycleResetAt - Date.now());
+    const hh = String(Math.floor(rem / 3600000)).padStart(2, '0');
+    const mm = String(Math.floor((rem % 3600000) / 60000)).padStart(2, '0');
+    const ss = String(Math.floor((rem % 60000) / 1000)).padStart(2, '0');
+    el.textContent = `🌐 24H交易 · 距刷新 ${hh}:${mm}:${ss}`;
+  }
+
+  function renderMarketNewsTicker() {
+    const box = document.getElementById('ex-news-ticker');
+    if (!box) return;
+    if (!cachedMarketNews.length) {
+      box.innerHTML = `<span style="color:#ffd038;font-weight:700;">📡 实时市场快报同步中</span>`;
+      return;
+    }
+    const n0 = cachedMarketNews[0];
+    const col0 = n0.type === 'buff' ? '#ff6b81' : '#18ffa8';
+    const ts0 = new Date(n0.time || Date.now()).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><span style="color:${col0};font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${n0.title}</span><span style="color:var(--muted);font-size:10px;white-space:nowrap;">${ts0}</span></div>`;
+  }
+
+  let exFetchInFlight = false;
+  async function fetchExchangeData() {
+    if (exFetchInFlight) return;
+    exFetchInFlight = true;
+    const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+    const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
+    const qTok = token ? `?token=${encodeURIComponent(token)}` : '';
+    try {
+      const r = await fetch(base + '/api/exchange' + qTok);
+      const d = await r.json();
+      if (r.ok && d.ok && Array.isArray(d.items)) {
+        cachedExchangeItems = d.items;
+        if (Array.isArray(d.myListings)) cachedMyListings = d.myListings;
+        if (Array.isArray(d.marketNews)) cachedMarketNews = d.marketNews;
+        if (Array.isArray(d.stocks)) cachedMarketStocks = d.stocks;
+        if (Array.isArray(d.banks)) cachedMarketBanks = d.banks;
+        if (d.sectorIndices && typeof d.sectorIndices === 'object') cachedSectorIndices = d.sectorIndices;
+        if (d.cycleResetAt) exchangeCycleResetAt = d.cycleResetAt;
+      }
+    } catch {
+      if (!cachedExchangeItems.length) cachedExchangeItems = buildLocalFallbackExchange();
+    } finally {
+      exFetchInFlight = false;
+    }
+    if (!exTimerInterval) {
+      exTimerInterval = setInterval(() => {
+        updateExchange24HTimer();
+        // Continuous real-time auto-update every 2 seconds (no manual refresh button!)
+        const exTab = document.getElementById('tab-exchange');
+        if (exTab && exTab.classList.contains('active') && (Math.floor(Date.now() / 1000) % 2 === 0)) {
+          fetchExchangeData();
+        }
+      }, 1000);
+    }
+    runRiskAndLiquidationEngine();
+    updateExchange24HTimer();
+    renderMarketNewsTicker();
+    populateFuturesTargetSelect();
+    renderExchangeBoard();
+    renderMyExchangeListings();
+    renderExchangeSellSelect();
+    drawExchangeKline(selectedKlineItemId);
+    renderFuturesList();
+    renderSectorStocksList();
+    renderOptionsList();
+    renderBanksDesk();
+    renderLobbyLeftRail();
+  }
+
+  function drawExchangeKline(itemId) {
+    const c = document.getElementById('ex-kline-canvas');
+    if (!c || !cachedExchangeItems.length) return;
+    const item = cachedExchangeItems.find(x => x.id === itemId) || cachedExchangeItems[0];
+    if (!item) return;
+    selectedKlineItemId = item.id;
+    const candles = Array.isArray(item.candles) && item.candles.length ? item.candles : [{ o: item.basePrice, h: item.currentPrice, l: item.basePrice, c: item.currentPrice }];
+
+    const titleEl = document.getElementById('ex-kline-title');
+    const ohlcEl = document.getElementById('ex-kline-ohlc');
+    const last = candles[candles.length - 1];
+    if (titleEl) titleEl.textContent = `📈 ${item.icon || ''} ${item.name} · 实时 K 线 (✦${item.currentPrice.toLocaleString()})`;
+    if (ohlcEl) ohlcEl.textContent = `开 ${last.o}  高 ${last.h}  低 ${last.l}  收 ${last.c}`;
+
+    const ctx = c.getContext('2d');
+    const W = c.width, H = c.height;
+    ctx.fillStyle = '#040812';
+    ctx.fillRect(0, 0, W, H);
+
+    let minP = Infinity, maxP = -Infinity;
+    candles.forEach(cd => { if (cd.l < minP) minP = cd.l; if (cd.h > maxP) maxP = cd.h; });
+    const padP = Math.max(20, (maxP - minP) * 0.15);
+    minP = Math.max(0, minP - padP);
+    maxP = maxP + padP;
+    const spanP = Math.max(1, maxP - minP);
+
+    const padL = 8, padR = 52, padT = 10, padB = 12;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const yOf = p => padT + (1 - (p - minP) / spanP) * plotH;
+
+    // Horizontal grid lines & price axis
+    ctx.strokeStyle = 'rgba(44, 244, 255, 0.1)';
+    ctx.fillStyle = 'rgba(150, 185, 225, 0.75)';
+    ctx.font = '10px monospace';
+    for (let i = 0; i <= 3; i++) {
+      const y = padT + (plotH * i) / 3;
+      const pv = Math.round(maxP - (spanP * i) / 3);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+      ctx.fillText(String(pv), W - padR + 4, y + 3);
+    }
+
+    // Draw OHLC Candlesticks (Red = Up / Bullish, Green = Down / Bearish)
+    const step = plotW / Math.max(1, candles.length);
+    const bodyW = Math.max(4, Math.min(12, step * 0.62));
+    candles.forEach((cd, i) => {
+      const cx = padL + i * step + step / 2;
+      const up = cd.c >= cd.o;
+      const col = up ? '#ff4d66' : '#18ffa8';
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineWidth = 1.4;
+      // High-Low Wick
+      ctx.beginPath();
+      ctx.moveTo(cx, yOf(cd.h));
+      ctx.lineTo(cx, yOf(cd.l));
+      ctx.stroke();
+      // Open-Close Body
+      const topY = yOf(Math.max(cd.o, cd.c));
+      const botY = yOf(Math.min(cd.o, cd.c));
+      ctx.fillRect(cx - bodyW / 2, topY, bodyW, Math.max(2, botY - topY));
+    });
+
+    // Current price dashed line
+    const curY = yOf(item.currentPrice);
+    ctx.strokeStyle = 'rgba(255, 208, 56, 0.8)';
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(padL, curY); ctx.lineTo(W - padR, curY); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const SECTOR_INDEX_DEFS = [
+    { id: 'IDX_WEAPON', stockId: 'STK_ARM', stockName: '碎星军工 (枪械股)', idxName: '🔫 枪械指数期货', cat: 'weapon' },
+    { id: 'IDX_ARMOR',  stockId: 'STK_DEF', stockName: '苍穹重工 (护甲股)', idxName: '🛡️ 护甲指数期货', cat: 'armor' },
+    { id: 'IDX_ATT',    stockId: 'STK_MOD', stockName: '光轨精工 (配件股)', idxName: '🔧 配件指数期货', cat: 'attachment' },
+    { id: 'IDX_BAG',    stockId: 'STK_LOG', stockName: '虚空物流 (背包股)', idxName: '🎒 背包指数期货', cat: 'backpack' },
+    { id: 'IDX_LOOT',   stockId: 'STK_REL', stockName: '星蚀矿业 (遗物股)', idxName: '💎 战利品指数期货', cat: 'loot' },
+    { id: 'IDX_AMMO',   stockId: 'STK_AMMO_LV3', stockName: '穿甲弹药板块', idxName: '🔥 弹药指数期货', cat: 'ammo' },
+    { id: 'IDX_MAG',    stockId: 'STK_MAG_EXT',  stockName: '战术弹匣板块', idxName: '📦 弹匣指数期货', cat: 'magazine' },
+    { id: 'IDX_SUP',    stockId: 'STK_MEDKIT',   stockName: '补给投掷板块', idxName: '💉 补给指数期货', cat: 'supply' },
+    { id: 'IDX_BANK',   stockId: 'STK_BANK_NOVA', stockName: '银行金融板块', idxName: '🏦 银行指数期货', cat: 'bank' }
+  ];
+
+  function getFuturesTargetPrice(targetId) {
+    // Pure Sector Index Futures: DIRECTLY driven by the sector's constituent stocks!
+    if (cachedSectorIndices && cachedSectorIndices[targetId]) {
+      const si = cachedSectorIndices[targetId];
+      return {
+        name: si.name,
+        price: si.price || 5000,
+        changePct: si.changePct || 0,
+        totalCirculation: si.totalCirculation || 0,
+        avgKd: si.avgKd || 1.0,
+        haltedUntil: si.haltedUntil || 0,
+        haltReason: si.haltReason || ''
+      };
+    }
+    const idxDef = SECTOR_INDEX_DEFS.find(x => x.id === targetId) || SECTOR_INDEX_DEFS[0];
+    const catStocks = cachedMarketStocks.filter(st => st.sector === idxDef.cat);
+    if (catStocks.length) {
+      const avg = Math.round(catStocks.reduce((s, x) => s + x.price, 0) / catStocks.length * 3.5);
+      return { name: idxDef.idxName, price: avg, changePct: 0, totalCirculation: catStocks.reduce((s, x) => s + (x.circulation || 0), 0) };
+    }
+    const catItems = cachedExchangeItems.filter(it => it.category === idxDef.cat);
+    if (!catItems.length) return { name: idxDef.idxName, price: 5000, changePct: 0 };
+    const avg = Math.round(catItems.reduce((s, x) => s + x.currentPrice, 0) / catItems.length);
+    return { name: idxDef.idxName, price: avg, changePct: 0 };
+  }
+
+  function calcFuturesInterest(pos) {
+    const mins = Math.max(0, (Date.now() - (pos.openedAt || Date.now())) / 60000);
+    return Math.round(pos.margin * (pos.leverage || 5) * 0.0015 * mins);
+  }
+
+  function openFuturesPosition(side) {
+    const targetSel = document.getElementById('ex-futures-target');
+    const levSel = document.getElementById('ex-futures-leverage');
+    const marginInp = document.getElementById('ex-futures-margin');
+    const rawTarget = (targetSel && SECTOR_INDEX_DEFS.some(d => d.id === targetSel.value)) ? targetSel.value : 'IDX_WEAPON';
+    const tInfo = getFuturesTargetPrice(rawTarget);
+    const haltRem = fmtHaltRem(tInfo.haltedUntil);
+    if (haltRem) {
+      return alert(`🚨【${tInfo.haltReason || '熔断停牌'}】${tInfo.name} 涨跌幅过大触发熔断机制！\n当前暂停交易（剩余 ${haltRem}），复牌后即可继续开仓！`);
+    }
+    const leverage = Math.max(1, Math.min(20, parseInt(levSel ? levSel.value : '5', 10) || 5));
+    const margin = Math.round(Number(marginInp ? marginInp.value : 5000) || 0);
+    if (margin < 1) return alert('请输入大于 0 的保证金金额！');
+
+    const save = GameStorage.get();
+    if (save.credits < margin) return alert(`✦ 断层币不足（需冻结保证金 ✦${margin.toLocaleString()}）！`);
+    save.credits -= margin;
+    if (!Array.isArray(save.futuresPositions)) save.futuresPositions = [];
+    save.futuresPositions.unshift({
+      id: 'fut_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      itemId: rawTarget,
+      itemName: tInfo.name,
+      side,
+      entryPrice: tInfo.price,
+      margin,
+      leverage,
+      openedAt: Date.now()
+    });
+    GameStorage.save();
+    GameAudio.uiClick();
+    refreshLobby();
+    renderFuturesList();
+    alert(`📊 期货开仓成功！\n标的：【${tInfo.name}】· ${side === 'long' ? '📈 做多(看涨)' : '📉 做空(看跌)'} · ${leverage}×杠杆\n冻结保证金：✦${margin.toLocaleString()}（名义合约价值 ✦${(margin * leverage).toLocaleString()}）\n资金利息：0.15%/分钟（平仓时自动扣除并结算至邮箱）`);
+  }
+
+  function renderFuturesList() {
+    const listEl = document.getElementById('ex-futures-list');
+    if (!listEl) return;
+    const save = GameStorage.get();
+    const posList = Array.isArray(save.futuresPositions) ? save.futuresPositions : [];
+    if (!posList.length) {
+      listEl.innerHTML = `<div style="font-size:10.5px;color:var(--muted);padding:6px 2px;">暂无持仓 · 选择指数与杠杆开仓</div>`;
+      return;
+    }
+    listEl.innerHTML = posList.map(p => {
+      const curP = getFuturesTargetPrice(p.itemId).price || p.entryPrice;
+      const lev = p.leverage || 5;
+      const pct = (curP - p.entryPrice) / Math.max(1, p.entryPrice);
+      const rawPnl = Math.round(p.margin * lev * pct * (p.side === 'long' ? 1 : -1));
+      const interest = calcFuturesInterest(p);
+      const netPnl = rawPnl - interest;
+      const pnlCol = netPnl >= 0 ? '#ff5c72' : '#18ffa8';
+      const liqMove = 0.85 / Math.max(1, lev);
+      const liqPrice = Math.max(1, Math.round(p.entryPrice * (p.side === 'long' ? (1 - liqMove) : (1 + liqMove))));
+      const healthPct = Math.max(0, Math.round(((p.margin + netPnl) / Math.max(1, p.margin)) * 100));
+      const dangerCls = healthPct <= 35 ? 'border-color:rgba(255,59,78,0.75);background:rgba(70,12,24,0.4);' : '';
+      return `
+        <div class="ex-fut-row" style="${dangerCls}">
+          <div style="min-width:0;flex:1;">
+            <b style="color:${p.side === 'long' ? '#ff6b81' : '#18ffa8'};">${p.side === 'long' ? '多' : '空'}${lev}×</b> ${p.itemName} <small style="color:var(--muted);">保✦${p.margin}</small>
+            <div style="font-size:9.5px;color:var(--muted);">开 ${p.entryPrice}→现 ${curP} · <span style="color:#ff8fa3;">强平价 ${liqPrice}</span> · 净 <b style="color:${pnlCol};">${netPnl >= 0 ? '+' : ''}${netPnl}</b> (息-${interest})</div>
+          </div>
+          <button class="btn-outline" style="padding:2px 7px;font-size:10px;border-color:#ffd038;color:#ffd038;" data-close-fut="${p.id}">平仓</button>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('button[data-close-fut]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.closeFut;
+        const s = GameStorage.get();
+        const idx = (s.futuresPositions || []).findIndex(x => x.id === fid);
+        if (idx === -1) return;
+        const pChk = s.futuresPositions[idx];
+        const futInfo = getFuturesTargetPrice(pChk.itemId);
+        const hRem = fmtHaltRem(futInfo.haltedUntil);
+        if (hRem) {
+          return alert(`🚨【${futInfo.haltReason || '熔断停牌'}】${futInfo.name} 正在熔断停牌中（剩余 ${hRem}），暂无法平仓，请等待复牌！`);
+        }
+        const p = s.futuresPositions.splice(idx, 1)[0];
+        const curP = getFuturesTargetPrice(p.itemId).price || p.entryPrice;
+        const pct = (curP - p.entryPrice) / Math.max(1, p.entryPrice);
+        const rawPnl = Math.round(p.margin * (p.leverage || 5) * pct * (p.side === 'long' ? 1 : -1));
+        const interest = calcFuturesInterest(p);
+        const netPnl = rawPnl - interest;
+        const equity = p.margin + netPnl;
+        let clawback = 0;
+        if (equity < 0) {
+          // Cross-margin clawback: negative equity eats into player's base credits!
+          clawback = Math.min(s.credits || 0, Math.abs(equity));
+          s.credits = Math.max(0, (s.credits || 0) - clawback);
+        }
+        const payout = Math.max(0, equity);
+        if (payout > 0) {
+          GameStorage.addMail({
+            title: `📊 期货平仓结算：${p.itemName}`,
+            body: `【${p.itemName}】${p.leverage || 5}×${p.side === 'long' ? '做多' : '做空'}已平仓（开 ${p.entryPrice} → 平 ${curP}），毛盈亏 ${rawPnl >= 0 ? '+' : ''}✦${rawPnl}，扣除持仓利息 ✦${interest}，返还 ✦${payout.toLocaleString()} 断层币！`,
+            credits: payout,
+            from: '断层期货交易所'
+          });
+        }
+        GameStorage.save();
+        if (netPnl > 0) reportTradingProfit(netPnl);
+        GameAudio.lootReveal(netPnl >= 0 ? 'gold' : 'common');
+        refreshLobby();
+        renderFuturesList();
+        if (clawback > 0) {
+          alert(`💥 期货平仓穿仓反噬！\n保证金已全部亏光，超出亏损已直接从你账户本金中反噬扣除 ✦${clawback.toLocaleString()} 断层币！`);
+        } else {
+          alert(`📊 期货已平仓！\n毛盈亏：${rawPnl >= 0 ? '+' : ''}✦${rawPnl} · 持仓利息：-✦${interest}\n最终结算 ✦${payout.toLocaleString()} 已发往「📮 邮箱」！`);
+        }
+      });
+    });
+  }
+
+  // ==================== OPTIONS DESK (CALL / PUT BUY & SELL) + FORCED LIQUIDATION ENGINE ====================
+  function openOptionContract(role, optType) {
+    const targetSel = document.getElementById('ex-opt-target');
+    const expSel = document.getElementById('ex-opt-expiry');
+    const strikeSel = document.getElementById('ex-opt-strike-mode');
+    const amtInp = document.getElementById('ex-opt-notional');
+    const targetId = (targetSel && targetSel.value) || 'IDX_WEAPON';
+    const tInfo = getFuturesTargetPrice(targetId);
+    const hRem = fmtHaltRem(tInfo.haltedUntil);
+    if (hRem) return alert(`🚨【熔断停牌】${tInfo.name} 正在停牌中（剩余 ${hRem}），暂无法开仓期权！`);
+
+    const expirySec = Math.max(60, parseInt(expSel ? expSel.value : '180', 10) || 180);
+    const strikeMode = (strikeSel && strikeSel.value) || 'atm';
+    const cost = Math.round(Number(amtInp ? amtInp.value : 5000) || 0);
+    if (cost < 1) return alert('请输入大于 0 的投入金额！');
+
+    const save = GameStorage.get();
+    if (save.credits < cost) return alert(`✦ 断层币不足（需要 ✦${cost.toLocaleString()}）！`);
+
+    const offsetPct = strikeMode === 'otm8' ? 0.08 : (strikeMode === 'otm3' ? 0.03 : 0);
+    const strikePrice = Math.round(tInfo.price * (optType === 'call' ? (1 + offsetPct) : (1 - offsetPct)));
+    // Higher OTM = higher leverage payoff multiplier for buyer!
+    const mult = strikeMode === 'otm8' ? 28 : (strikeMode === 'otm3' ? 16 : 10);
+    const sellerPremium = Math.round(cost * (strikeMode === 'atm' ? 0.14 : (strikeMode === 'otm3' ? 0.09 : 0.05)));
+
+    save.credits -= cost;
+    if (role === 'sell') {
+      // Option seller receives upfront premium immediately, while cost is frozen as margin (unlimited downside risk!)
+      save.credits += sellerPremium;
+    }
+    if (!Array.isArray(save.optionsPositions)) save.optionsPositions = [];
+    save.optionsPositions.unshift({
+      id: 'opt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      role, // 'buy' | 'sell'
+      optType, // 'call' | 'put'
+      itemId: targetId,
+      itemName: tInfo.name,
+      entryPrice: tInfo.price,
+      strikePrice,
+      cost, // buyer premium OR seller frozen margin
+      sellerPremium,
+      mult,
+      openedAt: Date.now(),
+      expiresAt: Date.now() + expirySec * 1000
+    });
+    GameStorage.save();
+    GameAudio.uiClick();
+    refreshLobby();
+    renderOptionsList();
+    const roleTxt = role === 'buy'
+      ? `买入${optType === 'call' ? '看涨(Call)' : '看跌(Put)'} · 支付权利金 ✦${cost.toLocaleString()}（行权倍数 ${mult}×）`
+      : `卖出${optType === 'call' ? '看涨(Call)' : '看跌(Put)'} · 冻结保证金 ✦${cost.toLocaleString()}，立收权利金 +✦${sellerPremium.toLocaleString()}（⚠️ 剧烈逆向波动将触发强平并反噬本金！）`;
+    alert(`🎯 期权合约已成交！\n标的：${tInfo.name} · 行权价 ✦${strikePrice}\n${roleTxt}`);
+  }
+
+  function calcOptionValue(o, curP) {
+    const intrinsicPct = o.optType === 'call'
+      ? Math.max(0, (curP - o.strikePrice) / Math.max(1, o.strikePrice))
+      : Math.max(0, (o.strikePrice - curP) / Math.max(1, o.strikePrice));
+    const payoff = Math.round(o.cost * (o.mult || 10) * intrinsicPct);
+    if (o.role === 'buy') {
+      return { payoff, netPnl: payoff - o.cost, equity: payoff };
+    } else {
+      // Option Seller: keeps margin minus buyer's payoff (can go negative & claw back base credits!)
+      const equity = o.cost - payoff;
+      return { payoff, netPnl: (o.sellerPremium || 0) - payoff, equity };
+    }
+  }
+
+  function renderOptionsList() {
+    const listEl = document.getElementById('ex-options-list');
+    if (!listEl) return;
+    const save = GameStorage.get();
+    const list = Array.isArray(save.optionsPositions) ? save.optionsPositions : [];
+    if (!list.length) {
+      listEl.innerHTML = `<div style="font-size:10px;color:var(--muted);padding:5px 2px;">暂无期权持仓。买方风险有限收益暴击；卖方赚权利金但逆向大波动将触发强平并反噬本金！</div>`;
+      return;
+    }
+    const now = Date.now();
+    listEl.innerHTML = list.map(o => {
+      const curP = getFuturesTargetPrice(o.itemId).price || o.entryPrice;
+      const v = calcOptionValue(o, curP);
+      const remSec = Math.max(0, Math.ceil((o.expiresAt - now) / 1000));
+      const tagCol = o.optType === 'call' ? '#ff6b81' : '#18ffa8';
+      const pnlCol = v.netPnl >= 0 ? '#ff5c72' : '#18ffa8';
+      return `
+        <div class="ex-fut-row">
+          <div style="min-width:0;flex:1;">
+            <b style="color:${tagCol};">${o.role === 'buy' ? '买' : '卖'}${o.optType === 'call' ? '看涨' : '看跌'}</b> ${o.itemName} <small style="color:#ffd038;">剩${remSec}s</small>
+            <div style="font-size:9.5px;color:var(--muted);">行权 ${o.strikePrice} / 现 ${curP} · 盈亏 <b style="color:${pnlCol};">${v.netPnl >= 0 ? '+' : ''}${v.netPnl}</b></div>
+          </div>
+          <button class="btn-outline" style="padding:2px 6px;font-size:10px;border-color:var(--cyan);color:var(--cyan);" data-ex-opt-close="${o.id}">${o.role === 'buy' ? '行权' : '平仓'}</button>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('button[data-ex-opt-close]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const oid = btn.dataset.exOptClose;
+        const s = GameStorage.get();
+        const idx = (s.optionsPositions || []).findIndex(x => x.id === oid);
+        if (idx === -1) return;
+        const o = s.optionsPositions.splice(idx, 1)[0];
+        const curP = getFuturesTargetPrice(o.itemId).price || o.entryPrice;
+        const v = calcOptionValue(o, curP);
+        let clawback = 0;
+        if (o.role === 'sell' && v.equity < 0) {
+          clawback = Math.min(s.credits || 0, Math.abs(v.equity));
+          s.credits = Math.max(0, (s.credits || 0) - clawback);
+        }
+        const payout = Math.max(0, v.equity);
+        if (payout > 0) {
+          GameStorage.addMail({
+            title: `🎯 期权提前结算：${o.itemName}`,
+            body: `期权（${o.role === 'buy' ? '买方' : '卖方'}${o.optType === 'call' ? '看涨' : '看跌'}，行权价 ${o.strikePrice} / 现价 ${curP}）已平仓，返还 ✦${payout.toLocaleString()} 断层币！`,
+            credits: payout,
+            from: '断层期权清算所'
+          });
+        }
+        GameStorage.save();
+        refreshLobby();
+        renderOptionsList();
+        if (clawback > 0) alert(`💥 期权卖方穿仓反噬！额外从账户本金扣除 ✦${clawback.toLocaleString()} 断层币！`);
+      });
+    });
+  }
+
+  function runRiskAndLiquidationEngine() {
+    const s = GameStorage.get();
+    let changed = false;
+    const alerts = [];
+
+    // 1. Futures Forced Liquidation (维持保证金跌破 15% 即强平，穿仓+5%清算费反噬账户本金！)
+    if (Array.isArray(s.futuresPositions) && s.futuresPositions.length) {
+      for (let i = s.futuresPositions.length - 1; i >= 0; i--) {
+        const p = s.futuresPositions[i];
+        const curP = getFuturesTargetPrice(p.itemId).price || p.entryPrice;
+        const pct = (curP - p.entryPrice) / Math.max(1, p.entryPrice);
+        const rawPnl = Math.round(p.margin * (p.leverage || 5) * pct * (p.side === 'long' ? 1 : -1));
+        const interest = calcFuturesInterest(p);
+        const netPnl = rawPnl - interest;
+        if (netPnl <= -Math.round(p.margin * 0.85)) {
+          s.futuresPositions.splice(i, 1);
+          const liqPenalty = Math.round(p.margin * 0.05);
+          const equity = p.margin + netPnl - liqPenalty;
+          let clawback = 0;
+          if (equity < 0) {
+            clawback = Math.min(s.credits || 0, Math.abs(equity));
+            s.credits = Math.max(0, (s.credits || 0) - clawback);
+          }
+          GameStorage.addMail({
+            title: `💥 期货强制平仓通知：${p.itemName}`,
+            body: `您持有的【${p.itemName}】${p.leverage || 5}×${p.side === 'long' ? '多单' : '空单'}（开 ${p.entryPrice}→现 ${curP}）因保证金率跌破强平线被强制清算！保证金 ✦${p.margin.toLocaleString()} 归零${clawback > 0 ? `，且因高杠杆穿仓反噬，额外扣除账户本金 ✦${clawback.toLocaleString()} 断层币！` : '。'}`,
+            credits: Math.max(0, equity),
+            from: '断层风控清算中心'
+          });
+          alerts.push(`💥【期货强平】${p.itemName} ${p.leverage || 5}× 已强平！${clawback > 0 ? `杠杆穿仓反噬扣除本金 ✦${clawback.toLocaleString()}！` : '保证金已亏光。'}`);
+          changed = true;
+        }
+      }
+    }
+
+    // 2. Financed Stock Forced Liquidation (融资维持担保比 < 115% 触发强平，穿仓反噬本金！)
+    if (s.stockHoldings && typeof s.stockHoldings === 'object') {
+      Object.keys(s.stockHoldings).forEach(sid => {
+        const h = s.stockHoldings[sid];
+        if (!h || h.shares <= 0 || !h.borrowed || h.borrowed <= 0) return;
+        const stObj = cachedMarketStocks.find(x => x.id === sid);
+        if (!stObj) return;
+        const gross = Math.round((stObj.price || h.avgPrice) * h.shares);
+        const interest = calcStockFinancingInterest(h);
+        const totalDebt = h.borrowed + interest;
+        const ratio = gross / Math.max(1, totalDebt);
+        if (ratio < 1.15) {
+          const sellFee = Math.max(5, Math.round(gross * 0.005));
+          const netEquity = gross - sellFee - totalDebt;
+          let clawback = 0;
+          if (netEquity < 0) {
+            clawback = Math.min(s.credits || 0, Math.abs(netEquity));
+            s.credits = Math.max(0, (s.credits || 0) - clawback);
+          }
+          delete s.stockHoldings[sid];
+          GameStorage.addMail({
+            title: `💥 融资股票强平通知：${stObj.name}`,
+            body: `您融资持有的【${stObj.name}】${h.shares} 股维持担保比例跌至 ${Math.round(ratio * 100)}%（低于 115% 强平线），已被系统强制平仓归还融资 ✦${h.borrowed.toLocaleString()} 及利息 ✦${interest}！${clawback > 0 ? `穿仓缺口已直接反噬扣除本金 ✦${clawback.toLocaleString()}！` : `剩余 ✦${Math.max(0, netEquity).toLocaleString()} 已退回。`}`,
+            credits: Math.max(0, netEquity),
+            from: '星蚀证券风控中心'
+          });
+          alerts.push(`💥【融资强平】${stObj.name} 担保比跌破 115% 已强平！${clawback > 0 ? `反噬本金 -✦${clawback.toLocaleString()}！` : ''}`);
+          changed = true;
+        }
+      });
+    }
+
+    // 3. Options Auto-Expiry Settlement & Seller Forced Liquidation
+    if (Array.isArray(s.optionsPositions) && s.optionsPositions.length) {
+      const now = Date.now();
+      for (let i = s.optionsPositions.length - 1; i >= 0; i--) {
+        const o = s.optionsPositions[i];
+        const curP = getFuturesTargetPrice(o.itemId).price || o.entryPrice;
+        const v = calcOptionValue(o, curP);
+        const isExpired = now >= o.expiresAt;
+        const isSellerLiq = (o.role === 'sell' && v.equity <= Math.round(o.cost * 0.15));
+        if (isExpired || isSellerLiq) {
+          s.optionsPositions.splice(i, 1);
+          let clawback = 0;
+          if (o.role === 'sell' && v.equity < 0) {
+            clawback = Math.min(s.credits || 0, Math.abs(v.equity));
+            s.credits = Math.max(0, (s.credits || 0) - clawback);
+          }
+          const payout = Math.max(0, v.equity);
+          GameStorage.addMail({
+            title: isSellerLiq ? `💥 期权卖方强平：${o.itemName}` : `🎯 期权到期结算：${o.itemName}`,
+            body: `期权（${o.role === 'buy' ? '买方' : '卖方'}${o.optType === 'call' ? '看涨' : '看跌'}，行权价 ${o.strikePrice} / 结算价 ${curP}）已${isSellerLiq ? '触发强平清算' : '到期自动行权结算'}，返还 ✦${payout.toLocaleString()} 断层币${clawback > 0 ? `，卖方穿仓反噬扣除本金 ✦${clawback.toLocaleString()}！` : '。'}`,
+            credits: payout,
+            from: '断层期权清算所'
+          });
+          if (isSellerLiq) alerts.push(`💥【期权卖方强平】${o.itemName} 已被强平！${clawback > 0 ? `反噬本金 -✦${clawback.toLocaleString()}！` : ''}`);
+          changed = true;
+        }
+      }
+    }
+
+    // 4. Multi-Bank Bankruptcy Liquidation & Bank Merger Transfer Check!
+    if (s.bankDeposits && typeof s.bankDeposits === 'object' && Array.isArray(cachedMarketBanks) && cachedMarketBanks.length) {
+      Object.keys(s.bankDeposits).forEach(bkId => {
+        const dep = s.bankDeposits[bkId];
+        if (!dep || dep.principal <= 0) return;
+        const bk = cachedMarketBanks.find(b => b.id === bkId);
+        if (!bk || bk.status === 'bankrupt') {
+          const bkName = bk ? bk.name : bkId;
+          const insured = Math.round(dep.principal * 0.10);
+          delete s.bankDeposits[bkId];
+          GameStorage.addMail({
+            title: `💥 银行倒闭存款清算：${bkName}`,
+            body: `您存款所在的【${bkName}】突发挤兑破产倒闭！原存款本金 ✦${dep.principal.toLocaleString()} 已清算，按星蚀存款保险条款赔付 10%（✦${insured.toLocaleString()} 断层币），新竞争银行即将入场！`,
+            credits: insured,
+            from: '星蚀存款保险局'
+          });
+          alerts.push(`💥【银行倒闭】${bkName} 已破产！您的 ✦${dep.principal.toLocaleString()} 存款仅获 10% 保险赔付（✦${insured.toLocaleString()}）！`);
+          changed = true;
+        } else if (bk.status === 'merged' && bk.mergedInto) {
+          const mins = Math.max(0, (Date.now() - (dep.depositedAt || Date.now())) / 60000);
+          const interest = Math.floor(dep.principal * (bk.ratePerMin || 0.002) * mins);
+          const transferAmt = dep.principal + interest;
+          delete s.bankDeposits[bkId];
+          const destPrev = s.bankDeposits[bk.mergedInto] || { principal: 0, depositedAt: Date.now() };
+          s.bankDeposits[bk.mergedInto] = {
+            principal: (destPrev.principal || 0) + transferAmt,
+            depositedAt: Date.now()
+          };
+          GameStorage.addMail({
+            title: `🤝 银行吞并转存通知：${bk.name} → ${bk.mergedIntoName || bk.mergedInto}`,
+            body: `您存款的【${bk.name}】已被【${bk.mergedIntoName || bk.mergedInto}】正式吞并！您的本金与利息共 ✦${transferAmt.toLocaleString()} 断层币已全额安全转入收购方账户继续计息！`,
+            credits: 0,
+            from: '断层金融监管局'
+          });
+          alerts.push(`🤝【银行吞并】${bk.name} 已被 ${bk.mergedIntoName || bk.mergedInto} 吞并，您的 ✦${transferAmt.toLocaleString()} 存款已自动转入新账户！`);
+          changed = true;
+        }
+      });
+    }
+
+    if (changed) {
+      GameStorage.save();
+      refreshLobby();
+      if (alerts.length) alert(alerts.join('\n'));
+    }
+  }
+
+  // ==================== MULTI-BANK DEPOSIT DESK (INTEREST + BANKRUPTCY RISK) ====================
+  function renderBanksDesk() {
+    const listEl = document.getElementById('ex-banks-list');
+    if (!listEl) return;
+    const save = GameStorage.get();
+    if (!save.bankDeposits) save.bankDeposits = {};
+    const banks = (cachedMarketBanks && cachedMarketBanks.length) ? cachedMarketBanks : [
+      { id: 'BANK_NOVA', name: '🏛️ 星穹中央银行', ratePerMin: 0.0012, riskLabel: '极低风险', health: 95, status: 'active' },
+      { id: 'BANK_ORBIT', name: '🏦 轨域商业银行', ratePerMin: 0.0028, riskLabel: '中低风险', health: 80, status: 'active' },
+      { id: 'BANK_RIFT', name: '💎 断层信托银行', ratePerMin: 0.0055, riskLabel: '中高风险', health: 62, status: 'active' },
+      { id: 'BANK_VOID', name: '⚡ 虚空高利钱庄', ratePerMin: 0.0110, riskLabel: '极高风险', health: 44, status: 'active' }
+    ];
+
+    listEl.innerHTML = banks.map(bk => {
+      const dep = save.bankDeposits[bk.id] || { principal: 0, depositedAt: Date.now() };
+      const mins = dep.principal > 0 ? Math.max(0, (Date.now() - (dep.depositedAt || Date.now())) / 60000) : 0;
+      const interest = dep.principal > 0 ? Math.floor(dep.principal * (bk.ratePerMin || 0.002) * mins) : 0;
+      const isDead = bk.status === 'bankrupt';
+      const isMerged = bk.status === 'merged';
+      const hCol = bk.health >= 70 ? '#18ffa8' : (bk.health >= 35 ? '#ffd038' : '#ff4d66');
+      const maTag = (bk.mergedCount || 0) > 0 ? ` <span style="font-size:9px;color:#ffd038;background:rgba(255,208,56,0.16);padding:1px 4px;border-radius:3px;">吞并×${bk.mergedCount}</span>` : '';
+      const subLine = isDead
+        ? '💥 已破产清算（新竞争银行即将获批开业）'
+        : (isMerged
+            ? `🤝 已被 ${bk.mergedIntoName || '强行'} 吞并（新竞争银行即将入场）`
+            : (dep.principal > 0 ? `已存 ✦${dep.principal.toLocaleString()} · 累计利息 <b style="color:#18ffa8;">+✦${interest.toLocaleString()}</b>` : `${bk.riskLabel} · 存入实时生息`));
+      return `
+        <div class="ex-fut-row" style="${isDead ? 'border-color:rgba(255,59,78,0.65);background:rgba(70,12,24,0.4);' : (isMerged ? 'border-color:rgba(255,208,56,0.5);background:rgba(52,38,12,0.35);' : '')}">
+          <div style="min-width:0;flex:1;">
+            <b style="color:${isDead ? '#ff6b81' : (isMerged ? '#ffd038' : 'var(--cyan)')};">${bk.name}</b>${maTag} · <span style="color:#ffd038;font-weight:800;">${(bk.ratePerMin * 100).toFixed(2)}%/分</span> <small style="color:${hCol};">健康 ${Math.round(bk.health)}%</small>
+            <div style="font-size:9.5px;color:var(--muted);">${subLine}</div>
+          </div>
+          <div style="display:flex;gap:3px;">
+            ${isDead
+              ? `<span style="font-size:10px;color:#ff6b81;font-weight:800;">已倒闭</span>`
+              : (isMerged
+                  ? `<span style="font-size:10px;color:#ffd038;font-weight:800;">已吞并</span>`
+                  : `<button class="btn-outline" style="padding:2px 6px;font-size:10px;border-color:#ffd038;color:#ffd038;" data-bk-dep="${bk.id}">存入</button>
+                     ${dep.principal > 0 ? `<button class="btn-outline" style="padding:2px 6px;font-size:10px;border-color:#18ffa8;color:#18ffa8;" data-bk-wd="${bk.id}">全取</button>` : ''}`)}
+          </div>
+        </div>`;
+    }).join('');
+
+    listEl.querySelectorAll('button[data-bk-dep]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const bkId = btn.dataset.bkDep;
+        const bk = banks.find(b => b.id === bkId);
+        if (!bk || bk.status === 'bankrupt') return alert('该银行已倒闭重组中，无法存款！');
+        const amt = Math.round(Number(document.getElementById('ex-bank-amount')?.value || 10000) || 0);
+        if (amt < 1) return alert('请输入大于 0 的存款金额！');
+        const s = GameStorage.get();
+        if (s.credits < amt) return alert(`✦ 断层币不足（需 ✦${amt.toLocaleString()}）！`);
+        s.credits -= amt;
+        if (!s.bankDeposits) s.bankDeposits = {};
+        const prev = s.bankDeposits[bkId] || { principal: 0, depositedAt: Date.now() };
+        const prevMins = prev.principal > 0 ? Math.max(0, (Date.now() - (prev.depositedAt || Date.now())) / 60000) : 0;
+        const prevInt = prev.principal > 0 ? Math.floor(prev.principal * bk.ratePerMin * prevMins) : 0;
+        s.bankDeposits[bkId] = { principal: prev.principal + prevInt + amt, depositedAt: Date.now() };
+        GameStorage.save();
+        GameAudio.uiClick();
+        refreshLobby();
+        renderBanksDesk();
+      });
+    });
+
+    listEl.querySelectorAll('button[data-bk-wd]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const bkId = btn.dataset.bkWd;
+        const bk = banks.find(b => b.id === bkId);
+        const s = GameStorage.get();
+        const dep = s.bankDeposits && s.bankDeposits[bkId];
+        if (!dep || dep.principal <= 0) return;
+        const mins = Math.max(0, (Date.now() - (dep.depositedAt || Date.now())) / 60000);
+        const interest = Math.floor(dep.principal * (bk ? bk.ratePerMin : 0.002) * mins);
+        const total = dep.principal + interest;
+        delete s.bankDeposits[bkId];
+        s.credits += total;
+        if (interest > 0) reportTradingProfit(interest);
+        GameStorage.save();
+        GameAudio.lootReveal('gold');
+        refreshLobby();
+        renderBanksDesk();
+        alert(`🏦 取款成功！从【${bk ? bk.name : bkId}】取出本金 ✦${dep.principal.toLocaleString()} + 利息 ✦${interest.toLocaleString()} = 共 ✦${total.toLocaleString()} 断层币！`);
+      });
+    });
+  }
+
+  // ==================== DAILY TOP-3 EARNERS AFTERNOON COLUMN & INVESTMENT EXPERTS ====================
+  function reportTradingProfit(delta) {
+    if (!delta || delta <= 0) return;
+    try {
+      const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+      const save = GameStorage.get();
+      const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
+      fetch(base + '/api/market/profit', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, nickname: save.nickname || '行者', delta: Math.round(delta) })
+      }).catch(() => {});
+    } catch { }
+  }
+
+  async function fetchAndRenderMarketColumn() {
+    const box = document.getElementById('ex-column-content');
+    if (!box) return;
+    const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+    let data = null;
+    try {
+      const r = await fetch(base + '/api/market/column');
+      const d = await r.json();
+      if (r.ok && d.ok) data = d;
+    } catch { }
+    if (!data) {
+      box.innerHTML = `<div style="font-size:10.5px;color:var(--muted);padding:8px;">暂时无法连接午后财经专栏，请稍后重试。</div>`;
+      return;
+    }
+    const save = GameStorage.get();
+    const myNick = (save.nickname || '行者').trim();
+    const top3 = data.top3 || [];
+    const myRankIdx = top3.findIndex(x => x.nickname === myNick);
+    const canPost = (myRankIdx !== -1 && data.isAfternoon);
+    const medals = ['🥇', '🥈', '🥉'];
+
+    box.innerHTML = `
+      <div style="background:rgba(255,208,56,0.08);border:1px solid rgba(255,208,56,0.35);border-radius:7px;padding:6px 8px;margin-bottom:6px;">
+        <div style="font-size:10.5px;font-weight:900;color:#ffd038;margin-bottom:3px;">🏆 今日交易盈利 Top 3（下午 12:00 后可发表全服财经文章）</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:10px;">
+          ${top3.map((t, i) => `<span>${medals[i]} <b style="color:#fff;">${String(t.nickname).replace(/</g, '&lt;')}</b> <span style="color:#ff6b81;">+✦${(t.profit || 0).toLocaleString()}</span></span>`).join('')}
+        </div>
+      </div>
+
+      ${canPost ? `
+        <div style="background:rgba(44,244,255,0.08);border:1px solid rgba(44,244,255,0.45);border-radius:7px;padding:6px 8px;margin-bottom:6px;">
+          <div style="font-size:10.5px;font-weight:800;color:var(--cyan);margin-bottom:4px;">✍️ 恭喜跻身今日盈利 #${myRankIdx + 1}！发表你的午后市场文章（影响板块情绪）</div>
+          <div style="display:flex;gap:4px;margin-bottom:4px;">
+            <input id="col-art-title" class="cyber-input" style="flex:1;padding:3px 6px;font-size:10.5px;" placeholder="文章标题（如：午后全力看多枪械板块！）" maxlength="48" />
+            <select id="col-art-sector" class="cyber-select" style="width:76px;padding:2px 4px;font-size:10px;">
+              <option value="weapon">🔫 枪械</option><option value="armor">🛡️ 护甲</option>
+              <option value="attachment">🔧 配件</option><option value="backpack">🎒 背包</option><option value="loot">💎 遗物</option>
+            </select>
+            <select id="col-art-stance" class="cyber-select" style="width:66px;padding:2px 4px;font-size:10px;">
+              <option value="bull">📈 看多</option><option value="bear">📉 看空</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <input id="col-art-body" class="cyber-input" style="flex:1;padding:3px 6px;font-size:10.5px;" placeholder="输入你的分析观点与操作建议..." maxlength="240" />
+            <button id="btn-col-publish" class="btn-primary-glow sm-btn" style="padding:3px 9px;font-size:10.5px;">发布文章</button>
+          </div>
+        </div>
+      ` : `<div style="font-size:9.5px;color:var(--muted);margin-bottom:5px;">💡 赚进今日收益榜前 3 名后，即可在每天下午 12:00 后解锁「发表全服财经文章」特权（当前北京时间 ${data.bjHour}:00）。</div>`}
+
+      <div style="font-size:10.5px;font-weight:800;color:#2cf4ff;margin:4px 0;">🧠 断层四大投资专家 · 实时午后研报</div>
+      ${(data.experts || []).map(ex => `
+        <div class="ex-fut-row" style="flex-direction:column;align-items:flex-start;gap:2px;">
+          <div style="display:flex;justify-content:space-between;width:100%;font-size:10.5px;">
+            <b style="color:${ex.color};">${ex.title} · ${ex.name}</b>
+            <span style="font-size:9.5px;color:#ffd038;background:rgba(255,208,56,0.12);padding:0 5px;border-radius:4px;">${ex.stance}</span>
+          </div>
+          <div style="font-size:10px;color:#d6e4f2;line-height:1.4;">${ex.comment}</div>
+        </div>
+      `).join('')}
+
+      <div style="font-size:10.5px;font-weight:800;color:#ffd038;margin:6px 0 3px;">📰 今日 Top 3 玩家午后专栏文章</div>
+      ${(data.articles || []).map(a => `
+        <div class="ex-fut-row" style="flex-direction:column;align-items:flex-start;gap:2px;border-color:rgba(255,208,56,0.35);">
+          <div style="display:flex;justify-content:space-between;width:100%;font-size:10.5px;">
+            <b style="color:#fff;">${String(a.title).replace(/</g, '&lt;')}</b>
+            <span style="font-size:9.5px;color:${a.stance === 'bull' ? '#ff6b81' : '#18ffa8'};font-weight:800;">${a.rankBadge} · ${String(a.author).replace(/</g, '&lt;')}</span>
+          </div>
+          <div style="font-size:10px;color:#b8cbe0;line-height:1.4;">${String(a.content).replace(/</g, '&lt;')}</div>
+        </div>
+      `).join('')}
+    `;
+
+    const pubBtn = document.getElementById('btn-col-publish');
+    if (pubBtn) {
+      pubBtn.addEventListener('click', async () => {
+        const title = (document.getElementById('col-art-title')?.value || '').trim();
+        const content = (document.getElementById('col-art-body')?.value || '').trim();
+        const sector = document.getElementById('col-art-sector')?.value || 'weapon';
+        const stance = document.getElementById('col-art-stance')?.value || 'bull';
+        if (!title || !content) return alert('请填写文章标题和正文内容！');
+        try {
+          const r = await fetch(base + '/api/market/article', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nickname: myNick, title, content, sector, stance })
+          });
+          const d = await r.json();
+          if (!r.ok || !d.ok) return alert(d.message || '发布失败！');
+          GameAudio.lootReveal('gold');
+          alert('📰 你的午后财经专栏文章已全服发布！板块市场情绪已同步响应！');
+          fetchAndRenderMarketColumn();
+        } catch { alert('网络异常，发布失败。'); }
+      });
+    }
+  }
+
+  // ==================== PRO GUNSMITH WEAPON COMPARISON & 20m RECOIL PATTERN INSPECTOR ====================
+  let cmpWeaponA = 'm4a1';
+  let cmpWeaponB = 'ak47';
+
+  function computeWeaponDetailedMetrics(wId) {
+    const mods = GameStorage.getWeaponMods ? GameStorage.getWeaponMods(wId) : {};
+    const w = GameData.getModifiedWeapon ? GameData.getModifiedWeapon(wId, mods) : (GameData.WEAPONS[wId] || GameData.WEAPONS.m4a1);
+    const codeHash = (wId + JSON.stringify(mods)).split('').reduce((a, c) => ((a * 31 + c.charCodeAt(0)) & 0xffffffff), 7);
+    const buildCode = Math.abs(codeHash).toString(16).toUpperCase().padStart(8, '0').slice(0, 8) + '8B';
+    const intervalMs = Math.round(60000 / Math.max(60, w.rpm || 600));
+    const adsMs = Math.round(240 + (w.range || 60) * 1.4 - (mods.grip === 'angled' ? 35 : 0) - (mods.optic === 'red_dot' ? 18 : 0));
+    const walkSpd = +(4.45 - (w.range || 60) * 0.0045).toFixed(2);
+    const sprintSpd = +(walkSpd * 1.28).toFixed(2);
+    const adsSpd = +(walkSpd * 0.56).toFixed(2);
+    const sprintToFireMs = Math.round(140 + (w.recoil || 0.02) * 1200);
+    const emptyReload = +(w.reloadTime * 1.15).toFixed(2);
+    const flinch = +(0.48 + (w.recoil || 0.02) * 4.5).toFixed(2);
+    const adsSpread = +(6.5 + (w.spread || 0.02) * 420).toFixed(1);
+    const adsInitSpread = +(adsSpread * 0.48).toFixed(1);
+    const hipSpread = Math.round(160 + (w.spread || 0.02) * 3200);
+    const d1 = Math.round(w.damage);
+    const d2 = Math.max(12, Math.round(d1 * 0.94));
+    const d3 = Math.max(10, Math.round(d1 * 0.85));
+    const d4 = Math.max(8, Math.round(d1 * 0.72));
+    const r1 = Math.round((w.range || 60) * 0.32);
+    const r2 = Math.round((w.range || 60) * 0.58);
+    const r3 = Math.round((w.range || 60) * 0.84);
+    const r4 = Math.round(w.range || 60);
+    const headMult = w.id === 'm24' ? 2.2 : (w.id === 'revolver357' ? 1.8 : 1.5);
+    return { w, buildCode, intervalMs, adsMs, walkSpd, sprintSpd, adsSpd, sprintToFireMs, emptyReload, flinch, adsSpread, adsInitSpread, hipSpread, d1, d2, d3, d4, r1, r2, r3, r4, headMult };
+  }
+
+  function renderBodyHeatSVG(headMult) {
+    return `
+      <svg viewBox="0 0 110 120" style="width:92px;height:102px;flex-shrink:0;">
+        <circle cx="55" cy="18" r="10" fill="#ff3b4e"/>
+        <path d="M38 32 L72 32 L68 62 L42 62 Z" fill="#ff8c24"/>
+        <path d="M42 63 L68 63 L65 82 L45 82 Z" fill="#ffd038"/>
+        <path d="M36 33 L26 68 L34 70 L41 44 Z" fill="#2cf4ff"/>
+        <path d="M74 33 L84 68 L76 70 L69 44 Z" fill="#2cf4ff"/>
+        <path d="M45 83 L54 83 L52 114 L42 114 Z" fill="#7c4dff"/>
+        <path d="M56 83 L65 83 L68 114 L58 114 Z" fill="#7c4dff"/>
+        <text x="86" y="21" fill="#ff6b81" font-size="10" font-weight="800">${headMult}×</text>
+        <line x1="65" y1="18" x2="83" y2="18" stroke="#ff6b81" stroke-width="1"/>
+        <text x="4" y="54" fill="#2cf4ff" font-size="9.5" font-weight="700">0.9×</text>
+        <text x="85" y="54" fill="#ffb74d" font-size="9.5" font-weight="700">1.1×</text>
+        <text x="85" y="75" fill="#ffd038" font-size="9.5" font-weight="700">1.0×</text>
+        <text x="4" y="100" fill="#b388ff" font-size="9.5" font-weight="700">0.7×</text>
+      </svg>`;
+  }
+
+  function renderWeaponComparePanel() {
+    const panel = document.getElementById('workshop-compare-panel');
+    if (!panel || !GameData.WEAPONS) return;
+    const allW = Object.values(GameData.WEAPONS);
+    if (!GameData.WEAPONS[cmpWeaponA]) cmpWeaponA = allW[0].id;
+    if (!GameData.WEAPONS[cmpWeaponB]) cmpWeaponB = (allW[1] || allW[0]).id;
+
+    const mA = computeWeaponDetailedMetrics(cmpWeaponA);
+    const mB = computeWeaponDetailedMetrics(cmpWeaponB);
+    const mkOpts = cur => GameData.buildWeaponOptgroupsHtml
+      ? GameData.buildWeaponOptgroupsHtml(cur, 'all')
+      : allW.map(w => `<option value="${w.id}" ${w.id === cur ? 'selected' : ''}>${w.name}</option>`).join('');
+
+    const buildCard = (slotTag, m, accent, selId) => `
+      <div style="background:rgba(10,18,32,0.92);border:1px solid ${accent}66;border-radius:10px;padding:10px 12px;">
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+          <div style="width:150px;display:flex;flex-direction:column;gap:5px;align-items:center;">
+            <select id="${selId}" class="cyber-select" style="width:100%;font-weight:800;color:${accent};border-color:${accent}88;">${mkOpts(m.w.id)}</select>
+            <div style="width:100%;display:flex;align-items:center;gap:4px;background:${accent}22;border:1px solid ${accent}88;border-radius:5px;padding:2px 6px;font-size:10.5px;">
+              <span style="background:${accent};color:#08101c;font-weight:900;padding:0 4px;border-radius:3px;">NO.</span>
+              <b style="color:${accent};letter-spacing:0.6px;flex:1;">${m.buildCode}</b>
+              <button class="btn-outline wc-copy-code" data-code="${m.buildCode}" style="padding:0 4px;font-size:9.5px;border-color:${accent};color:${accent};">复制</button>
+            </div>
+            ${renderBodyHeatSVG(m.headMult)}
+          </div>
+          <div style="flex:1;min-width:220px;">
+            <div style="font-size:11px;color:var(--muted);margin-bottom:3px;display:flex;justify-content:space-between;">
+              <span>伤害分段</span><span>射程衰减 (0m → ${m.r4}m)</span>
+            </div>
+            <div style="display:grid;grid-template-columns:32% 26% 26% 16%;height:20px;border-radius:4px;overflow:hidden;font-size:10.5px;font-weight:900;text-align:center;line-height:20px;margin-bottom:2px;">
+              <div style="background:#ff4d66;color:#fff;">${m.d1}</div>
+              <div style="background:#ff9436;color:#fff;">${m.d2}</div>
+              <div style="background:#ffd038;color:#101824;">${m.d3}</div>
+              <div style="background:#2de38a;color:#081810;">${m.d4}</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:9.5px;color:#9db4cc;margin-bottom:8px;">
+              <span>0m</span><span>${m.r1}m</span><span>${m.r2}m</span><span>${m.r3}m</span><span>${m.r4}m</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:11px;color:#c9d8ea;">
+              <div style="display:flex;justify-content:space-between;"><span>射击间隔</span><b>${m.intervalMs}ms</b></div>
+              <div style="display:flex;justify-content:space-between;"><span>开镜时间</span><b>${m.adsMs}ms</b></div>
+              <div style="display:flex;justify-content:space-between;"><span>行走速度</span><b>${m.walkSpd}m/s</b></div>
+              <div style="display:flex;justify-content:space-between;"><span>奔跑移速</span><b>${m.sprintSpd}m/s</b></div>
+              <div style="display:flex;justify-content:space-between;"><span>举镜移速</span><b>${m.adsSpd}m/s</b></div>
+              <div style="display:flex;justify-content:space-between;"><span>跑射延迟</span><b>${m.sprintToFireMs}ms</b></div>
+              <div style="display:flex;justify-content:space-between;"><span>弹匣容量</span><b>${m.w.magSize}</b></div>
+              <div style="display:flex;justify-content:space-between;"><span>换弹时间</span><b>${m.w.reloadTime}s</b></div>
+              <div style="display:flex;justify-content:space-between;"><span>空仓换弹</span><b>${m.emptyReload}s</b></div>
+              <div style="display:flex;justify-content:space-between;"><span>受击上抬</span><b>${m.flinch}</b></div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    const maxAds = Math.max(25, mA.adsSpread, mB.adsSpread);
+    const maxHip = Math.max(300, mA.hipSpread, mB.hipSpread);
+
+    panel.innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr 220px;gap:10px;align-items:start;">
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${buildCard('A', mA, '#ffd038', 'wc-sel-a')}
+          ${buildCard('B', mB, '#2cf4ff', 'wc-sel-b')}
+        </div>
+        <div style="background:rgba(10,18,32,0.92);border:1px solid rgba(44,244,255,0.35);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:12px;font-weight:900;color:#ffd038;">▎最大散发 (初始散发)</div>
+          <div style="font-size:10.5px;color:#c9d8ea;">
+            <div>举镜散发</div>
+            <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mA.adsSpread / maxAds) * 100)}px;background:#ffd038;border-radius:2px;"></div><span style="color:#ffd038;">${mA.adsSpread}(${mA.adsInitSpread})</span></div>
+            <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mB.adsSpread / maxAds) * 100)}px;background:#2cf4ff;border-radius:2px;"></div><span style="color:#2cf4ff;">${mB.adsSpread}(${mB.adsInitSpread})</span></div>
+            <div style="margin-top:5px;">腰射散发</div>
+            <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mA.hipSpread / maxHip) * 100)}px;background:#ffd038;border-radius:2px;"></div><span style="color:#ffd038;">${mA.hipSpread}</span></div>
+            <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mB.hipSpread / maxHip) * 100)}px;background:#2cf4ff;border-radius:2px;"></div><span style="color:#2cf4ff;">${mB.hipSpread}</span></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);border-top:1px solid rgba(255,255,255,0.08);padding-top:6px;">
+            <span>随机弹道 (黄A / 青B)</span><span>20m</span>
+          </div>
+          <canvas id="wc-recoil-canvas" width="200" height="220" style="width:100%;height:215px;border-radius:6px;background:#070d18;border:1px solid rgba(255,255,255,0.08);"></canvas>
+        </div>
+      </div>`;
+
+    const selA = document.getElementById('wc-sel-a');
+    const selB = document.getElementById('wc-sel-b');
+    if (selA) selA.addEventListener('change', () => { cmpWeaponA = selA.value; renderWeaponComparePanel(); });
+    if (selB) selB.addEventListener('change', () => { cmpWeaponB = selB.value; renderWeaponComparePanel(); });
+    panel.querySelectorAll('.wc-copy-code').forEach(b => {
+      b.addEventListener('click', () => {
+        const code = b.dataset.code;
+        if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+        alert(`✅ 已复制改枪配装码：NO. ${code}`);
+      });
+    });
+
+    // Draw 20m Dual Recoil Trajectory Scatter Canvas (Yellow = A, Cyan = B)
+    const cv = document.getElementById('wc-recoil-canvas');
+    if (cv) {
+      const ctx = cv.getContext('2d');
+      const W = cv.width, H = cv.height;
+      ctx.fillStyle = '#070e1a';
+      ctx.fillRect(0, 0, W, H);
+      // Grid lines
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      for (let gx = 20; gx < W; gx += 20) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
+      for (let gy = 20; gy < H; gy += 20) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+      // Faint human silhouettes at x=56 and x=144
+      const drawSil = (cx) => {
+        ctx.fillStyle = 'rgba(180,210,240,0.09)';
+        ctx.beginPath(); ctx.arc(cx, 124, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(cx - 14, 136, 28, 48);
+        ctx.fillRect(cx - 12, 185, 10, 32);
+        ctx.fillRect(cx + 2, 185, 10, 32);
+      };
+      drawSil(56); drawSil(144);
+      const drawPattern = (m, baseX, col) => {
+        const rec = m.w.recoil || 0.02;
+        const spr = m.w.spread || 0.02;
+        let px = baseX, py = H - 14;
+        for (let i = 0; i < 16; i++) {
+          const driftX = Math.sin(i * 0.55 + (m.w.id.length % 3)) * (spr * 260 + 2.2);
+          const climbY = (rec * 210 + 5.5);
+          px = Math.max(12, Math.min(W - 12, px + driftX * 0.45));
+          py = Math.max(12, py - climbY);
+          ctx.beginPath();
+          ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = i < 10 ? col : 'transparent';
+          ctx.fill();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+      };
+      drawPattern(mA, 56, '#ffd038');
+      drawPattern(mB, 144, '#2cf4ff');
+    }
+  }
+
+  function calcStockFinancingInterest(hold) {
+    if (!hold || !hold.borrowed || hold.borrowed <= 0) return 0;
+    const mins = Math.max(0, (Date.now() - (hold.openedAt || Date.now())) / 60000);
+    return Math.round(hold.borrowed * 0.0008 * mins);
+  }
+
+  function renderSectorStocksList() {
+    const listEl = document.getElementById('ex-stocks-list');
+    if (!listEl) return;
+    const save = GameStorage.get();
+    if (!save.stockHoldings) save.stockHoldings = {};
+
+    const stocksSource = (cachedMarketStocks && cachedMarketStocks.length)
+      ? cachedMarketStocks
+      : SECTOR_INDEX_DEFS.map(sd => ({
+          id: sd.stockId, name: sd.stockName, sector: sd.cat, unit: '件',
+          price: 1200, openPrice: 1200, changePct: 0, circulation: 120, kills: 300, deaths: 260, kd: 1.15
+        }));
+
+    const filterBtns = [
+      { id: 'all', label: '全部' },
+      { id: 'weapon', label: '🔫枪械' },
+      { id: 'ammo', label: '🔥子弹' },
+      { id: 'magazine', label: '📦弹匣' },
+      { id: 'supply', label: '💉补给' },
+      { id: 'bank', label: '🏦银行' },
+      { id: 'armor', label: '🛡️护甲' },
+      { id: 'attachment', label: '🔧配件' },
+      { id: 'backpack', label: '🎒背包' },
+      { id: 'loot', label: '💎遗物' }
+    ].map(f => `<button class="btn-outline stk-sec-filter" data-sec="${f.id}" style="padding:1px 5px;font-size:9.5px;${activeStockSectorFilter === f.id ? 'border-color:var(--cyan);color:var(--cyan);background:rgba(44,244,255,0.14);' : ''}">${f.label}</button>`).join('');
+
+    const visibleStocks = activeStockSectorFilter === 'all'
+      ? stocksSource
+      : stocksSource.filter(st => st.sector === activeStockSectorFilter);
+
+    listEl.innerHTML = `
+      <div style="display:flex;gap:3px;flex-wrap:wrap;margin-bottom:4px;">${filterBtns}</div>
+      ${visibleStocks.map(st => {
+        const sharePrice = Math.max(100, Math.round(st.price || 1000));
+        const chg = st.changePct || 0;
+        const chgCol = chg >= 0 ? '#ff5c72' : '#18ffa8';
+        const kdVal = st.kd != null ? st.kd : (st.deaths > 0 ? +(st.kills / st.deaths).toFixed(2) : 1.0);
+        const kdCol = kdVal >= 1.3 ? '#ffd038' : (kdVal < 0.95 ? '#18ffa8' : '#b8d4ee');
+        const hold = save.stockHoldings[st.id] || { shares: 0, avgPrice: 0, borrowed: 0, openedAt: Date.now() };
+        const interest = calcStockFinancingInterest(hold);
+        const rawPnl = hold.shares > 0 ? Math.round((sharePrice - hold.avgPrice) * hold.shares) : 0;
+        const netPnl = rawPnl - interest;
+        const debtTxt = (hold.borrowed || 0) > 0 ? ` · 融✦${hold.borrowed.toLocaleString()}(息-${interest})` : '';
+        const kdTxt = st.sector !== 'loot' ? ` · <span style="color:${kdCol};">K/D ${kdVal} (${st.kills || 0}/${st.deaths || 0})</span>` : '';
+        const sharesWan = Math.round((st.totalShares || 1000000) / 10000);
+        const capYi = (((st.marketCap || ((st.totalShares || 1000000) * sharePrice)) / 100000000)).toFixed(1);
+        const hRem = fmtHaltRem(st.haltedUntil);
+        const haltBadge = hRem ? ` <span style="background:rgba(255,59,78,0.22);border:1px solid #ff3b4e;color:#ff8fa3;padding:0 4px;border-radius:4px;font-size:9px;font-weight:800;">⛔${st.haltReason || '熔断'} ${hRem}</span>` : '';
+        return `
+          <div class="ex-fut-row" style="${hRem ? 'border-color:rgba(255,59,78,0.55);background:rgba(60,12,24,0.35);' : ''}">
+            <div style="min-width:0;flex:1;">
+              <b style="color:var(--cyan);">${st.name}</b> · <span style="color:#ffd038;font-weight:800;">✦${sharePrice}</span> <span style="color:${chgCol};font-size:10px;font-weight:800;">${chg >= 0 ? '+' : ''}${chg}%</span>${haltBadge}
+              <div style="font-size:9.5px;color:#9db4cc;">股本 <b>${sharesWan}万股</b> · 市值 <b>✦${capYi}亿</b> · 存量 <b>${st.circulation || 100}</b>${st.unit || '件'}${kdTxt}</div>
+              <div style="font-size:9.5px;color:var(--muted);">持仓 ${hold.shares} 股${hold.shares > 0 ? ` · 均${hold.avgPrice}${debtTxt} · 净 <b style="color:${netPnl >= 0 ? '#ff5c72' : '#18ffa8'}">${netPnl >= 0 ? '+' : ''}${netPnl}</b>` : '（涨跌≥±30%触发熔断停牌）'}</div>
+            </div>
+            <div style="display:flex;gap:3px;flex-wrap:wrap;">
+              ${hRem
+                ? `<span style="font-size:10px;color:#ff6b81;font-weight:800;padding:3px 6px;">⛔ 停牌中</span>`
+                : `<button class="btn-outline" style="padding:2px 5px;font-size:10px;border-color:#ff5c72;color:#ff8fa3;" data-stk-buy="${st.id}" data-stk-qty="1" data-stk-price="${sharePrice}">买1</button>
+                   <button class="btn-outline" style="padding:2px 5px;font-size:10px;border-color:#ffd038;color:#ffd038;" data-stk-buy="${st.id}" data-stk-qty="10" data-stk-price="${sharePrice}">买10</button>
+                   ${hold.shares > 0 ? `<button class="btn-outline" style="padding:2px 6px;font-size:10px;border-color:#18ffa8;color:#18ffa8;" data-stk-sell="${st.id}" data-stk-price="${sharePrice}">全卖</button>` : ''}`}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+
+    listEl.querySelectorAll('.stk-sec-filter').forEach(b => {
+      b.addEventListener('click', () => {
+        GameAudio.uiClick();
+        activeStockSectorFilter = b.dataset.sec || 'all';
+        renderSectorStocksList();
+      });
+    });
+
+    listEl.querySelectorAll('button[data-stk-buy]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const sid = btn.dataset.stkBuy;
+        const qty = parseInt(btn.dataset.stkQty, 10) || 1;
+        const p = parseInt(btn.dataset.stkPrice, 10) || 1000;
+        const levSel = document.getElementById('ex-stock-margin-lev');
+        const lev = Math.max(1, Math.min(5, parseInt(levSel ? levSel.value : '1', 10) || 1));
+        const gross = p * qty;
+        const buyFee = Math.max(5, Math.round(gross * 0.003));
+        const selfMargin = Math.ceil(gross / lev);
+        const borrowAmt = Math.max(0, gross - selfMargin);
+        const totalNeed = selfMargin + buyFee;
+
+        const s = GameStorage.get();
+        if (s.credits < totalNeed) {
+          return alert(`✦ 断层币不足！\n${lev > 1 ? `${lev}× 融资` : '现金'}买入 ${qty} 股需自有资金 ✦${selfMargin.toLocaleString()} + 0.3% 手续费 ✦${buyFee} = 共 ✦${totalNeed.toLocaleString()}`);
+        }
+        s.credits -= totalNeed;
+        if (!s.stockHoldings) s.stockHoldings = {};
+        const h = s.stockHoldings[sid] || { shares: 0, avgPrice: 0, borrowed: 0, openedAt: Date.now() };
+        const newTotal = h.shares * h.avgPrice + gross;
+        h.shares += qty;
+        h.avgPrice = Math.round(newTotal / h.shares);
+        h.borrowed = (h.borrowed || 0) + borrowAmt;
+        if (!h.openedAt || h.shares === qty) h.openedAt = Date.now();
+        s.stockHoldings[sid] = h;
+        GameStorage.save();
+        GameAudio.uiClick();
+        refreshLobby();
+        renderSectorStocksList();
+      });
+    });
+
+    listEl.querySelectorAll('button[data-stk-sell]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const sid = btn.dataset.stkSell;
+        const p = parseInt(btn.dataset.stkPrice, 10) || 1000;
+        const s = GameStorage.get();
+        const h = s.stockHoldings && s.stockHoldings[sid];
+        if (!h || h.shares <= 0) return;
+        const gross = p * h.shares;
+        const sellFee = Math.max(5, Math.round(gross * 0.005));
+        const borrowed = h.borrowed || 0;
+        const interest = calcStockFinancingInterest(h);
+        const net = Math.max(0, gross - sellFee - borrowed - interest);
+        const stObj = stocksSource.find(x => x.id === sid);
+        const soldShares = h.shares;
+        delete s.stockHoldings[sid];
+        if (net > 0) {
+          GameStorage.addMail({
+            title: `🏛️ 股票卖出结算：${stObj ? stObj.name : sid}`,
+            body: `以 ✦${p}/股 卖出 ${soldShares} 股，成交额 ✦${gross.toLocaleString()}，扣除手续费 ✦${sellFee}${borrowed > 0 ? `、归还融资 ✦${borrowed.toLocaleString()} 及融资利息 ✦${interest}` : ''}，实得 ✦${net.toLocaleString()} 断层币！`,
+            credits: net,
+            from: '星蚀证券交易所'
+          });
+        }
+        GameStorage.save();
+        const stkProfit = net - Math.max(0, (h.avgPrice * soldShares) - borrowed);
+        if (stkProfit > 0) reportTradingProfit(stkProfit);
+        GameAudio.lootReveal(net > 0 ? 'gold' : 'common');
+        refreshLobby();
+        renderSectorStocksList();
+        alert(`🏛️ 股票已全部平仓卖出！\n成交额：✦${gross.toLocaleString()} · 手续费：-✦${sellFee}${borrowed > 0 ? `\n归还融资：-✦${borrowed.toLocaleString()} · 融资利息：-✦${interest}` : ''}\n最终结算 ✦${net.toLocaleString()} 已发往「📮 邮箱」！`);
+      });
+    });
+  }
+
+  function renderExchangeBoard() {
+    const listEl = document.getElementById('exchange-items-list');
+    if (!listEl) return;
+    const q = exchangeSearchQuery || '';
+    const filtered = cachedExchangeItems.filter(it => {
+      const catOk = currentExchangeCat === 'all' || it.category === currentExchangeCat;
+      if (!catOk) return false;
+      if (!q) return true;
+      return String(it.name || '').toLowerCase().includes(q) || String(it.id || '').toLowerCase().includes(q);
+    });
+    const cntEl = document.getElementById('ex-items-count');
+    if (cntEl) cntEl.textContent = `在售 ${filtered.length} / ${cachedExchangeItems.length} 件`;
+    if (!filtered.length) {
+      listEl.innerHTML = `<div style="color:var(--muted);padding:20px;grid-column:1/-1;">${cachedExchangeItems.length ? '未搜索到匹配商品，请清空筛选关键词试试。' : '正在连接实时交易行行情…'}</div>`;
+      return;
+    }
+    listEl.innerHTML = filtered.map(it => {
+      const trendCls = it.changePct > 0.2 ? 'up' : (it.changePct < -0.2 ? 'down' : 'flat');
+      const trendTxt = it.changePct > 0 ? `📈 +${it.changePct}%` : (it.changePct < 0 ? `📉 ${it.changePct}%` : '➖ 0.0%');
+      const buyPrice = it.lowestPrice || it.currentPrice;
+      const cells = (it.w || 1) * (it.h || 1);
+      const isChartActive = it.id === selectedKlineItemId;
+      const topListingsHtml = (it.topListings && it.topListings.length)
+        ? `<div style="display:flex;flex-direction:column;gap:3px;margin:2px 0;background:rgba(5,10,22,0.7);padding:5px 6px;border-radius:6px;font-size:10.5px;max-height:92px;overflow-y:auto;">
+            ${it.topListings.slice(0, 3).map(l => {
+              const remH = l.expiresAt ? Math.max(1, Math.ceil((l.expiresAt - Date.now()) / 3600000)) : null;
+              return `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                <span style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${l.sellerName || '匿名行者'}${remH ? ` <small style="color:rgba(44,244,255,0.75);">· ${remH}h</small>` : ''}</span>
+                <span style="color:#ffd038;font-weight:800;">✦${l.price.toLocaleString()}</span>
+                <button class="btn-outline" style="padding:1px 6px;font-size:10px;border-color:var(--cyan);color:var(--cyan);" data-ex-buy="${it.id}" data-ex-listing="${l.id}" data-ex-price="${l.price}">买</button>
+              </div>
+            `;
+            }).join('')}
+          </div>`
+        : '';
+      const rMeta = resolveItemRarity(it);
+      return `
+        <div class="ex-card rarity-${rMeta.key}" style="border-color:${isChartActive ? '#ffd038' : rMeta.color + '77'};${isChartActive ? 'box-shadow:0 0 14px rgba(255,208,56,0.22);' : ''}">
+          <div class="ex-card-top">
+            <span style="display:inline-flex;align-items:center;gap:5px;color:${rMeta.color};">${rarityTagHtml(rMeta, true)}<span>${it.name}</span> <small style="color:var(--cyan);font-size:10px;">(${cells}格)</small></span>
+            <span class="ex-trend ${trendCls}">${trendTxt}</span>
+          </div>
+          <div class="ex-price-row">
+            <span style="color:var(--muted);">均价</span>
+            <span class="ex-cur-price">✦ ${it.currentPrice.toLocaleString()}</span>
+          </div>
+          <div class="ex-band">在售 ${Math.max(1, it.listingsCount)} 笔 · ✦${it.minPrice.toLocaleString()}~${it.maxPrice.toLocaleString()}</div>
+          ${topListingsHtml}
+          <div style="display:flex;gap:5px;margin-top:auto;">
+            <button class="btn-outline" style="padding:4px 8px;font-size:10.5px;border-color:#ffd038;color:#ffd038;" data-ex-kline="${it.id}">K线</button>
+            <button class="btn-primary-glow sm-btn" style="flex:1;font-size:11px;padding:4px 6px;" data-ex-buy="${it.id}" data-ex-price="${buyPrice}">
+              买入 ✦${buyPrice.toLocaleString()}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('button[data-ex-kline]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        selectedKlineItemId = btn.dataset.exKline;
+        drawExchangeKline(selectedKlineItemId);
+        renderExchangeBoard();
+      });
+    });
+
+    listEl.querySelectorAll('button[data-ex-buy]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const itemId = btn.dataset.exBuy;
+        const listingId = btn.dataset.exListing || null;
+        const estPrice = parseInt(btn.dataset.exPrice, 10) || 0;
+        const save = GameStorage.get();
+        if (save.credits < estPrice) return alert('✦ 星尘币不足，无法在交易行购买！');
+        const exItem = cachedExchangeItems.find(x => x.id === itemId);
+        if (!exItem) return;
+
+        const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+        let paidPrice = estPrice;
+        let newPrice = exItem.currentPrice;
+        let boughtItem = {
+          id: exItem.id, name: exItem.name, icon: exItem.icon, rarity: exItem.rarity,
+          value: exItem.currentPrice, gearType: exItem.gearType || null, gearId: exItem.gearId || null,
+          attSlot: exItem.attSlot || null, attId: exItem.attId || null,
+          w: exItem.w || 1, h: exItem.h || 1
+        };
+
+        try {
+          const r = await fetch(base + '/api/exchange/buy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ itemId, listingId })
+          });
+          const d = await r.json();
+          if (!r.ok || !d.ok) return alert(d.message || '购买失败，请重试。');
+          paidPrice = d.paidPrice;
+          newPrice = d.newPrice;
+          boughtItem = d.item;
+        } catch {
+          exItem.currentPrice = Math.round(exItem.currentPrice * 1.022);
+          newPrice = exItem.currentPrice;
+        }
+
+        if (save.credits < paidPrice) return alert('✦ 星尘币不足！');
+        save.credits -= paidPrice;
+        let deliveryMsg = '已直接放入 10×10 多人仓库';
+        if (boughtItem.attSlot && boughtItem.attId) {
+          if (!save.ownedAttachments[boughtItem.attSlot]) save.ownedAttachments[boughtItem.attSlot] = ['none'];
+          if (!save.ownedAttachments[boughtItem.attSlot].includes(boughtItem.attId)) {
+            save.ownedAttachments[boughtItem.attSlot].push(boughtItem.attId);
+          }
+          deliveryMsg = '已解锁并存入改枪配件库';
+        } else if (boughtItem.gearType === 'ammo' && boughtItem.gearId) {
+          const addAmmo = boughtItem.ammoCount || 60;
+          if (!save.ammoStock) save.ammoStock = {};
+          save.ammoStock[boughtItem.gearId] = (save.ammoStock[boughtItem.gearId] || 0) + addAmmo;
+          deliveryMsg = `已存入弹药库 (+${addAmmo} 发)`;
+        } else if (boughtItem.gearType === 'supply' && boughtItem.gearId) {
+          if (!save.supplies) save.supplies = {};
+          save.supplies[boughtItem.gearId] = (save.supplies[boughtItem.gearId] || 0) + 1;
+          deliveryMsg = '已存入战术补给库 (+1)';
+        } else {
+          if (boughtItem.gearType === 'weapon' && !save.ownedWeapons.includes(boughtItem.gearId)) save.ownedWeapons.push(boughtItem.gearId);
+          if (boughtItem.gearType === 'knife') {
+            if (!Array.isArray(save.ownedKnives)) save.ownedKnives = ['knife_default'];
+            if (!save.ownedKnives.includes(boughtItem.gearId)) save.ownedKnives.push(boughtItem.gearId);
+          }
+          if (boughtItem.gearType === 'helmet' && !save.ownedHelmets.includes(boughtItem.gearId)) save.ownedHelmets.push(boughtItem.gearId);
+          if (boughtItem.gearType === 'armor' && !save.ownedArmors.includes(boughtItem.gearId)) save.ownedArmors.push(boughtItem.gearId);
+          if (boughtItem.gearType === 'backpack' && !save.ownedBackpacks.includes(boughtItem.gearId)) save.ownedBackpacks.push(boughtItem.gearId);
+          const taggedBoughtItem = { ...boughtItem, exchangeBought: true, firVerified: false };
+          if (GameStorage.canFitInStash(taggedBoughtItem.w || 1, taggedBoughtItem.h || 1, false)) {
+            GameStorage.addItemToStash(taggedBoughtItem, false);
+          } else {
+            GameStorage.addMail({
+              title: `📦 交易行购入物品：${taggedBoughtItem.name}`,
+              body: `由于仓库已满，您在交易行以 ✦${paidPrice.toLocaleString()} 购入的【${taggedBoughtItem.name}】已暂存至邮箱！`,
+              item: taggedBoughtItem,
+              from: '断层交易行'
+            });
+            deliveryMsg = '仓库已满，已自动发送至「📮 邮箱」查收';
+          }
+        }
+
+        GameStorage.save();
+        if (GameStorage.recordMissionProgress) GameStorage.recordMissionProgress({ trades: 1 });
+        GameAudio.lootReveal('gold');
+        refreshLobby();
+        await fetchExchangeData();
+        alert(`✅ 购买成功！以 ✦${paidPrice.toLocaleString()} 购入【${boughtItem.name}】（${deliveryMsg}）！\n当前实时均价：✦${newPrice.toLocaleString()}`);
+      });
+    });
+  }
+
+  function matchStashItemToExchangeId(stItem) {
+    if (!stItem) return null;
+    if (stItem.gearId && cachedExchangeItems.some(x => x.id === stItem.gearId)) return stItem.gearId;
+    if (stItem.id && cachedExchangeItems.some(x => x.id === stItem.id)) return stItem.id;
+    const byName = cachedExchangeItems.find(x => x.name === stItem.name);
+    return byName ? byName.id : null;
+  }
+
+  function getSellableList() {
+    const save = GameStorage.get();
+    const list = [];
+    // 1. ALL Multiplayer warehouse items can be sold freely (equipped body gear is NOT in save.stash and must be unequipped first!)
+    // Even items not in the fixed server catalog are now sellable via direct Exchange settlement!
+    (save.stash || []).forEach((it, idx) => {
+      const exId = matchStashItemToExchangeId(it);
+      if (exId) {
+        list.push({ kind: 'stash', idx, exId, label: `${it.icon || '📦'} [仓库] ${it.name}` });
+      } else {
+        list.push({ kind: 'custom_stash', idx, exId: 'custom_' + idx, customItem: it, label: `${it.icon || '📦'} [仓库直售] ${it.name} (估价 ✦${(it.value || 1000).toLocaleString()})` });
+      }
+    });
+    // 2. Owned spare Gunsmith Attachments across ALL 7 slots (not mounted on currently equipped weapon!)
+    const eqWeaponMods = (save.equippedWeapon && save.weaponMods && save.weaponMods[save.equippedWeapon]) || {};
+    ['optic', 'muzzle', 'barrel', 'rail', 'grip', 'mag', 'stock'].forEach(slot => {
+      const owned = (save.ownedAttachments && save.ownedAttachments[slot]) || [];
+      owned.forEach(attId => {
+        if (attId === 'none') return;
+        if (eqWeaponMods[slot] === attId) return; // Currently mounted on active gun -> cannot sell!
+        const exId = 'att_' + attId;
+        const exObj = cachedExchangeItems.find(x => x.id === exId);
+        if (exObj) list.push({ kind: 'att', slot, attId, exId, label: `${exObj.icon} [配件] ${exObj.name}` });
+      });
+    });
+    // 3. Ammo packs (>= 60 rounds) & Tactical supplies (>= 1 unit)
+    Object.entries(save.ammoStock || {}).forEach(([ammoId, cnt]) => {
+      const amCfg = GameData.AMMO_TIERS && GameData.AMMO_TIERS[ammoId];
+      const pack = (amCfg && amCfg.packSize) || 60;
+      if ((cnt || 0) >= pack) {
+        const exObj = cachedExchangeItems.find(x => x.id === ammoId);
+        if (exObj) list.push({ kind: 'ammo', ammoId, exId: ammoId, label: `${exObj.icon} [弹药×${pack}] ${exObj.name} (余${cnt})` });
+      }
+    });
+    Object.entries(save.supplies || {}).forEach(([supId, cnt]) => {
+      if ((cnt || 0) >= 1) {
+        const exObj = cachedExchangeItems.find(x => x.id === supId);
+        if (exObj) list.push({ kind: 'supply', supId, exId: supId, label: `${exObj.icon} [补给] ${exObj.name} (余${cnt})` });
+      }
+    });
+    return list;
+  }
+
+  function renderMyExchangeListings() {
+    const box = document.getElementById('ex-my-listings-box');
+    if (!box) return;
+    if (!cachedMyListings.length) {
+      box.innerHTML = `<div style="padding:4px 0;color:var(--muted);">暂无进行中的挂单（登录后上架可在此管理撤单与倒计时）</div>`;
+      return;
+    }
+    const now = Date.now();
+    box.innerHTML = cachedMyListings.map(l => {
+      const remMs = Math.max(0, (l.expiresAt || (l.createdAt + 86400000)) - now);
+      const remMins = Math.floor(remMs / 60000);
+      const remStr = remMins >= 60 ? `剩 ${Math.floor(remMins / 60)}h ${remMins % 60}m` : (remMins > 0 ? `剩 ${remMins}m` : '<1m');
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 6px;background:rgba(5,12,26,0.72);border:1px solid rgba(44,244,255,0.16);border-radius:6px;">
+          <div style="min-width:0;flex:1;">
+            <div style="color:#e6f4ff;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${l.name}</div>
+            <div style="font-size:10px;color:#ffd038;">✦${(l.price || 0).toLocaleString()} · <span style="color:var(--cyan);">${remStr}</span></div>
+          </div>
+          <button class="btn-outline" style="padding:2px 7px;font-size:10px;border-color:#ff8fa3;color:#ff8fa3;flex-shrink:0;" data-ex-cancel="${l.id}">撤单</button>
+        </div>
+      `;
+    }).join('');
+    box.querySelectorAll('button[data-ex-cancel]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const lid = btn.dataset.exCancel;
+        const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+        const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
+        try {
+          const r = await fetch(base + '/api/exchange/cancel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token, listingId: lid })
+          });
+          const d = await r.json();
+          if (!r.ok || !d.ok) return alert(d.message || '撤单失败');
+          const save = GameStorage.get();
+          const it = d.item;
+          if (it) {
+            if (it.attSlot && it.attId) {
+              if (!save.ownedAttachments[it.attSlot]) save.ownedAttachments[it.attSlot] = ['none'];
+              if (!save.ownedAttachments[it.attSlot].includes(it.attId)) save.ownedAttachments[it.attSlot].push(it.attId);
+            } else if (it.gearType === 'ammo' && it.gearId) {
+              if (!save.ammoStock) save.ammoStock = {};
+              save.ammoStock[it.gearId] = (save.ammoStock[it.gearId] || 0) + (it.ammoCount || 60);
+            } else if (it.gearType === 'supply' && it.gearId) {
+              if (!save.supplies) save.supplies = {};
+              save.supplies[it.gearId] = (save.supplies[it.gearId] || 0) + 1;
+            } else {
+              if (it.gearType === 'weapon' && it.gearId && !save.ownedWeapons.includes(it.gearId)) save.ownedWeapons.push(it.gearId);
+              if (it.gearType === 'helmet' && it.gearId && !save.ownedHelmets.includes(it.gearId)) save.ownedHelmets.push(it.gearId);
+              if (it.gearType === 'armor' && it.gearId && !save.ownedArmors.includes(it.gearId)) save.ownedArmors.push(it.gearId);
+              if (it.gearType === 'backpack' && it.gearId && !save.ownedBackpacks.includes(it.gearId)) save.ownedBackpacks.push(it.gearId);
+              if (!GameStorage.addItemToStash(it, false)) {
+                GameStorage.addMail({
+                  title: `📦 交易行撤单退回：${it.name}`,
+                  body: `由于仓库已满，您撤单的【${it.name}】已退回至邮箱！`,
+                  item: it,
+                  from: '断层交易行'
+                });
+              }
+            }
+          }
+          GameStorage.save();
+          GameAudio.uiClick();
+          refreshLobby();
+          await fetchExchangeData();
+          if (it) alert(`✅ 已撤单退回：${it.name}`);
+        } catch {
+          alert('撤单请求失败，请稍后重试。');
+        }
+      });
+    });
+  }
+
+  function renderExchangeSellSelect() {
+    const sel = document.getElementById('ex-sell-select');
+    if (!sel) return;
+    const tradables = getSellableList();
+    if (!tradables.length) {
+      sel.innerHTML = `<option value="">-- 多人仓库与闲置配件库暂无可售物品（身上装备请先卸下入仓） --</option>`;
+    } else {
+      sel.innerHTML = tradables.map(t => {
+        let key = '';
+        if (t.kind === 'stash') key = `stash|${t.idx}|${t.exId}`;
+        else if (t.kind === 'custom_stash') key = `custom_stash|${t.idx}|${t.exId}`;
+        else if (t.kind === 'ammo') key = `ammo|${t.ammoId}|${t.exId}`;
+        else if (t.kind === 'supply') key = `supply|${t.supId}|${t.exId}`;
+        else key = `att|${t.slot}:${t.attId}|${t.exId}`;
+        return `<option value="${key}">${t.label}</option>`;
+      }).join('');
+    }
+    updateExchangeSellPreview();
+  }
+
+  function updateExchangeSellPreview() {
+    const sel = document.getElementById('ex-sell-select');
+    const guide = document.getElementById('ex-sell-price-guide');
+    const inp = document.getElementById('ex-sell-price-input');
+    const feeEl = document.getElementById('ex-sell-fee-preview');
+    if (!sel || !guide || !inp) return;
+    const val = sel.value;
+    if (!val) {
+      guide.textContent = '身上穿戴或手上的装备不可直接卖！请先在「🎒 整备仓库」点「📥 卸下入仓」后再来交易行上架。';
+      if (feeEl) feeEl.textContent = '';
+      return;
+    }
+    const [kind, ref, exId] = val.split('|');
+    let exItem = cachedExchangeItems.find(x => x.id === exId);
+    if (!exItem && kind === 'custom_stash') {
+      const s = GameStorage.get();
+      const it = s.stash && s.stash[parseInt(ref, 10)];
+      if (!it) return;
+      const baseV = Math.max(200, Math.round(it.value || 1000));
+      exItem = { id: exId, name: it.name, currentPrice: baseV, minPrice: Math.round(baseV * 0.8), maxPrice: Math.round(baseV * 1.25) };
+    }
+    if (!exItem) return;
+    guide.innerHTML = `当前实时均价：<b style="color:#ffd038;">✦${exItem.currentPrice.toLocaleString()}</b><br>允许定价区间：<b style="color:var(--cyan);">✦${exItem.minPrice.toLocaleString()} ~ ✦${exItem.maxPrice.toLocaleString()}</b>（80% ~ 125%）`;
+    if (!inp.value || Number(inp.value) < exItem.minPrice || Number(inp.value) > exItem.maxPrice) {
+      inp.value = exItem.currentPrice;
+    }
+    const ask = Math.round(Number(inp.value) || 0);
+    const fee = Math.round(ask * EXCHANGE_COMM);
+    const net = Math.max(0, ask - fee);
+    if (feeEl) {
+      const valid = ask >= exItem.minPrice && ask <= exItem.maxPrice;
+      feeEl.style.color = valid ? 'var(--amber)' : 'var(--red)';
+      feeEl.textContent = valid
+        ? `交易行佣金 (8%)：✦${fee.toLocaleString()} · 有人买走后邮箱实收：✦${net.toLocaleString()}`
+        : `⚠️ 售价必须在 ✦${exItem.minPrice.toLocaleString()} ~ ✦${exItem.maxPrice.toLocaleString()} 之间！`;
+    }
+  }
+
+  async function handleExchangeSellSubmit() {
+    const sel = document.getElementById('ex-sell-select');
+    const inp = document.getElementById('ex-sell-price-input');
+    if (!sel || !sel.value) return alert('请先选择一件仓库物品或闲置配件！');
+    const [kind, ref, exId] = sel.value.split('|');
+    if (kind === 'custom_stash') {
+      const save = GameStorage.get();
+      const idx = parseInt(ref, 10);
+      const it = save.stash && save.stash[idx];
+      if (!it) return alert('该物品已不在仓库中！');
+      const baseV = Math.max(200, Math.round(it.value || 1000));
+      const minP = Math.round(baseV * 0.8), maxP = Math.round(baseV * 1.25);
+      const askPrice = Math.round(Number(inp.value) || baseV);
+      if (askPrice < minP || askPrice > maxP) return alert(`定价超出保护区间！允许范围：✦${minP.toLocaleString()} ~ ✦${maxP.toLocaleString()}`);
+      const removed = save.stash.splice(idx, 1)[0];
+      pruneOwnedIfGone(save, removed);
+      const fee = Math.round(askPrice * EXCHANGE_COMM);
+      const net = Math.max(100, askPrice - fee);
+      GameStorage.addMail({
+        title: `📤 交易行直售成交：${removed.name}`,
+        body: `您在交易行出售的【${removed.name}】已由系统做市商即时撮合成交！成交价 ✦${askPrice.toLocaleString()}，扣除 8% 佣金（✦${fee.toLocaleString()}），实收 ✦${net.toLocaleString()} 星尘币！`,
+        credits: net,
+        from: '断层交易行'
+      });
+      GameStorage.save();
+      if (GameStorage.recordMissionProgress) GameStorage.recordMissionProgress({ trades: 1 });
+      GameAudio.lootReveal('gold');
+      refreshLobby();
+      renderExchangeSellSelect();
+      alert(`✅ 出售成功！【${removed.name}】已在交易行即时成交，扣除 8% 佣金后实收 ✦${net.toLocaleString()} 星尘币已发往「📮 邮箱」！`);
+      return;
+    }
+    const exItem = cachedExchangeItems.find(x => x.id === exId);
+    if (!exItem) return;
+    const askPrice = Math.round(Number(inp.value) || 0);
+    if (askPrice < exItem.minPrice || askPrice > exItem.maxPrice) {
+      return alert(`定价超出保护区间！允许范围：✦${exItem.minPrice.toLocaleString()} ~ ✦${exItem.maxPrice.toLocaleString()}`);
+    }
+    const save = GameStorage.get();
+    const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+    const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
+    const durEl = document.getElementById('ex-sell-duration');
+    const durationHours = durEl ? (Number(durEl.value) || 24) : 24;
+
+    try {
+      const r = await fetch(base + '/api/exchange/list', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, itemId: exId, price: askPrice, durationHours, sellerName: save.nickname || '行者' })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) return alert(d.message || '挂单失败');
+
+      // Permanently remove sold/listed item so it NEVER returns to stash or hand!
+      if (kind === 'stash') {
+        const idx = parseInt(ref, 10);
+        const removed = save.stash.splice(idx, 1)[0];
+        pruneOwnedIfGone(save, removed);
+      } else if (kind === 'ammo') {
+        const pack = (GameData.AMMO_TIERS && GameData.AMMO_TIERS[ref] && GameData.AMMO_TIERS[ref].packSize) || 60;
+        save.ammoStock[ref] = Math.max(0, (save.ammoStock[ref] || 0) - pack);
+      } else if (kind === 'supply') {
+        save.supplies[ref] = Math.max(0, (save.supplies[ref] || 0) - 1);
+      } else if (kind === 'att') {
+        const [slot, attId] = ref.split(':');
+        save.ownedAttachments[slot] = (save.ownedAttachments[slot] || ['none']).filter(x => x !== attId);
+        Object.values(save.weaponMods || {}).forEach(wm => { if (wm[slot] === attId) wm[slot] = 'none'; });
+      }
+
+      GameStorage.save();
+      if (GameStorage.recordMissionProgress) GameStorage.recordMissionProgress({ trades: 1 });
+      GameAudio.uiClick();
+      refreshLobby();
+      await fetchExchangeData();
+      alert(`📤 挂单成功！【${exItem.name}】已按 ✦${askPrice.toLocaleString()} 挂上全服交易行（上架时长 ${durationHours} 小时）！\n未成交到期后将自动退回「📮 邮箱」；成交后扣除 8% 佣金（✦${d.fee.toLocaleString()}），实收 ✦${d.net.toLocaleString()} 发至邮箱！`);
+    } catch {
+      alert('无法连接交易行服务器，请稍后再试。');
+    }
+  }
+
+  async function handleBatchListExchange() {
+    const tradables = getSellableList();
+    if (!tradables.length) return alert('多人仓库与闲置配件库中暂无可一键上架的物品！');
+    if (!(await showUiConfirm(`确定要将全部 ${tradables.length} 件仓库物品与闲置配件按当前实时均价一键上架交易行吗？\n上架后将永久移出仓库，等待买家购买成交后回款至邮箱！`, { title: '一键上架交易行', confirmText: '确认全部上架' }))) return;
+
+    const save = GameStorage.get();
+    const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
+    const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
+    const durEl = document.getElementById('ex-sell-duration');
+    const durationHours = durEl ? (Number(durEl.value) || 24) : 24;
+    let listed = 0;
+
+    // Process from back to front for stash indices
+    for (let i = tradables.length - 1; i >= 0; i--) {
+      const t = tradables[i];
+      if (t.kind === 'custom_stash') {
+        const removed = save.stash.splice(t.idx, 1)[0];
+        pruneOwnedIfGone(save, removed);
+        const askP = Math.max(200, Math.round(removed.value || 1000));
+        const fee = Math.round(askP * EXCHANGE_COMM);
+        const net = Math.max(100, askP - fee);
+        GameStorage.addMail({
+          title: `📤 交易行直售成交：${removed.name}`,
+          body: `您在交易行一键出售的【${removed.name}】已由系统做市商即时撮合成交！实收 ✦${net.toLocaleString()} 星尘币！`,
+          credits: net,
+          from: '断层交易行'
+        });
+        listed++;
+        continue;
+      }
+      const exItem = cachedExchangeItems.find(x => x.id === t.exId);
+      if (!exItem) continue;
+      try {
+        const r = await fetch(base + '/api/exchange/list', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, itemId: t.exId, price: exItem.currentPrice, durationHours, sellerName: save.nickname || '行者' })
+        });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          if (t.kind === 'stash') {
+            const removed = save.stash.splice(t.idx, 1)[0];
+            pruneOwnedIfGone(save, removed);
+          } else if (t.kind === 'ammo') {
+            const pack = (GameData.AMMO_TIERS && GameData.AMMO_TIERS[t.ammoId] && GameData.AMMO_TIERS[t.ammoId].packSize) || 60;
+            save.ammoStock[t.ammoId] = Math.max(0, (save.ammoStock[t.ammoId] || 0) - pack);
+          } else if (t.kind === 'supply') {
+            save.supplies[t.supId] = Math.max(0, (save.supplies[t.supId] || 0) - 1);
+          } else {
+            save.ownedAttachments[t.slot] = (save.ownedAttachments[t.slot] || ['none']).filter(x => x !== t.attId);
+            Object.values(save.weaponMods || {}).forEach(wm => { if (wm[t.slot] === t.attId) wm[t.slot] = 'none'; });
+          }
+          listed++;
+        }
+      } catch { }
+    }
+    GameStorage.save();
+    if (listed > 0 && GameStorage.recordMissionProgress) GameStorage.recordMissionProgress({ trades: listed });
+    GameAudio.lootReveal('gold');
+    refreshLobby();
+    await fetchExchangeData();
+    alert(`⚡ 一键上架完成！共将 ${listed} 件物品/配件挂上交易行，等待买家购买成交后回款自动发往「📮 邮箱」！`);
+  }
+
+  async function handleRecycleAllToBlackMarket() {
+    const save = GameStorage.get();
+    if (!save.stash || !save.stash.length) return alert('多人仓库空空如也，没有可回收至黑市的物品！');
+    const rawTotal = save.stash.reduce((sum, it) => sum + (it.value || 0), 0);
+    const recycleVal = Math.round(rawTotal * 0.75);
+    if (!(await showUiConfirm(`♻️ 一键回收至黑市：\n将回收多人仓库内全部 ${save.stash.length} 件物品（身上穿戴的装备不受影响），黑市按 75% 回收价结算 ✦${recycleVal.toLocaleString()} 星尘币发往邮箱。\n确定回收吗？`, { title: '一键回收至黑市', confirmText: '确认全部回收', danger: true }))) return;
+    const removedItems = save.stash.splice(0, save.stash.length);
+    removedItems.forEach(it => pruneOwnedIfGone(save, it));
+    GameStorage.addMail({
+      title: `♻️ 黑市一键回收结算（${removedItems.length} 件）`,
+      body: `您一键回收了多人仓库中的 ${removedItems.length} 件闲置装备与物资至黑市，回收款 ✦${recycleVal.toLocaleString()} 星尘币已到账，请查收！`,
+      credits: recycleVal,
+      from: '黑市回收商'
+    });
+    GameStorage.save();
+    GameAudio.lootReveal('gold');
+    refreshLobby();
+    renderExchangeSellSelect();
+    alert(`♻️ 回收成功！${removedItems.length} 件物品已永久回收至黑市，✦${recycleVal.toLocaleString()} 星尘币已发至右上角「📮 邮箱」！`);
+  }
+
+  function renderThrowableSkinsPanel() {
+    const grid = document.getElementById('workshop-throwskins-panel');
+    if (!grid || !GameData.THROWABLE_SKINS) return;
+    const save = GameStorage.get();
+    if (!Array.isArray(save.ownedThrowableSkins)) save.ownedThrowableSkins = ['throw_default', 'flash_default', 'smoke_default'];
+    if (!save.equippedThrowableSkins) save.equippedThrowableSkins = { frag: save.equippedThrowableSkin || 'throw_default', flash: 'flash_default', smoke: 'smoke_default' };
+    const gType = window.__currentThrowSkinType || 'frag';
+    window.__currentThrowSkinType = gType;
+    const defMap = { frag: 'throw_default', flash: 'flash_default', smoke: 'smoke_default' };
+    const curId = save.equippedThrowableSkins[gType] || defMap[gType];
+    const icons = { frag: '💣', flash: '⚡', smoke: '☁️' };
+
+    const tabBar = `
+      <div style="grid-column:1 / -1;display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+        <button class="subtab-btn ${gType === 'frag' ? 'active' : ''}" data-th-type="frag">💣 高爆手雷皮肤</button>
+        <button class="subtab-btn ${gType === 'flash' ? 'active' : ''}" data-th-type="flash">⚡ 致盲闪光弹皮肤</button>
+        <button class="subtab-btn ${gType === 'smoke' ? 'active' : ''}" data-th-type="smoke">☁️ 战术烟雾弹皮肤</button>
+      </div>`;
+
+    const list = Object.values(GameData.THROWABLE_SKINS).filter(sk => (sk.gadgetType || 'frag') === gType);
+    grid.innerHTML = tabBar + list.map(sk => {
+      const owned = save.ownedThrowableSkins.includes(sk.id) || sk.diamondPrice === 0;
+      const isEq = curId === sk.id;
+      const tInfo = GameData.SKIN_TIERS[sk.tier] || GameData.SKIN_TIERS.green;
+      return `
+        <div class="skin-card ${tInfo.css} ${isEq ? 'equipped' : ''}">
+          <span class="skin-tier-badge" style="color:${tInfo.color};background:${tInfo.color}22;border:1px solid ${tInfo.color}66;">${tInfo.name}</span>
+          <div class="skin-swatch" style="background:${sk.swatch}"></div>
+          <div style="font-weight:800;font-size:13px;">${icons[gType] || '💣'} ${sk.name}</div>
+          <div style="font-size:11px;color:var(--muted);">${sk.desc}</div>
+          <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:#ff5ca8;font-size:12px;font-weight:800;">${owned ? (isEq ? '使用中' : '已拥有') : '💎 ' + sk.diamondPrice}</span>
+            <button class="btn-buy ${isEq ? 'owned' : ''}" data-th-skin="${sk.id}">${isEq ? '已装备' : (owned ? '装备' : '购买')}</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    grid.querySelectorAll('button[data-th-type]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        window.__currentThrowSkinType = btn.dataset.thType;
+        renderThrowableSkinsPanel();
+        updateSkinPreviewModel();
+      });
+    });
+
+    grid.querySelectorAll('button[data-th-skin]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.thSkin;
+        const sk = GameData.THROWABLE_SKINS[id];
+        if (!sk) return;
+        const s = GameStorage.get();
+        if (!Array.isArray(s.ownedThrowableSkins)) s.ownedThrowableSkins = ['throw_default', 'flash_default', 'smoke_default'];
+        if (!s.equippedThrowableSkins) s.equippedThrowableSkins = { frag: 'throw_default', flash: 'flash_default', smoke: 'smoke_default' };
+        if (!s.ownedThrowableSkins.includes(id) && sk.diamondPrice > 0) {
+          if ((s.diamonds || 0) < sk.diamondPrice) return alert(`蚀晶不足！需要 💎 ${sk.diamondPrice}`);
+          s.diamonds -= sk.diamondPrice;
+          s.ownedThrowableSkins.push(id);
+        }
+        const t = sk.gadgetType || 'frag';
+        s.equippedThrowableSkins[t] = id;
+        if (t === 'frag') s.equippedThrowableSkin = id;
+        GameStorage.save();
+        GameAudio.lootReveal('gold');
+        renderThrowableSkinsPanel();
+        updateSkinPreviewModel();
+        refreshLobby();
+      });
+    });
+  }
+
+  function renderSkinsGrid() {
+    const save = GameStorage.get();
+    const equippedSkin = save.weaponSkins[skinWeaponId] || 'default';
+    const grid = document.getElementById('skins-grid');
+
+    const skinsList = Object.values(GameData.SKINS).filter(sk =>
+      skinTierFilter === 'all' || sk.tier === skinTierFilter
+    );
+
+    grid.innerHTML = skinsList.map(sk => {
+      const owned = save.ownedSkins.includes(sk.id);
+      const isEq = equippedSkin === sk.id;
+      const tInfo = GameData.SKIN_TIERS[sk.tier] || GameData.SKIN_TIERS.green;
+      return `
+        <div class="skin-card ${tInfo.css} ${isEq ? 'equipped' : ''}" data-skin-id="${sk.id}">
+          <span class="skin-tier-badge" style="color:${tInfo.color};background:${tInfo.color}22;border:1px solid ${tInfo.color}66;">${tInfo.name}</span>
+          <div class="skin-swatch" style="background:${sk.swatch}"></div>
+          <div style="font-weight:800;font-size:13.5px;">${sk.name}</div>
+          <div style="font-size:11px;color:var(--muted);">${sk.desc}</div>
+          <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:#ff5ca8;font-size:12px;font-weight:800;">
+              ${owned ? (isEq ? '已装备' : '已解锁') : '💎 ' + sk.diamondPrice}
+            </span>
+            <button class="btn-buy ${isEq ? 'owned' : ''}" data-skin-action="${sk.id}">
+              ${isEq ? '使用中' : (owned ? '装备' : '购买')}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('button[data-skin-action]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const sid = btn.dataset.skinAction;
+        const sk = GameData.SKINS[sid];
+        if (!save.ownedSkins.includes(sid)) {
+          if ((save.diamonds || 0) < sk.diamondPrice) return alert('💎 零号点券不足！请先去「💳 充值与手册」免费领取点券。');
+          save.diamonds -= sk.diamondPrice;
+          save.ownedSkins.push(sid);
+          GameAudio.lootReveal('gold');
+        } else {
+          GameAudio.uiClick();
+        }
+        save.weaponSkins[skinWeaponId] = sid;
+        GameStorage.save();
+        updateSkinPreviewModel();
+        refreshLobby();
+      });
+    });
+  }
+
+  // ==================== TARKOV 2D GRID INVENTORY ====================
+  function findFreeSlot(grid, w, h) {
+    const occ = Array.from({ length: grid.rows }, () => Array(grid.cols).fill(false));
+    grid.items.forEach(it => {
+      for (let dy = 0; dy < it.h; dy++) {
+        for (let dx = 0; dx < it.w; dx++) {
+          if (it.gy + dy < grid.rows && it.gx + dx < grid.cols) {
+            occ[it.gy + dy][it.gx + dx] = true;
+          }
+        }
+      }
+    });
+    for (let r = 0; r <= grid.rows - h; r++) {
+      for (let c = 0; c <= grid.cols - w; c++) {
+        let ok = true;
+        for (let dy = 0; dy < h; dy++) {
+          for (let dx = 0; dx < w; dx++) {
+            if (occ[r + dy][c + dx]) ok = false;
+          }
+        }
+        if (ok) return { gx: c, gy: r };
+      }
+    }
+    return null;
+  }
+
+  function renderMiniPaperDoll(containerEl, loadout, isBotLoot = false) {
+    if (!containerEl) return;
+    if (!loadout) {
+      containerEl.classList.add('hidden');
+      containerEl.innerHTML = '';
+      return;
+    }
+    containerEl.classList.remove('hidden');
+    const h = loadout.helmetId ? GameData.HELMETS[loadout.helmetId] : null;
+    const a = loadout.armorId ? GameData.ARMORS[loadout.armorId] : null;
+    const w = loadout.weaponId ? GameData.WEAPONS[loadout.weaponId] : null;
+    const b = loadout.backpackId ? GameData.BACKPACKS[loadout.backpackId] : null;
+
+    const cls = x => (x ? 'equipped' : 'missing');
+    const slotCls = (x) => `mini-pd-slot ${x ? (isBotLoot ? 'lootable' : '') : 'missing'}`;
+    const tip = x => (isBotLoot && x ? ' · 点击智能换装' : '');
+    const selfL = isBotLoot && window.GameEngine && GameEngine.getRaidLoadout ? (GameEngine.getRaidLoadout() || {}) : {};
+    const slotScore = (st, id) => {
+      if (!id) return -1;
+      if (st === 'helmet' && GameData.HELMETS[id]) return (GameData.HELMETS[id].lv || 1) * 100000 + (GameData.HELMETS[id].price || 0);
+      if (st === 'armor' && GameData.ARMORS[id]) return (GameData.ARMORS[id].lv || 1) * 100000 + (GameData.ARMORS[id].price || 0);
+      if (st === 'backpack' && GameData.BACKPACKS[id]) { const bk = GameData.BACKPACKS[id]; return (bk.cols * bk.rows) * 100000 + (bk.price || 0); }
+      if (st === 'weapon' && GameData.WEAPONS[id]) { const wp = GameData.WEAPONS[id]; return (wp.price || 0) + (wp.damage || 0) * (wp.rpm || 600) * 0.1; }
+      return -1;
+    };
+    const cmpTag = (st, hisObj) => {
+      if (!isBotLoot || !hisObj) return '';
+      const myId = st === 'helmet' ? selfL.helmetId : (st === 'armor' ? selfL.armorId : (st === 'backpack' ? selfL.backpackId : selfL.weaponId));
+      const mySc = slotScore(st, myId);
+      const hisSc = slotScore(st, hisObj.id);
+      if (!myId || hisSc > mySc) return `<span style="color:#18ffa8;font-weight:800;margin-left:4px;">↑ 更优换上</span>`;
+      return `<span style="color:#ffd038;font-weight:800;margin-left:4px;">↓ 较差入包</span>`;
+    };
+
+    containerEl.innerHTML = `
+      <div class="mini-pd-stage">
+        <svg class="paperdoll-svg" viewBox="0 0 420 210" preserveAspectRatio="xMidYMid meet">
+          <polyline class="pd-line ${cls(h)}" points="210,36 164,26 138,26" />
+          <circle class="pd-dot ${cls(h)}" cx="210" cy="36" r="3.5" />
+          <polyline class="pd-line ${cls(a)}" points="196,94 162,158 138,158" />
+          <circle class="pd-dot ${cls(a)}" cx="196" cy="94" r="3.5" />
+          <polyline class="pd-line ${cls(w)}" points="236,112 260,34 282,34" />
+          <circle class="pd-dot ${cls(w)}" cx="236" cy="112" r="3.5" />
+          <polyline class="pd-line ${cls(b)}" points="224,84 260,158 282,158" />
+          <circle class="pd-dot ${cls(b)}" cx="224" cy="84" r="3.5" />
+
+          <g class="pd-body">
+            <path d="M196,128 L190,196 L202,196 L207,144 L213,144 L218,196 L230,196 L224,128 Z" fill="rgba(160,210,255,0.22)" stroke="rgba(160,225,255,0.5)" stroke-width="1.3" />
+            <rect class="pd-zone ${cls(b)}" x="219" y="64" width="16" height="44" rx="5" />
+            <path class="pd-zone ${cls(a)}" d="M190,64 L230,64 L226,126 L194,126 Z" />
+            <circle class="pd-zone ${cls(h)}" cx="210" cy="38" r="17" />
+            <rect x="200" y="32" width="20" height="6" rx="3" fill="rgba(44,244,255,0.75)" />
+            <path class="pd-zone ${cls(w)}" d="M226,104 L256,104 L256,112 L238,112 L236,121 L230,121 L232,112 L226,112 Z" />
+          </g>
+        </svg>
+
+        <div class="${slotCls(h)} mini-pd-tl" data-pd-slot="helmet" data-pd-id="${h ? h.id : ''}">
+          <div class="mini-pd-label">⛑️ 头盔${tip(h)}${cmpTag('helmet', h)}</div>
+          <div class="mini-pd-name">${h ? h.name : '未配备'}</div>
+        </div>
+        <div class="${slotCls(a)} mini-pd-bl" data-pd-slot="armor" data-pd-id="${a ? a.id : ''}">
+          <div class="mini-pd-label">🛡️ 护甲${tip(a)}${cmpTag('armor', a)}</div>
+          <div class="mini-pd-name">${a ? a.name : '未配备'}</div>
+        </div>
+        <div class="${slotCls(w)} mini-pd-tr" data-pd-slot="weapon" data-pd-id="${w ? w.id : ''}">
+          <div class="mini-pd-label">🔫 主武器${tip(w)}${cmpTag('weapon', w)}</div>
+          <div class="mini-pd-name">${w ? w.name : '未配备'}</div>
+        </div>
+        <div class="${slotCls(b)} mini-pd-br" data-pd-slot="backpack" data-pd-id="${b ? b.id : ''}">
+          <div class="mini-pd-label">🎒 背包${tip(b)}${cmpTag('backpack', b)}</div>
+          <div class="mini-pd-name">${b ? b.name : '仅2×2口袋'}</div>
+        </div>
+      </div>
+    `;
+
+    if (isBotLoot) {
+      containerEl.querySelectorAll('.mini-pd-slot.lootable').forEach(slotEl => {
+        slotEl.addEventListener('click', () => {
+          const st = slotEl.dataset.pdSlot;
+          const id = slotEl.dataset.pdId;
+          if (!id || !window.GameEngine || !GameEngine.equipRaidGear) return;
+          if (GameEngine.equipRaidGear(st, id)) {
+            if (st === 'helmet') loadout.helmetId = '';
+            else if (st === 'armor') loadout.armorId = '';
+            else if (st === 'weapon') loadout.weaponId = '';
+            else if (st === 'backpack') loadout.backpackId = '';
+            GameAudio.lootReveal('gold');
+            renderRaidGrids();
+          }
+        });
+      });
+    }
+  }
+
+  function openRaidInventory(bag, safe, crate) {
+    curBag = bag;
+    curSafe = safe;
+    curCrate = crate;
+
+    document.getElementById('inventory-overlay').classList.remove('hidden');
+    document.getElementById('inv-bag-size').textContent = `${bag.cols}×${bag.rows}`;
+    document.getElementById('inv-container-title').textContent =
+      crate ? `📦 ${crate.name}` : '📦 未打开物资箱（靠近宝箱按 E）';
+    document.getElementById('btn-loot-all').classList.toggle('hidden', !crate);
+
+    renderRaidGrids();
+    startSearchTimer();
+  }
+
+  function stopSearchTimer() {
+    if (searchTimerId) {
+      clearInterval(searchTimerId);
+      searchTimerId = null;
+    }
+  }
+
+  function startSearchTimer() {
+    stopSearchTimer();
+    if (!curCrate) return;
+    // Progressively decrypt/reveal items one by one
+    searchTimerId = setInterval(() => {
+      if (!curCrate) { stopSearchTimer(); return; }
+      const next = curCrate.items.find(it => !it.searched);
+      if (!next) { stopSearchTimer(); return; }
+      const need = GameData.RARITIES[next.rarity].searchTime || 0.4;
+      next.searchProgress = (next.searchProgress || 0) + 0.1;
+      if (next.searchProgress >= need) {
+        next.searched = true;
+        GameAudio.lootReveal(next.rarity);
+        renderRaidGrids();
+      }
+    }, 100);
+  }
+
+  function renderGridElement(el, grid, sourceType) {
+    const CELL = window.innerWidth <= 900 ? 46 : 58, GAP = 3, PAD = 4;
+    el.style.gridTemplateColumns = `repeat(${grid.cols}, ${CELL}px)`;
+    el.style.gridTemplateRows = `repeat(${grid.rows}, ${CELL}px)`;
+    el.innerHTML = '';
+
+    for (let i = 0; i < grid.cols * grid.rows; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'grid-cell';
+      el.appendChild(cell);
+    }
+
+    grid.items.forEach((it, idx) => {
+      const div = document.createElement('div');
+      const left = PAD + it.gx * (CELL + GAP);
+      const top = PAD + it.gy * (CELL + GAP);
+      const width = it.w * CELL + (it.w - 1) * GAP;
+      const height = it.h * CELL + (it.h - 1) * GAP;
+
+      div.style.left = left + 'px';
+      div.style.top = top + 'px';
+      div.style.width = width + 'px';
+      div.style.height = height + 'px';
+
+      if (sourceType === 'crate' && !it.searched) {
+        div.className = 'grid-item searching';
+        div.innerHTML = `<span>🔍 解密中</span>`;
+      } else {
+        const rMeta = resolveItemRarity(it);
+        div.className = `grid-item rarity-${rMeta.key}`;
+        const thumbHtml = buildItemThumbHtml(it, it.w || 1, it.h || 1, String(idx));
+        const cells = (it.w || 1) * (it.h || 1);
+        div.innerHTML = `
+          ${thumbHtml}
+          <div style="position:relative;z-index:2;width:100%;display:flex;justify-content:space-between;align-items:center;gap:2px;padding:0 2px;">
+            ${rarityTagHtml(rMeta, true)}
+            <span class="gi-name" style="margin:0;text-align:left;color:${rMeta.color};flex:1;min-width:0;">${it.name}</span>
+            ${(it.w > 1 || it.h > 1) ? `<span class="sgi-size">${cells}格</span>` : ''}
+          </div>
+          <div class="gi-val" style="position:relative;z-index:2;margin-top:auto;">✦${(it.value / 1000).toFixed(1)}k</div>
+        `;
+
+        div.addEventListener('mouseenter', () => {
+          const rInfo = GameData.RARITIES[it.rarity];
+          document.getElementById('inv-item-detail').innerHTML =
+            `<b style="color:${rInfo.color}">[${rInfo.name}] ${it.name}</b> · 占格 ${it.w}×${it.h} · 估值 <b style="color:var(--amber)">¥${it.value.toLocaleString()}</b>` +
+            (it.usable ? ' · (在背包右键可直接使用)' : '');
+        });
+
+        div.addEventListener('click', () => handleItemClick(sourceType, idx));
+        div.addEventListener('contextmenu', e => {
+          e.preventDefault();
+          handleItemRightClick(sourceType, idx);
+        });
+      }
+      el.appendChild(div);
+    });
+    if (window.GameModels && GameModels.hydrateItemThumbs) {
+      GameModels.hydrateItemThumbs(el, wrap => {
+        const i = parseInt(wrap.dataset.thumbKey, 10);
+        return Number.isFinite(i) ? grid.items[i] : null;
+      });
+    }
+  }
+
+  function handleItemClick(source, idx) {
+    if (source === 'crate') {
+      const it = curCrate.items[idx];
+      if (!it || !it.searched) return;
+      // Try Backpack first, then Safe
+      let slot = findFreeSlot(curBag, it.w, it.h);
+      if (slot) {
+        curCrate.items.splice(idx, 1);
+        curBag.items.push({ ...it, gx: slot.gx, gy: slot.gy });
+        GameAudio.uiClick();
+      } else {
+        slot = findFreeSlot(curSafe, it.w, it.h);
+        if (slot) {
+          curCrate.items.splice(idx, 1);
+          curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy });
+          GameAudio.uiClick();
+        }
+      }
+    } else if (source === 'bag') {
+      const it = curBag.items[idx];
+      if (!it) return;
+      const slot = findFreeSlot(curSafe, it.w, it.h);
+      if (slot) {
+        curBag.items.splice(idx, 1);
+        curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy });
+        GameAudio.uiClick();
+      }
+    } else if (source === 'safe') {
+      const it = curSafe.items[idx];
+      if (!it) return;
+      const slot = findFreeSlot(curBag, it.w, it.h);
+      if (slot) {
+        curSafe.items.splice(idx, 1);
+        curBag.items.push({ ...it, gx: slot.gx, gy: slot.gy });
+        GameAudio.uiClick();
+      }
+    }
+    renderRaidGrids();
+  }
+
+  function handleItemRightClick(source, idx) {
+    if (source !== 'bag') return;
+    const it = curBag.items[idx];
+    if (!it) return;
+    if (it.usable === 'heal') {
+      curBag.items.splice(idx, 1);
+      GameEngine.healDirect(50);
+      renderRaidGrids();
+      return;
+    }
+    if (it.usable === 'shield') {
+      curBag.items.splice(idx, 1);
+      GameEngine.shieldDirect(50);
+      renderRaidGrids();
+      return;
+    }
+    // Drop item onto the real 3D ground (showing its actual 3D model!)
+    curBag.items.splice(idx, 1);
+    if (curCrate) {
+      const crateGrid = { cols: curCrate.cols || 4, rows: curCrate.rows || 4, items: curCrate.items };
+      const slot = findFreeSlot(crateGrid, it.w, it.h);
+      if (slot) curCrate.items.push({ ...it, gx: slot.gx, gy: slot.gy, searched: true });
+      else if (window.GameEngine && GameEngine.dropItemToWorld) GameEngine.dropItemToWorld(it);
+    } else if (window.GameEngine && GameEngine.dropItemToWorld) {
+      GameEngine.dropItemToWorld(it);
+    }
+    GameAudio.uiClick();
+    renderRaidGrids();
+  }
+
+  function lootAllFromCrate() {
+    if (!curCrate) return;
+    for (let i = curCrate.items.length - 1; i >= 0; i--) {
+      const it = curCrate.items[i];
+      if (!it.searched) continue;
+      let slot = findFreeSlot(curBag, it.w, it.h);
+      if (slot) {
+        curCrate.items.splice(i, 1);
+        curBag.items.push({ ...it, gx: slot.gx, gy: slot.gy });
+      } else {
+        slot = findFreeSlot(curSafe, it.w, it.h);
+        if (slot) {
+          curCrate.items.splice(i, 1);
+          curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy });
+        }
+      }
+    }
+    GameAudio.uiClick();
+    renderRaidGrids();
+  }
+
+  function renderRaidGrids() {
+    if (window.GameEngine && GameEngine.getRaidLoadout) {
+      renderMiniPaperDoll(document.getElementById('inv-self-paperdoll'), GameEngine.getRaidLoadout(), false);
+    }
+    renderMiniPaperDoll(document.getElementById('inv-bot-paperdoll'), (curCrate && curCrate.botLoadout) ? curCrate.botLoadout : null, true);
+
+    renderGridElement(document.getElementById('grid-backpack'), curBag, 'bag');
+    renderGridElement(document.getElementById('grid-safe'), curSafe, 'safe');
+
+    const crateEl = document.getElementById('grid-container');
+    if (curCrate) {
+      renderGridElement(crateEl, { cols: curCrate.cols || 4, rows: curCrate.rows || 4, items: curCrate.items }, 'crate');
+    } else {
+      crateEl.innerHTML = `<div style="color:var(--muted);padding:18px;font-size:12px;">当前未打开物资箱。</div>`;
+    }
+
+    let total = 0;
+    curBag.items.forEach(i => total += i.value);
+    curSafe.items.forEach(i => total += i.value);
+    document.getElementById('inv-bag-value').textContent = '✦' + total.toLocaleString();
+    const wValEl = document.getElementById('inv-weight-val');
+    if (wValEl && window.GameEngine && GameEngine.getWeightInfo) {
+      const wi = GameEngine.getWeightInfo();
+      const spdPct = Math.round(wi.speedMult * 100);
+      wValEl.textContent = `${wi.weight} / ${wi.maxWeight} kg (移速 ${spdPct}%)`;
+      wValEl.style.color = wi.state === 'heavy' ? '#ff4d66' : (wi.state === 'medium' ? '#ffc42e' : '#18ffa8');
+    }
+  }
+
+  // ==================== RESULT MODAL ====================
+  function showResult(data) {
+    stopSearchTimer();
+    if (document.pointerLockElement && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch { }
+    }
+    document.body.style.cursor = 'auto';
+    const gc = document.getElementById('game-canvas');
+    if (gc) gc.style.cursor = 'auto';
+    // Force-close scope & in-match overlays so nothing ever blocks clicking the result screen!
+    ['scope-overlay', 'pause-overlay', 'inventory-overlay', 'tactical-map-overlay', 'extract-cinematic-banner', 'mobile-controls'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    });
+    const badge = document.getElementById('result-badge');
+    badge.textContent = data.badge;
+    badge.className = 'result-badge ' + (data.success ? 'success' : 'fail');
+    document.getElementById('result-title').textContent = data.title;
+
+    document.getElementById('result-stats').innerHTML = data.stats.map(s => `
+      <div class="res-stat-box"><span>${s.label}</span><b>${s.value}</b></div>
+    `).join('');
+
+    const lootList = document.getElementById('result-loot-list');
+    if (data.items && data.items.length > 0) {
+      lootList.innerHTML = data.items.map(it =>
+        `<span class="res-loot-chip rarity-${it.rarity}">${it.icon} ${it.name} (¥${it.value.toLocaleString()})</span>`
+      ).join('');
+    } else {
+      lootList.innerHTML = '';
+    }
+
+    const resOv = document.getElementById('result-overlay');
+    if (resOv) {
+      resOv.style.pointerEvents = 'auto';
+      resOv.style.cursor = 'auto';
+      resOv.classList.remove('hidden');
+    }
+  }
+
+  function closeRaidInventoryUI() {
+    stopSearchTimer();
+    curCrate = null;
+  }
+
+  // ==================== 4-STEP INTERACTIVE BEGINNER TUTORIAL ====================
+  const TUTORIAL_STEPS = [
+    {
+      title: '🎒 第 1 步：硬核全自配装备（系统不送枪）',
+      body: '• 进入 <b>「📈 交易行」</b> 或仓库快捷购买，用初始 <b>断层币</b> 购买并穿戴：<b>主武器 + 头盔 + 护甲 + 背包 + 穿甲弹药</b>。<br/>• 在 <b>「🎒 整备仓库」</b> 中间的人形拉线图检查防护（红色虚线 = 缺少装备）。<br/>• 断层突袭阵亡会掉落身上穿戴的装备，高价值遗物请放进 <b>相位安全箱</b>！'
+    },
+    {
+      title: '🕹️ 第 2 步：电脑 & 手机全功能操作',
+      body: '• <b>电脑键鼠</b>：<code>WASD</code> 移动 · <code>左/右键</code> 开火/开镜 · <code>C/Ctrl</code> 滑铲 · <code>F</code> 检视枪皮/星刃 · <code>Q</code> 行者技能 · <code>6/7/8</code> 手雷/闪光/烟雾 · <code>~</code> 调出鼠标。<br/>• <b>手机触控</b>：左手摇杆 + 右手划屏瞄准，支持一键开火、滑铲、投掷、聊天与 <b>👁️ 检视枪皮/刀皮</b>！随时可在「⚙️ 设置」自由拖拽改键。'
+    },
+    {
+      title: '🌌 第 3 步：四大独创 3D 玩法模式',
+      body: '• <b>断层突袭</b>：穿 3D 裂隙传送门瞬间转点、低重力潮汐超级跳、召唤 3D 跃迁光柱撤离！<br/>• <b>5v5 星核爆破</b>：打爆 α/β 塔能量护盾发生器破门安包，击杀敌人加速引爆 -4 秒！<br/>• <b>4v4 星穹演武</b>：抢中央 3D 星核双倍分，击杀自动夺取敌方 +30 发弹药并可按 E 捡枪！<br/>• <b>1v1 宿命单挑</b>：3D 猩红力场缩圈 + 5 阶段武器自动进化轮换！'
+    },
+    {
+      title: '🎯 第 4 步：新手起手推荐路线',
+      body: '• 1️⃣ 先去 <b>「📈 交易行」</b> 或仓库快捷买一把步枪 + Lv1 套装与弹药（或直接使用战备券一键出装）；<br/>• 2️⃣ 点击顶部 <b>「🎯 3D 靶场」</b> 练极速拉枪/跟枪挑战（白赚断层币 + 零损耗）；<br/>• 3️⃣ 也可以在 <b>「🎁 补给与手册」</b> 免费领蚀晶体验五级夜光枪皮与行者专属皮肤！'
+    }
+  ];
+
+  const MODE_TUTORIAL_ORDER = ['extraction', 'arena', 'bomb', 'duel', 'controls'];
+  let tutModeKey = 'extraction';
+
+  function getModeTutorialContent(modeKey) {
+    const k = (act) => (window.GameStorage && GameStorage.formatKeyCode) ? GameStorage.formatKeyCode(GameStorage.getKeybind(act)) : act;
+    const guides = {
+      extraction: {
+        badge: '🌌 断层突袭 · 夺宝撤离教程',
+        title: '🌌 断层突袭（摸金撤离 · 专属经济）',
+        body: `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div><b>1️⃣ 战前整备与战备券：</b>出击前在「🎒 仓库」或「♻️ 黑市」配置武器、护甲、头盔、弹药与医疗补给；没钱时可直接点大厅 <b>「基础/精锐/至尊战备券」</b> 一键免费配装！</div>
+            <div><b>2️⃣ 搜刮与安全箱保护：</b>靠近物资箱或击败敌人按 <b>[${k('interact')}]</b> 搜刮，按 <b>[${k('inventory')}]</b> 打开 2D 网格背包。把高价值大金/大红珍宝拖入 <b>安全箱（2×2~3×3）</b>，即便阵亡也能 100% 带出！</div>
+            <div><b>3️⃣ 星蚀潮汐与终端拉闸：</b>对局中周期触发 <b>「🌌 星蚀低重力潮汐」</b> 可超级跳跃；破解地图上的雷达/医疗/金库终端可解锁西翼拉闸快撤点！</div>
+            <div><b>4️⃣ 成功撤离循环：</b>看准绿色 3D 跃迁光柱进入撤离区坚持倒计时即可带出全部战利品，去「📈 交易行」卖高价或存进「🏛️ 收藏馆」永久陈列！</div>
+          </div>`
+      },
+      arena: {
+        badge: '⚔️ 4v4 星穹演武 · 死斗教程',
+        title: '⚔️ 4v4 星穹演武（全配件免费 · 击杀超频）',
+        body: `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div><b>1️⃣ 零门槛全免费配装：</b>不花断层币、不耗仓库装备！全部 10 把枪械与 <b>全 7 槽位改装配件直接全解锁免费随便搭</b>！</div>
+            <div><b>2️⃣ 独创「⚡ 星穹超频」机制：</b>每次击杀立即激活 8 秒超频状态（<b>移速 +20% / 伤害 +15% / 护盾瞬间回复 +30</b>），越打越快越猛！</div>
+            <div><b>3️⃣ 战利品拾枪与制胜目标：</b>敌人阵亡会在地面掉落 3D 武器与弹药，按 <b>[${k('interact')}]</b> 可随时换枪；率先达成 <b>25 杀</b> 的小队获胜并赢得独立死斗排位分！</div>
+          </div>`
+      },
+      bomb: {
+        badge: '💣 5v5 星核爆破 · 攻防拆包教程',
+        title: '💣 5v5 星核爆破（BO9 攻防 · 击杀加速引爆）',
+        body: `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div><b>1️⃣ BO9 回合制与局内经济：</b>先赢 <b>5 回合</b> 获胜！每回合开局按 <b>[${k('buyMenu')}]</b> 打开回合算力商店购买装备、护甲与投掷物。</div>
+            <div><b>2️⃣ α / β 双点安包与拆包：</b>进攻方前往 α 或 β 裂隙塔按 <b>[${k('interact')}]</b> 安装星核爆破弹；防守方清除敌人后靠近爆破弹按 <b>[${k('interact')}]</b> 拆包！</div>
+            <div><b>3️⃣ 独创「⚡ 击杀充能加速引爆」：</b>安包后每击杀 1 名敌人，引爆倒计时立刻 <b>加速 -4 秒</b>，鼓励正面强攻与残局反打！</div>
+            <div><b>4️⃣ 专属枪械升级体系：</b>5v5 爆破是唯一需要积累武器经验/使用经验卡升级枪械解锁高级配件的硬核竞技模式，拥有独立爆破排位分。</div>
+          </div>`
+      },
+      duel: {
+        badge: '🤺 1v1 宿命单挑 · 缩圈对决教程',
+        title: '🤺 1v1 宿命单挑（缩圈死斗 · 武器进化）',
+        body: `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div><b>1️⃣ 纯技术切磋零负担：</b>不设排位压力、不耗仓库装备，所有枪械与全配件直接解锁免费用！</div>
+            <div><b>2️⃣ 猩红力场实时缩圈：</b>战斗区域从 <b>48 米持续收缩至 12 米</b>，逼近正面刚枪、拒绝拖局！</div>
+            <div><b>3️⃣ 5 阶段武器进化 / 自选对枪：</b>可选择「进化模式」（每击杀 1 次自动切换下一阶段武器：步枪 → 冲锋 → 霰弹 → 磁爆左轮 → 光束狙击）或「自选模式」，先拿 <b>5 杀</b> 胜出！</div>
+          </div>`
+      },
+      controls: {
+        badge: '⌨️ 键鼠操作 / 探头 / 3D 靶场速查',
+        title: '⌨️ 当前实时键位与进阶操作技巧',
+        body: `
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            <div>• <b>移动 / 跳跃 / 疾跑：</b><code>${k('moveForward')}/${k('moveLeft')}/${k('moveBack')}/${k('moveRight')}</code> 移动 · <code>${k('jump')}</code> 跳跃 · <code>${k('sprint')}</code> 疾跑 · <code>${k('stealth')}</code> 静步静音</div>
+            <div>• <b>进阶身法（滑铲 & 探头）：</b>按 <code>${k('slide')}</code> 触发 <b>战术滑铲</b>（可边滑边开枪）；按住 <code>${k('leanLeft')}</code> / <code>${k('leanRight')}</code> <b>左右侧身探头</b>，掩体后安全架枪！</div>
+            <div>• <b>战斗与互动：</b>左键开火 · 右键开镜 · <code>${k('reload')}</code> 换弹 · <code>${k('interact')}</code> 互动/拾取/安拆包 · <code>${k('skill')}</code> 行者技能 · <code>${k('inspect')}</code> 检视武器（检视中按开火可直接打断射击）</div>
+            <div>• <b>补给与投掷物：</b><code>${k('medkit')}</code> 急救包 · <code>${k('shield')}</code> 护盾电池 · <code>${k('frag')}</code> 手雷（5秒引爆）· <code>${k('flash')}</code> 闪光弹 · <code>${k('smoke')}</code> 烟雾弹</div>
+            <div>• <b>自定义改键与准星：</b>右上角「⚙️ 设置/改键」支持修改全部 27 项键位（<b>支持绑定鼠标中键与侧键1/侧键2</b>）及自定义准星样式！</div>
+          </div>`
+      }
+    };
+    return guides[modeKey] || guides.extraction;
+  }
+
+  function openTutorialModal(force = false, modeKey = null) {
+    const save = GameStorage.get();
+    if (!force && save.tutorialDone) return;
+    const modal = document.getElementById('tutorial-modal');
+    if (!modal) return;
+    const lockedMode = (typeof lockedGameMode !== 'undefined') ? lockedGameMode : null;
+    if (modeKey && MODE_TUTORIAL_ORDER.includes(modeKey)) {
+      tutModeKey = modeKey;
+    } else if (lockedMode && MODE_TUTORIAL_ORDER.includes(lockedMode)) {
+      tutModeKey = lockedMode;
+    } else if (typeof selectedMode !== 'undefined' && MODE_TUTORIAL_ORDER.includes(selectedMode)) {
+      tutModeKey = selectedMode;
+    } else {
+      tutModeKey = 'extraction';
+    }
+    renderTutorialStep();
+    modal.classList.remove('hidden');
+  }
+
+  function renderTutorialStep() {
+    const info = getModeTutorialContent(tutModeKey);
+    const badge = document.getElementById('tut-modal-step-badge');
+    const title = document.getElementById('tut-title');
+    const body = document.getElementById('tut-body');
+    const prevBtn = document.getElementById('btn-tut-prev');
+    const nextBtn = document.getElementById('btn-tut-next');
+    const idx = MODE_TUTORIAL_ORDER.indexOf(tutModeKey);
+    if (badge) badge.textContent = info.badge;
+    if (title) title.textContent = info.title;
+    if (body) body.innerHTML = info.body;
+    document.querySelectorAll('#tut-mode-tabs .set-tab-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.tutMode === tutModeKey);
+    });
+    if (prevBtn) prevBtn.classList.toggle('hidden', idx <= 0);
+    if (nextBtn) nextBtn.textContent = idx >= MODE_TUTORIAL_ORDER.length - 1 ? '✅ 我知道了' : '下一模式 →';
+  }
+
+  function closeTutorialModal() {
+    const save = GameStorage.get();
+    save.tutorialDone = true;
+    GameStorage.save();
+    const modal = document.getElementById('tutorial-modal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function initTutorialModal() {
+    const skipBtn = document.getElementById('btn-tut-modal-skip');
+    const prevBtn = document.getElementById('btn-tut-prev');
+    const nextBtn = document.getElementById('btn-tut-next');
+    const rangeBtn = document.getElementById('btn-tut-range');
+    const replayBtn = document.getElementById('btn-replay-tutorial-settings');
+
+    document.querySelectorAll('#tut-mode-tabs .set-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        tutModeKey = btn.dataset.tutMode || 'extraction';
+        renderTutorialStep();
+      });
+    });
+    document.querySelectorAll('[data-open-mode-tut]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        openTutorialModal(true, btn.dataset.openModeTut);
+      });
+    });
+
+    if (skipBtn) skipBtn.addEventListener('click', () => { GameAudio.uiClick(); closeTutorialModal(); });
+    if (prevBtn) prevBtn.addEventListener('click', () => {
+      GameAudio.uiClick();
+      const idx = MODE_TUTORIAL_ORDER.indexOf(tutModeKey);
+      if (idx > 0) { tutModeKey = MODE_TUTORIAL_ORDER[idx - 1]; renderTutorialStep(); }
+    });
+    if (nextBtn) nextBtn.addEventListener('click', () => {
+      GameAudio.uiClick();
+      const idx = MODE_TUTORIAL_ORDER.indexOf(tutModeKey);
+      if (idx < MODE_TUTORIAL_ORDER.length - 1) {
+        tutModeKey = MODE_TUTORIAL_ORDER[idx + 1];
+        renderTutorialStep();
+      } else {
+        closeTutorialModal();
+      }
+    });
+    if (rangeBtn) rangeBtn.addEventListener('click', () => {
+      GameAudio.uiClick();
+      closeTutorialModal();
+      GameEngine.start('range', null, 'shooting_range');
+    });
+    const liveBootBtn = document.getElementById('btn-tut-live-bootcamp');
+    if (liveBootBtn) liveBootBtn.addEventListener('click', () => {
+      GameAudio.uiClick();
+      closeTutorialModal();
+      if (GameEngine.startTutorial) GameEngine.startTutorial();
+    });
+    if (replayBtn) replayBtn.addEventListener('click', () => {
+      GameAudio.uiClick();
+      const setModal = document.getElementById('settings-modal');
+      if (setModal) setModal.classList.add('hidden');
+      if (GameEngine.startTutorial) GameEngine.startTutorial();
+      else openTutorialModal(true);
+    });
+  }
+
+    // ==================== v216: RED-ONLY COLLECTION HALL (仅收录最高级大红典藏) ====================
+    let currentCollectionFilter = 'all';
+    let selectedHallRelicId = null;
+
+    function renderCollectionTab() {
+      const grid = document.getElementById('collection-grid');
+      const pedRow = document.getElementById('collection-pedestals-row');
+      const spotlightEl = document.getElementById('collection-hall-spotlight');
+      if (!grid || !window.GameData || !Array.isArray(GameData.LOOT_ITEMS)) return;
+
+      const save = GameStorage.get();
+      if (!save.lootCollection || typeof save.lootCollection !== 'object') save.lootCollection = {};
+      if (!Array.isArray(save.stash)) save.stash = [];
+
+      // Only Supreme Red (传说大红) items can be exhibited & stored in the Red Collection Hall
+      const redLoot = GameData.LOOT_ITEMS
+        .filter(it => it.rarity === 'red')
+        .sort((a, b) => (b.value || 0) - (a.value || 0));
+
+      const stashCountMap = {};
+      save.stash.forEach(st => {
+        if (st && st.id && !st.gearType && resolveItemRarity(st).key === 'red') {
+          stashCountMap[st.id] = (stashCountMap[st.id] || 0) + 1;
+        }
+      });
+
+      const totalCount = redLoot.length;
+      let unlockedCount = 0;
+      let totalDeposited = 0;
+      let totalVaultValue = 0;
+
+      redLoot.forEach(item => {
+        const rec = save.lootCollection[item.id];
+        if (rec && ((rec.count || 0) > 0 || (rec.deposited || 0) > 0)) {
+          unlockedCount++;
+          const dep = rec.deposited || 0;
+          totalDeposited += dep;
+          totalVaultValue += dep * (item.value || 0);
+        }
+      });
+
+      const pct = totalCount ? Math.round((unlockedCount / totalCount) * 100) : 0;
+      const progText = document.getElementById('col-progress-text');
+      const progFill = document.getElementById('col-progress-fill');
+      const vaultStats = document.getElementById('col-vault-stats');
+      const subBadge = document.querySelector('#tab-collection .col-sub-badge');
+      const allFilterBtn = document.querySelector('#collection-filter-bar button[data-col-filter="all"]');
+      if (subBadge) subBadge.textContent = `仅收录最高级大红 · ${totalCount} 件传说典藏`;
+      if (allFilterBtn) allFilterBtn.textContent = `全部大红 (${totalCount})`;
+      if (progText) progText.textContent = `大红典藏：${unlockedCount} / ${totalCount} (${pct}%)`;
+      if (progFill) progFill.style.width = `${pct}%`;
+      if (vaultStats) vaultStats.textContent = `馆藏大红：${totalDeposited} 件 · 馆藏总估值：✦${totalVaultValue.toLocaleString()}`;
+
+      // Actions shared across Hall Spotlight, Alcoves & Cards
+      const depositRedById = (id) => {
+        const itemDef = redLoot.find(it => it.id === id);
+        if (!itemDef) return;
+        const sIdx = save.stash.findIndex(st => st && st.id === id && !st.gearType && resolveItemRarity(st).key === 'red');
+        if (sIdx === -1) return;
+        save.stash.splice(sIdx, 1);
+        if (!save.lootCollection[id]) {
+          save.lootCollection[id] = { count: 1, deposited: 0, firstAt: Date.now(), pinned: false };
+        }
+        save.lootCollection[id].deposited = (save.lootCollection[id].deposited || 0) + 1;
+        selectedHallRelicId = id;
+        GameStorage.save();
+        GameAudio.lootReveal('red');
+        refreshLobby();
+        renderCollectionTab();
+      };
+
+      const withdrawRedById = (id) => {
+        const rec = save.lootCollection[id];
+        const itemDef = redLoot.find(it => it.id === id);
+        if (!rec || (rec.deposited || 0) <= 0 || !itemDef) return;
+        rec.deposited -= 1;
+        selectedHallRelicId = id;
+        GameStorage.addItemToStash({
+          id: itemDef.id,
+          name: itemDef.name,
+          icon: itemDef.icon,
+          w: itemDef.w || 1,
+          h: itemDef.h || 1,
+          value: itemDef.value || 100000,
+          rarity: 'red',
+          firVerified: true,
+          exchangeBought: false
+        }, false);
+        GameStorage.save();
+        GameAudio.uiClick();
+        refreshLobby();
+        renderCollectionTab();
+      };
+
+      // Enter 3D Collection Hall & Visitor Bar Buttons
+      const enterHallBtn = document.getElementById('btn-enter-3d-hall');
+      if (enterHallBtn) {
+        enterHallBtn.onclick = () => {
+          GameAudio.uiClick();
+          enterMy3DCollectionHall();
+        };
+      }
+      const arrCabBtn = document.getElementById('btn-col-arrange-cabinets');
+      if (arrCabBtn) {
+        arrCabBtn.onclick = () => {
+          GameAudio.uiClick();
+          openHallCabinetModal(-1);
+        };
+      }
+      const colFriendsBtn = document.getElementById('btn-col-open-friends');
+      if (colFriendsBtn) {
+        colFriendsBtn.onclick = () => {
+          GameAudio.uiClick();
+          openFriendsModal();
+        };
+      }
+      const visitBtn = document.getElementById('btn-visit-hall-code');
+      const visitInp = document.getElementById('hall-visit-code');
+      if (visitBtn) {
+        visitBtn.onclick = () => {
+          GameAudio.uiClick();
+          visitCollectionHallByCode(visitInp ? visitInp.value : '');
+        };
+      }
+
+      // One-click deposit Red Relics from stash
+      const depAllBtn = document.getElementById('btn-col-deposit-all');
+      if (depAllBtn) {
+        depAllBtn.onclick = () => {
+          let moved = 0;
+          const newlyDeposited = [];
+          redLoot.forEach(item => {
+            const sIdx = save.stash.findIndex(st => st && st.id === item.id && !st.gearType && resolveItemRarity(st).key === 'red');
+            if (sIdx !== -1) {
+              save.stash.splice(sIdx, 1);
+              if (!save.lootCollection[item.id]) {
+                save.lootCollection[item.id] = { count: 1, deposited: 0, firstAt: Date.now(), pinned: false };
+              }
+              save.lootCollection[item.id].deposited = (save.lootCollection[item.id].deposited || 0) + 1;
+              moved++;
+              newlyDeposited.push(item.name);
+            }
+          });
+          if (moved === 0) {
+            GameAudio.uiClick();
+            return alert('仓库中没有可入藏的【红·传说大红】珍宝！本收藏大厅仅收录最高级红色典藏。');
+          }
+          GameStorage.save();
+          GameAudio.lootReveal('red');
+          refreshLobby();
+          renderCollectionTab();
+          alert(`🏛️ 已将 ${moved} 件传说大红典藏迎入收藏大厅：${newlyDeposited.join('、')}！`);
+        };
+      }
+
+      // Grand Hall Spotlight Console
+      if (!selectedHallRelicId || !redLoot.some(it => it.id === selectedHallRelicId)) {
+        const firstLit = redLoot.find(it => save.lootCollection[it.id] && ((save.lootCollection[it.id].deposited || 0) > 0 || (save.lootCollection[it.id].count || 0) > 0));
+        selectedHallRelicId = (firstLit || redLoot[0] || {}).id || null;
+      }
+      if (spotlightEl && selectedHallRelicId) {
+        const spItem = redLoot.find(it => it.id === selectedHallRelicId) || redLoot[0];
+        if (spItem) {
+          const spRec = save.lootCollection[spItem.id];
+          const spDep = (spRec && spRec.deposited) || 0;
+          const spCnt = (spRec && spRec.count) || 0;
+          const spStash = stashCountMap[spItem.id] || 0;
+          const spUnlocked = spDep > 0 || spCnt > 0;
+          const spThumb = buildItemThumbHtml(spItem, spItem.w || 2, spItem.h || 2, 'spot_' + spItem.id);
+          spotlightEl.innerHTML = `
+            <div class="chs-stage ${spUnlocked ? 'lit' : 'locked'}">
+              <div class="chs-beam"></div>
+              <div class="chs-icon">${spThumb}</div>
+            </div>
+            <div class="chs-info">
+              <div class="chs-kicker">GRAND HALL CENTERPIECE // SUPREME RED TIER</div>
+              <div class="chs-title">
+                <span class="rarity-tag r-red">红 · 最高级传说</span>
+                <span>${spItem.name}</span>
+              </div>
+              <div class="chs-metrics">
+                <span>占格 <b>${spItem.w || 1}×${spItem.h || 1}</b></span>
+                <span>单件估值 <b style="color:#ffd038;">✦${(spItem.value || 0).toLocaleString()}</b></span>
+                <span>大厅馆藏 <b style="color:#ff3b4e;">×${spDep}</b></span>
+                <span>仓库待入藏 <b style="color:#00f0ff;">×${spStash}</b></span>
+              </div>
+              <div class="chs-actions">
+                <button id="btn-hall-3d" class="btn-amber sm">🔍 360° 3D 检视大红</button>
+                ${spStash > 0 ? `<button id="btn-hall-deposit" class="btn-outline sm" style="border-color:#ff3b4e;color:#ff6b7d;">📥 入藏大厅 (余 ${spStash})</button>` : ''}
+                ${spDep > 0 ? `<button id="btn-hall-withdraw" class="btn-outline sm">📤 取回仓库</button>` : ''}
+              </div>
+            </div>`;
+          if (window.GameModels && GameModels.hydrateItemThumbs) {
+            GameModels.hydrateItemThumbs(spotlightEl, () => spItem);
+          }
+          const b3d = spotlightEl.querySelector('#btn-hall-3d');
+          if (b3d) b3d.onclick = () => openItem3DInspect(spItem);
+          const bDep = spotlightEl.querySelector('#btn-hall-deposit');
+          if (bDep) bDep.onclick = () => depositRedById(spItem.id);
+          const bWit = spotlightEl.querySelector('#btn-hall-withdraw');
+          if (bWit) bWit.onclick = () => withdrawRedById(spItem.id);
+        }
+      }
+
+      // Render ALL Red Relics as illuminated Museum Alcove Pedestals
+      if (pedRow) {
+        pedRow.innerHTML = redLoot.map((item, idx) => {
+          const rec = save.lootCollection[item.id];
+          const dep = (rec && rec.deposited) || 0;
+          const cnt = (rec && rec.count) || 0;
+          const isLit = dep > 0 || cnt > 0;
+          const isFocus = item.id === selectedHallRelicId;
+          const thumbHtml = buildItemThumbHtml(item, item.w || 1, item.h || 1, 'ped_' + item.id);
+          return `
+            <div class="pedestal-card rarity-red ${isLit ? 'hall-lit' : 'hall-locked'} ${isFocus ? 'hall-focus' : ''}" data-ped-id="${item.id}" title="点击聚焦大厅展台 · 再次点击 3D 观赏">
+              <span class="pedestal-slot-tag">${isLit ? `🏛️ 展台 #${idx + 1}` : `🔒 未解锁 #${idx + 1}`}</span>
+              <div class="pedestal-icon">${thumbHtml}</div>
+              <div class="pedestal-name">${item.name}</div>
+              <div class="pedestal-val" style="color:#ff3b4e;"><span class="rarity-tag r-red">红</span> ✦${(item.value || 0).toLocaleString()}</div>
+              <div style="font-size:10.5px;color:${isLit ? '#ffd0d8' : '#64748b'};">${dep > 0 ? `大厅馆藏 ×${dep}` : (isLit ? `已解锁 · 累获 ×${cnt}` : '待断层突袭发掘')}</div>
+              <div class="pedestal-base-ring"></div>
+            </div>`;
+        }).join('');
+        if (window.GameModels && GameModels.hydrateItemThumbs) {
+          GameModels.hydrateItemThumbs(pedRow, wrap => {
+            const rawKey = String(wrap.dataset.thumbKey || '').replace(/^ped_/, '');
+            return redLoot.find(it => it.id === rawKey);
+          });
+        }
+        pedRow.querySelectorAll('.pedestal-card[data-ped-id]').forEach(card => {
+          card.addEventListener('click', () => {
+            const pid = card.dataset.pedId;
+            const item = redLoot.find(it => it.id === pid);
+            if (!item) return;
+            if (selectedHallRelicId === pid) {
+              openItem3DInspect(item);
+            } else {
+              selectedHallRelicId = pid;
+              GameAudio.uiClick();
+              renderCollectionTab();
+            }
+          });
+        });
+      }
+
+      // Bind Red Hall Filter Bar
+      const filterBar = document.getElementById('collection-filter-bar');
+      if (filterBar) {
+        if (!['all', 'deposited', 'stash', 'locked'].includes(currentCollectionFilter)) currentCollectionFilter = 'all';
+        filterBar.querySelectorAll('.col-filter-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.colFilter === currentCollectionFilter);
+          btn.onclick = () => {
+            GameAudio.uiClick();
+            currentCollectionFilter = btn.dataset.colFilter || 'all';
+            renderCollectionTab();
+          };
+        });
+      }
+
+      const filtered = redLoot.filter(item => {
+        const rec = save.lootCollection[item.id];
+        const inSt = stashCountMap[item.id] || 0;
+        if (currentCollectionFilter === 'deposited') return rec && (rec.deposited || 0) > 0;
+        if (currentCollectionFilter === 'stash') return inSt > 0;
+        if (currentCollectionFilter === 'locked') return !rec && inSt === 0;
+        return true;
+      });
+
+      if (!filtered.length) {
+        grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:36px 12px;color:var(--muted);font-size:13px;">当前筛选下暂无大红珍宝，快去「🌌 断层突袭」摸大红充实红色收藏大厅吧！</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(item => {
+        const rec = save.lootCollection[item.id];
+        const deposited = (rec && rec.deposited) || 0;
+        const count = (rec && rec.count) || 0;
+        const unlocked = deposited > 0 || count > 0;
+        const inStash = stashCountMap[item.id] || 0;
+        const colThumbHtml = buildItemThumbHtml(item, item.w || 1, item.h || 1, item.id);
+        return `
+          <div class="col-item-card rarity-red ${unlocked ? '' : 'locked'} ${item.id === selectedHallRelicId ? 'hall-focus' : ''}">
+            <div class="col-item-top">
+              <div class="col-item-icon">${colThumbHtml}</div>
+              <div class="col-item-meta">
+                <div class="col-item-name" title="${item.name}">${item.name}</div>
+                <div class="col-item-sub">
+                  <span class="rarity-tag r-red">红 · 传说</span>
+                  <span>${item.w || 1}×${item.h || 1}</span>
+                  <span style="color:#ffd038;">✦${(item.value || 0).toLocaleString()}</span>
+                </div>
+              </div>
+            </div>
+            ${(unlocked || deposited > 0 || inStash > 0) ? `
+            <div class="col-item-badges">
+              ${unlocked ? `<span class="col-pill">累获 ×${Math.max(count, deposited)}</span>` : ''}
+              ${deposited > 0 ? `<span class="col-pill vault">大厅 ×${deposited}</span>` : ''}
+              ${inStash > 0 ? `<span class="col-pill stash-avail">仓库可入藏 ×${inStash}</span>` : ''}
+            </div>` : ''}
+            <div class="col-item-actions">
+              <button data-col-3d="${item.id}" title="360° 观赏 3D 模型">3D</button>
+              <button data-col-focus="${item.id}">展台聚焦</button>
+              ${inStash > 0 ? `<button class="btn-deposit" data-col-deposit="${item.id}">入藏大厅</button>` : ''}
+              ${deposited > 0 ? `<button class="btn-withdraw" data-col-withdraw="${item.id}">取回</button>` : ''}
+            </div>
+          </div>`;
+      }).join('');
+      if (window.GameModels && GameModels.hydrateItemThumbs) {
+        GameModels.hydrateItemThumbs(grid, wrap => redLoot.find(it => it.id === wrap.dataset.thumbKey));
+      }
+
+      grid.querySelectorAll('button[data-col-3d]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = redLoot.find(it => it.id === btn.getAttribute('data-col-3d'));
+          if (item) openItem3DInspect(item);
+        });
+      });
+      grid.querySelectorAll('button[data-col-focus]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedHallRelicId = btn.dataset.colFocus;
+          GameAudio.uiClick();
+          renderCollectionTab();
+        });
+      });
+      grid.querySelectorAll('button[data-col-deposit]').forEach(btn => {
+        btn.addEventListener('click', () => depositRedById(btn.dataset.colDeposit));
+      });
+      grid.querySelectorAll('button[data-col-withdraw]').forEach(btn => {
+        btn.addEventListener('click', () => withdrawRedById(btn.dataset.colWithdraw));
+      });
+    }
+
+    // 3D Item Inspect Showcase Modal (360° interactive turntable for every item!)
+    let item3DRenderer = null, item3DScene = null, item3DCamera = null, item3DMesh = null, item3DRaf = 0;
+    let item3DDragging = false, item3DLastX = 0, item3DLastY = 0;
+    function openItem3DInspect(item) {
+      if (!item || !window.THREE || !window.GameModels || !GameModels.createItem3DModel) return;
+      const modal = document.getElementById('item-3d-inspect-modal');
+      const canvas = document.getElementById('item-3d-canvas');
+      const titleEl = document.getElementById('item-3d-title');
+      const metaEl = document.getElementById('item-3d-meta');
+      if (!modal || !canvas) return;
+      const rInfo = (GameData.RARITIES && GameData.RARITIES[item.rarity]) || { name: '物品', color: '#2cf4ff' };
+      if (titleEl) titleEl.innerHTML = `<span style="color:${rInfo.color};">[${rInfo.name}]</span> ${item.name}`;
+      if (metaEl) metaEl.textContent = `占格 ${item.w || 1}×${item.h || 1} · 估值 ✦${(item.value || 0).toLocaleString()}`;
+      modal.classList.remove('hidden');
+      GameAudio.uiClick();
+
+      if (!item3DRenderer) {
+        const dev = window.SZ_DEVICE || {};
+        item3DRenderer = window.createSafeWebGLRenderer
+          ? window.createSafeWebGLRenderer({ canvas, alpha: true, antialias: !dev.isMobile })
+          : new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !dev.isMobile });
+        if (!item3DRenderer) return;
+        canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+        item3DRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+        item3DRenderer.toneMappingExposure = 1.04;
+        item3DRenderer.setPixelRatio(dev.isLowEnd ? 1.0 : (dev.isMobile ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 2)));
+        item3DScene = new THREE.Scene();
+        if (!dev.isLowEnd && GameModels.createStudioEnvMap) item3DScene.environment = GameModels.createStudioEnvMap(item3DRenderer);
+        item3DCamera = new THREE.PerspectiveCamera(36, 1.5, 0.05, 30);
+        item3DCamera.position.set(0.55, 0.58, 1.55);
+        item3DCamera.lookAt(0, 0.24, 0);
+        item3DScene.add(new THREE.HemisphereLight(0xf0f8ff, 0x2a4066, 1.55));
+        const keyL = new THREE.DirectionalLight(0xffffff, 1.65);
+        keyL.position.set(2.4, 3.8, 3.0);
+        item3DScene.add(keyL);
+        const fillL = new THREE.DirectionalLight(0x88ccff, 0.95);
+        fillL.position.set(-2.2, 1.8, 2.2);
+        item3DScene.add(fillL);
+        const rimL = new THREE.DirectionalLight(0x2cf4ff, 1.15);
+        rimL.position.set(-2.5, 1.4, -2.0);
+        item3DScene.add(rimL);
+        const ped = new THREE.Mesh(
+          new THREE.RingGeometry(0.32, 0.44, 32),
+          new THREE.MeshBasicMaterial({ color: 0x2cf4ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+        );
+        ped.rotation.x = -Math.PI / 2;
+        ped.position.y = 0.02;
+        item3DScene.add(ped);
+
+        const stage = document.getElementById('item-3d-stage');
+        if (stage) {
+          stage.style.touchAction = 'none';
+          stage.addEventListener('pointerdown', e => { item3DDragging = true; item3DLastX = e.clientX; item3DLastY = e.clientY; });
+          window.addEventListener('pointerup', () => { item3DDragging = false; });
+          window.addEventListener('pointermove', e => {
+            if (!item3DDragging || !item3DMesh) return;
+            const isVL = !!(window.isVirtualLandscape && window.isVirtualLandscape());
+            const rawDx = e.clientX - item3DLastX;
+            const rawDy = e.clientY - item3DLastY;
+            const dx = isVL ? rawDy : rawDx;
+            const dy = isVL ? -rawDx : rawDy;
+            item3DMesh.rotation.y += dx * 0.015;
+            item3DMesh.rotation.x = Math.max(-0.8, Math.min(0.8, item3DMesh.rotation.x + dy * 0.012));
+            item3DLastX = e.clientX; item3DLastY = e.clientY;
+          });
+        }
+      }
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const w = Math.max(240, Math.round(rect.width || 380));
+      const h = Math.max(200, Math.round(rect.height || 260));
+      item3DRenderer.setSize(w, h, false);
+      item3DCamera.aspect = w / h;
+      item3DCamera.updateProjectionMatrix();
+
+      if (item3DMesh) item3DScene.remove(item3DMesh);
+      const rawModel = GameModels.createItem3DModel(item);
+      const isLongGun = !!(item.unlockWeaponId || item.gearType === 'weapon');
+      if (isLongGun) rawModel.rotation.y = Math.PI * 0.44;
+      rawModel.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(rawModel);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const maxDim = Math.max(size.x, size.y, size.z, 0.01);
+      const fitScale = (isLongGun ? 0.88 : 0.74) / maxDim;
+      rawModel.scale.multiplyScalar(fitScale);
+      rawModel.position.set(-center.x * fitScale, -center.y * fitScale + 0.30, -center.z * fitScale);
+      const pivot = new THREE.Group();
+      pivot.add(rawModel);
+      pivot.userData.spinParts = (rawModel.userData && rawModel.userData.spinParts) || [];
+      item3DMesh = pivot;
+      item3DScene.add(item3DMesh);
+
+      cancelAnimationFrame(item3DRaf);
+      let lastT = performance.now();
+      const tick = now => {
+        if (modal.classList.contains('hidden')) return;
+        const dt = Math.min(0.05, (now - lastT) / 1000);
+        lastT = now;
+        if (item3DMesh) {
+          if (!item3DDragging) item3DMesh.rotation.y += dt * 0.9;
+          const sp = item3DMesh.userData && item3DMesh.userData.spinParts;
+          if (Array.isArray(sp)) {
+            sp.forEach(p => {
+              if (!p || !p.mesh) return;
+              if (p.sx) p.mesh.rotation.x += dt * p.sx;
+              if (p.sy) p.mesh.rotation.y += dt * p.sy;
+              if (p.sz) p.mesh.rotation.z += dt * p.sz;
+            });
+          }
+        }
+        item3DRenderer.render(item3DScene, item3DCamera);
+        item3DRaf = requestAnimationFrame(tick);
+      };
+      item3DRaf = requestAnimationFrame(tick);
+    }
+
+    // S1 Seasonal Safe Container Protocol Modal
+    function openSafeboxModal() {
+      const modal = document.getElementById('safebox-modal');
+      if (!modal) return;
+      renderSafeboxModal();
+      modal.classList.remove('hidden');
+    }
+
+    function renderSafeboxModal() {
+      const grid = document.getElementById('safebox-tiers-grid');
+      if (!grid || !GameData.SAFE_CONTAINERS || !GameData.getSafeBoxProgress) return;
+      const save = GameStorage.get();
+      const p = GameData.getSafeBoxProgress(save);
+      const seasonId = GameData.CURRENT_SEASON || 'S1';
+      const tiers = ['safe_2x2', 'safe_2x3', 'safe_3x3'];
+      const orderRank = { safe_2x2: 0, safe_2x3: 1, safe_3x3: 2 };
+      const curRank = orderRank[p.ownedTier] || 0;
+
+      grid.innerHTML = tiers.map((tid, idx) => {
+        const cfg = GameData.SAFE_CONTAINERS[tid];
+        const owned = curRank >= idx;
+        const active = p.ownedTier === tid;
+        let milestoneHtml = '<div class="sb-prog-line ok">默认配备 · 全赛季有效</div>';
+        let canClaim = false;
+        if (tid === 'safe_2x3') {
+          canClaim = p.canClaim2x3;
+          milestoneHtml = `
+            <div class="sb-prog-line ${p.bpLv >= 10 ? 'ok' : ''}">手册 Lv.${p.bpLv}/10</div>
+            <div class="sb-prog-line ${p.extRp >= 300 ? 'ok' : ''}">或 突袭 ${p.extRp}/300 RP</div>`;
+        } else if (tid === 'safe_3x3') {
+          canClaim = p.canClaim3x3;
+          const freeOk = (p.extCount >= 8 && p.kills >= 25 && p.codexCount >= 15);
+          milestoneHtml = `
+            <div class="sb-prog-line ${freeOk ? 'ok' : ''}">撤离 ${p.extCount}/8 · 击杀 ${p.kills}/25 · 图鉴 ${p.codexCount}/15</div>
+            <div class="sb-prog-line ${(p.bpPro && p.bpLv >= 25) ? 'ok' : ''}">或 进阶手册 Lv.${p.bpLv}/25</div>`;
+        }
+        const slots = cfg.cols * cfg.rows;
+        const cellsHtml = Array.from({ length: slots }, () => '<span></span>').join('');
+        let actionsHtml = `<div class="sb-owned-badge">${active ? '✓ 当前穿戴' : '✓ 已解锁'}</div>`;
+        if (!owned) {
+          actionsHtml = `
+            <div class="sb-card-btns">
+              <button class="btn-outline sm" data-sb-claim="${tid}" ${canClaim ? '' : 'disabled'} style="${canClaim ? 'border-color:#18ffa8;color:#18ffa8;' : 'opacity:0.48;'}">${canClaim ? '🎁 达标免费领' : '未达条件'}</button>
+              <button class="btn-amber sm" data-sb-buy="${tid}">${seasonId} 开通 (◈${cfg.seasonDiamonds})</button>
+            </div>`;
+        }
+        return `
+          <div class="sb-tier-card ${active ? 'active' : ''}" style="border-color:${active ? cfg.color : 'rgba(255,255,255,0.1)'};">
+            <div class="sb-card-head">
+              <b style="color:${cfg.color};">${cfg.name}</b>
+              <span class="sb-slot-count">${slots}格</span>
+            </div>
+            <div class="sb-mini-grid" style="grid-template-columns:repeat(${cfg.cols}, 18px);">${cellsHtml}</div>
+            <div class="sb-milestones">${milestoneHtml}</div>
+            ${actionsHtml}
+          </div>`;
+      }).join('');
+
+      grid.querySelectorAll('button[data-sb-claim]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tid = btn.dataset.sbClaim;
+          const s = GameStorage.get();
+          const prog = GameData.getSafeBoxProgress(s);
+          if (tid === 'safe_2x3' && !prog.canClaim2x3) return;
+          if (tid === 'safe_3x3' && !prog.canClaim3x3) return;
+          s.safeContainerId = tid;
+          s.safeBoxSeason = GameData.CURRENT_SEASON || 'S1';
+          GameStorage.save();
+          GameAudio.lootReveal(tid === 'safe_3x3' ? 'red' : 'gold');
+          renderSafeboxModal();
+          refreshLobby();
+        });
+      });
+      grid.querySelectorAll('button[data-sb-buy]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tid = btn.dataset.sbBuy;
+          const cfg = GameData.SAFE_CONTAINERS[tid];
+          if (!cfg) return;
+          const s = GameStorage.get();
+          if ((s.diamonds || 0) < cfg.seasonDiamonds) {
+            return alert(`◈ 蚀晶不足！开通 ${GameData.CURRENT_SEASON || 'S1'} 赛季【${cfg.name}】需 ◈${cfg.seasonDiamonds} 蚀晶。`);
+          }
+          s.diamonds -= cfg.seasonDiamonds;
+          s.safeContainerId = tid;
+          s.safeBoxSeason = GameData.CURRENT_SEASON || 'S1';
+          GameStorage.save();
+          GameAudio.lootReveal(tid === 'safe_3x3' ? 'red' : 'gold');
+          renderSafeboxModal();
+          refreshLobby();
+        });
+      });
+    }
+
+    // Tutorial replay button, reward modal, first-launch live 3D tutorial & mobile auto-update!
+    window.addEventListener('DOMContentLoaded', () => {
+      const sbClose = document.getElementById('btn-safebox-close');
+      const sbModal = document.getElementById('safebox-modal');
+      if (sbClose && sbModal) sbClose.addEventListener('click', () => sbModal.classList.add('hidden'));
+      const i3Close = document.getElementById('btn-item-3d-close');
+      const i3Modal = document.getElementById('item-3d-inspect-modal');
+      if (i3Close && i3Modal) i3Close.addEventListener('click', () => { i3Modal.classList.add('hidden'); cancelAnimationFrame(item3DRaf); });
+      const openCareerBtn = document.getElementById('btn-open-career');
+      const careerModal = document.getElementById('career-stats-modal');
+      const careerClose = document.getElementById('btn-career-close');
+      const careerGrid = document.getElementById('career-stats-grid');
+      if (careerClose && careerModal) careerClose.addEventListener('click', () => careerModal.classList.add('hidden'));
+      if (openCareerBtn && careerModal && careerGrid) {
+        openCareerBtn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          const s = GameStorage.get();
+          const c = s.career || { kills: 0, deaths: 0, raids: 0, extractions: 0, bestLootValue: 0 };
+          const kd = c.deaths > 0 ? (c.kills / c.deaths).toFixed(2) : (c.kills || 0).toFixed(2);
+          const extRate = c.raids > 0 ? Math.round((c.extractions / c.raids) * 100) + '%' : '0%';
+          const sb = (GameData.getActiveSafeContainer ? GameData.getActiveSafeContainer(s) : (GameData.SAFE_CONTAINERS && GameData.SAFE_CONTAINERS[s.safeContainerId || 'safe_2x2'])) || { name: '2×2 基础安全箱' };
+          const cards = [
+            { t: '⚔️ 生涯总击杀 / 阵亡', v: `${c.kills || 0} / ${c.deaths || 0}`, c: '#2cf4ff' },
+            { t: '🎯 综合 K/D 比率', v: kd, c: '#18ffa8' },
+            { t: '🌌 断层突袭撤离率', v: `${extRate} (${c.extractions || 0}/${c.raids || 0})`, c: '#ffd038' },
+            { t: '💎 历史最肥一局带出', v: `✦ ${(c.bestLootValue || 0).toLocaleString()}`, c: '#ff5ca8' },
+            { t: '🔐 当前安全箱等级', v: sb.name, c: '#c070ff' },
+            { t: '🎖️ 赛季手册等级', v: `Lv.${(GameData.getBattlePassProgress ? GameData.getBattlePassProgress((s.battlePass && s.battlePass.xp) || 0).lv : 1)} / 50`, c: '#38a8ff' }
+          ];
+          careerGrid.innerHTML = cards.map(x => `
+            <div style="padding:10px;border-radius:8px;background:rgba(12,24,42,0.92);border:1px solid ${x.c}44;">
+              <div style="font-size:11px;color:#8cb2d8;margin-bottom:4px;">${x.t}</div>
+              <div style="font-size:15px;font-weight:900;color:${x.c};">${x.v}</div>
+            </div>`).join('');
+          careerModal.classList.remove('hidden');
+        });
+      }
+
+      const replayTutBtn = document.getElementById('btn-replay-tutorial');
+      if (replayTutBtn) {
+        replayTutBtn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          if (GameEngine.startTutorial) GameEngine.startTutorial();
+          else openTutorialModal(true);
+        });
+      }
+      const tutOkBtn = document.getElementById('btn-tut-reward-ok');
+      const tutModal = document.getElementById('tutorial-reward-modal');
+      if (tutOkBtn && tutModal) {
+        tutOkBtn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          tutModal.classList.add('hidden');
+          refreshLobby();
+        });
+      }
+
+      // Mobile / APK / PWA Automatic Overwrite & OTA Hot-Update Engine (Zero Uninstall Required!)
+      if ('serviceWorker' in navigator) {
+        let reloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (reloaded) return;
+          reloaded = true;
+          window.location.reload();
+        });
+      }
+      const localBuild = (GameData && GameData.APP_BUILD) || 1;
+      const verCheckUrl = (location.protocol === 'https:' || location.protocol === 'http:')
+        ? './version.json?t=' + Date.now()
+        : 'https://eclipse-echo-cn.ryanuu46.workers.dev/version.json?t=' + Date.now();
+      fetch(verCheckUrl, { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null)
+        .then(info => {
+          if (!info || !info.build || info.build <= localBuild) return;
+          const modal = document.getElementById('auto-update-modal');
+          const notesEl = document.getElementById('auto-update-notes');
+          const otaBtn = document.getElementById('btn-update-ota');
+          const apkBtn = document.getElementById('btn-update-apk');
+          const laterBtn = document.getElementById('btn-update-later');
+          if (!modal) return;
+          if (notesEl) notesEl.textContent = `检测到最新云端版本 Build #${info.build}（当前 #${localBuild}）！\n${info.notes || '已优化性能与新增玩法，直接覆盖更新无需删除旧版！'}`;
+          if (otaBtn) otaBtn.onclick = () => {
+            if (window.forceRefreshLatestBuild) window.forceRefreshLatestBuild(info.build);
+            else window.location.replace((info.liveUrl || 'https://sector-zero-game.onrender.com/') + '?v=' + info.build + '&t=' + Date.now());
+          };
+          if (apkBtn) apkBtn.onclick = () => {
+            window.open(info.apkUrl || 'https://sector-zero-game.onrender.com/SectorZero.apk', '_blank');
+          };
+          if (laterBtn) laterBtn.onclick = () => modal.classList.add('hidden');
+          modal.classList.remove('hidden');
+        })
+        .catch(() => {});
+    });
+
+  // ==================== 3D COLLECTION HALL ENTRY & FRIENDS SYSTEM ====================
+  let _friendsActiveTab = 'friends';
+  let _friendsCache = { friends: [], incoming: [], outgoing: [], hallInvites: [] };
+  let _activeHallInviteToast = null;
+
+  function _apiOrigin() {
+    if (window.GameNet && GameNet.getFastestHttpOrigin) return GameNet.getFastestHttpOrigin();
+    if (location.protocol === 'https:' || location.protocol === 'http:') return location.origin;
+    return 'https://eclipse-echo-cn.ryanuu46.workers.dev';
+  }
+
+  const HALL_CABINET_LABELS = [
+    '👑 中央核心展柜',
+    '左翼玻璃展柜 #1', '左翼玻璃展柜 #2', '左翼玻璃展柜 #3',
+    '右翼玻璃展柜 #4', '右翼玻璃展柜 #5', '右翼玻璃展柜 #6'
+  ];
+
+  function getNormalizedHallSlots(save) {
+    const redLoot = (window.GameData && Array.isArray(GameData.LOOT_ITEMS) ? GameData.LOOT_ITEMS : [])
+      .filter(it => it && it.rarity === 'red')
+      .sort((a, b) => (b.value || 0) - (a.value || 0));
+    if (save && Array.isArray(save.hallSlots) && save.hallSlots.length === 7) {
+      return save.hallSlots.map(id => String(id || ''));
+    }
+    return HALL_CABINET_LABELS.map((_, idx) => (redLoot[idx] ? redLoot[idx].id : ''));
+  }
+
+  function buildMyHallData() {
+    const save = GameStorage.get();
+    const redLoot = (window.GameData && Array.isArray(GameData.LOOT_ITEMS) ? GameData.LOOT_ITEMS : [])
+      .filter(it => it && it.rarity === 'red');
+    const col = (save && save.lootCollection) || {};
+    return {
+      hostUid: (window.GameAuth && GameAuth.getUid && GameAuth.getUid()) || 0,
+      hostName: (save && save.nickname) || '星蚀行者',
+      slotItems: getNormalizedHallSlots(save),
+      redItems: redLoot.map(it => ({
+        id: it.id,
+        deposited: Number((col[it.id] && col[it.id].deposited) || 0)
+      }))
+    };
+  }
+
+  let _pendingHallCabDraft = [];
+  let _hallCabFocusIdx = -1;
+
+  function renderHallCabinetModalGrid() {
+    const grid = document.getElementById('hall-cabinet-slots-grid');
+    if (!grid) return;
+    const save = GameStorage.get();
+    const col = (save && save.lootCollection) || {};
+    const redLoot = (window.GameData && Array.isArray(GameData.LOOT_ITEMS) ? GameData.LOOT_ITEMS : [])
+      .filter(it => it && it.rarity === 'red')
+      .sort((a, b) => (b.value || 0) - (a.value || 0));
+
+    grid.innerHTML = HALL_CABINET_LABELS.map((label, idx) => {
+      const curId = _pendingHallCabDraft[idx] || '';
+      const optsHtml = `<option value="">-- 空置展柜 --</option>` + redLoot.map(it => {
+        const dep = Number((col[it.id] && col[it.id].deposited) || 0);
+        const tag = dep > 0 ? `【红·已藏×${dep}】` : '【未入藏】';
+        return `<option value="${it.id}" ${curId === it.id ? 'selected' : ''}>${tag} ${it.name} (✦${(it.value || 0).toLocaleString()})</option>`;
+      }).join('');
+      const cls = `hall-cab-slot${idx === 0 ? ' is-hero' : ''}${idx === _hallCabFocusIdx ? ' is-focus' : ''}`;
+      return `
+        <div class="${cls}">
+          <div class="hall-cab-title"><span>${label}</span><span style="font-size:10.5px;color:#94a3b8;">槽位 #${idx + 1}</span></div>
+          <select class="cyber-select" data-hall-cab-idx="${idx}">${optsHtml}</select>
+        </div>`;
+    }).join('');
+
+    grid.querySelectorAll('select[data-hall-cab-idx]').forEach(sel => {
+      sel.addEventListener('change', () => {
+        const i = Number(sel.dataset.hallCabIdx);
+        _pendingHallCabDraft[i] = sel.value || '';
+      });
+    });
+  }
+
+  function openHallCabinetModal(focusIdx = -1) {
+    const modal = document.getElementById('hall-cabinet-modal');
+    if (!modal) return;
+    const save = GameStorage.get();
+    _pendingHallCabDraft = getNormalizedHallSlots(save);
+    _hallCabFocusIdx = Number.isInteger(focusIdx) ? focusIdx : -1;
+    renderHallCabinetModalGrid();
+    modal.classList.remove('hidden');
+  }
+
+  function enterMy3DCollectionHall(inviteUidAfter = 0) {
+    const hallData = buildMyHallData();
+    const fModal = document.getElementById('friends-modal');
+    if (fModal) fModal.classList.add('hidden');
+    if (window.GameNet && GameNet.isConnected && GameNet.isConnected()) {
+      window.__pendingHallInviteUid = Number(inviteUidAfter) || 0;
+      window.__requestedMatchMode = 'hall';
+      window.__pendingHallData = hallData;
+      GameNet.createRoom('hall', `${hallData.hostName}的收藏展示室`, 'collection_hall', 8, { hallData });
+    } else {
+      if (inviteUidAfter) {
+        showUiToast('⚠️ 当前未连接联机服务器，已先为你开启单人离线 3D 收藏展示室。', 'warn');
+      }
+      GameEngine.start('hall', null, 'collection_hall', { hallData });
+    }
+  }
+
+  function visitCollectionHallByCode(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) return alert('请输入 4 位好友收藏大厅房号！');
+    if (!window.GameNet || !GameNet.isConnected || !GameNet.isConnected()) {
+      return alert('⚠️ 请先确保已连接联机服务器再前往好友收藏大厅！');
+    }
+    const fModal = document.getElementById('friends-modal');
+    if (fModal) fModal.classList.add('hidden');
+    window.__requestedMatchMode = 'hall';
+    GameNet.joinRoom(code, 'hall', 'collection_hall', 8);
+  }
+
+  async function sendHallInviteToUid(targetUid, roomIdOverride = '') {
+    const tok = window.GameAuth && GameAuth.getToken ? GameAuth.getToken() : '';
+    if (!tok) return alert('请先登录后再邀请好友！');
+    const activeInfo = window.GameEngine && GameEngine.getActiveHallInfo ? GameEngine.getActiveHallInfo() : null;
+    const roomId = roomIdOverride || (activeInfo && activeInfo.roomId) || '';
+    if (!roomId) {
+      return enterMy3DCollectionHall(targetUid);
+    }
+    try {
+      const resp = await fetch(_apiOrigin() + '/api/friends/invite-hall', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tok, targetUid, roomId })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.ok) {
+        showUiToast('✅ ' + (data.message || '已发送收藏大厅参观邀请！'), 'success');
+      } else {
+        showUiToast('⚠️ ' + (data.message || '发送邀请失败'), 'warn');
+      }
+    } catch {
+      showUiToast('⚠️ 网络请求失败，无法发送大厅邀请', 'warn');
+    }
+  }
+
+  async function refreshFriendsData(renderNow = false) {
+    const tok = window.GameAuth && GameAuth.getToken ? GameAuth.getToken() : '';
+    const badge = document.getElementById('friends-badge');
+    if (!tok) {
+      if (badge) badge.classList.add('hidden');
+      if (renderNow) renderFriendsModalBody();
+      return;
+    }
+    try {
+      const resp = await fetch(_apiOrigin() + '/api/friends/list?token=' + encodeURIComponent(tok));
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data && data.ok) {
+        _friendsCache = {
+          myUid: data.myUid,
+          myNickname: data.myNickname,
+          friends: data.friends || [],
+          incoming: data.incoming || [],
+          outgoing: data.outgoing || [],
+          hallInvites: data.hallInvites || []
+        };
+        const totalAlerts = _friendsCache.incoming.length + _friendsCache.hallInvites.length;
+        if (badge) {
+          badge.textContent = String(totalAlerts);
+          badge.classList.toggle('hidden', totalAlerts <= 0);
+        }
+        if (renderNow) renderFriendsModalBody();
+      }
+    } catch { }
+  }
+
+  function renderUserSearchCard(u) {
+    const onlineDot = `<span class="friend-online-dot ${u.online ? 'on' : ''}"></span>`;
+    let actionBtn = '';
+    if (u.relation === 'friend') {
+      actionBtn = `<span style="font-size:11px;color:#18ffa8;font-weight:800;">✓ 已是好友</span>`;
+    } else if (u.relation === 'out') {
+      actionBtn = `<span style="font-size:11px;color:#ffd038;">已发送申请</span>`;
+    } else {
+      actionBtn = `<button class="btn-amber sm" data-add-uid="${u.uid}">➕ 加好友</button>`;
+    }
+    return `
+      <div class="friend-row">
+        <div class="friend-row-info">
+          <div class="friend-row-name">${onlineDot} <span>${u.nickname}</span> <span class="friend-uid-pill">UID:${u.uid}</span></div>
+          <div class="friend-row-meta">${u.online ? '🟢 在线' : '⚪ 离线'} · 大红馆藏 ${u.redCount || 0}/7 · 排位 ${u.rankPoints || 100}</div>
+        </div>
+        <div class="friend-row-actions">${actionBtn}</div>
+      </div>`;
+  }
+
+  function renderFriendsModalBody() {
+    const nickEl = document.getElementById('friends-my-nick');
+    const uidEl = document.getElementById('friends-my-uid');
+    const cFr = document.getElementById('ftab-cnt-friends');
+    const cReq = document.getElementById('ftab-cnt-req');
+    const cInv = document.getElementById('ftab-cnt-inv');
+    const cont = document.getElementById('friends-list-container');
+    const save = GameStorage.get();
+    const myUid = (window.GameAuth && GameAuth.getUid && GameAuth.getUid()) || _friendsCache.myUid || 0;
+    if (nickEl) nickEl.textContent = (save && save.nickname) || _friendsCache.myNickname || '未登录';
+    if (uidEl) uidEl.textContent = myUid ? `UID:${myUid}` : '游客模式';
+    if (cFr) cFr.textContent = String(_friendsCache.friends.length);
+    if (cReq) cReq.textContent = String(_friendsCache.incoming.length);
+    if (cInv) cInv.textContent = String(_friendsCache.hallInvites.length);
+
+    document.querySelectorAll('#friends-modal .friends-tabs .subtab-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.ftab === _friendsActiveTab);
+    });
+    if (!cont) return;
+
+    const tok = window.GameAuth && GameAuth.getToken ? GameAuth.getToken() : '';
+    if (!tok) {
+      cont.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">请先登录账号，即可通过 UID 或唯一昵称添加好友并互访 3D 红色收藏大厅！</div>`;
+      return;
+    }
+
+    if (_friendsActiveTab === 'friends') {
+      if (!_friendsCache.friends.length) {
+        cont.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">暂无好友，请在上方输入好友 UID 或昵称搜索添加！</div>`;
+        return;
+      }
+      cont.innerHTML = _friendsCache.friends.map(f => `
+        <div class="friend-row">
+          <div class="friend-row-info">
+            <div class="friend-row-name">
+              <span class="friend-online-dot ${f.online ? 'on' : ''}"></span>
+              <span>${f.nickname}</span>
+              <span class="friend-uid-pill">UID:${f.uid}</span>
+            </div>
+            <div class="friend-row-meta">${f.inHallRoomId ? `🏛️ 正在收藏大厅 [${f.inHallRoomId}]` : (f.online ? '🟢 在线' : '⚪ 离线')} · 大红馆藏 ${f.redCount || 0}/7</div>
+          </div>
+          <div class="friend-row-actions">
+            ${f.inHallRoomId ? `<button class="btn-primary-glow sm-btn" data-visit-room="${f.inHallRoomId}">🚪 去参观</button>` : ''}
+            <button class="btn-amber sm" data-invite-hall-uid="${f.uid}">🏛️ 邀进大厅</button>
+            <button class="btn-outline sm" data-remove-uid="${f.uid}" style="color:#ff8a9b;border-color:rgba(255,77,102,0.4);">删除</button>
+          </div>
+        </div>`).join('');
+    } else if (_friendsActiveTab === 'requests') {
+      const inList = _friendsCache.incoming || [];
+      const outList = _friendsCache.outgoing || [];
+      if (!inList.length && !outList.length) {
+        cont.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">暂无待处理的好友申请</div>`;
+        return;
+      }
+      cont.innerHTML = inList.map(u => `
+        <div class="friend-row">
+          <div class="friend-row-info">
+            <div class="friend-row-name"><span>${u.nickname}</span> <span class="friend-uid-pill">UID:${u.uid}</span></div>
+            <div class="friend-row-meta">请求添加你为好友 · 大红 ${u.redCount || 0}/7</div>
+          </div>
+          <div class="friend-row-actions">
+            <button class="btn-amber sm" data-resp-uid="${u.uid}" data-resp-act="accept">✅ 同意</button>
+            <button class="btn-outline sm" data-resp-uid="${u.uid}" data-resp-act="reject">拒绝</button>
+          </div>
+        </div>`).join('') + outList.map(u => `
+        <div class="friend-row" style="opacity:0.75;">
+          <div class="friend-row-info">
+            <div class="friend-row-name"><span>${u.nickname}</span> <span class="friend-uid-pill">UID:${u.uid}</span></div>
+            <div class="friend-row-meta">⏳ 已发出申请，等待对方通过</div>
+          </div>
+        </div>`).join('');
+    } else {
+      const invs = _friendsCache.hallInvites || [];
+      if (!invs.length) {
+        cont.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-size:13px;">暂无收藏大厅邀请</div>`;
+        return;
+      }
+      cont.innerHTML = invs.map(inv => `
+        <div class="friend-row">
+          <div class="friend-row-info">
+            <div class="friend-row-name">🏛️ <span>${inv.hostName}</span> <span class="friend-uid-pill">UID:${inv.hostUid}</span></div>
+            <div class="friend-row-meta">邀请参观红色收藏大厅 [房号 ${inv.roomId}] · 大红 ${inv.redCount || 0}/${inv.totalRed || 7}</div>
+          </div>
+          <div class="friend-row-actions">
+            <button class="btn-primary-glow sm-btn" data-visit-room="${inv.roomId}">🚪 立即参观</button>
+          </div>
+        </div>`).join('');
+    }
+
+    cont.querySelectorAll('button[data-visit-room]').forEach(b => {
+      b.onclick = () => {
+        GameAudio.uiClick();
+        visitCollectionHallByCode(b.dataset.visitRoom);
+      };
+    });
+    cont.querySelectorAll('button[data-invite-hall-uid]').forEach(b => {
+      b.onclick = () => {
+        GameAudio.uiClick();
+        sendHallInviteToUid(Number(b.dataset.inviteHallUid));
+      };
+    });
+    cont.querySelectorAll('button[data-remove-uid]').forEach(b => {
+      b.onclick = async () => {
+        const uid = Number(b.dataset.removeUid);
+        const ok = await showUiConfirm(`确定要移除 UID:${uid} 的好友关系吗？`, { title: '移除好友', danger: true });
+        if (!ok) return;
+        await fetch(_apiOrigin() + '/api/friends/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: tok, targetUid: uid })
+        }).catch(() => {});
+        refreshFriendsData(true);
+      };
+    });
+    cont.querySelectorAll('button[data-resp-uid]').forEach(b => {
+      b.onclick = async () => {
+        const fromUid = Number(b.dataset.respUid);
+        const action = b.dataset.respAct;
+        const r = await fetch(_apiOrigin() + '/api/friends/respond', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: tok, fromUid, action })
+        }).catch(() => null);
+        const d = r ? await r.json().catch(() => ({})) : {};
+        if (d.message) showUiToast(d.message, action === 'accept' ? 'success' : 'info');
+        refreshFriendsData(true);
+      };
+    });
+  }
+
+  function openFriendsModal() {
+    const modal = document.getElementById('friends-modal');
+    if (!modal) return;
+    const sr = document.getElementById('friends-search-results');
+    if (sr) sr.classList.add('hidden');
+    modal.classList.remove('hidden');
+    refreshFriendsData(true);
+  }
+
+  function refreshFriendsBadge() {
+    refreshFriendsData(false);
+  }
+
+  function initFriendsSystem() {
+    if (initFriendsSystem._bound) return;
+    initFriendsSystem._bound = true;
+    const openBtn = document.getElementById('btn-open-friends');
+    const closeBtn = document.getElementById('btn-close-friends');
+    const modal = document.getElementById('friends-modal');
+    const searchInp = document.getElementById('friends-search-input');
+    const searchBtn = document.getElementById('btn-friends-search');
+    const searchRes = document.getElementById('friends-search-results');
+    const enterHallBtn = document.getElementById('btn-friends-enter-hall');
+    const myUidPill = document.getElementById('friends-my-uid');
+
+    if (openBtn) openBtn.addEventListener('click', () => { GameAudio.uiClick(); openFriendsModal(); });
+    if (closeBtn && modal) closeBtn.addEventListener('click', () => { GameAudio.uiClick(); modal.classList.add('hidden'); });
+    if (enterHallBtn) enterHallBtn.addEventListener('click', () => { GameAudio.uiClick(); enterMy3DCollectionHall(); });
+
+    const cabModal = document.getElementById('hall-cabinet-modal');
+    const cabClose = document.getElementById('btn-close-hall-cabinets');
+    const cabAuto = document.getElementById('btn-cab-auto-fill');
+    const cabClear = document.getElementById('btn-cab-clear-all');
+    const cabSave = document.getElementById('btn-cab-save');
+    if (cabClose && cabModal) cabClose.addEventListener('click', () => { GameAudio.uiClick(); cabModal.classList.add('hidden'); });
+    if (cabAuto) cabAuto.addEventListener('click', () => {
+      GameAudio.uiClick();
+      const save = GameStorage.get();
+      const col = (save && save.lootCollection) || {};
+      const ownedRed = (window.GameData && Array.isArray(GameData.LOOT_ITEMS) ? GameData.LOOT_ITEMS : [])
+        .filter(it => it && it.rarity === 'red' && Number((col[it.id] && col[it.id].deposited) || 0) > 0)
+        .sort((a, b) => (b.value || 0) - (a.value || 0));
+      _pendingHallCabDraft = HALL_CABINET_LABELS.map((_, idx) => (ownedRed[idx] ? ownedRed[idx].id : ''));
+      renderHallCabinetModalGrid();
+    });
+    if (cabClear) cabClear.addEventListener('click', () => {
+      GameAudio.uiClick();
+      _pendingHallCabDraft = HALL_CABINET_LABELS.map(() => '');
+      renderHallCabinetModalGrid();
+    });
+    if (cabSave) cabSave.addEventListener('click', () => {
+      GameAudio.uiClick();
+      const save = GameStorage.get();
+      save.hallSlots = _pendingHallCabDraft.slice(0, 7);
+      GameStorage.save();
+      if (cabModal) cabModal.classList.add('hidden');
+      if (window.GameEngine && GameEngine.getMode && GameEngine.getMode() === 'hall' && GameEngine.refreshHallShowcase) {
+        GameEngine.refreshHallShowcase(buildMyHallData());
+      } else if (document.getElementById('tab-collection')?.classList.contains('active')) {
+        refreshLobby();
+      }
+      showUiToast('✅ 展示柜陈列已更新！', 'success');
+    });
+    if (myUidPill) {
+      myUidPill.addEventListener('click', () => {
+        const uid = window.GameAuth && GameAuth.getUid ? GameAuth.getUid() : 0;
+        if (uid && navigator.clipboard) {
+          navigator.clipboard.writeText(String(uid)).catch(() => {});
+          showUiToast(`📋 已复制我的 UID：${uid}`, 'success');
+        }
+      });
+    }
+
+    document.querySelectorAll('#friends-modal .friends-tabs .subtab-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        GameAudio.uiClick();
+        _friendsActiveTab = b.dataset.ftab || 'friends';
+        renderFriendsModalBody();
+      });
+    });
+
+    const doSearch = async () => {
+      const tok = window.GameAuth && GameAuth.getToken ? GameAuth.getToken() : '';
+      if (!tok) return alert('请先登录后再搜索添加好友！');
+      const q = (searchInp ? searchInp.value : '').trim();
+      if (!q || !searchRes) return;
+      searchRes.classList.remove('hidden');
+      searchRes.innerHTML = `<div style="font-size:12px;color:var(--cyan);">🔍 正在检索 UID / 全服唯一昵称...</div>`;
+      try {
+        const resp = await fetch(_apiOrigin() + `/api/friends/search?token=${encodeURIComponent(tok)}&q=${encodeURIComponent(q)}`);
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok || !Array.isArray(data.results) || data.results.length === 0) {
+          searchRes.innerHTML = `<div style="font-size:12px;color:#94a3b8;">未找到匹配「${q}」的玩家，请核对 UID 或昵称。</div>`;
+          return;
+        }
+        searchRes.innerHTML = data.results.map(renderUserSearchCard).join('');
+        searchRes.querySelectorAll('button[data-add-uid]').forEach(btn => {
+          btn.onclick = async () => {
+            const uid = btn.dataset.addUid;
+            const r = await fetch(_apiOrigin() + '/api/friends/request', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: tok, query: uid })
+            }).catch(() => null);
+            const d = r ? await r.json().catch(() => ({})) : {};
+            showUiToast(d.message || '已处理', (r && r.ok) ? 'success' : 'warn');
+            doSearch();
+            refreshFriendsData(true);
+          };
+        });
+      } catch {
+        searchRes.innerHTML = `<div style="font-size:12px;color:var(--red);">搜索失败，请检查网络连接。</div>`;
+      }
+    };
+    if (searchBtn) searchBtn.addEventListener('click', doSearch);
+    if (searchInp) searchInp.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+
+    const toastEl = document.getElementById('hall-invite-toast');
+    const toastTxt = document.getElementById('hall-invite-toast-text');
+    const acceptBtn = document.getElementById('btn-hall-invite-accept');
+    const dismissBtn = document.getElementById('btn-hall-invite-dismiss');
+    if (acceptBtn) {
+      acceptBtn.addEventListener('click', () => {
+        if (toastEl) toastEl.classList.add('hidden');
+        if (_activeHallInviteToast && _activeHallInviteToast.roomId) {
+          if (window.GameEngine && GameEngine.isRunning && GameEngine.isRunning()) {
+            GameEngine.stopToLobby();
+          }
+          visitCollectionHallByCode(_activeHallInviteToast.roomId);
+        }
+      });
+    }
+    if (dismissBtn && toastEl) {
+      dismissBtn.addEventListener('click', () => toastEl.classList.add('hidden'));
+    }
+
+    if (window.GameNet && GameNet.on) {
+      GameNet.on('friend_event', ev => {
+        if (ev && ev.event === 'request') {
+          showUiToast(`👋 「${ev.fromNickname}」(UID:${ev.fromUid}) 请求添加你为好友！`, 'info');
+        } else if (ev && ev.event === 'accepted') {
+          showUiToast(`🎉 「${ev.byNickname}」已同意你的好友申请！`, 'success');
+        }
+        refreshFriendsData(true);
+      });
+      GameNet.on('hall_invite', inv => {
+        _activeHallInviteToast = inv;
+        if (toastTxt) {
+          toastTxt.textContent = `🏛️ 好友「${inv.hostName}」(UID:${inv.hostUid}) 邀请你参观红色收藏大厅 [房号 ${inv.roomId} · 大红 ${inv.redCount || 0}/${inv.totalRed || 7}]`;
+        }
+        if (toastEl) toastEl.classList.remove('hidden');
+        refreshFriendsData(true);
+      });
+    }
+    refreshFriendsData(false);
+  }
+
+  return { init, refreshLobby, applyMobileLayout, openRenameModal, openTutorialModal, openModeGateway, applyLockedMode, openRaidInventory, closeRaidInventoryUI, openItem3DInspect, openFriendsModal, openHallCabinetModal, refreshFriendsBadge, showResult, toast: showUiToast, confirm: showUiConfirm, prompt: showUiPrompt };
+})();

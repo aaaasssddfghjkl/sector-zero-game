@@ -1,0 +1,5354 @@
+// High-Detail Sleek Cyberpunk 3D Models (Beveled Extrusions, Curved Cylinders, Capsule Joints & PBR Metal)
+window.GameModels = (function () {
+  // Procedural diagonal carbon-fiber weave + machined armor panel seam bump texture
+  let metalBumpTex = null;
+  function getMetalBump() {
+    if (metalBumpTex) return metalBumpTex;
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#7e7e7e';
+    ctx.fillRect(0, 0, 256, 256);
+    // Fine diagonal carbon/brushed twill micro-grain
+    for (let y = 0; y < 256; y += 4) {
+      for (let x = 0; x < 256; x += 4) {
+        const checker = ((x >> 2) + (y >> 2)) & 1;
+        ctx.fillStyle = checker ? '#8a8a8a' : '#737373';
+        ctx.fillRect(x, y, 4, 2);
+      }
+    }
+    // Machined armor seam lines + corner hex-rivets
+    ctx.strokeStyle = '#484848';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(6, 6, 244, 244);
+    ctx.strokeStyle = '#9e9e9e';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(9, 9, 238, 238);
+    ctx.fillStyle = '#555555';
+    [[18, 18], [238, 18], [18, 238], [238, 238]].forEach(([rx, ry]) => {
+      ctx.beginPath(); ctx.arc(rx, ry, 3.5, 0, Math.PI * 2); ctx.fill();
+    });
+    metalBumpTex = new THREE.CanvasTexture(c);
+    metalBumpTex.wrapS = THREE.RepeatWrapping;
+    metalBumpTex.wrapT = THREE.RepeatWrapping;
+    metalBumpTex.repeat.set(2, 2);
+    return metalBumpTex;
+  }
+
+  function mat(color, emissive = 0x000000, rough = 0.36, metal = 0.72) {
+    return new THREE.MeshStandardMaterial({
+      color,
+      emissive,
+      emissiveIntensity: emissive ? 0.78 : 0,
+      roughness: rough,
+      metalness: metal,
+      bumpMap: emissive ? null : getMetalBump(),
+      bumpScale: 0.011
+    });
+  }
+
+  // Procedural PBR Wood Grain Texture (for authentic walnut AK/M870/Revolver stocks & grips)
+  let woodTexCache = null;
+  function getWoodTex() {
+    if (woodTexCache) return woodTexCache;
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#5a351c';
+    ctx.fillRect(0, 0, 256, 128);
+    for (let y = 0; y < 128; y += 2) {
+      const wave = Math.sin(y * 0.22) * 14 + Math.cos(y * 0.09) * 8;
+      const shade = Math.max(25, Math.min(115, 76 + Math.round(wave)));
+      ctx.fillStyle = `rgb(${shade + 22},${Math.round(shade * 0.62)},${Math.round(shade * 0.32)})`;
+      ctx.fillRect(0, y, 256, 2);
+    }
+    woodTexCache = new THREE.CanvasTexture(c);
+    woodTexCache.wrapS = THREE.RepeatWrapping;
+    woodTexCache.wrapT = THREE.RepeatWrapping;
+    woodTexCache.userData = { sharedTex: true };
+    return woodTexCache;
+  }
+
+  // Procedural Fine Brushed Gunmetal Texture (512x256 CNC directional grain + micro bevel wear)
+  let brushedGunTex = null;
+  function getBrushedGunTex() {
+    if (brushedGunTex) return brushedGunTex;
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 512, 256);
+    for (let y = 0; y < 256; y += 2) {
+      const v = 114 + ((y * 13) % 24);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(0, y, 512, 1);
+    }
+    ctx.strokeStyle = 'rgba(210, 210, 210, 0.14)';
+    ctx.lineWidth = 1;
+    for (let x = 32; x < 512; x += 64) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+    }
+    brushedGunTex = new THREE.CanvasTexture(c);
+    brushedGunTex.wrapS = THREE.RepeatWrapping;
+    brushedGunTex.wrapT = THREE.RepeatWrapping;
+    brushedGunTex.userData = { sharedTex: true };
+    return brushedGunTex;
+  }
+
+  // Procedural Tactical Polymer Micro-Stipple Bump Map (tactile contrast vs brushed steel)
+  let polymerStippleTex = null;
+  function getPolymerStippleTex() {
+    if (polymerStippleTex) return polymerStippleTex;
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#7b7b7b';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 4) {
+      for (let x = 0; x < 256; x += 4) {
+        const alt = ((x + y) >> 2) & 1;
+        ctx.fillStyle = alt ? '#949494' : '#646464';
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+    polymerStippleTex = new THREE.CanvasTexture(c);
+    polymerStippleTex.wrapS = THREE.RepeatWrapping;
+    polymerStippleTex.wrapT = THREE.RepeatWrapping;
+    polymerStippleTex.repeat.set(3, 3);
+    polymerStippleTex.userData = { sharedTex: true };
+    return polymerStippleTex;
+  }
+
+  // Procedural Cyberpunk Circuit & Flowing Plasma Emissive Map (gives every gun true flush cyberpunk tech detail & animated skin VFX!)
+  const cyberTexCache = {};
+  function getCyberEmissiveMap(hexColor, tier) {
+    const key = `${hexColor}_${tier}`;
+    if (cyberTexCache[key]) return cyberTexCache[key];
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, 256, 128);
+    const colStr = '#' + (hexColor || 0x2cf4ff).toString(16).padStart(6, '0');
+    ctx.strokeStyle = colStr;
+    ctx.fillStyle = colStr;
+    if (tier === 'red' || tier === 'gold') {
+      // Flowing high-tech cyber plasma circuit veins + diagonal energy pulses
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < 6; i++) {
+        const y = 14 + i * 20;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(70 + (i % 3) * 24, y);
+        ctx.lineTo(92 + (i % 3) * 24, y + 8);
+        ctx.lineTo(185, y + 8);
+        ctx.lineTo(205, y);
+        ctx.lineTo(256, y);
+        ctx.stroke();
+        ctx.fillRect(110 + i * 18, y + 6, 14, 4);
+      }
+      ctx.globalAlpha = 0.35;
+      for (let x = 0; x < 256; x += 32) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + 28, 128);
+        ctx.stroke();
+      }
+    } else if (tier === 'purple' || tier === 'blue') {
+      // Crisp precision cyber trace lines & micro nodes
+      ctx.lineWidth = 2;
+      [28, 64, 98].forEach((y, i) => {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(90 + i * 22, y);
+        ctx.lineTo(110 + i * 22, y + 10);
+        ctx.lineTo(256, y + 10);
+        ctx.stroke();
+        ctx.beginPath(); ctx.arc(90 + i * 22, y, 3, 0, Math.PI * 2); ctx.fill();
+      });
+    } else {
+      // Base / Green: restrained, clean industrial cyberpunk hairline trace + micro status ticks
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, 58); ctx.lineTo(160, 58); ctx.lineTo(176, 66); ctx.lineTo(256, 66);
+      ctx.stroke();
+      for (let t = 0; t < 4; t++) ctx.fillRect(24 + t * 12, 46, 7, 3);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.userData = { sharedTex: true };
+    cyberTexCache[key] = tex;
+    return tex;
+  }
+
+  // Clean integrated trigger guard (flush under receiver, zero floating parts)
+  function addCleanTrigger(g, z, darkM, steelM) {
+    g.add(bevelBox(0.010, 0.006, 0.062, darkM, 0, -0.056, z, 0.0015));
+    g.add(bevelBox(0.010, 0.024, 0.006, darkM, 0, -0.044, z - 0.030, 0.0015));
+    const trig = bevelBox(0.004, 0.020, 0.006, steelM, 0, -0.044, z + 0.004, 0.001);
+    trig.rotation.x = 0.25;
+    g.add(trig);
+  }
+
+  // Clean low-profile Picatinny rail (sits flush on receiver top)
+  function addTopRail(g, startZ, endZ, y, railMat) {
+    const len = Math.abs(endZ - startZ);
+    const midZ = (startZ + endZ) / 2;
+    g.add(bevelBox(0.022, 0.006, len, railMat, 0, y, midZ, 0.001));
+  }
+
+  // Smooth Rounded-Arc Tactical Housing (true quadratic-curve filleted corners + 3-seg bevels, zero boxy Lego edges!)
+  function bevelBox(w, h, d, material, x = 0, y = 0, z = 0, b = 0.012) {
+    const bw = Math.max(0.005, w - b * 2);
+    const bh = Math.max(0.005, h - b * 2);
+    const hw = bw / 2, hh = bh / 2;
+    const r = Math.min(hw * 0.48, hh * 0.48, Math.max(b * 1.45, 0.0035));
+    const shape = new THREE.Shape();
+    shape.moveTo(-hw + r, -hh);
+    shape.lineTo(hw - r, -hh);
+    shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
+    shape.lineTo(hw, hh - r);
+    shape.quadraticCurveTo(hw, hh, hw - r, hh);
+    shape.lineTo(-hw + r, hh);
+    shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
+    shape.lineTo(-hw, -hh + r);
+    shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: Math.max(0.005, d - b * 2),
+      bevelEnabled: true,
+      bevelThickness: b,
+      bevelSize: b,
+      bevelSegments: 3,
+      curveSegments: 8
+    });
+    geo.center();
+    // Normalize ExtrudeGeometry UVs cleanly to [0..1] so circuit/metal textures map crisply on every weapon & armor piece!
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    const uvAttr = geo.attributes.uv;
+    const posAttr = geo.attributes.position;
+    const normAttr = geo.attributes.normal;
+    if (bb && uvAttr && posAttr && normAttr) {
+      const sx = Math.max(0.001, bb.max.x - bb.min.x);
+      const sy = Math.max(0.001, bb.max.y - bb.min.y);
+      const sz = Math.max(0.001, bb.max.z - bb.min.z);
+      for (let i = 0; i < uvAttr.count; i++) {
+        const nx = Math.abs(normAttr.getX(i));
+        const ny = Math.abs(normAttr.getY(i));
+        const px = (posAttr.getX(i) - bb.min.x) / sx;
+        const py = (posAttr.getY(i) - bb.min.y) / sy;
+        const pz = (posAttr.getZ(i) - bb.min.z) / sz;
+        if (nx > 0.5) uvAttr.setXY(i, pz, py);
+        else if (ny > 0.5) uvAttr.setXY(i, px, pz);
+        else uvAttr.setXY(i, px, py);
+      }
+      uvAttr.needsUpdate = true;
+    }
+    const m = new THREE.Mesh(geo, material);
+    m.position.set(x, y, z);
+    return m;
+  }
+
+  function cyl(rTop, rBot, len, segs, material, x = 0, y = 0, z = 0, rx = 0, rz = 0) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, segs), material);
+    m.position.set(x, y, z);
+    m.rotation.set(rx, 0, rz);
+    return m;
+  }
+
+  function sphere(r, material, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), material);
+    m.position.set(x, y, z);
+    m.scale.set(sx, sy, sz);
+    return m;
+  }
+
+  // Sleek rounded capsule limb with metallic joint spheres
+  function makeCapsuleLimb(r, len, mainMat, jointMat, glowMat) {
+    const g = new THREE.Group();
+    g.add(cyl(r, r * 0.88, len, 12, mainMat, 0, 0, 0));
+    g.add(sphere(r * 1.08, jointMat, 0, len / 2, 0));
+    g.add(sphere(r * 0.96, jointMat, 0, -len / 2, 0));
+    // Glowing servo strip
+    g.add(cyl(r * 1.03, r * 1.03, 0.04, 12, glowMat, 0, 0.04, 0));
+    
+
+    return g;
+  }
+
+  // Pointed beveled blade profile using ExtrudeGeometry
+  function makeBladeMesh(length, height, thickness, material) {
+    const s = new THREE.Shape();
+    s.moveTo(0, -height / 2);
+    s.lineTo(length * 0.82, -height * 0.44);
+    s.lineTo(length, 0.008); // razor tip
+    s.lineTo(length * 0.85, height * 0.48);
+    s.lineTo(0, height / 2);
+    s.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(s, {
+      depth: thickness,
+      bevelEnabled: true,
+      bevelThickness: thickness * 0.45,
+      bevelSize: 0.004,
+      bevelSegments: 2
+    });
+    geo.center();
+    const m = new THREE.Mesh(geo, material);
+    m.rotation.y = Math.PI / 2; // point along -Z
+    return m;
+  }
+
+  // Procedural Studio HDR PBR Environment Map (IBL) — makes all metallic gun steel, gold, chrome & blades gleam realistically!
+  const envMapWeakCache = new WeakMap();
+  function createStudioEnvMap(renderer) {
+    if (!renderer || !window.THREE || !THREE.PMREMGenerator) return null;
+    if (window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd) return null;
+    if (envMapWeakCache.has(renderer)) return envMapWeakCache.get(renderer);
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x0c1424);
+      const addPanel = (col, x, y, z, w, h, d) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: col }));
+        m.position.set(x, y, z);
+        envScene.add(m);
+      };
+      // Overhead softbox key + crisp Delta/MWII grazing amber & ice studio rim strips + grounded floor bounce
+      addPanel(0xfff9f0, 0, 8.5, 0.5, 16, 0.3, 14);
+      addPanel(0xdcf4ff, 8.5, 3.8, 3.5, 0.3, 5.2, 11);
+      addPanel(0x4cc9ff, -8.5, 3.4, -2.5, 0.3, 4.8, 11);
+      addPanel(0xffbe6b, 3.2, 2.8, -8.5, 9, 3.2, 0.3);
+      addPanel(0x263854, 0, 0.4, 9.0, 14, 1.8, 0.3);
+      addPanel(0x0c121e, 0, -6, 0, 22, 0.4, 22);
+      const tex = pmrem.fromScene(envScene, 0.04).texture;
+      pmrem.dispose();
+      envMapWeakCache.set(renderer, tex);
+      return tex;
+    } catch {
+      return null;
+    }
+  }
+
+  // First-Person 2-Bone Analytic Shoulder-to-Wrist IK Arms & Armored Gloves (Zero severed limbs on sprint/inspect/reload/pickup!)
+  function createFirstPersonArms(walkerSkin = null, walkerId = 'phantom', weaponId = 'm4a1') {
+    const walkerPal = {
+      vanguard: { body: 0x1b1d24, accent: 0xf97316 },
+      phantom:  { body: 0x141522, accent: 0xc048f0 },
+      aegis:    { body: 0xdce2ec, accent: 0xe8a838 },
+      bastion:  { body: 0x202530, accent: 0xe8a838 }
+    };
+    const isDef = !walkerSkin || walkerSkin.id === 'op_default';
+    const basePal = walkerPal[walkerId] || walkerPal.phantom;
+    const sk = isDef ? basePal : walkerSkin;
+    const sleeveM = new THREE.MeshStandardMaterial({ color: sk.body || basePal.body, roughness: 0.50, metalness: 0.28, bumpMap: getMetalBump(), bumpScale: 0.008, envMapIntensity: 0.78 });
+    const armorM  = new THREE.MeshStandardMaterial({ color: 0x1a1d26, roughness: 0.28, metalness: 0.76, envMapIntensity: 1.15 });
+    const gloveM  = new THREE.MeshStandardMaterial({ color: 0x14161e, roughness: 0.64, metalness: 0.18, bumpMap: getPolymerStippleTex(), bumpScale: 0.012, envMapIntensity: 0.65 });
+    const accentM = new THREE.MeshStandardMaterial({ color: sk.accent || basePal.accent, emissive: sk.accent || basePal.accent, emissiveIntensity: 0.85, roughness: 0.2, metalness: 0.3 });
+
+    const LEFT_GRIP_TARGETS = {
+      ak47:        [-0.010, -0.022, -0.30],
+      m4a1:        [-0.010, -0.016, -0.30],
+      scar:        [-0.010, -0.010, -0.29],
+      mp5:         [-0.010, -0.018, -0.23],
+      vector:      [-0.010, -0.056, -0.19],
+      p90:         [-0.010, -0.028, -0.16],
+      m249:        [-0.012, -0.018, -0.35],
+      m870:        [-0.010, -0.024, -0.32],
+      m24:         [-0.010, -0.014, -0.38],
+      revolver357: [-0.018, -0.072,  0.022]
+    };
+    const isRev = weaponId === 'revolver357';
+    const lGt = LEFT_GRIP_TARGETS[weaponId] || LEFT_GRIP_TARGETS.m4a1;
+
+    // 1. Hand meshes locked directly to weapon grip anchors (parented to gunMesh)
+    function buildGlovedHand(isLeft) {
+      const hand = new THREE.Group();
+      const wristCollar = cyl(0.035, 0.038, 0.055, 12, armorM, isLeft ? -0.010 : 0.010, -0.006, 0.036, Math.PI / 2);
+      const palm = bevelBox(0.058, 0.044, 0.082, gloveM, 0, -0.004, -0.006, 0.013);
+      const knuck = bevelBox(0.060, 0.019, 0.032, armorM, 0, 0.016, -0.022, 0.006);
+      const fingers = bevelBox(0.052, 0.030, 0.044, gloveM, isLeft ? 0.016 : -0.016, -0.002, -0.046, 0.009);
+      fingers.rotation.x = 0.45;
+      const thumb = bevelBox(0.021, 0.023, 0.050, gloveM, isLeft ? -0.026 : 0.026, 0.020, -0.014, 0.007);
+      thumb.rotation.y = isLeft ? 0.25 : -0.25;
+      hand.add(wristCollar, palm, knuck, fingers, thumb);
+
+      // Anchor point in hand-local space where the IK forearm cuff mates seamlessly
+      const wristAnchor = new THREE.Object3D();
+      wristAnchor.position.set(isLeft ? -0.012 : 0.012, -0.008, 0.054);
+      hand.add(wristAnchor);
+      hand.userData.wristAnchor = wristAnchor;
+      return hand;
+    }
+
+    const gunHandsGroup = new THREE.Group();
+    gunHandsGroup.name = 'fpHandsGroup';
+
+    const rHand = buildGlovedHand(false);
+    rHand.name = 'fpRightHand';
+    rHand.position.set(0.008, -0.068, 0.030);
+    rHand.rotation.set(-0.22, -0.10, -0.06);
+    rHand.userData.basePos = rHand.position.clone();
+    gunHandsGroup.add(rHand);
+
+    const lHand = buildGlovedHand(true);
+    lHand.name = 'fpLeftHand';
+    lHand.position.set(lGt[0], lGt[1], lGt[2]);
+    lHand.rotation.set(isRev ? -0.16 : -0.04, isRev ? 0.22 : 0.34, isRev ? 0.14 : 0.10);
+    lHand.userData.basePos = lHand.position.clone();
+    gunHandsGroup.add(lHand);
+
+    // 2. Analytic 2-bone IK arm segments (parented to viewmodelGroup in camera space!)
+    function buildArmSide(isLeft) {
+      const sideGrp = new THREE.Group();
+      // Upper arm: origin at shoulder (0,0,0), extends along -Z from 0 to -1 (scaled in Z to L1)
+      const upperArm = new THREE.Group();
+      const bicep = cyl(0.042, 0.052, 1.0, 14, sleeveM, 0, 0, -0.5, Math.PI / 2);
+      const shoulderPad = bevelBox(0.088, 0.048, 0.26, armorM, 0, 0.032, -0.14, 0.012);
+      upperArm.add(bicep, shoulderPad);
+
+      // Unscaled elbow sphere cap so joints stay perfectly spherical at every bend angle
+      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 10), sleeveM);
+
+      // Forearm: origin at elbow (0,0,0), extends along -Z from 0 to -1 (scaled in Z to L2)
+      const forearm = new THREE.Group();
+      const fSleeve = cyl(0.035, 0.044, 1.0, 14, sleeveM, 0, 0, -0.5, Math.PI / 2);
+      const fPlate = bevelBox(0.054, 0.020, 0.62, armorM, 0, 0.034, -0.52, 0.006);
+      const fStrip = bevelBox(0.011, 0.007, 0.44, accentM, isLeft ? -0.020 : 0.020, 0.044, -0.54, 0.002);
+      forearm.add(fSleeve, fPlate, fStrip);
+
+      // Unscaled wrist armor cuff sphere fusing forearm cleanly into gloved hand
+      const wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.039, 12, 10), armorM);
+
+      sideGrp.add(upperArm, elbowJoint, forearm, wristJoint);
+      return { sideGrp, upperArm, elbowJoint, forearm, wristJoint };
+    }
+
+    const ikRig = new THREE.Group();
+    ikRig.name = 'fpArmsIkRig';
+    const leftSide = buildArmSide(true);
+    const rightSide = buildArmSide(false);
+    ikRig.add(leftSide.sideGrp, rightSide.sideGrp);
+    ikRig.userData = {
+      left: leftSide,
+      right: rightSide,
+      gunHandsGroup,
+      lHand,
+      rHand,
+      // Shoulders anchored below/behind eye level; pole vectors pull elbows cleanly downward & outward
+      lShoulder: new THREE.Vector3(-0.24, -0.28, -0.02),
+      lPole:     new THREE.Vector3(-0.56, -0.64,  0.08),
+      rShoulder: new THREE.Vector3( 0.24, -0.28,  0.06),
+      rPole:     new THREE.Vector3( 0.56, -0.64,  0.08),
+      lUpperLen: 0.36,
+      lForeLen:  0.34,
+      rUpperLen: 0.36,
+      rForeLen:  0.34
+    };
+
+    gunHandsGroup.userData.leftArm = lHand;
+    gunHandsGroup.userData.rightArm = rHand;
+    gunHandsGroup.userData.ikRig = ikRig;
+    return { gunHandsGroup, ikRig, lHand, rHand };
+  }
+
+  const _ikDir = new THREE.Vector3();
+  const _ikDirHat = new THREE.Vector3();
+  const _ikPoleDiff = new THREE.Vector3();
+  const _ikBendHat = new THREE.Vector3();
+  const _ikElbow = new THREE.Vector3();
+  const _ikWrist = new THREE.Vector3();
+  const _ikUp = new THREE.Vector3(0, 1, 0);
+  const _ikMat = new THREE.Matrix4();
+
+  function solveAndOrientArmLimb(limb, shoulder, wrist, pole, baseL1, baseL2) {
+    _ikDir.subVectors(wrist, shoulder);
+    const rawDist = Math.max(0.08, _ikDir.length());
+    _ikDirHat.copy(_ikDir).divideScalar(rawDist);
+
+    // Prevent wrist disconnect on extended poses by extending upper arm cleanly off-screen behind shoulder
+    const effL2 = Math.min(baseL2, Math.max(0.18, rawDist * 0.54));
+    const effL1 = rawDist > (baseL1 + effL2 - 0.015) ? (rawDist - effL2 + 0.015) : baseL1;
+    const d = Math.min(rawDist, effL1 + effL2 - 0.002);
+
+    const cosA = Math.max(-1, Math.min(1, (effL1 * effL1 + d * d - effL2 * effL2) / Math.max(1e-5, 2 * effL1 * d)));
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+    _ikPoleDiff.subVectors(pole, shoulder);
+    const proj = _ikPoleDiff.dot(_ikDirHat);
+    _ikBendHat.copy(_ikPoleDiff).addScaledVector(_ikDirHat, -proj);
+    if (_ikBendHat.lengthSq() < 1e-5) _ikBendHat.set(0, -1, 0);
+    _ikBendHat.normalize();
+
+    _ikElbow.copy(shoulder).addScaledVector(_ikDirHat, effL1 * cosA).addScaledVector(_ikBendHat, effL1 * sinA);
+    if (_ikElbow.y > -0.17) _ikElbow.y = -0.17; // Never let elbow pop into the reticle line
+
+    // Upper Arm: shoulder -> elbow
+    const uLen = Math.max(0.05, shoulder.distanceTo(_ikElbow));
+    limb.upperArm.position.copy(shoulder);
+    _ikMat.lookAt(shoulder, _ikElbow, _ikUp);
+    limb.upperArm.quaternion.setFromRotationMatrix(_ikMat);
+    limb.upperArm.scale.set(1, 1, uLen);
+
+    // Elbow cap sphere
+    limb.elbowJoint.position.copy(_ikElbow);
+
+    // Forearm: elbow -> wrist
+    const fLen = Math.max(0.05, _ikElbow.distanceTo(wrist));
+    limb.forearm.position.copy(_ikElbow);
+    _ikMat.lookAt(_ikElbow, wrist, _ikUp);
+    limb.forearm.quaternion.setFromRotationMatrix(_ikMat);
+    limb.forearm.scale.set(1, 1, fLen);
+
+    // Wrist collar cap
+    limb.wristJoint.position.copy(wrist);
+  }
+
+  function updateFirstPersonArmsIK(ikRig, gunMesh) {
+    if (!ikRig || !gunMesh || !ikRig.userData) return;
+    const ud = ikRig.userData;
+    if (ud.right && ud.right.sideGrp) ud.right.sideGrp.visible = true;
+    if (ud.left && ud.left.sideGrp) ud.left.sideGrp.visible = true;
+    gunMesh.updateMatrix();
+    if (ud.gunHandsGroup) ud.gunHandsGroup.updateMatrix();
+
+    if (ud.rHand && ud.rHand.userData && ud.rHand.userData.wristAnchor) {
+      const wa = ud.rHand.userData.wristAnchor;
+      ud.rHand.updateMatrix();
+      _ikWrist.copy(wa.position).applyMatrix4(ud.rHand.matrix).applyMatrix4(gunMesh.matrix);
+      solveAndOrientArmLimb(ud.right, ud.rShoulder, _ikWrist, ud.rPole, ud.rUpperLen, ud.rForeLen);
+    }
+    if (ud.lHand && ud.lHand.userData && ud.lHand.userData.wristAnchor) {
+      const wa = ud.lHand.userData.wristAnchor;
+      ud.lHand.updateMatrix();
+      _ikWrist.copy(wa.position).applyMatrix4(ud.lHand.matrix).applyMatrix4(gunMesh.matrix);
+      solveAndOrientArmLimb(ud.left, ud.lShoulder, _ikWrist, ud.lPole, ud.lUpperLen, ud.lForeLen);
+    }
+  }
+
+  function updateFirstPersonArmsToTargets(ikRig, leftWristPos, rightWristPos) {
+    if (!ikRig || !ikRig.userData) return;
+    const ud = ikRig.userData;
+    if (ud.right && ud.right.sideGrp) {
+      if (rightWristPos) {
+        ud.right.sideGrp.visible = true;
+        solveAndOrientArmLimb(ud.right, ud.rShoulder, rightWristPos, ud.rPole, ud.rUpperLen, ud.rForeLen);
+      } else {
+        ud.right.sideGrp.visible = false;
+      }
+    }
+    if (ud.left && ud.left.sideGrp) {
+      if (leftWristPos) {
+        ud.left.sideGrp.visible = true;
+        solveAndOrientArmLimb(ud.left, ud.lShoulder, leftWristPos, ud.lPole, ud.lUpperLen, ud.lForeLen);
+      } else {
+        ud.left.sideGrp.visible = false;
+      }
+    }
+  }
+
+  // ==================== HIGH-DETAIL CYBERPUNK FIREARMS ====================
+  function createWeaponModel(weaponId, skinId = 'default', mods = {}) {
+    if (weaponId === 'melee_katana') return createKnifeModel(skinId);
+    if (window.GameGLB && GameGLB.hasCustom('weapon_' + weaponId)) {
+      const customG = GameGLB.getNormalizedClone('weapon_' + weaponId, 0.92);
+      if (customG) {
+        const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshBasicMaterial({ color: 0xffd066, transparent: true, opacity: 0.9 }));
+        flash.position.set(0, 0.02, -0.52);
+        flash.visible = false;
+        flash.name = 'muzzleFlash';
+        customG.add(flash);
+        return customG;
+      }
+    }
+
+    const skin = GameData.SKINS[skinId] || GameData.SKINS.default;
+    const g = new THREE.Group();
+
+    const tier = skin.tier || 'green';
+    const isHighTier = tier === 'purple' || tier === 'gold' || tier === 'red';
+    const cyberEmMap = getCyberEmissiveMap(skin.emissive || 0x2cf4ff, tier);
+    const bodyM = new THREE.MeshStandardMaterial({
+      color: skin.body,
+      roughness: tier === 'red' || tier === 'gold' ? 0.16 : (tier === 'purple' ? 0.22 : 0.28),
+      metalness: isHighTier ? 0.90 : 0.80,
+      envMapIntensity: isHighTier ? 1.45 : 1.25,
+      bumpMap: getBrushedGunTex(),
+      bumpScale: 0.008,
+      emissive: new THREE.Color(skin.emissive || 0x2cf4ff),
+      emissiveMap: cyberEmMap,
+      emissiveIntensity: tier === 'red' ? 1.15 : (tier === 'gold' ? 0.92 : (tier === 'purple' ? 0.68 : (tier === 'blue' ? 0.48 : 0.26)))
+    });
+    const accM = new THREE.MeshStandardMaterial({
+      color: skin.accent,
+      roughness: isHighTier ? 0.20 : 0.30,
+      metalness: isHighTier ? 0.88 : 0.72,
+      envMapIntensity: isHighTier ? 1.45 : 1.25,
+      bumpMap: getBrushedGunTex(),
+      bumpScale: 0.007
+    });
+    // Next-gen matte forged carbon-titanium composite with subtle cyber panel lines (zero brown wood!)
+    const woodM = new THREE.MeshStandardMaterial({
+      color: skinId === 'default' ? 0x182232 : (skin.wood || skin.accent),
+      roughness: isHighTier ? 0.22 : 0.28,
+      metalness: isHighTier ? 0.86 : 0.74,
+      envMapIntensity: isHighTier ? 1.35 : 1.15,
+      bumpMap: getBrushedGunTex(),
+      bumpScale: 0.008,
+      emissive: new THREE.Color(skin.emissive || 0x2cf4ff),
+      emissiveMap: cyberEmMap,
+      emissiveIntensity: isHighTier ? 0.85 : 0.45
+    });
+    const glowM = new THREE.MeshStandardMaterial({ color: skin.emissive || 0x2cf4ff, emissive: skin.emissive || 0x2cf4ff, emissiveIntensity: isHighTier ? 1.25 : 0.92, roughness: 0.14, metalness: 0.25 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x18202e, roughness: 0.44, metalness: 0.58, envMapIntensity: 0.95, bumpMap: getPolymerStippleTex(), bumpScale: 0.009 });
+    const steelM = new THREE.MeshStandardMaterial({ color: 0xb6cae0, roughness: 0.17, metalness: 0.92, envMapIntensity: 1.40, bumpMap: getBrushedGunTex(), bumpScale: 0.004 });
+    const brassGunM = new THREE.MeshStandardMaterial({ color: 0xdfb246, roughness: 0.22, metalness: 0.90, envMapIntensity: 1.40 });
+    const innerDarkM = new THREE.MeshStandardMaterial({ color: 0x05070c, roughness: 0.92, metalness: 0.15, side: THREE.DoubleSide });
+    const boreHoleM = new THREE.MeshBasicMaterial({ color: 0x020306, side: THREE.DoubleSide });
+    const extMag = mods && mods.mag === 'extended';
+    const mOptic = (mods && mods.optic) || 'none';
+    let barrelEndZ = -0.74;
+
+    // Helper: True open-ended hollow tube (NO sealed flat endcaps!) with dark matte interior wall
+    function openTube(rTop, rBot, len, segs, matRef, x, y, z) {
+      const grp = new THREE.Group();
+      grp.position.set(x, y, z);
+      const outer = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, segs, 1, true), matRef);
+      outer.rotation.x = Math.PI / 2;
+      const inner = new THREE.Mesh(new THREE.CylinderGeometry(Math.max(0.002, rTop - 0.0028), Math.max(0.002, rBot - 0.0028), len + 0.001, segs, 1, true), innerDarkM);
+      inner.rotation.x = Math.PI / 2;
+      grp.add(outer, inner);
+      return grp;
+    }
+
+    // Helper: Ultra-clean AR coated optical glass + machined 24-seg aluminum rim bezel + crisp etched reticle
+    function addScopeGlassAndReticle(radius, y, zFront, zRear, tintHex = 0x2cf4ff) {
+      const glassMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.055, side: THREE.DoubleSide, depthWrite: false });
+      const frontGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius - 0.002), 24), glassMat);
+      frontGlass.position.set(0, y, zFront);
+      const rearGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius * 0.80), 24), glassMat);
+      rearGlass.position.set(0, y, zRear);
+      // Smooth ultra-slim machined rim bezels at objective & ocular ends
+      const frontRim = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.0006, 0.0010, 8, 24), steelM);
+      frontRim.position.set(0, y, zFront - 0.001);
+      const rearRim = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.90, 0.0009, 8, 24), darkM);
+      rearRim.position.set(0, y, zRear + 0.001);
+      // Hairline etched crosshair & crisp pinpoint center dot
+      const retMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.78 });
+      const retZ = (zFront + zRear) * 0.5;
+      const retH = new THREE.Mesh(new THREE.PlaneGeometry(radius * 0.95, 0.0007), retMat);
+      retH.position.set(0, y, retZ);
+      const retV = new THREE.Mesh(new THREE.PlaneGeometry(0.0007, radius * 0.95), retMat);
+      retV.position.set(0, y, retZ);
+      const retDot = new THREE.Mesh(new THREE.CircleGeometry(0.0012, 12), new THREE.MeshBasicMaterial({ color: 0xff2a55, side: THREE.DoubleSide }));
+      retDot.position.set(0, y, retZ + 0.0005);
+      g.add(frontGlass, rearGlass, frontRim, rearRim, retH, retV, retDot);
+    }
+
+    // Helper: True hollow open gun muzzle bore (recessed pitch-black bore cavity + machined muzzle crown!)
+    function addHollowMuzzleBore(y, zTip, outerR = 0.015) {
+      const boreR = Math.max(0.006, outerR * 0.66);
+      // Outer hollow muzzle crown ring
+      const crown = new THREE.Mesh(new THREE.TorusGeometry(outerR * 0.86, Math.max(0.0024, outerR * 0.22), 8, 20), steelM);
+      crown.position.set(0, y, zTip - 0.002);
+      // Recessed hollow dark barrel tube extending inward
+      const tunnel = new THREE.Mesh(new THREE.CylinderGeometry(boreR, boreR, 0.045, 14, 1, true), boreHoleM);
+      tunnel.rotation.x = Math.PI / 2;
+      tunnel.position.set(0, y, zTip + 0.020);
+      // Deep black bore opening disc right at the muzzle face (visually unmistakably open!)
+      const hole = new THREE.Mesh(new THREE.CircleGeometry(boreR, 16), boreHoleM);
+      hole.position.set(0, y, zTip - 0.0032);
+      g.add(crown, tunnel, hole);
+    }
+
+    // ==================== CAD 2D-TO-3D SIDE-PROFILE EXTRUSION HELPERS (TRUE THROUGH-HOLES & CURVES!) ====================
+    function extrudeSideProfile(buildFn, thicknessX, matRef, bev = 0.0028) {
+      const s = new THREE.Shape();
+      buildFn(s);
+      const geo = new THREE.ExtrudeGeometry(s, { depth: thicknessX, bevelEnabled: true, bevelThickness: bev, bevelSize: bev * 0.85, bevelSegments: 3, curveSegments: 10 });
+      geo.translate(0, 0, -thicknessX / 2);
+      const m = new THREE.Mesh(geo, matRef);
+      m.rotation.y = Math.PI / 2;
+      return m;
+    }
+
+    function makeErgoGrip(matRef, zCenter = 0.035, yTop = -0.024) {
+      const grp = new THREE.Group();
+      const f = -zCenter;
+      const gMesh = extrudeSideProfile(s => {
+        s.moveTo(f + 0.022, yTop + 0.006);
+        s.lineTo(f - 0.034, yTop + 0.012);
+        s.quadraticCurveTo(f - 0.022, yTop - 0.018, f - 0.044, yTop - 0.068);
+        s.quadraticCurveTo(f - 0.056, yTop - 0.098, f - 0.062, yTop - 0.122);
+        s.lineTo(f - 0.014, yTop - 0.128);
+        s.quadraticCurveTo(f - 0.006, yTop - 0.095, f + 0.004, yTop - 0.068);
+        s.quadraticCurveTo(f - 0.001, yTop - 0.045, f + 0.014, yTop - 0.022);
+        s.closePath();
+      }, 0.030, matRef, 0.0035);
+      grp.add(gMesh);
+      grp.add(bevelBox(0.035, 0.066, 0.030, darkM, 0, yTop - 0.072, zCenter + 0.022, 0.003));
+      const cap = bevelBox(0.034, 0.010, 0.052, steelM, 0, yTop - 0.127, zCenter + 0.038, 0.002);
+      cap.rotation.x = 0.14;
+      grp.add(cap);
+      return grp;
+    }
+
+    function makeCTRStock(mainMat, padMat, zStart = 0.075) {
+      const stGrp = new THREE.Group();
+      const f0 = -zStart;
+      stGrp.add(cyl(0.0175, 0.018, 0.24, 14, steelM, 0, 0.012, zStart + 0.11, Math.PI / 2));
+      const body = extrudeSideProfile(s => {
+        s.moveTo(f0 - 0.05, 0.032);
+        s.lineTo(f0 - 0.245, 0.030);
+        s.lineTo(f0 - 0.252, -0.094);
+        s.lineTo(f0 - 0.215, -0.096);
+        s.quadraticCurveTo(f0 - 0.135, -0.055, f0 - 0.055, -0.014);
+        s.closePath();
+        const hole = new THREE.Path();
+        hole.moveTo(f0 - 0.105, 0.004);
+        hole.lineTo(f0 - 0.215, 0.002);
+        hole.lineTo(f0 - 0.215, -0.064);
+        hole.closePath();
+        s.holes.push(hole);
+      }, 0.034, mainMat, 0.0032);
+      stGrp.add(body);
+      stGrp.add(cyl(0.023, 0.023, 0.18, 14, padMat, 0, 0.022, zStart + 0.155, Math.PI / 2));
+      stGrp.add(bevelBox(0.040, 0.128, 0.018, padMat, 0, -0.032, zStart + 0.256, 0.005));
+      stGrp.add(cyl(0.0085, 0.0085, 0.042, 10, steelM, 0, -0.012, zStart + 0.22, 0, Math.PI / 2));
+      return stGrp;
+    }
+
+    function makeAKSculptedStock(stockMat, padMat, zStart = 0.075) {
+      const stGrp = new THREE.Group();
+      const f0 = -zStart;
+      const body = extrudeSideProfile(s => {
+        s.moveTo(f0, 0.024);
+        s.lineTo(f0 - 0.045, 0.014);
+        s.quadraticCurveTo(f0 - 0.16, 0.010, f0 - 0.265, 0.002);
+        s.lineTo(f0 - 0.272, -0.095);
+        s.quadraticCurveTo(f0 - 0.16, -0.068, f0, -0.026);
+        s.closePath();
+      }, 0.034, stockMat, 0.0038);
+      stGrp.add(body);
+      stGrp.add(bevelBox(0.038, 0.020, 0.14, padMat, 0, -0.024, zStart + 0.165, 0.003));
+      stGrp.add(bevelBox(0.040, 0.102, 0.016, padMat, 0, -0.046, zStart + 0.276, 0.004));
+      return stGrp;
+    }
+
+    function addReceiverDetails(zRec, zMag, recH = 0.074) {
+      // Chamfered ejection port + brushed titanium bolt carrier + dust cover
+      g.add(bevelBox(0.008, 0.020, 0.072, darkM, 0.023, 0.015, zRec - 0.01, 0.0015));
+      g.add(cyl(0.0085, 0.0085, 0.064, 10, steelM, 0.022, 0.015, zRec - 0.01, Math.PI / 2));
+      g.add(bevelBox(0.012, 0.018, 0.020, steelM, 0.026, 0.015, zRec + 0.036, 0.002));
+      // Angled upper receiver cooling ribs (both sides)
+      [-1, 1].forEach(s => {
+        g.add(bevelBox(0.005, 0.010, 0.125, accM, s * 0.025, 0.026, zRec - 0.01, 0.0015));
+      });
+      // Magwell flared collar
+      if (zMag !== null) {
+        g.add(bevelBox(0.052, 0.026, 0.078, darkM, 0, -recH * 0.5 + 0.002, zMag, 0.004));
+        g.add(bevelBox(0.055, 0.006, 0.082, steelM, 0, -recH * 0.5 - 0.009, zMag, 0.0015));
+      }
+      // Tactical trigger guard + curved trigger
+      g.add(bevelBox(0.014, 0.004, 0.046, darkM, 0, -recH * 0.5 - 0.024, 0.008, 0.001));
+      g.add(bevelBox(0.012, 0.024, 0.005, darkM, 0, -recH * 0.5 - 0.012, -0.014, 0.001));
+      const trig = bevelBox(0.0045, 0.020, 0.006, steelM, 0, -recH * 0.5 - 0.009, 0.010, 0.001);
+      trig.rotation.x = 0.28;
+      g.add(trig);
+      // Fire selector + cross pins
+      const selL = bevelBox(0.054, 0.007, 0.024, steelM, 0, -0.012, 0.025, 0.0015);
+      selL.rotation.x = -0.35;
+      g.add(selL);
+      g.add(cyl(0.0055, 0.0055, 0.052, 10, steelM, 0, -0.010, zRec - 0.04, 0, Math.PI / 2));
+      // Subtle sci-fi rear telemetry ammo-bar (visible in first-person!)
+      g.add(bevelBox(0.026, 0.011, 0.006, darkM, 0, 0.028, 0.072, 0.0015));
+      g.add(bevelBox(0.020, 0.0045, 0.004, glowM, 0, 0.028, 0.075, 0.0008));
+      // Crisp side energy accent channel
+      g.add(bevelBox(0.050, 0.004, 0.145, glowM, 0, 0.024, zRec - 0.02, 0.001));
+    }
+
+    function addVentHandguard(zRear, zFront, radius, hgMat) {
+      const len = Math.abs(zFront - zRear);
+      const zMid = (zRear + zFront) * 0.5;
+      const shroud = cyl(radius, radius, len, 8, hgMat, 0, 0.008, zMid, Math.PI / 2);
+      shroud.rotation.z = Math.PI / 8;
+      g.add(shroud);
+      g.add(cyl(0.007, 0.007, len * 0.94, 8, steelM, 0, 0.022, zMid, Math.PI / 2));
+      // Precision M-LOK cooling vent slots
+      const slots = Math.max(2, Math.floor(len / 0.064));
+      for (let i = 0; i < slots; i++) {
+        const sz = zRear - 0.040 - i * ((len - 0.06) / slots);
+        g.add(bevelBox(radius * 2.04, 0.009, 0.036, darkM, 0, 0.008, sz, 0.0015));
+        g.add(bevelBox(radius * 1.98, 0.004, 0.028, steelM, 0, -0.008, sz, 0.001));
+      }
+      // Compact side-mounted tactical PEQ laser box on right rail
+      g.add(bevelBox(0.022, 0.018, 0.066, darkM, radius + 0.009, 0.014, zFront + 0.065, 0.003));
+      g.add(cyl(0.0042, 0.0042, 0.008, 8, glowM, radius + 0.011, 0.014, zFront + 0.030, Math.PI / 2));
+      // Flip-up tactical front iron sight post (hidden when an optic mod is mounted so sight picture stays unobstructed!)
+      if (mOptic === 'none') {
+        g.add(bevelBox(0.016, 0.022, 0.014, darkM, 0, 0.018 + radius, zFront + 0.022, 0.002));
+        g.add(bevelBox(0.0035, 0.012, 0.004, glowM, 0, 0.026 + radius, zFront + 0.022, 0.0008));
+      }
+      addTopRail(g, zRear - 0.01, zFront + 0.01, 0.008 + radius, darkM);
+    }
+
+    const blenderGun = (window.GameGLB && GameGLB.getRawClone) ? GameGLB.getRawClone('builtin_weapon_' + weaponId) : null;
+    if (blenderGun) {
+      const isDefaultSk = (skinId === 'default');
+      const cBody = new THREE.Color(skin.body);
+      const cAcc = new THREE.Color(skin.accent);
+      const cGlow = new THREE.Color(skin.emissive || 0x2cf4ff);
+      blenderGun.traverse(o => {
+        if (!o.isMesh) return;
+        // Hide original factory iron sights when an optic is mounted so they never block or double the sight picture!
+        if (/^Sight_/i.test(o.name || '')) {
+          if (mOptic !== 'none' && weaponId !== 'm24') {
+            o.visible = false;
+            return;
+          }
+          if (weaponId === 'm4a1') o.position.y -= 0.0025;
+          else if (weaponId === 'scar') o.position.y -= 0.0015;
+        }
+        if (!o.material) return;
+        const mn = o.material.name || '';
+        if (mn.includes('Mat_Wep_Body')) {
+          if (!isDefaultSk) {
+            o.material.color.lerp(cBody, 0.85);
+            if (isHighTier) { o.material.metalness = 0.88; o.material.roughness = 0.18; }
+          }
+          if (o.material.emissiveMap) {
+            o.material.emissive.copy(isDefaultSk ? new THREE.Color(0xffffff) : cGlow);
+            o.material.emissiveIntensity = isDefaultSk ? 1.35 : (tier === 'red' ? 1.85 : 1.50);
+          }
+        } else if (!isDefaultSk && mn.includes('Mat_Wep_Accent')) {
+          o.material.color.lerp(cAcc, 0.88);
+        } else if (mn.includes('Mat_Wep_Wood')) {
+          // Strip brown wood grain texture completely -> Full Sci-Fi Forged Carbon-Titanium + Cyber Circuitry!
+          o.material.map = null;
+          o.material.color.copy(isDefaultSk ? new THREE.Color(0x182232) : cAcc.clone().lerp(cBody, 0.35));
+          o.material.metalness = isHighTier ? 0.86 : 0.74;
+          o.material.roughness = isHighTier ? 0.20 : 0.28;
+          o.material.bumpMap = getBrushedGunTex();
+          o.material.bumpScale = 0.008;
+          o.material.emissive = cGlow.clone();
+          o.material.emissiveMap = cyberEmMap;
+          o.material.emissiveIntensity = isDefaultSk ? 0.55 : (tier === 'red' ? 1.25 : (tier === 'gold' ? 0.95 : 0.72));
+          o.material.needsUpdate = true;
+        } else if (mn.includes('Mat_Wep_Glow')) {
+          if (!isDefaultSk) o.material.color.copy(cGlow);
+          if (o.material.emissive) {
+            if (!isDefaultSk) o.material.emissive.copy(cGlow);
+            o.material.emissiveIntensity = tier === 'red' ? 1.9 : (tier === 'gold' ? 1.55 : 1.35);
+          }
+        }
+      });
+      g.add(blenderGun);
+      const _mRail = (mods && mods.rail) || 'none';
+      const _mStock = (mods && mods.stock) || 'none';
+      if (weaponId === 'ak47') {
+        if (mOptic === 'none') {
+          g.add(cyl(0.0155, 0.0155, 0.028, 12, darkM, 0, 0.022, -0.542, Math.PI / 2));
+          g.add(bevelBox(0.016, 0.036, 0.020, darkM, 0, 0.039, -0.542, 0.002));
+          g.add(bevelBox(0.020, 0.010, 0.024, steelM, 0, 0.024, -0.542, 0.0015));
+        }
+        if (_mStock === 'none') {
+          g.add(bevelBox(0.041, 0.007, 0.17, glowM, 0, -0.005, 0.22, 0.001));
+          g.add(bevelBox(0.042, 0.044, 0.016, steelM, 0, -0.004, 0.11, 0.002));
+        }
+        if (_mRail === 'none') {
+          g.add(bevelBox(0.048, 0.006, 0.15, glowM, 0, 0.004, -0.31, 0.001));
+        }
+      } else if (weaponId === 'm4a1' && mOptic === 'none') {
+        g.add(bevelBox(0.022, 0.006, 0.022, darkM, 0, 0.061, -0.422, 0.001));
+      } else if (weaponId === 'scar' && mOptic === 'none') {
+        g.add(bevelBox(0.022, 0.006, 0.022, darkM, 0, 0.068, -0.402, 0.001));
+      } else if (weaponId === 'm870') {
+        if (_mStock === 'none') {
+          g.add(bevelBox(0.041, 0.007, 0.15, glowM, 0, -0.012, 0.21, 0.001));
+        }
+        g.add(bevelBox(0.052, 0.006, 0.14, glowM, 0, -0.002, -0.335, 0.001));
+      } else if (weaponId === 'revolver357') {
+        g.add(bevelBox(0.034, 0.055, 0.008, glowM, 0, -0.055, 0.055, 0.001));
+      }
+      const bEndMap = { ak47: -0.68, m4a1: -0.70, scar: -0.72, mp5: -0.47, vector: -0.40, p90: -0.34, m249: -0.80, m870: -0.71, m24: -0.96, revolver357: -0.31 };
+      barrelEndZ = bEndMap[weaponId] || -0.70;
+      g.userData.isBlenderWeapon = true;
+    } else if (weaponId === 'revolver357') {
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(-0.08, 0.038);
+        s.lineTo(0.13, 0.038);
+        s.lineTo(0.13, -0.036);
+        s.lineTo(0.02, -0.038);
+        s.quadraticCurveTo(-0.04, -0.042, -0.065, -0.015);
+        s.closePath();
+      }, 0.034, bodyM, 0.003));
+      g.add(cyl(0.034, 0.034, 0.096, 18, steelM, 0, 0.008, -0.068, Math.PI / 2));
+      for (let c = 0; c < 6; c++) {
+        const ca = (c / 6) * Math.PI * 2;
+        g.add(cyl(0.007, 0.007, 0.099, 10, darkM, Math.cos(ca) * 0.019, 0.008 + Math.sin(ca) * 0.019, -0.068, Math.PI / 2));
+      }
+      g.add(cyl(0.013, 0.015, 0.32, 16, steelM, 0, 0.026, -0.28, Math.PI / 2));
+      g.add(bevelBox(0.022, 0.014, 0.30, bodyM, 0, 0.040, -0.28, 0.003));
+      for (let v = 0; v < 4; v++) g.add(bevelBox(0.024, 0.006, 0.034, darkM, 0, 0.039, -0.17 - v * 0.062, 0.001));
+      g.add(bevelBox(0.024, 0.026, 0.28, accM, 0, 0.004, -0.26, 0.005));
+      const hammer = bevelBox(0.010, 0.028, 0.024, steelM, 0, 0.042, 0.078, 0.002);
+      hammer.rotation.x = -0.45;
+      g.add(hammer);
+      g.add(bevelBox(0.005, 0.014, 0.022, glowM, 0, 0.052, -0.425, 0.001));
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(-0.02, -0.012);
+        s.quadraticCurveTo(-0.075, -0.010, -0.095, -0.065);
+        s.quadraticCurveTo(-0.112, -0.115, -0.115, -0.152);
+        s.lineTo(-0.052, -0.158);
+        s.quadraticCurveTo(-0.038, -0.105, -0.018, -0.038);
+        s.closePath();
+      }, 0.034, woodM, 0.005));
+      addCleanTrigger(g, -0.01, darkM, steelM);
+      barrelEndZ = -0.46;
+    } else if (weaponId === 'mp5') {
+      g.add(bevelBox(0.042, 0.064, 0.32, bodyM, 0, -0.004, -0.09, 0.008));
+      g.add(cyl(0.022, 0.022, 0.32, 16, bodyM, 0, 0.024, -0.09, Math.PI / 2));
+      g.add(cyl(0.014, 0.015, 0.25, 14, accM, 0, 0.036, -0.23, Math.PI / 2));
+      g.add(cyl(0.0045, 0.0045, 0.028, 8, steelM, -0.022, 0.038, -0.32, 0, Math.PI / 2));
+      addReceiverDetails(-0.08, -0.20, 0.064);
+      g.add(cyl(0.026, 0.022, 0.20, 16, darkM, 0, -0.002, -0.32, Math.PI / 2));
+      addTopRail(g, 0.04, -0.25, 0.045, darkM);
+      g.add(cyl(0.011, 0.011, 0.16, 12, steelM, 0, 0.010, -0.45, Math.PI / 2));
+      if (mOptic === 'none') {
+        g.add(cyl(0.014, 0.014, 0.022, 12, darkM, 0, 0.010, -0.43, Math.PI / 2));
+        g.add(bevelBox(0.014, 0.022, 0.016, darkM, 0, 0.022, -0.43, 0.0015));
+        const hood = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.003, 8, 18), darkM);
+        hood.position.set(0, 0.040, -0.43);
+        g.add(hood);
+        g.add(bevelBox(0.004, 0.009, 0.008, glowM, 0, 0.040, -0.43, 0.0005));
+      }
+      g.add(cyl(0.014, 0.014, 0.022, 12, darkM, 0, 0.036, 0.04));
+      const mp5Mag = extrudeSideProfile(s => {
+        const ml = extMag ? 0.24 : 0.18, mc = 0.038;
+        s.moveTo(0.18, 0.02); s.lineTo(0.216, 0.02);
+        s.quadraticCurveTo(0.216 + mc * 0.45, -ml * 0.55, 0.216 + mc, -ml);
+        s.lineTo(0.18 + mc, -ml);
+        s.quadraticCurveTo(0.18 + mc * 0.45, -ml * 0.55, 0.18, 0.02);
+        s.closePath();
+      }, 0.021, darkM, 0.0025);
+      mp5Mag.name = 'baseMag';
+      g.add(mp5Mag);
+      g.userData.magWell = { y: -0.018, z: -0.20, rotX: -0.18, hasMag: true };
+      g.add(makeErgoGrip(darkM, 0.035, -0.022));
+      g.add(cyl(0.0055, 0.0055, 0.23, 8, steelM, 0.022, 0.006, 0.18, Math.PI / 2));
+      g.add(cyl(0.0055, 0.0055, 0.23, 8, steelM, -0.022, 0.006, 0.18, Math.PI / 2));
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(-0.275, 0.032); s.lineTo(-0.305, 0.030);
+        s.lineTo(-0.312, -0.078); s.lineTo(-0.285, -0.075);
+        s.quadraticCurveTo(-0.282, -0.02, -0.275, 0.032); s.closePath();
+      }, 0.038, darkM, 0.003));
+      addCleanTrigger(g, -0.03, darkM, steelM);
+      barrelEndZ = -0.53;
+    } else if (weaponId === 'm870') {
+      g.add(bevelBox(0.046, 0.074, 0.31, bodyM, 0, 0, -0.08, 0.008));
+      g.add(cyl(0.022, 0.022, 0.31, 14, bodyM, 0, 0.026, -0.08, Math.PI / 2));
+      addReceiverDetails(-0.08, null, 0.074);
+      const shellRed = new THREE.MeshStandardMaterial({ color: 0xd92638, roughness: 0.38, metalness: 0.2 });
+      g.add(bevelBox(0.008, 0.048, 0.13, darkM, -0.026, 0.002, -0.09, 0.002));
+      for (let sh = 0; sh < 4; sh++) {
+        const sz = -0.042 - sh * 0.031;
+        g.add(cyl(0.0075, 0.0075, 0.042, 10, shellRed, -0.032, 0.004, sz));
+        g.add(cyl(0.0080, 0.0080, 0.014, 10, brassGunM, -0.032, -0.018, sz));
+      }
+      g.add(cyl(0.015, 0.016, 0.56, 16, steelM, 0, 0.024, -0.52, Math.PI / 2));
+      g.add(cyl(0.018, 0.018, 0.34, 12, darkM, 0, 0.027, -0.41, Math.PI / 2));
+      g.add(cyl(0.013, 0.013, 0.49, 14, accM, 0, -0.012, -0.48, Math.PI / 2));
+      g.add(bevelBox(0.028, 0.052, 0.024, steelM, 0, 0.006, -0.68, 0.003));
+      g.add(cyl(0.027, 0.026, 0.22, 16, woodM, 0, -0.012, -0.41, Math.PI / 2));
+      for (let r = 0; r < 6; r++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.027, 0.0025, 6, 16), darkM);
+        rib.position.set(0, -0.012, -0.32 - r * 0.034);
+        g.add(rib);
+      }
+      g.add(bevelBox(0.006, 0.014, 0.020, glowM, 0, 0.044, -0.78, 0.001));
+      addTopRail(g, 0.05, -0.22, 0.047, darkM);
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(-0.07, 0.026);
+        s.quadraticCurveTo(-0.11, -0.005, -0.14, 0.002);
+        s.lineTo(-0.345, -0.012);
+        s.lineTo(-0.355, -0.112);
+        s.quadraticCurveTo(-0.22, -0.088, -0.13, -0.068);
+        s.quadraticCurveTo(-0.105, -0.095, -0.085, -0.098);
+        s.quadraticCurveTo(-0.062, -0.055, -0.07, -0.025);
+        s.closePath();
+      }, 0.036, woodM, 0.004));
+      g.add(bevelBox(0.042, 0.104, 0.018, darkM, 0, -0.062, 0.358, 0.004));
+      addCleanTrigger(g, 0.01, darkM, steelM);
+      barrelEndZ = -0.80;
+    } else if (weaponId === 'm24') {
+      g.add(bevelBox(0.046, 0.068, 0.48, bodyM, 0, 0, -0.14, 0.007));
+      addReceiverDetails(-0.06, -0.14, 0.068);
+      g.add(cyl(0.012, 0.017, 0.64, 16, steelM, 0, 0.020, -0.66, Math.PI / 2));
+      g.add(bevelBox(0.032, 0.024, 0.076, darkM, 0, 0.020, -1.00, 0.003));
+      [-1, 1].forEach(s => {
+        g.add(cyl(0.005, 0.0045, 0.19, 8, darkM, s * 0.028, -0.032, -0.45, Math.PI / 2 - 0.12, 0, s * 0.14));
+      });
+      g.add(cyl(0.005, 0.005, 0.048, 8, steelM, 0.032, 0.014, 0.01, 0, Math.PI / 2));
+      g.add(sphere(0.011, darkM, 0.056, 0.008, 0.01));
+      addTopRail(g, 0.05, -0.36, 0.038, darkM);
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(-0.08, 0.024);
+        s.lineTo(-0.375, 0.018);
+        s.lineTo(-0.382, -0.105);
+        s.lineTo(-0.275, -0.105);
+        s.lineTo(-0.235, -0.078);
+        s.lineTo(-0.115, -0.118);
+        s.lineTo(-0.075, -0.118);
+        s.lineTo(-0.065, -0.028);
+        s.closePath();
+        const th = new THREE.Path();
+        th.moveTo(-0.122, -0.015);
+        th.lineTo(-0.215, -0.015);
+        th.lineTo(-0.215, -0.062);
+        th.lineTo(-0.122, -0.082);
+        th.closePath();
+        s.holes.push(th);
+      }, 0.036, accM, 0.0035));
+      g.add(cyl(0.0045, 0.0045, 0.032, 8, steelM, 0, 0.030, 0.20));
+      g.add(cyl(0.0045, 0.0045, 0.032, 8, steelM, 0, 0.030, 0.30));
+      g.add(bevelBox(0.040, 0.024, 0.16, darkM, 0, 0.042, 0.25, 0.006));
+      g.add(bevelBox(0.042, 0.118, 0.020, darkM, 0, -0.044, 0.388, 0.004));
+      const m24Mag = bevelBox(0.030, extMag ? 0.14 : 0.085, 0.078, darkM, 0, -0.068, -0.14, 0.004);
+      m24Mag.name = 'baseMag';
+      g.add(m24Mag);
+      g.userData.magWell = { y: -0.032, z: -0.14, rotX: 0, hasMag: true };
+      g.add(bevelBox(0.026, 0.036, 0.018, darkM, 0, 0.062, -0.06, 0.002));
+      g.add(bevelBox(0.026, 0.036, 0.018, darkM, 0, 0.062, -0.22, 0.002));
+      // True open hollow sniper scope tube + flared objective & ocular + see-through coated lenses!
+      g.add(openTube(0.019, 0.019, 0.29, 16, darkM, 0, 0.094, -0.15));
+      g.add(cyl(0.011, 0.011, 0.022, 12, steelM, 0, 0.116, -0.14));
+      g.add(openTube(0.031, 0.019, 0.10, 16, accM, 0, 0.094, -0.335));
+      g.add(openTube(0.019, 0.025, 0.08, 16, accM, 0, 0.094, 0.025));
+      addScopeGlassAndReticle(0.030, 0.094, -0.382, 0.062, skin.emissive || 0x2cf4ff);
+      addCleanTrigger(g, -0.01, darkM, steelM);
+      barrelEndZ = -1.04;
+    } else if (weaponId === 'm4a1') {
+      g.add(bevelBox(0.044, 0.046, 0.28, bodyM, 0, 0.016, -0.08, 0.006));
+      g.add(bevelBox(0.042, 0.042, 0.24, accM, 0, -0.022, -0.07, 0.006));
+      g.add(bevelBox(0.026, 0.014, 0.045, steelM, 0, 0.038, 0.055, 0.002));
+      addReceiverDetails(-0.08, -0.17, 0.078);
+      addVentHandguard(-0.22, -0.52, 0.026, bodyM);
+      addTopRail(g, 0.06, -0.22, 0.042, darkM);
+      g.add(cyl(0.011, 0.012, 0.24, 14, steelM, 0, 0.010, -0.62, Math.PI / 2));
+      g.add(cyl(0.015, 0.014, 0.056, 10, darkM, 0, 0.010, -0.74, Math.PI / 2));
+      if (mOptic === 'none') {
+        g.add(bevelBox(0.024, 0.024, 0.022, darkM, 0, 0.054, 0.04, 0.002));
+        g.add(bevelBox(0.022, 0.028, 0.024, darkM, 0, 0.048, -0.50, 0.002));
+        g.add(bevelBox(0.004, 0.009, 0.008, glowM, 0, 0.060, -0.50, 0.0005));
+      }
+      const m4MagGrp = new THREE.Group(); m4MagGrp.name = 'baseMag';
+      const m4Len = extMag ? 0.24 : 0.175, m4Curve = 0.032;
+      m4MagGrp.add(extrudeSideProfile(s => {
+        s.moveTo(0.142, 0.015); s.lineTo(0.198, 0.015);
+        s.quadraticCurveTo(0.198 + m4Curve * 0.45, -m4Len * 0.55, 0.198 + m4Curve, -m4Len);
+        s.lineTo(0.142 + m4Curve, -m4Len);
+        s.quadraticCurveTo(0.142 + m4Curve * 0.45, -m4Len * 0.55, 0.142, 0.015);
+        s.closePath();
+      }, 0.026, darkM, 0.0028));
+      m4MagGrp.add(bevelBox(0.029, 0.075, 0.016, brassGunM, 0, -0.09, -0.178, 0.002));
+      g.add(m4MagGrp);
+      g.userData.magWell = { y: -0.036, z: -0.17, rotX: -0.10, hasMag: true };
+      g.add(makeErgoGrip(darkM, 0.035, -0.026));
+      g.add(makeCTRStock(accM, darkM, 0.068));
+      addCleanTrigger(g, -0.03, darkM, steelM);
+      barrelEndZ = -0.77;
+    } else if (weaponId === 'vector') {
+      g.add(bevelBox(0.044, 0.062, 0.30, bodyM, 0, 0.018, -0.11, 0.006));
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(0.14, 0.015); s.lineTo(0.31, 0.015);
+        s.lineTo(0.28, -0.115); s.lineTo(0.17, -0.105); s.closePath();
+      }, 0.045, accM, 0.004));
+      addReceiverDetails(-0.10, null, 0.062);
+      addTopRail(g, 0.04, -0.38, 0.052, darkM);
+      g.add(bevelBox(0.042, 0.052, 0.15, darkM, 0, 0.010, -0.35, 0.005));
+      g.add(cyl(0.012, 0.013, 0.18, 14, steelM, 0, -0.016, -0.45, Math.PI / 2));
+      g.add(bevelBox(0.030, 0.036, 0.055, darkM, 0, -0.016, -0.55, 0.004));
+      const vMag = new THREE.Group(); vMag.name = 'baseMag';
+      const vBody = bevelBox(0.024, extMag ? 0.28 : 0.21, 0.034, darkM, 0, extMag ? -0.155 : -0.120, -0.235, 0.004);
+      vBody.rotation.x = -0.22;
+      const vFoot = bevelBox(0.028, 0.016, 0.042, steelM, 0, extMag ? -0.282 : -0.218, -0.265, 0.003);
+      vFoot.rotation.x = -0.22;
+      vMag.add(vBody, vFoot);
+      g.add(vMag);
+      g.userData.magWell = { y: -0.032, z: -0.22, rotX: -0.22, hasMag: true };
+      g.add(makeErgoGrip(darkM, 0.03, -0.016));
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(-0.04, 0.038); s.lineTo(-0.305, 0.032);
+        s.lineTo(-0.312, -0.075); s.lineTo(-0.282, -0.075);
+        s.lineTo(-0.04, -0.005); s.closePath();
+        const vh = new THREE.Path();
+        vh.moveTo(-0.085, 0.020); vh.lineTo(-0.275, 0.016); vh.lineTo(-0.275, -0.042); vh.closePath();
+        s.holes.push(vh);
+      }, 0.030, darkM, 0.003));
+      addCleanTrigger(g, -0.04, darkM, steelM);
+      barrelEndZ = -0.57;
+    } else if (weaponId === 'p90') {
+      const p90Body = extrudeSideProfile(s => {
+        s.moveTo(-0.185, 0.024);
+        s.lineTo(0.145, 0.024);
+        s.lineTo(0.245, 0.016);
+        s.lineTo(0.255, -0.045);
+        s.quadraticCurveTo(0.225, -0.125, 0.165, -0.128);
+        s.lineTo(-0.185, -0.125);
+        s.closePath();
+        const h1 = new THREE.Path();
+        h1.moveTo(-0.125, -0.022); h1.lineTo(0.035, -0.022);
+        h1.lineTo(0.025, -0.098); h1.lineTo(-0.125, -0.098); h1.closePath();
+        const h2 = new THREE.Path();
+        h2.moveTo(0.085, -0.026); h2.lineTo(0.185, -0.026);
+        h2.lineTo(0.172, -0.095); h2.lineTo(0.085, -0.095); h2.closePath();
+        s.holes.push(h1, h2);
+      }, 0.044, bodyM, 0.0045);
+      g.add(p90Body);
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(0.10, 0.024); s.lineTo(0.13, 0.072);
+        s.lineTo(0.245, 0.072); s.lineTo(0.255, 0.016); s.closePath();
+      }, 0.042, accM, 0.003));
+      addTopRail(g, -0.10, -0.245, 0.075, darkM);
+      const pMag = new THREE.Group(); pMag.name = 'baseMag';
+      const pShell = bevelBox(0.042, 0.026, 0.28, new THREE.MeshStandardMaterial({ color: 0x26384d, transparent: true, opacity: 0.50, roughness: 0.16, metalness: 0.15 }), 0, 0.038, 0.02, 0.004);
+      pMag.add(pShell);
+      for (let b = 0; b < 9; b++) {
+        pMag.add(cyl(0.0045, 0.0045, 0.034, 8, brassGunM, 0, 0.038, -0.10 + b * 0.028, 0, 0, Math.PI / 2));
+      }
+      g.add(pMag);
+      g.userData.magWell = { y: 0.038, z: 0.02, rotX: 0, hasMag: false };
+      g.add(bevelBox(0.048, 0.148, 0.024, darkM, 0, -0.050, 0.192, 0.005));
+      g.add(cyl(0.013, 0.013, 0.14, 12, steelM, 0, 0.004, -0.32, Math.PI / 2));
+      g.add(cyl(0.018, 0.016, 0.048, 10, darkM, 0, 0.004, -0.40, Math.PI / 2));
+      barrelEndZ = -0.43;
+    } else if (weaponId === 'scar') {
+      g.add(bevelBox(0.048, 0.056, 0.44, bodyM, 0, 0.018, -0.15, 0.006));
+      g.add(bevelBox(0.044, 0.044, 0.25, accM, 0, -0.026, -0.06, 0.005));
+      addReceiverDetails(-0.08, -0.17, 0.082);
+      for (let v = 0; v < 4; v++) g.add(bevelBox(0.051, 0.009, 0.032, darkM, 0, 0.016, -0.24 - v * 0.038, 0.001));
+      addTopRail(g, 0.07, -0.37, 0.049, darkM);
+      g.add(cyl(0.0055, 0.0055, 0.036, 8, steelM, 0.034, 0.024, -0.21, 0, Math.PI / 2));
+      g.add(cyl(0.013, 0.014, 0.34, 14, steelM, 0, 0.012, -0.50, Math.PI / 2));
+      g.add(bevelBox(0.022, 0.036, 0.034, darkM, 0, 0.032, -0.42, 0.003));
+      g.add(cyl(0.018, 0.017, 0.056, 10, darkM, 0, 0.012, -0.69, Math.PI / 2));
+      const sMag = new THREE.Group(); sMag.name = 'baseMag';
+      sMag.add(bevelBox(0.030, extMag ? 0.25 : 0.185, 0.068, accM, 0, extMag ? -0.15 : -0.115, -0.17, 0.004));
+      for (let r = 0; r < 3; r++) sMag.add(bevelBox(0.033, 0.008, 0.058, darkM, 0, -0.075 - r * 0.042, -0.17, 0.001));
+      sMag.add(bevelBox(0.034, 0.016, 0.074, steelM, 0, extMag ? -0.275 : -0.205, -0.17, 0.003));
+      g.add(sMag);
+      g.userData.magWell = { y: -0.042, z: -0.17, rotX: -0.04, hasMag: true };
+      g.add(makeErgoGrip(darkM, 0.035, -0.028));
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(-0.07, 0.038); s.lineTo(-0.22, 0.048); s.lineTo(-0.325, 0.036);
+        s.lineTo(-0.332, -0.096); s.lineTo(-0.275, -0.096);
+        s.quadraticCurveTo(-0.24, -0.038, -0.07, -0.022); s.closePath();
+      }, 0.040, bodyM, 0.0038));
+      g.add(bevelBox(0.044, 0.024, 0.14, accM, 0, 0.046, 0.19, 0.005));
+      g.add(bevelBox(0.044, 0.132, 0.020, darkM, 0, -0.030, 0.336, 0.004));
+      addCleanTrigger(g, -0.03, darkM, steelM);
+      barrelEndZ = -0.72;
+    } else if (weaponId === 'm249') {
+      g.add(bevelBox(0.064, 0.092, 0.42, bodyM, 0, 0.008, -0.12, 0.006));
+      g.add(bevelBox(0.058, 0.028, 0.26, accM, 0, 0.062, -0.08, 0.005));
+      addTopRail(g, 0.04, -0.20, 0.078, darkM);
+      g.add(cyl(0.007, 0.007, 0.085, 10, darkM, 0.046, 0.068, -0.26, 0, 0, -0.55));
+      [-1, 1].forEach(s => g.add(cyl(0.0055, 0.005, 0.24, 8, steelM, s * 0.034, -0.042, -0.44, Math.PI / 2 - 0.08)));
+      g.add(bevelBox(0.054, 0.052, 0.28, darkM, 0, 0.004, -0.44, 0.007));
+      for (let v = 0; v < 5; v++) {
+        g.add(cyl(0.006, 0.006, 0.06, 8, steelM, 0, 0.016, -0.34 - v * 0.048, 0, 0, Math.PI / 2));
+      }
+      g.add(cyl(0.015, 0.016, 0.36, 14, steelM, 0, 0.008, -0.62, Math.PI / 2));
+      g.add(cyl(0.012, 0.012, 0.26, 10, darkM, 0, -0.024, -0.48, Math.PI / 2));
+      g.add(cyl(0.020, 0.018, 0.058, 10, darkM, 0, 0.008, -0.82, Math.PI / 2));
+      const bMag = new THREE.Group(); bMag.name = 'baseMag';
+      bMag.add(bevelBox(0.118, 0.145, 0.11, new THREE.MeshStandardMaterial({ color: 0x28422e, roughness: 0.45, metalness: 0.35 }), 0, -0.115, -0.16, 0.010));
+      bMag.add(bevelBox(0.122, 0.022, 0.115, darkM, 0, -0.048, -0.16, 0.004));
+      for (let r = 0; r < 5; r++) {
+        bMag.add(cyl(0.0052, 0.0052, 0.044, 8, brassGunM, -0.056 + r * 0.003, -0.036 + r * 0.015, -0.16, Math.PI / 2));
+      }
+      g.add(bMag);
+      g.userData.magWell = { y: -0.045, z: -0.16, rotX: 0, hasMag: true };
+      g.add(makeErgoGrip(darkM, 0.05, -0.032));
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(-0.09, 0.035); s.lineTo(-0.345, 0.025);
+        s.lineTo(-0.355, -0.095); s.lineTo(-0.275, -0.098);
+        s.quadraticCurveTo(-0.18, -0.045, -0.09, -0.032); s.closePath();
+      }, 0.044, darkM, 0.004));
+      g.add(bevelBox(0.050, 0.122, 0.022, steelM, 0, -0.034, 0.358, 0.004));
+      addCleanTrigger(g, -0.02, darkM, steelM);
+      barrelEndZ = -0.84;
+    } else {
+      g.add(bevelBox(0.044, 0.064, 0.34, bodyM, 0, -0.004, -0.09, 0.008));
+      g.add(cyl(0.0215, 0.022, 0.32, 16, accM, 0, 0.030, -0.09, Math.PI / 2));
+      for (let r = 0; r < 3; r++) g.add(bevelBox(0.046, 0.018, 0.008, bodyM, 0, 0.018, -0.02 - r * 0.065, 0.001));
+      g.add(cyl(0.0055, 0.0055, 0.032, 8, steelM, 0.029, 0.020, -0.10, 0, Math.PI / 2));
+      addReceiverDetails(-0.09, -0.175, 0.064);
+      addTopRail(g, 0.04, -0.23, 0.052, darkM);
+      g.add(cyl(0.025, 0.023, 0.22, 16, woodM, 0, -0.004, -0.37, Math.PI / 2));
+      g.add(bevelBox(0.052, 0.012, 0.16, darkM, 0, 0.006, -0.37, 0.002));
+      g.add(cyl(0.016, 0.016, 0.19, 14, accM, 0, 0.032, -0.37, Math.PI / 2));
+      g.add(cyl(0.010, 0.010, 0.23, 10, steelM, 0, 0.032, -0.39, Math.PI / 2));
+      g.add(bevelBox(0.022, 0.038, 0.030, darkM, 0, 0.022, -0.49, 0.003));
+      g.add(cyl(0.011, 0.012, 0.28, 14, steelM, 0, 0.008, -0.60, Math.PI / 2));
+      g.add(cyl(0.006, 0.006, 0.24, 8, darkM, 0, -0.006, -0.58, Math.PI / 2));
+      g.add(extrudeSideProfile(s => {
+        s.moveTo(0.665, 0.008); s.lineTo(0.705, 0.008);
+        s.lineTo(0.698, 0.054); s.lineTo(0.684, 0.054); s.closePath();
+      }, 0.014, darkM, 0.0015));
+      g.add(bevelBox(0.004, 0.009, 0.008, glowM, 0, 0.050, -0.692, 0.0005));
+      g.add(cyl(0.015, 0.014, 0.052, 12, darkM, 0, 0.008, -0.74, Math.PI / 2));
+      const akMagShape = new THREE.Shape();
+      const akLen = extMag ? 0.275 : 0.215;
+      const akCurve = extMag ? 0.082 : 0.056;
+      akMagShape.moveTo(-0.028, 0.048);
+      akMagShape.lineTo(0.028, 0.048);
+      akMagShape.lineTo(0.028, 0);
+      akMagShape.quadraticCurveTo(0.028 + akCurve * 0.45, -akLen * 0.55, 0.028 + akCurve, -akLen);
+      akMagShape.lineTo(-0.028 + akCurve, -akLen);
+      akMagShape.quadraticCurveTo(-0.028 + akCurve * 0.45, -akLen * 0.55, -0.028, 0);
+      akMagShape.closePath();
+      const akMagGeo = new THREE.ExtrudeGeometry(akMagShape, { depth: 0.026, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.0025, bevelSegments: 3, curveSegments: 8 });
+      akMagGeo.translate(0, 0, -0.013);
+      const akMagMesh = new THREE.Mesh(akMagGeo, accM);
+      akMagMesh.rotation.y = Math.PI / 2;
+      const akMagGrp = new THREE.Group();
+      akMagGrp.name = 'baseMag';
+      akMagGrp.position.set(0, -0.026, -0.175);
+      akMagGrp.add(akMagMesh);
+      for (let r = 1; r <= 3; r++) {
+        const frac = r / 4;
+        akMagGrp.add(bevelBox(0.032, 0.007, 0.059, darkM, 0, -akLen * frac, -akCurve * frac * frac, 0.0018));
+      }
+      const akFloor = bevelBox(0.034, 0.014, 0.066, steelM, 0, -akLen - 0.005, -akCurve, 0.0025);
+      akFloor.rotation.x = -Math.atan2(akCurve, akLen);
+      akMagGrp.add(akFloor);
+      g.add(akMagGrp);
+      g.userData.magWell = { y: -0.026, z: -0.175, rotX: -0.14, hasMag: true };
+      g.add(makeErgoGrip(woodM, 0.03, -0.024));
+      g.add(makeAKSculptedStock(woodM, darkM, 0.072));
+      addCleanTrigger(g, -0.03, darkM, steelM);
+      barrelEndZ = -0.76;
+    }
+
+    // ==================== CALIBRATED SCI-FI RAIL MOUNTS & 7-SLOT GUNSMITH ATTACHMENTS ====================
+    const mMuzzle = (mods && mods.muzzle) || 'none';
+    const mBarrel = (mods && mods.barrel) || 'none';
+    const mRail   = (mods && mods.rail)   || 'none';
+    const mGrip   = (mods && mods.grip)   || 'none';
+    const mMag    = (mods && mods.mag)    || 'none';
+    const mStock  = (mods && mods.stock)  || 'none';
+    const isPistol = weaponId === 'revolver357';
+    const isBlender = !!g.userData.isBlenderWeapon;
+
+    // Exact per-weapon mount coordinates calibrated directly from Blender GLB + procedural mesh bounds (zero floating!)
+    const WEAPON_MOUNTS = {
+      ak47:        { railTopY: 0.065, opticZ: -0.05, hgZ: -0.31,  hgLen: 0.20,  hgHalfX: 0.023, hgTopY: 0.032, hgBotY: -0.020, barrelY: 0.022, gripZ: -0.31, gripY: -0.020, stockZ: 0.09, stockY: 0.008, mag: { y: -0.024, z: -0.15,  rotX: -0.12, hasMag: true } },
+      m4a1:        { railTopY: 0.061, opticZ: -0.04, hgZ: -0.305, hgLen: 0.25,  hgHalfX: 0.028, hgTopY: 0.052, hgBotY: -0.008, barrelY: 0.022, gripZ: -0.31, gripY: -0.010, stockZ: 0.09, stockY: 0.012, mag: { y: -0.024, z: -0.107, rotX: 0,     hasMag: true } },
+      scar:        { railTopY: 0.068, opticZ: -0.04, hgZ: -0.295, hgLen: 0.25,  hgHalfX: 0.026, hgTopY: 0.061, hgBotY: 0.000,  barrelY: 0.024, gripZ: -0.30, gripY: -0.002, stockZ: 0.09, stockY: 0.014, mag: { y: -0.026, z: -0.110, rotX: 0,     hasMag: true } },
+      mp5:         { railTopY: 0.054, opticZ: -0.05, hgZ: -0.24,  hgLen: 0.165, hgHalfX: 0.022, hgTopY: 0.035, hgBotY: -0.013, barrelY: 0.020, gripZ: -0.24, gripY: -0.014, stockZ: 0.08, stockY: 0.008, mag: { y: -0.020, z: -0.135, rotX: -0.12, hasMag: true } },
+      vector:      { railTopY: 0.063, opticZ: -0.06, hgZ: -0.195, hgLen: 0.14,  hgHalfX: 0.023, hgTopY: 0.056, hgBotY: -0.042, barrelY: 0.024, gripZ: -0.21, gripY: -0.088, stockZ: 0.08, stockY: 0.012, mag: { y: -0.090, z: -0.160, rotX: -0.22, hasMag: true } },
+      p90:         { railTopY: 0.092, opticZ: -0.16, hgZ: -0.16,  hgLen: 0.115, hgHalfX: 0.024, hgTopY: 0.046, hgBotY: -0.028, barrelY: 0.022, gripZ: -0.17, gripY: -0.030, stockZ: 0.20, stockY: 0.005, mag: { y: 0.05,   z: -0.02,  rotX: 0,     hasMag: false } },
+      m249:        { railTopY: 0.074, opticZ: -0.05, hgZ: -0.365, hgLen: 0.25,  hgHalfX: 0.036, hgTopY: 0.062, hgBotY: -0.010, barrelY: 0.026, gripZ: -0.36, gripY: -0.012, stockZ: 0.10, stockY: 0.014, mag: { y: -0.026, z: -0.120, rotX: 0,     hasMag: true } },
+      m870:        { railTopY: 0.058, opticZ: -0.05, hgZ: -0.335, hgLen: 0.18,  hgHalfX: 0.025, hgTopY: 0.050, hgBotY: -0.026, barrelY: 0.034, gripZ: -0.34, gripY: -0.026, stockZ: 0.08, stockY: 0.004, mag: { y: 0,      z: -0.2,   rotX: 0,     hasMag: false } },
+      m24:         { railTopY: 0.054, opticZ: -0.08, hgZ: -0.42,  hgLen: 0.20,  hgHalfX: 0.026, hgTopY: 0.048, hgBotY: -0.006, barrelY: 0.024, gripZ: -0.42, gripY: -0.008, stockZ: 0.10, stockY: 0.010, mag: { y: -0.028, z: -0.100, rotX: 0,     hasMag: true } },
+      revolver357: { railTopY: 0.048, opticZ: -0.14, hgZ: -0.19,  hgLen: 0.14,  hgHalfX: 0.016, hgTopY: 0.048, hgBotY: 0.002,  barrelY: 0.032, gripZ: -0.18, gripY: 0.000,  stockZ: 0.06, stockY: 0.000, mag: { y: 0,      z: 0,      rotX: 0,     hasMag: false } }
+    };
+    const mount = WEAPON_MOUNTS[weaponId] || WEAPON_MOUNTS.m4a1;
+    if (isBlender && !g.userData.magWell) g.userData.magWell = mount.mag;
+
+    // Hide Blender sub-meshes cleanly when upgraded Gunsmith hardware replaces them (wood handguard / base mag / base stock)
+    if (isBlender && blenderGun) {
+      const replaceStock = mStock !== 'none' && !isPistol && weaponId !== 'p90';
+      const replaceMag = mMag !== 'none' && mount.mag && mount.mag.hasMag;
+      const replaceAkWood = weaponId === 'ak47' && mRail !== 'none';
+      if (replaceStock || replaceMag || replaceAkWood) {
+        blenderGun.traverse(o => {
+          const n = o.name || '';
+          if (replaceAkWood && n.startsWith('Handguard_Wood')) o.visible = false;
+          if (replaceMag && (n.startsWith('Mag_') || n.startsWith('AmmoDrum_'))) o.visible = false;
+          if (replaceStock && /^(Stock_|CraneStock|BufferTube|PDW|CheekRest|CheekRiser|HeavyStock|ShotStock|SniperStock)/.test(n)) o.visible = false;
+        });
+      }
+    }
+
+    // Helper: Full Sci-Fi Magnetic Pulse Rail Segment (chamfered titanium bed + dual glowing plasma veins + superconducting fins, seated flush!)
+    function addSciFiRail(parent, len, x, y, z, rotZ = 0, segCount = 8) {
+      const rg = new THREE.Group();
+      rg.position.set(x, y, z);
+      rg.rotation.z = rotZ;
+      // Flush chamfered anchor chassis (sinks -0.002 into host surface so zero daylight gap ever shows!)
+      rg.add(bevelBox(0.024, 0.006, len, darkM, 0, 0.001, 0, 0.0012));
+      rg.add(bevelBox(0.027, 0.003, len - 0.006, accM, 0, 0.004, 0, 0.001));
+      // Twin recessed glowing plasma conduit channels along rail edges
+      rg.add(bevelBox(0.0032, 0.0026, len - 0.010, glowM,  0.0118, 0.0042, 0, 0.0005));
+      rg.add(bevelBox(0.0032, 0.0026, len - 0.010, glowM, -0.0118, 0.0042, 0, 0.0005));
+      const step = (len - 0.012) / Math.max(4, segCount);
+      for (let i = 0; i < segCount; i++) {
+        const tz = -(len - 0.012) / 2 + step * (i + 0.5);
+        rg.add(bevelBox(0.021, 0.0038, step * 0.62, steelM, 0, 0.0064, tz, 0.0008));
+      }
+      parent.add(rg);
+    }
+
+    // 1. TOP RAIL POLICY:
+    // Blender GLBs & procedural models already include their integrated top rail — never spawn a detached floating bar!
+    const hgMidY = (mount.hgTopY + mount.hgBotY) * 0.5;
+    const hgH = Math.max(0.036, mount.hgTopY - mount.hgBotY);
+    const hgW = mount.hgHalfX * 2;
+
+    // 2. FULL SCI-FI TACTICAL RAIL / QUANTUM SHROUD SYSTEM (导轨系统 — 零悬空 100% 贴合!)
+    if (!isPistol) {
+      const rlZ = mount.hgZ;
+      const rlLen = mount.hgLen;
+      const segs = Math.max(5, Math.round(rlLen * 44));
+      if (mRail === 'picatinny_quad') {
+        // 四向磁悬浮脉冲导轨: Twin structural clamping collars + 4 flush glowing superconducting rails
+        [-rlLen * 0.34, rlLen * 0.34].forEach(dz => {
+          g.add(bevelBox(hgW + 0.007, hgH + 0.007, 0.018, steelM, 0, hgMidY, rlZ + dz, 0.0025));
+        });
+        addSciFiRail(g, rlLen, 0, mount.hgTopY + 0.001, rlZ, 0, segs);
+        addSciFiRail(g, rlLen * 0.92, 0, mount.hgBotY - 0.001, rlZ, Math.PI, Math.max(4, segs - 1));
+        addSciFiRail(g, rlLen * 0.88,  mount.hgHalfX + 0.002, hgMidY, rlZ, -Math.PI / 2, Math.max(4, segs - 1));
+        addSciFiRail(g, rlLen * 0.88, -mount.hgHalfX - 0.002, hgMidY, rlZ,  Math.PI / 2, Math.max(4, segs - 1));
+      } else if (mRail === 'mlok_carbon') {
+        // 超导蜂窝光子导轨: Sleek chamfered forged-carbon shroud hugging exact handguard bounds + photon cooling slots
+        g.add(bevelBox(hgW + 0.010, hgH + 0.010, rlLen, darkM, 0, hgMidY, rlZ, 0.008));
+        const slotN = 4;
+        for (let i = 0; i < slotN; i++) {
+          const sz = rlZ + rlLen * 0.36 - i * (rlLen * 0.24);
+          g.add(bevelBox(hgW + 0.013, 0.010, 0.022, steelM, 0, hgMidY, sz, 0.0018));
+          g.add(bevelBox(hgW + 0.014, 0.004, 0.016, glowM, 0, hgMidY + hgH * 0.26, sz, 0.001));
+        }
+        addSciFiRail(g, rlLen * 0.96, 0, mount.hgTopY + 0.004, rlZ, 0, segs);
+        addSciFiRail(g, rlLen * 0.72, 0, mount.hgBotY - 0.004, rlZ, Math.PI, Math.max(4, segs - 2));
+      } else if (mRail === 'cyber_chassis') {
+        // 星蚀全包量子护甲轨: Full sci-fi armored exo-cage + glowing dual accelerator conduits + front stabilizers
+        g.add(bevelBox(hgW + 0.014, hgH + 0.014, rlLen + 0.016, darkM, 0, hgMidY, rlZ, 0.010));
+        addSciFiRail(g, rlLen + 0.014, 0, mount.hgTopY + 0.006, rlZ, 0, segs + 1);
+        addSciFiRail(g, rlLen * 0.85, 0, mount.hgBotY - 0.006, rlZ, Math.PI, segs);
+        g.add(bevelBox(0.005, 0.010, rlLen, glowM,  mount.hgHalfX + 0.008, hgMidY + 0.005, rlZ, 0.001));
+        g.add(bevelBox(0.005, 0.010, rlLen, glowM, -mount.hgHalfX - 0.008, hgMidY + 0.005, rlZ, 0.001));
+        for (let i = -1; i <= 1; i++) {
+          g.add(bevelBox(hgW + 0.018, hgH + 0.018, 0.012, steelM, 0, hgMidY, rlZ + i * (rlLen * 0.34), 0.0025));
+        }
+        // Front magnetic fork cheeks
+        [-1, 1].forEach(s => {
+          g.add(bevelBox(0.007, hgH * 0.55, 0.036, accM, s * (mount.hgHalfX + 0.005), hgMidY, rlZ - rlLen * 0.56, 0.0015));
+        });
+      } else if (mRail === 'tri_laser_rail') {
+        // 三束全息矩阵导轨: Sleek quantum shroud + 3 flush-clamped holographic laser emitters + 3 micro beams!
+        g.add(bevelBox(hgW + 0.012, hgH + 0.012, rlLen, darkM, 0, hgMidY, rlZ, 0.009));
+        addSciFiRail(g, rlLen, 0, mount.hgTopY + 0.005, rlZ, 0, segs);
+        const beamMat = new THREE.MeshBasicMaterial({ color: 0x00ffaa, transparent: true, opacity: 0.36, depthWrite: false });
+        const pods = [
+          [ mount.hgHalfX + 0.009, hgMidY + 0.008],
+          [-mount.hgHalfX - 0.009, hgMidY + 0.008],
+          [0, mount.hgBotY - 0.009]
+        ];
+        const frontPodZ = rlZ - rlLen * 0.36;
+        pods.forEach(([px, py]) => {
+          g.add(bevelBox(0.013, 0.013, 0.044, steelM, px, py, frontPodZ + 0.012, 0.002));
+          g.add(cyl(0.0042, 0.0042, 0.006, 8, glowM, px, py, frontPodZ - 0.012, Math.PI / 2));
+          const bMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0012, 0.34, 6), beamMat);
+          bMesh.rotation.x = Math.PI / 2;
+          bMesh.position.set(px, py, frontPodZ - 0.185);
+          g.add(bMesh);
+        });
+      }
+    }
+
+    // 3. BARREL ATTACHMENTS (科幻精密枪管系统)
+    if (!isPistol) {
+      const bY = mount.barrelY;
+      if (mBarrel === 'heavy_fluted') {
+        g.add(cyl(0.020, 0.022, 0.16, 14, steelM, 0, bY, barrelEndZ - 0.06, Math.PI / 2));
+        g.add(bevelBox(0.030, 0.032, 0.034, darkM, 0, bY, barrelEndZ - 0.01, 0.004));
+        barrelEndZ -= 0.13;
+      } else if (mBarrel === 'carbon_match') {
+        g.add(cyl(0.019, 0.020, 0.24, 16, darkM, 0, bY, barrelEndZ - 0.10, Math.PI / 2));
+        g.add(cyl(0.022, 0.022, 0.018, 16, glowM, 0, bY, barrelEndZ - 0.08, Math.PI / 2));
+        g.add(cyl(0.021, 0.021, 0.016, 16, steelM, 0, bY, barrelEndZ - 0.21, Math.PI / 2));
+        barrelEndZ -= 0.21;
+      } else if (mBarrel === 'short_cqb') {
+        g.add(cyl(0.022, 0.022, 0.036, 12, steelM, 0, bY, barrelEndZ + 0.01, Math.PI / 2));
+      } else if (mBarrel === 'rail_overdrive') {
+        // 电磁超频加速管: Twin magnetic accelerator rails + 3 glowing inductive acceleration coils!
+        [-1, 1].forEach(s => {
+          g.add(bevelBox(0.009, 0.016, 0.25, steelM, s * 0.020, bY, barrelEndZ - 0.11, 0.002));
+          g.add(bevelBox(0.004, 0.006, 0.23, glowM,  s * 0.024, bY, barrelEndZ - 0.11, 0.001));
+        });
+        for (let c = 0; c < 3; c++) {
+          g.add(cyl(0.025, 0.025, 0.012, 16, glowM, 0, bY, barrelEndZ - 0.05 - c * 0.065, Math.PI / 2));
+        }
+        barrelEndZ -= 0.22;
+      }
+    }
+
+    // 4. OPTICS (全贴合科幻瞄具 — 零间隙卡扣 + 全息镀膜镜片 + 等离子准星 + 精确 ADS 归零坐标)
+    const IRON_SIGHT_Y = {
+      ak47: 0.072, m4a1: 0.082, scar: 0.088, mp5: 0.068,
+      vector: 0.076, p90: 0.104, m249: 0.088, m870: 0.070,
+      m24: 0.094, revolver357: 0.060
+    };
+    let adsSightY = IRON_SIGHT_Y[weaponId] || (mount.railTopY + 0.018);
+    let adsTargetZ = -0.26;
+    if (mOptic !== 'none' && weaponId !== 'm24') {
+      const optZ = mount.opticZ;
+      const optY = mount.railTopY + 0.001;
+      if (mOptic === 'reflex_coyote' || mOptic === 'red_dot' || mOptic === 'holo_2x' || mOptic === 'holo_prism_3x') {
+        const isHolo = mOptic === 'holo_2x' || mOptic === 'holo_prism_3x';
+        const isPrism3 = mOptic === 'holo_prism_3x';
+        const isCoyote = mOptic === 'reflex_coyote';
+        const retY = isCoyote ? (optY + 0.030) : (optY + 0.036);
+        // Ultra-slim Picatinny/rail quick-detach clamp base welded directly onto railTopY
+        g.add(bevelBox(0.030, 0.008, 0.064, darkM, 0, optY - 0.0015, optZ, 0.0015));
+        g.add(cyl(0.0040, 0.0040, 0.008, 12, steelM, 0.018, optY - 0.0015, optZ, 0, 0, Math.PI / 2));
+        if (isCoyote) {
+          // Open-top wide curved arch reflex sight (razor-thin bezel + expansive panoramic window)
+          g.add(bevelBox(0.052, 0.005, 0.052, darkM, 0, optY + 0.0045, optZ, 0.0015));
+          const arch = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.0014, 8, 28, Math.PI), darkM);
+          arch.position.set(0, optY + 0.028, optZ - 0.004);
+          g.add(arch);
+          g.add(bevelBox(0.0020, 0.024, 0.008, darkM, -0.025, optY + 0.0165, optZ - 0.004, 0.0008));
+          g.add(bevelBox(0.0020, 0.024, 0.008, darkM,  0.025, optY + 0.0165, optZ - 0.004, 0.0008));
+          const rGlass = new THREE.Mesh(new THREE.CircleGeometry(0.024, 24), new THREE.MeshBasicMaterial({ color: 0xff6688, transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false }));
+          rGlass.position.set(0, retY, optZ - 0.004);
+          g.add(rGlass);
+          const rDot = new THREE.Mesh(new THREE.CircleGeometry(0.0014, 10), new THREE.MeshBasicMaterial({ color: 0xff2244, side: THREE.DoubleSide }));
+          rDot.position.set(0, retY, optZ - 0.003);
+          g.add(rDot);
+        } else if (mOptic === 'red_dot') {
+          // Wide-aperture micro red-dot with ultra-thin bezel wall & low-profile skeleton riser
+          g.add(bevelBox(0.024, 0.014, 0.036, darkM, 0, optY + 0.009, optZ, 0.0015));
+          g.add(openTube(0.022, 0.022, 0.030, 24, darkM, 0, retY, optZ));
+          const rdFront = new THREE.Mesh(new THREE.TorusGeometry(0.0218, 0.0010, 8, 24), steelM);
+          rdFront.position.set(0, retY, optZ - 0.015);
+          const rdRear = new THREE.Mesh(new THREE.TorusGeometry(0.0218, 0.0010, 8, 24), darkM);
+          rdRear.position.set(0, retY, optZ + 0.015);
+          g.add(rdFront, rdRear);
+          g.add(cyl(0.0035, 0.0035, 0.006, 12, steelM, 0, retY + 0.024, optZ));
+          g.add(cyl(0.0040, 0.0040, 0.007, 12, steelM, 0.024, retY - 0.004, optZ - 0.004, 0, 0, Math.PI / 2));
+          const glass = new THREE.Mesh(new THREE.CircleGeometry(0.021, 24), new THREE.MeshBasicMaterial({ color: 0xff6688, transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false }));
+          glass.position.set(0, retY, optZ);
+          const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0014, 10), new THREE.MeshBasicMaterial({ color: 0xff2244, side: THREE.DoubleSide }));
+          dot.position.set(0, retY, optZ + 0.001);
+          g.add(glass, dot);
+        } else if (isPrism3) {
+          // Wide-FOV 24-segment tactical prism optic with razor-slim housing walls
+          g.add(bevelBox(0.026, 0.014, 0.048, darkM, 0, optY + 0.009, optZ, 0.0015));
+          g.add(openTube(0.025, 0.024, 0.056, 24, darkM, 0, retY, optZ));
+          g.add(openTube(0.026, 0.025, 0.020, 24, darkM, 0, retY, optZ + 0.034));
+          g.add(bevelBox(0.004, 0.0035, 0.040, glowM, 0, retY + 0.026, optZ - 0.008, 0.0008));
+          addScopeGlassAndReticle(0.024, retY, optZ - 0.028, optZ + 0.044, 0x2cf4ff);
+        } else {
+          // EOTech EXPS3 ultra-thin protective hood (<2.5mm frame) + flush deck bridge & floor
+          g.add(bevelBox(0.053, 0.006, 0.060, darkM, 0, optY + 0.0055, optZ, 0.0015));
+          g.add(bevelBox(0.053, 0.003, 0.026, darkM, 0, optY + 0.0115, optZ + 0.004, 0.0008));
+          g.add(bevelBox(0.0022, 0.048, 0.026, darkM, -0.0255, retY - 0.001, optZ + 0.004, 0.0008));
+          g.add(bevelBox(0.0022, 0.048, 0.026, darkM,  0.0255, retY - 0.001, optZ + 0.004, 0.0008));
+          g.add(bevelBox(0.053, 0.0024, 0.026, darkM, 0, retY + 0.023, optZ + 0.004, 0.0008));
+          const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.048, 0.044), new THREE.MeshBasicMaterial({ color: 0x2cf4ff, transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false }));
+          glass.position.set(0, retY, optZ + 0.004);
+          const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0013, 10), new THREE.MeshBasicMaterial({ color: 0x2cf4ff, side: THREE.DoubleSide }));
+          dot.position.set(0, retY, optZ + 0.005);
+          const ring = new THREE.Mesh(new THREE.RingGeometry(0.0092, 0.0104, 28), new THREE.MeshBasicMaterial({ color: 0x2cf4ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+          ring.position.set(0, retY, optZ + 0.005);
+          g.add(glass, dot, ring);
+        }
+        adsSightY = retY;
+        const eyeRelief = isPrism3 ? 0.155 : (isCoyote ? 0.185 : 0.165);
+        adsTargetZ = Math.min(-0.14, -eyeRelief - optZ);
+      } else {
+        // Precision Machined Optical Scopes (ACOG 4x / LPVO 1-6x / Thermal 8x / Smart Target 6x — 100% open bore!)
+        const isThermal = mOptic === 'thermal_8x' || mOptic === 'smart_target_6x';
+        const isSmart = mOptic === 'smart_target_6x';
+        const isLpvo = mOptic === 'lpvo_6x';
+        const scopeLen = isThermal ? 0.22 : (isLpvo ? 0.21 : 0.165);
+        const scopeY = optY + 0.042;
+        g.add(bevelBox(0.024, 0.008, 0.11, darkM, 0, optY - 0.0015, optZ, 0.0015));
+        const srRear = new THREE.Mesh(new THREE.TorusGeometry(0.020, 0.0020, 8, 24), steelM);
+        srRear.position.set(0, scopeY, optZ + 0.036);
+        const srFront = new THREE.Mesh(new THREE.TorusGeometry(0.020, 0.0020, 8, 24), steelM);
+        srFront.position.set(0, scopeY, optZ - 0.036);
+        g.add(srRear, srFront);
+        g.add(bevelBox(0.018, 0.024, 0.012, steelM, 0, optY + 0.013, optZ + 0.036, 0.0015));
+        g.add(bevelBox(0.018, 0.024, 0.012, steelM, 0, optY + 0.013, optZ - 0.036, 0.0015));
+        // Smooth 24-segment continuous open tube + flared objective & ocular bells
+        g.add(openTube(0.018, 0.018, scopeLen * 0.56, 24, darkM, 0, scopeY, optZ));
+        g.add(openTube(0.027, 0.018, scopeLen * 0.28, 24, darkM, 0, scopeY, optZ - scopeLen * 0.38));
+        g.add(openTube(0.018, 0.023, scopeLen * 0.24, 24, darkM, 0, scopeY, optZ + scopeLen * 0.35));
+        g.add(cyl(0.008, 0.009, 0.014, 14, steelM, 0, scopeY + 0.021, optZ));
+        g.add(cyl(0.008, 0.009, 0.014, 14, steelM, 0.021, scopeY, optZ, 0, 0, Math.PI / 2));
+        addScopeGlassAndReticle(0.026, scopeY, optZ - scopeLen * 0.51, optZ + scopeLen * 0.45, isSmart ? 0x00ffaa : (isThermal ? 0xff922b : (skin.emissive || 0x2cf4ff)));
+        if (isThermal) {
+          // External top/side laser rangefinder & FLIR sensor pod seated OUTSIDE tube radius so view bore stays unobstructed!
+          g.add(bevelBox(0.022, 0.018, 0.088, darkM, 0, scopeY + 0.028, optZ - 0.02, 0.003));
+          g.add(bevelBox(0.016, 0.014, 0.056, accM, 0.028, scopeY + 0.004, optZ - 0.02, 0.003));
+          g.add(cyl(0.0055, 0.0055, 0.016, 12, glowM, 0.028, scopeY + 0.004, optZ - 0.050, Math.PI / 2));
+          if (isSmart) {
+            g.add(bevelBox(0.014, 0.006, 0.064, glowM, 0, scopeY + 0.038, optZ - 0.02, 0.001));
+          }
+        } else if (isLpvo) {
+          g.add(bevelBox(0.005, 0.020, 0.007, glowM, -0.020, scopeY + 0.012, optZ + 0.044, 0.001));
+        }
+        adsSightY = scopeY;
+        adsTargetZ = Math.min(-0.16, -0.20 - optZ);
+      }
+    }
+
+    // 5. MUZZLE DEVICES (精确贴合枪口坐标 mount.barrelY)
+    {
+      const mY = mount.barrelY;
+      if (mMuzzle === 'suppressor' || mMuzzle === 'quantum_sil' || mMuzzle === 'void_suppressor') {
+        const isQ = mMuzzle === 'quantum_sil' || mMuzzle === 'void_suppressor';
+        const isVoid = mMuzzle === 'void_suppressor';
+        const sLen = isVoid ? 0.30 : (isQ ? 0.28 : 0.24);
+        g.add(cyl(0.022, 0.024, 0.032, 14, steelM, 0, mY, barrelEndZ - 0.012, Math.PI / 2));
+        if (isVoid) {
+          // Octagonal stealth sci-fi suppressor with recessed glowing plasma cooling ribs
+          const bodyHex = cyl(0.027, 0.027, sLen, 8, darkM, 0, mY, barrelEndZ - 0.026 - sLen / 2, Math.PI / 2);
+          bodyHex.rotation.z = Math.PI / 8;
+          g.add(bodyHex);
+          g.add(bevelBox(0.056, 0.006, sLen * 0.78, glowM, 0, mY, barrelEndZ - 0.026 - sLen / 2, 0.001));
+        } else {
+          g.add(cyl(0.026, 0.026, sLen, 16, darkM, 0, mY, barrelEndZ - 0.026 - sLen / 2, Math.PI / 2));
+          for (let i = 0; i < 3; i++) {
+            g.add(cyl(0.0285, 0.0285, 0.011, 16, isQ ? glowM : steelM, 0, mY, barrelEndZ - 0.07 - i * 0.07, Math.PI / 2));
+          }
+        }
+        barrelEndZ -= (sLen + 0.025);
+      } else if (mMuzzle === 'compensator' || mMuzzle === 'heavy_brake' || mMuzzle === 'titan_brake') {
+        const isTitan = mMuzzle === 'titan_brake';
+        const isHeavy = mMuzzle === 'heavy_brake' || isTitan;
+        const bLen = isTitan ? 0.125 : (isHeavy ? 0.105 : 0.082);
+        g.add(bevelBox(isHeavy ? 0.052 : 0.040, 0.032, bLen, steelM, 0, mY, barrelEndZ - bLen * 0.48, 0.004));
+        const chambers = isTitan ? 3 : 2;
+        for (let c = 0; c < chambers; c++) {
+          g.add(bevelBox(isHeavy ? 0.056 : 0.044, 0.014, 0.018, isTitan ? glowM : darkM, 0, mY, barrelEndZ - 0.028 - c * 0.032, 0.001));
+        }
+        barrelEndZ -= bLen;
+      } else if (mMuzzle === 'flash_hider') {
+        g.add(cyl(0.019, 0.019, 0.020, 12, steelM, 0, mY, barrelEndZ - 0.01, Math.PI / 2));
+        for (let p = 0; p < 3; p++) {
+          const ang = (p / 3) * Math.PI * 2;
+          g.add(bevelBox(0.007, 0.007, 0.062, steelM, Math.cos(ang) * 0.015, mY + Math.sin(ang) * 0.015, barrelEndZ - 0.044, 0.001));
+        }
+        barrelEndZ -= 0.075;
+      } else if (mMuzzle === 'plasma_amp') {
+        g.add(cyl(0.024, 0.024, 0.036, 12, darkM, 0, mY, barrelEndZ - 0.018, Math.PI / 2));
+        g.add(bevelBox(0.009, 0.015, 0.12, steelM, -0.022, mY, barrelEndZ - 0.075, 0.002));
+        g.add(bevelBox(0.009, 0.015, 0.12, steelM,  0.022, mY, barrelEndZ - 0.075, 0.002));
+        g.add(cyl(0.026, 0.026, 0.011, 14, glowM, 0, mY, barrelEndZ - 0.055, Math.PI / 2));
+        g.add(cyl(0.026, 0.026, 0.011, 14, glowM, 0, mY, barrelEndZ - 0.10, Math.PI / 2));
+        barrelEndZ -= 0.13;
+      }
+    }
+
+    // 6. UNDERBARREL GRIPS / LASER / BIPOD (贴合每把枪实际下护木坐标 mount.gripZ / mount.gripY)
+    if (!isPistol) {
+      const gZ = mount.gripZ;
+      const gY = mount.gripY;
+      if (mGrip === 'vertical' || mGrip === 'stubby_ergo' || mGrip === 'apex_vert') {
+        const isStub = mGrip === 'stubby_ergo';
+        const isApex = mGrip === 'apex_vert';
+        const gH = isStub ? 0.088 : 0.132;
+        g.add(bevelBox(0.032, 0.015, 0.050, steelM, 0, gY - 0.004, gZ, 0.0025));
+        [-0.013, 0.013].forEach(bz => g.add(cyl(0.0042, 0.0042, 0.036, 6, darkM, 0, gY - 0.004, gZ + bz, 0, 0, Math.PI / 2)));
+        g.add(cyl(0.015, 0.0185, gH, 14, darkM, 0, gY - 0.010 - gH / 2, gZ));
+        const rings = isStub ? 3 : 4;
+        for (let r = 0; r < rings; r++) {
+          g.add(cyl(0.0195, 0.018, 0.0085, 14, isApex ? glowM : accM, 0, gY - 0.028 - r * 0.022, gZ));
+        }
+        g.add(cyl(0.020, 0.016, 0.013, 14, steelM, 0, gY - 0.012 - gH, gZ));
+      } else if (mGrip === 'angled') {
+        g.add(bevelBox(0.032, 0.014, 0.120, steelM, 0, gY - 0.004, gZ, 0.002));
+        const afgShape = new THREE.Shape();
+        afgShape.moveTo(-0.056, 0);
+        afgShape.lineTo(0.056, 0);
+        afgShape.lineTo(0.056, -0.034);
+        afgShape.lineTo(0.040, -0.039);
+        afgShape.lineTo(-0.026, -0.017);
+        afgShape.lineTo(-0.056, -0.011);
+        afgShape.closePath();
+        const afgGeo = new THREE.ExtrudeGeometry(afgShape, { depth: 0.026, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.0025, bevelSegments: 2 });
+        afgGeo.translate(0, 0, -0.013);
+        const afgMesh = new THREE.Mesh(afgGeo, darkM);
+        afgMesh.rotation.y = Math.PI / 2;
+        afgMesh.position.set(0, gY - 0.008, gZ);
+        g.add(afgMesh);
+        for (let r = 0; r < 4; r++) {
+          g.add(bevelBox(0.031, 0.005, 0.006, glowM, 0, gY - 0.022 - r * 0.0045, gZ + 0.022 - r * 0.016, 0.001));
+        }
+      } else if (mGrip === 'laser') {
+        const lx = mount.hgHalfX + 0.015;
+        const ly = hgMidY + 0.006;
+        const lz = mount.hgZ - mount.hgLen * 0.15;
+        g.add(bevelBox(0.028, 0.024, 0.092, darkM, lx, ly, lz, 0.004));
+        g.add(cyl(0.008, 0.008, 0.010, 10, steelM, lx, ly + 0.014, lz + 0.008));
+        g.add(sphere(0.0065, mat(0x00ff88, 0x00ff88, 0.1, 0.1), lx + 0.005, ly, lz - 0.048));
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.0016, 0.0016, 0.36, 6),
+          new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.45, depthWrite: false })
+        );
+        beam.rotation.x = Math.PI / 2;
+        beam.position.set(lx + 0.005, ly, lz - 0.23);
+        g.add(beam);
+      } else if (mGrip === 'bipod_grip') {
+        const bz = gZ - 0.04;
+        g.add(bevelBox(0.042, 0.020, 0.048, steelM, 0, gY - 0.006, bz, 0.003));
+        const legL = cyl(0.0085, 0.010, 0.16, 10, darkM, -0.032, gY - 0.028, bz + 0.08, Math.PI / 2.25);
+        const legR = cyl(0.0085, 0.010, 0.16, 10, darkM,  0.032, gY - 0.028, bz + 0.08, Math.PI / 2.25);
+        g.add(legL, legR);
+        g.add(cyl(0.014, 0.014, 0.014, 10, accM, -0.032, gY - 0.044, bz + 0.16, Math.PI / 2));
+        g.add(cyl(0.014, 0.014, 0.014, 10, accM,  0.032, gY - 0.044, bz + 0.16, Math.PI / 2));
+      } else if (mGrip === 'gyro_stab') {
+        // 磁悬浮陀螺稳枪器 (贴合 gY / gZ 的科幻磁稳阻尼握把)
+        g.add(bevelBox(0.034, 0.016, 0.082, steelM, 0, gY - 0.004, gZ, 0.002));
+        g.add(bevelBox(0.024, 0.108, 0.034, darkM, 0, gY - 0.064, gZ, 0.004));
+        g.add(bevelBox(0.028, 0.022, 0.040, accM, 0, gY - 0.034, gZ, 0.003));
+        g.add(bevelBox(0.028, 0.022, 0.040, accM, 0, gY - 0.094, gZ, 0.003));
+        g.add(bevelBox(0.029, 0.062, 0.009, glowM, 0, gY - 0.064, gZ, 0.002));
+      }
+    }
+
+    // 7. MAGAZINE UPGRADES — True Curved Extruded Tactical Rifle Magazines (PMAG / Curved Banana / Twin-Drum / Transparent Brass!)
+    const mw = g.userData.magWell;
+    if (!isPistol && mw && mw.hasMag && mMag !== 'none') {
+      for (let i = g.children.length - 1; i >= 0; i--) {
+        if (g.children[i].name === 'baseMag') g.remove(g.children[i]);
+      }
+      const magGrp = new THREE.Group();
+      magGrp.name = 'activeMagGroup';
+      magGrp.position.set(0, mw.y + 0.016, mw.z);
+      magGrp.rotation.x = mw.rotX * 0.45;
+
+      function makeCurvedMagShell(len, widthZ, curveForward, thicknessX, matRef, ribs = 4) {
+        const s = new THREE.Shape();
+        const hz = widthZ / 2;
+        s.moveTo(-hz, 0.042);
+        s.lineTo(hz, 0.042);
+        s.lineTo(hz, 0);
+        s.quadraticCurveTo(hz + curveForward * 0.45, -len * 0.55, hz + curveForward, -len);
+        s.lineTo(-hz + curveForward, -len);
+        s.quadraticCurveTo(-hz + curveForward * 0.45, -len * 0.55, -hz, 0);
+        s.closePath();
+        const geo = new THREE.ExtrudeGeometry(s, { depth: thicknessX, bevelEnabled: true, bevelThickness: 0.0028, bevelSize: 0.0022, bevelSegments: 3, curveSegments: 8 });
+        geo.translate(0, 0, -thicknessX / 2);
+        const m = new THREE.Mesh(geo, matRef);
+        m.rotation.y = Math.PI / 2;
+        const sub = new THREE.Group();
+        sub.add(m);
+        for (let r = 1; r <= ribs; r++) {
+          const frac = r / (ribs + 1);
+          const rz = -curveForward * frac * frac;
+          sub.add(bevelBox(thicknessX + 0.006, 0.008, widthZ + 0.003, darkM, 0, -len * frac, rz, 0.0018));
+        }
+        const plate = bevelBox(thicknessX + 0.009, 0.015, widthZ + 0.012, steelM, 0, -len - 0.005, -curveForward, 0.0028);
+        plate.rotation.x = -Math.atan2(curveForward, len) * 1.1;
+        sub.add(plate);
+        return sub;
+      }
+
+      if (mMag === 'dual_drum') {
+        magGrp.add(bevelBox(0.032, 0.14, 0.056, accM, 0, -0.028, 0, 0.005));
+        [-1, 1].forEach(side => {
+          const sx = side * 0.058;
+          magGrp.add(cyl(0.052, 0.052, 0.058, 20, darkM, sx, -0.105, 0, Math.PI / 2));
+          magGrp.add(cyl(0.044, 0.044, 0.064, 18, accM, sx, -0.105, 0, Math.PI / 2));
+          magGrp.add(cyl(0.018, 0.018, 0.070, 12, steelM, sx, -0.105, 0, Math.PI / 2));
+          for (let b = 0; b < 6; b++) {
+            const ba = (b / 6) * Math.PI * 2;
+            magGrp.add(cyl(0.0035, 0.0035, 0.068, 6, steelM, sx + Math.cos(ba) * 0.034, -0.105 + Math.sin(ba) * 0.034, 0, Math.PI / 2));
+          }
+        });
+      } else if (mMag === 'fast_pull') {
+        magGrp.add(makeCurvedMagShell(0.175, 0.056, 0.034, 0.024, darkM, 4));
+        const loop = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0048, 8, 18, Math.PI), accM);
+        loop.position.set(0, -0.184, -0.035);
+        loop.rotation.set(Math.PI, Math.PI / 2, 0);
+        magGrp.add(loop);
+      } else if (mMag === 'transparent_45') {
+        const transM = new THREE.MeshStandardMaterial({ color: 0x203248, transparent: true, opacity: 0.40, roughness: 0.20, metalness: 0.12 });
+        magGrp.add(makeCurvedMagShell(0.235, 0.058, 0.056, 0.026, transM, 3));
+        const brassM = mat(0xd4a438, 0x332200, 0.28, 0.88);
+        const tipM   = mat(0xb85c28, 0x221000, 0.30, 0.82);
+        for (let b = 0; b < 7; b++) {
+          const f = (b + 0.7) / 8;
+          const bz = -0.056 * f * f;
+          magGrp.add(cyl(0.0052, 0.0052, 0.030, 8, brassM, 0, -0.235 * f, bz + 0.006, Math.PI / 2));
+          magGrp.add(cyl(0.002, 0.005, 0.014, 8, tipM, 0, -0.235 * f, bz - 0.016, Math.PI / 2));
+        }
+      } else if (mMag === 'star_core_mag') {
+        magGrp.add(makeCurvedMagShell(0.22, 0.058, 0.048, 0.026, darkM, 4));
+        const bar = bevelBox(0.031, 0.12, 0.010, glowM, 0, -0.105, -0.014, 0.002);
+        bar.rotation.x = -0.22;
+        magGrp.add(bar);
+      } else if (mMag === 'quantum_60_mag') {
+        magGrp.add(makeCurvedMagShell(0.24, 0.062, 0.054, 0.038, darkM, 5));
+        const qBar = bevelBox(0.042, 0.14, 0.012, glowM, 0, -0.11, -0.018, 0.002);
+        qBar.rotation.x = -0.22;
+        magGrp.add(qBar);
+      } else if (mMag === 'extended') {
+        magGrp.add(makeCurvedMagShell(0.23, 0.058, 0.052, 0.026, accM, 5));
+      }
+      g.add(magGrp);
+      g.userData.magObj = magGrp;
+      g.userData.magBaseY = magGrp.position.y;
+    } else if (!isPistol && mw && mw.hasMag) {
+      const stockMagWrap = new THREE.Group();
+      stockMagWrap.name = 'activeMagGroup';
+      const toWrap = [];
+      g.children.forEach(ch => { if (ch.name === 'baseMag') toWrap.push(ch); });
+      if (toWrap.length) {
+        toWrap.forEach(ch => { g.remove(ch); stockMagWrap.add(ch); });
+        g.add(stockMagWrap);
+        g.userData.magObj = stockMagWrap;
+        g.userData.magBaseY = stockMagWrap.position.y;
+      }
+    }
+
+    // 8. STOCK ATTACHMENTS (贴合每把枪实际枪托基准坐标 mount.stockZ / mount.stockY)
+    if (!isPistol && weaponId !== 'p90' && mStock !== 'none') {
+      const sZ = mount.stockZ;
+      const sY = mount.stockY;
+      if (mStock === 'skeleton_fold') {
+        g.add(bevelBox(0.042, 0.042, 0.032, steelM, 0, sY, sZ, 0.004));
+        g.add(cyl(0.010, 0.010, 0.22, 10, darkM, 0, sY + 0.014, sZ + 0.12, Math.PI / 2));
+        g.add(cyl(0.0085, 0.0085, 0.23, 10, steelM, 0, sY - 0.032, sZ + 0.12, Math.PI / 2 - 0.18));
+        g.add(bevelBox(0.032, 0.105, 0.020, darkM, 0, sY - 0.016, sZ + 0.24, 0.004));
+      } else if (mStock === 'sniper_cheek') {
+        g.add(bevelBox(0.040, 0.036, 0.040, steelM, 0, sY, sZ, 0.004));
+        g.add(bevelBox(0.042, 0.024, 0.12, accM, 0, sY + 0.036, sZ + 0.13, 0.007));
+        g.add(cyl(0.006, 0.006, 0.034, 8, steelM, 0, sY + 0.016, sZ + 0.10));
+        g.add(cyl(0.006, 0.006, 0.034, 8, steelM, 0, sY + 0.016, sZ + 0.16));
+        g.add(bevelBox(0.038, 0.085, 0.20, darkM, 0, sY - 0.018, sZ + 0.14, 0.006));
+        g.add(bevelBox(0.042, 0.110, 0.022, darkM, 0, sY - 0.020, sZ + 0.25, 0.005));
+      } else if (mStock === 'recoil_buffer') {
+        g.add(cyl(0.020, 0.020, 0.20, 14, steelM, 0, sY + 0.004, sZ + 0.10, Math.PI / 2));
+        g.add(bevelBox(0.046, 0.088, 0.14, darkM, 0, sY - 0.018, sZ + 0.18, 0.008));
+        g.add(bevelBox(0.050, 0.012, 0.11, glowM, 0, sY + 0.014, sZ + 0.18, 0.002));
+        g.add(bevelBox(0.044, 0.108, 0.024, accM, 0, sY - 0.020, sZ + 0.255, 0.005));
+      } else if (mStock === 'carbon_ultralight') {
+        // 超轻碳纤突击神托: Sleek sci-fi skeletal carbon struts + glowing stabilizer fin
+        g.add(bevelBox(0.038, 0.040, 0.034, steelM, 0, sY, sZ, 0.004));
+        g.add(bevelBox(0.024, 0.018, 0.23, darkM, 0, sY + 0.016, sZ + 0.125, 0.003));
+        g.add(bevelBox(0.028, 0.006, 0.20, glowM, 0, sY + 0.016, sZ + 0.125, 0.001));
+        const strut2 = bevelBox(0.016, 0.014, 0.24, accM, 0, sY - 0.028, sZ + 0.125, 0.002);
+        strut2.rotation.x = 0.22;
+        g.add(strut2);
+        g.add(bevelBox(0.034, 0.105, 0.018, darkM, 0, sY - 0.018, sZ + 0.245, 0.004));
+      }
+    }
+
+    // Exact per-weapon 3D local anchor coordinates for Workshop 3D Callout Leader Lines
+    g.userData.slotAnchors = {
+      optic:  new THREE.Vector3(0, mount.railTopY + 0.020, mount.opticZ),
+      rail:   new THREE.Vector3(0, mount.hgTopY + 0.006,   mount.hgZ),
+      barrel: new THREE.Vector3(0, mount.barrelY,          isPistol ? -0.22 : barrelEndZ + 0.12),
+      muzzle: new THREE.Vector3(0, mount.barrelY,          barrelEndZ - 0.01),
+      grip:   new THREE.Vector3(0, mount.gripY - 0.020,    mount.gripZ),
+      mag:    new THREE.Vector3(0, (mount.mag && mount.mag.y ? mount.mag.y - 0.08 : -0.09), (mount.mag && mount.mag.z ? mount.mag.z : -0.14)),
+      stock:  new THREE.Vector3(0, mount.stockY,           mount.stockZ + 0.14)
+    };
+
+    // True open hollow muzzle bore on EVERY firearm
+    const muzzleY = mount.barrelY;
+    const muzzleOuterR = (mMuzzle === 'suppressor' || mMuzzle === 'quantum_sil' || mMuzzle === 'void_suppressor') ? 0.024 : (weaponId === 'm870' ? 0.018 : 0.014);
+    addHollowMuzzleBore(muzzleY, barrelEndZ, muzzleOuterR);
+
+    // Muzzle flash anchor
+    const flash = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.09, 0),
+      new THREE.MeshBasicMaterial({ color: skin.emissive, transparent: true, opacity: 0.9 })
+    );
+    flash.position.set(0, muzzleY, barrelEndZ - 0.04);
+    flash.visible = false;
+    flash.name = 'muzzleFlash';
+    flash.scale.setScalar(0.55);
+    g.add(flash);
+    g.userData.muzzleFlash = flash;
+
+    // Reload energy surge halo
+    const surge = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.1, 0.65, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: skin.emissive, transparent: true, opacity: 0.0, wireframe: true })
+    );
+    surge.rotation.x = Math.PI / 2;
+    surge.position.set(0, 0.01, -0.2);
+    surge.name = 'reloadSurge';
+    g.add(surge);
+
+    // ==================== BESPOKE PER-WEAPON × PER-SKIN LUXURY 3D VFX (ESCALATING BY RARITY!) ====================
+    g.userData.skinTier = tier;
+    g.userData.spinRings = [];
+    g.userData.fxEmbers = [];
+    g.userData.flowTex = isHighTier ? cyberEmMap : null;
+
+    // Deterministic unique motif hash per (weaponId + skinId) so EVERY gun's EVERY skin has its own signature VFX!
+    let motifHash = 0;
+    const hashKey = `${weaponId || 'gun'}:${skinId || 'default'}`;
+    for (let hi = 0; hi < hashKey.length; hi++) motifHash = ((motifHash << 5) - motifHash + hashKey.charCodeAt(hi)) | 0;
+    const motif = Math.abs(motifHash) % 4;
+    const secHex = tier === 'red' ? 0xffd038 : (tier === 'gold' ? 0xff7b29 : (tier === 'purple' ? 0x2cf4ff : (skin.accent || 0x2cf4ff)));
+    const priHex = skin.emissive || 0x2cf4ff;
+    const priMat = new THREE.MeshBasicMaterial({ color: priHex, transparent: true, opacity: 0.88 });
+    const secMat = new THREE.MeshBasicMaterial({ color: secHex, transparent: true, opacity: 0.84 });
+
+    // 1. Base Tactical Accent (ALL tiers, including Green — 3 distinct subtle styles!)
+    const stripLen = weaponId === 'revolver357' ? 0.14 : 0.24;
+    if (motif % 3 === 0) {
+      g.add(bevelBox(0.0028, 0.0055, stripLen, glowM, 0.023, 0.024, -0.10, 0.0006));
+      g.add(bevelBox(0.0028, 0.0055, stripLen, glowM, -0.023, 0.024, -0.10, 0.0006));
+    } else if (motif % 3 === 1) {
+      for (let d = 0; d < 4; d++) {
+        const dz = -0.04 - d * 0.055;
+        g.add(bevelBox(0.003, 0.007, 0.018, glowM, 0.023, 0.022, dz, 0.0006));
+        g.add(bevelBox(0.003, 0.007, 0.018, glowM, -0.023, 0.022, dz, 0.0006));
+      }
+    } else {
+      const miniRing = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0018, 8, 20), priMat);
+      miniRing.position.set(0, 0.016, barrelEndZ + 0.06);
+      g.add(miniRing);
+    }
+    // Compact flush left-side holographic ammo bar
+    g.add(bevelBox(0.004, 0.015, 0.042, darkM, -0.024, 0.004, -0.04, 0.001));
+    g.add(bevelBox(0.002, 0.009, 0.034, glowM, -0.026, 0.004, -0.04, 0.0005));
+
+    // 2. Blue+ (精良级): Distinct Neon Hardware Motifs (Pulse Collar / Aero Coolant Fins / Twin Micro-Coils)
+    if (tier === 'blue' || tier === 'purple' || tier === 'gold' || tier === 'red') {
+      if (motif === 0 || motif === 2) {
+        const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0022, 8, 24), priMat);
+        muzzleRing.position.set(0, 0.016, barrelEndZ + 0.045);
+        g.add(muzzleRing);
+      }
+      if (motif === 1 || motif === 3) {
+        [-1, 1].forEach(s => {
+          const fin = bevelBox(0.004, 0.018, 0.11, glowM, s * 0.028, 0.018, -0.28, 0.001);
+          fin.rotation.z = s * 0.35;
+          g.add(fin);
+        });
+      }
+      if (motif === 2) {
+        for (let ci = 0; ci < 3; ci++) {
+          const coil = new THREE.Mesh(new THREE.TorusGeometry(0.023, 0.0016, 6, 18), secMat);
+          coil.position.set(0, 0.016, -0.26 - ci * 0.05);
+          g.add(coil);
+        }
+      }
+    }
+
+    // 3. Purple+ (史诗级): Distinct Animated 3D Holographic Motifs (Hex Gyro / Orbiting Prism / Twin Energy Blades / Spiral Ring)
+    if (tier === 'purple' || tier === 'gold' || tier === 'red') {
+      if (motif === 0) {
+        const hexGyro = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.0022, 6, 6), priMat);
+        hexGyro.position.set(0, 0.016, -0.40);
+        g.add(hexGyro);
+        g.userData.spinRings.push({ mesh: hexGyro, speed: 3.4, axis: 'z' });
+      } else if (motif === 1) {
+        const tiltRing = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0020, 8, 28), priMat);
+        tiltRing.position.set(0, 0.016, -0.34);
+        tiltRing.rotation.x = 0.45;
+        g.add(tiltRing);
+        g.userData.spinRings.push({ mesh: tiltRing, speed: -3.6, axis: 'z' });
+      } else if (motif === 2) {
+        [-1, 1].forEach(s => {
+          const blade = bevelBox(0.0035, 0.012, 0.22, priMat, s * 0.034, 0.022, -0.32, 0.001);
+          blade.rotation.z = s * 0.42;
+          g.add(blade);
+        });
+        const rOrb = new THREE.Mesh(new THREE.TorusGeometry(0.030, 0.0018, 8, 24), secMat);
+        rOrb.position.set(0, 0.016, -0.44);
+        g.add(rOrb);
+        g.userData.spinRings.push({ mesh: rOrb, speed: 2.8, axis: 'z' });
+      } else {
+        for (let k = 0; k < 2; k++) {
+          const sp = new THREE.Mesh(new THREE.TorusGeometry(0.032 + k * 0.006, 0.0018, 6, 20), k === 0 ? priMat : secMat);
+          sp.position.set(0, 0.016, -0.32 - k * 0.12);
+          sp.rotation.y = k === 0 ? 0.22 : -0.22;
+          g.add(sp);
+          g.userData.spinRings.push({ mesh: sp, speed: k === 0 ? 3.0 : -3.5, axis: 'z' });
+        }
+      }
+    }
+
+    // 4. Gold+ (传说级): Luxurious Counter-Rotating Imperial Rings + Floating Crystal Shards / Dragon Fins / Solar Corona!
+    if (tier === 'gold' || tier === 'red') {
+      const outerR = motif === 1 ? 0.044 : 0.040;
+      const segs = motif === 0 ? 32 : (motif === 2 ? 8 : 24);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(outerR, 0.0022, 8, segs), secMat);
+      ring2.position.set(0, 0.016, -0.48);
+      ring2.rotation.x = 0.30;
+      g.add(ring2);
+      g.userData.spinRings.push({ mesh: ring2, speed: -4.4, axis: 'z' });
+
+      // Luxury side wing crests (distinct angles per motif!)
+      [-1, 1].forEach(s => {
+        const wing = bevelBox(0.0045, 0.022, 0.15, secMat, s * 0.036, 0.026, -0.18, 0.0015);
+        wing.rotation.z = s * (0.28 + motif * 0.10);
+        wing.rotation.y = -s * 0.12;
+        g.add(wing);
+      });
+
+      const emberCount = tier === 'red' ? 8 : 5;
+      for (let ei = 0; ei < emberCount; ei++) {
+        const geo = (motif === 1 || ei % 2 === 0)
+          ? new THREE.OctahedronGeometry(tier === 'red' ? 0.0062 : 0.0052, 0)
+          : new THREE.TetrahedronGeometry(tier === 'red' ? 0.0068 : 0.0055, 0);
+        const em = new THREE.Mesh(geo, (ei % 2 === 0) ? priMat : secMat);
+        const phase = (ei / emberCount) * Math.PI * 2;
+        const zBase = -0.14 - (ei / emberCount) * 0.44;
+        em.position.set(Math.cos(phase) * 0.044, 0.016 + Math.sin(phase) * 0.038, zBase);
+        g.add(em);
+        g.userData.fxEmbers.push({ mesh: em, baseZ: zBase, phase, rad: 0.044, spd: 2.8 + (ei % 3) * 0.65 });
+      }
+    }
+
+    // 5. Red (典藏神话级): Ultra-Luxurious Signature Core (Singularity Orb / Triple Crown / Phoenix Wings / Void Rift!)
+    if (tier === 'red') {
+      const coreZ = weaponId === 'revolver357' ? -0.18 : -0.28;
+      if (motif === 0 || motif === 3) {
+        // Floating Eclipse Singularity Micro-Core + Inner White-Gold Orbit Ring
+        const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.014, 1), new THREE.MeshBasicMaterial({ color: 0x0b0414 }));
+        orb.position.set(0, 0.064, coreZ);
+        const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0022, 8, 24), secMat);
+        orbRing.position.set(0, 0.064, coreZ);
+        orbRing.rotation.x = 0.65;
+        g.add(orb, orbRing);
+        g.userData.spinRings.push({ mesh: orbRing, speed: 5.5, axis: 'z' });
+      } else {
+        // Mythic Dual-Tier Imperial Crown Halo + Radiant Star-Fins
+        const crown = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.0024, 8, 6), priMat);
+        crown.position.set(0, 0.016, barrelEndZ + 0.10);
+        crown.rotation.y = 0.25;
+        g.add(crown);
+        g.userData.spinRings.push({ mesh: crown, speed: 5.2, axis: 'z' });
+        [-1, 1].forEach(s => {
+          const pWing = bevelBox(0.004, 0.026, 0.19, priMat, s * 0.042, 0.030, -0.24, 0.0015);
+          pWing.rotation.z = s * 0.52;
+          g.add(pWing);
+        });
+      }
+    }
+
+    
+
+    g.userData.adsEyeOffset = { x: 0, y: -adsSightY, z: adsTargetZ };
+
+    return g;
+  }
+
+  // ==================== HIGH-DETAIL SCULPTED 3D MELEE KNIVES ====================
+  function createKnifeModel(knifeId = 'knife_default', opts = {}) {
+    if (window.GameGLB && GameGLB.hasCustom('knife_' + knifeId)) {
+      const customK = GameGLB.getNormalizedClone('knife_' + knifeId, 0.68);
+      if (customK) return customK;
+    }
+    const k = (GameData.KNIFE_SKINS && GameData.KNIFE_SKINS[knifeId]) || GameData.KNIFE_SKINS.knife_default;
+    const g = new THREE.Group();
+    const bodyM  = new THREE.MeshStandardMaterial({ color: k.body, roughness: 0.20, metalness: 0.88, envMapIntensity: 1.45, bumpMap: getBrushedGunTex(), bumpScale: 0.006 });
+    const steelM = new THREE.MeshStandardMaterial({ color: 0xb8cadb, roughness: 0.14, metalness: 0.94, envMapIntensity: 1.45 });
+    const accM   = new THREE.MeshStandardMaterial({ color: k.accent, roughness: 0.28, metalness: 0.78 });
+    const glowM  = new THREE.MeshStandardMaterial({ color: k.emissive, emissive: k.emissive, emissiveIntensity: 1.4, roughness: 0.14, metalness: 0.2 });
+    const darkM  = new THREE.MeshStandardMaterial({ color: 0x141a24, roughness: 0.45, metalness: 0.65 });
+
+    // Helper: Sculpted diamond-wrapped tactical grip handle
+    function addWrappedHandle(parent, len, zCenter, radius = 0.019) {
+      parent.add(cyl(radius, radius * 1.08, len, 12, darkM, 0, 0, zCenter, Math.PI / 2));
+      const bands = Math.max(4, Math.floor(len / 0.036));
+      for (let i = 0; i < bands; i++) {
+        const bz = zCenter - len / 2 + (i + 0.5) * (len / bands);
+        const band = new THREE.Mesh(new THREE.TorusGeometry(radius * 1.05, 0.0042, 6, 14), i % 2 === 0 ? accM : darkM);
+        band.position.set(0, 0, bz);
+        band.rotation.x = 0.22;
+        parent.add(band);
+      }
+      // Sculpted pommel cap + lanyard ring
+      parent.add(cyl(radius * 1.2, radius * 0.9, 0.028, 10, steelM, 0, 0, zCenter + len / 2 + 0.012, Math.PI / 2));
+    }
+
+    // Helper: True tapered razor-sharp extruded blade (with real tip & spine!)
+    function makeSculptedBlade(pts, thickness = 0.008, material = bodyM) {
+      const s = new THREE.Shape();
+      pts.forEach(([x, y], idx) => idx === 0 ? s.moveTo(x, y) : s.lineTo(x, y));
+      s.closePath();
+      const geo = new THREE.ExtrudeGeometry(s, { depth: thickness, bevelEnabled: true, bevelThickness: thickness * 0.45, bevelSize: 0.003, bevelSegments: 2 });
+      geo.translate(0, 0, -thickness / 2);
+      const m = new THREE.Mesh(geo, material);
+      m.rotation.y = Math.PI / 2; // +X shape becomes -Z forward blade!
+      return m;
+    }
+
+    if (knifeId === 'knife_butterfly') {
+      // Articulated Tactical Balisong (Butterfly Knife) with skeletonized twin handles + curved recurve blade!
+      const hL = new THREE.Group();
+      hL.name = 'butterflyHandleL';
+      hL.position.set(0, 0.018, 0.02);
+      hL.add(bevelBox(0.016, 0.022, 0.30, accM, 0, 0, 0.15, 0.003));
+      for (let i = 0; i < 4; i++) hL.add(cyl(0.006, 0.006, 0.018, 10, darkM, 0, 0, 0.07 + i * 0.055, 0, 0, Math.PI / 2));
+      const hR = new THREE.Group();
+      hR.name = 'butterflyHandleR';
+      hR.position.set(0, -0.018, 0.02);
+      hR.add(bevelBox(0.016, 0.022, 0.30, accM, 0, 0, 0.15, 0.003));
+      for (let i = 0; i < 4; i++) hR.add(cyl(0.006, 0.006, 0.018, 10, darkM, 0, 0, 0.07 + i * 0.055, 0, 0, Math.PI / 2));
+      g.add(hL, hR);
+      // Twin pivot pins
+      g.add(cyl(0.008, 0.008, 0.026, 10, steelM, 0, 0.018, 0.02, 0, 0, Math.PI / 2));
+      g.add(cyl(0.008, 0.008, 0.026, 10, steelM, 0, -0.018, 0.02, 0, 0, Math.PI / 2));
+      // Sculpted recurve balisong blade + glowing fuller
+      const blade = makeSculptedBlade([[0, 0.022], [0.22, 0.028], [0.38, 0.018], [0.46, 0.002], [0.36, -0.024], [0.18, -0.018], [0, -0.022]], 0.007, bodyM);
+      const edge  = makeSculptedBlade([[0.03, -0.019], [0.18, -0.017], [0.36, -0.023], [0.465, 0.002], [0.36, -0.028], [0.18, -0.022], [0.03, -0.024]], 0.005, glowM);
+      g.add(blade, edge);
+    } else if (knifeId === 'knife_karambit') {
+      // Razor-Curved Tactical Karambit with sculpted finger ring, contoured G10 grip & talon blade!
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.011, 12, 24), steelM);
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(0, -0.012, 0.21);
+      const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.004, 8, 24), glowM);
+      glowRing.rotation.y = Math.PI / 2;
+      glowRing.position.set(0, -0.012, 0.21);
+      g.add(ring, glowRing);
+      // Contoured finger-grooved handle
+      const grip = makeSculptedBlade([[-0.18, 0.020], [-0.08, 0.026], [0.02, 0.022], [0.02, -0.020], [-0.06, -0.028], [-0.12, -0.020], [-0.18, -0.024]], 0.022, darkM);
+      g.add(grip);
+      // Swept tiger-claw talon blade
+      const s = new THREE.Shape();
+      s.moveTo(0, 0.026);
+      s.quadraticCurveTo(0.18, 0.042, 0.36, -0.145);
+      s.quadraticCurveTo(0.20, -0.035, 0, -0.022);
+      s.closePath();
+      const bGeo = new THREE.ExtrudeGeometry(s, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 2 });
+      bGeo.translate(0, 0, -0.004);
+      const blade = new THREE.Mesh(bGeo, bodyM);
+      blade.rotation.y = Math.PI / 2;
+      // Glowing inner talon cutting edge
+      const es = new THREE.Shape();
+      es.moveTo(0.02, -0.020);
+      es.quadraticCurveTo(0.20, -0.033, 0.365, -0.148);
+      es.quadraticCurveTo(0.20, -0.044, 0.02, -0.026);
+      es.closePath();
+      const eGeo = new THREE.ExtrudeGeometry(es, { depth: 0.005, bevelEnabled: false });
+      eGeo.translate(0, 0, -0.0025);
+      const edge = new THREE.Mesh(eGeo, glowM);
+      edge.rotation.y = Math.PI / 2;
+      g.add(blade, edge);
+    } else if (knifeId === 'knife_dragon') {
+      // Mythic Cyber Dragon Katana: Tsuka-ito wrapped hilt + sculpted octagonal Tsuba guard + curved katana blade!
+      addWrappedHandle(g, 0.32, 0.19, 0.020);
+      g.add(cyl(0.064, 0.064, 0.014, 8, accM, 0, 0, 0.022, Math.PI / 2)); // sculpted tsuba
+      g.add(cyl(0.070, 0.070, 0.005, 8, glowM, 0, 0, 0.022, Math.PI / 2));
+      g.add(bevelBox(0.024, 0.046, 0.032, steelM, 0, 0.004, -0.002, 0.003)); // habaki blade collar
+      const blade = makeSculptedBlade([[0, 0.024], [0.42, 0.032], [0.78, 0.044], [0.92, 0.036], [0.76, -0.008], [0.38, -0.018], [0, -0.020]], 0.008, bodyM);
+      const edge  = makeSculptedBlade([[0.02, -0.019], [0.38, -0.017], [0.76, -0.007], [0.925, 0.036], [0.77, -0.014], [0.38, -0.023], [0.02, -0.024]], 0.005, glowM);
+      g.add(blade, edge);
+      const aura = new THREE.Mesh(
+        new THREE.TorusGeometry(0.14, 0.012, 8, 22),
+        new THREE.MeshBasicMaterial({ color: 0xff2a44, transparent: true, opacity: 0.0 })
+      );
+      aura.position.set(0, 0.01, -0.35);
+      aura.name = 'dragonAura';
+      g.add(aura);
+    } else if (knifeId === 'knife_tanto') {
+      // Sculpted Chisel-Point Cyber Tantō (寒芒短太刀): diamond-wrapped hilt + machined bolster + brushed fuller + ice-blue hamon!
+      addWrappedHandle(g, 0.25, 0.16, 0.018);
+      g.add(bevelBox(0.032, 0.068, 0.016, steelM, 0, 0.004, 0.028, 0.004)); // beveled tsuba guard
+      g.add(bevelBox(0.022, 0.040, 0.028, accM, 0, 0.003, 0.004, 0.003));   // habaki collar
+      const blade = makeSculptedBlade([[0, 0.021], [0.46, 0.022], [0.58, 0.006], [0.48, -0.020], [0, -0.018]], 0.007, bodyM);
+      const edge  = makeSculptedBlade([[0.02, -0.017], [0.48, -0.019], [0.585, 0.006], [0.49, -0.025], [0.02, -0.022]], 0.005, glowM);
+      const fuller = bevelBox(0.011, 0.006, 0.36, glowM, 0, 0.010, -0.22, 0.001);
+      g.add(blade, edge, fuller);
+    } else if (knifeId === 'knife_katana') {
+      // Long Sweeping Curved Katana (星蚀打刀 · 居合): diamond tsuka + ornate gold tsuba + swept katana blade + purple hamon!
+      addWrappedHandle(g, 0.34, 0.20, 0.019);
+      const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.012, 12), accM);
+      tsuba.rotation.x = Math.PI / 2;
+      tsuba.position.set(0, 0, 0.024);
+      const tsubaRim = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.0045, 8, 24), glowM);
+      tsubaRim.position.set(0, 0, 0.024);
+      g.add(tsuba, tsubaRim);
+      g.add(bevelBox(0.022, 0.042, 0.034, accM, 0, 0.004, 0, 0.003)); // golden habaki
+      const blade = makeSculptedBlade([[0, 0.020], [0.48, 0.026], [0.88, 0.046], [0.98, 0.036], [0.84, 0.006], [0.44, -0.014], [0, -0.016]], 0.007, steelM);
+      const edge  = makeSculptedBlade([[0.02, -0.015], [0.44, -0.013], [0.84, 0.007], [0.985, 0.036], [0.85, 0.000], [0.44, -0.019], [0.02, -0.020]], 0.005, glowM);
+      g.add(blade, edge);
+    } else if (knifeId === 'knife_kunai') {
+      // Twin-Edged Gilded Void Kunai (虚空苦无 · 瞬影): large spinning gold finger ring + cord shaft + 4-facet diamond blade!
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.010, 12, 24), accM);
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(0, 0, 0.24);
+      const ringGlow = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.0038, 8, 24), glowM);
+      ringGlow.rotation.y = Math.PI / 2;
+      ringGlow.position.set(0, 0, 0.24);
+      g.add(ring, ringGlow);
+      addWrappedHandle(g, 0.16, 0.11, 0.014);
+      g.add(cyl(0.024, 0.018, 0.028, 8, accM, 0, 0, 0.015, Math.PI / 2)); // bolster
+      const blade = makeSculptedBlade([[0, 0.012], [0.16, 0.068], [0.48, 0], [0.16, -0.068], [0, -0.012]], 0.009, bodyM);
+      const ridge = makeSculptedBlade([[0.02, 0.005], [0.47, 0], [0.02, -0.005]], 0.014, glowM);
+      g.add(blade, ridge);
+    } else if (knifeId === 'knife_scythe') {
+      // Mythic Tactical Energy War-Scythe (星穹裂界镰 · 终焉): carbon shaft + floating eclipse core + swept reaper crescent blade!
+      addWrappedHandle(g, 0.42, 0.18, 0.020);
+      g.add(cyl(0.018, 0.020, 0.56, 12, darkM, 0, 0.01, -0.22, Math.PI / 2));
+      const coreOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 1), glowM);
+      coreOrb.position.set(0, 0.02, -0.48);
+      const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.006, 8, 24), accM);
+      coreRing.position.set(0, 0.02, -0.48);
+      coreRing.rotation.set(0.45, 0.3, 0);
+      g.add(coreOrb, coreRing);
+      // Swept curved crescent scythe blade extending downward-forward from collar
+      const sc = new THREE.Shape();
+      sc.moveTo(0.46, 0.04);
+      sc.quadraticCurveTo(0.68, 0.06, 0.72, -0.34);
+      sc.quadraticCurveTo(0.56, -0.10, 0.40, -0.03);
+      sc.closePath();
+      const scGeo = new THREE.ExtrudeGeometry(sc, { depth: 0.010, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.003, bevelSegments: 2 });
+      scGeo.translate(0, 0, -0.005);
+      const scBlade = new THREE.Mesh(scGeo, bodyM);
+      scBlade.rotation.y = Math.PI / 2;
+      const se = new THREE.Shape();
+      se.moveTo(0.42, -0.025);
+      se.quadraticCurveTo(0.56, -0.095, 0.725, -0.345);
+      se.quadraticCurveTo(0.54, -0.125, 0.40, -0.036);
+      se.closePath();
+      const seGeo = new THREE.ExtrudeGeometry(se, { depth: 0.006, bevelEnabled: false });
+      seGeo.translate(0, 0, -0.003);
+      const scEdge = new THREE.Mesh(seGeo, glowM);
+      scEdge.rotation.y = Math.PI / 2;
+      g.add(scBlade, scEdge);
+    } else {
+      // Default High-Frequency Cyber Tanto / Katana: wrapped grip + angled cyber tsuba + angular tanto blade!
+      addWrappedHandle(g, 0.28, 0.17, 0.019);
+      g.add(bevelBox(0.036, 0.088, 0.018, accM, 0, 0.005, 0.022, 0.004)); // angled cyber guard
+      g.add(bevelBox(0.024, 0.044, 0.028, steelM, 0, 0.004, 0, 0.003));     // habaki collar
+      const blade = makeSculptedBlade([[0, 0.022], [0.45, 0.026], [0.70, 0.028], [0.80, 0.016], [0.68, -0.020], [0, -0.018]], 0.007, bodyM);
+      const edge  = makeSculptedBlade([[0.02, -0.017], [0.68, -0.019], [0.805, 0.016], [0.69, -0.025], [0.02, -0.022]], 0.005, glowM);
+      const spine = bevelBox(0.009, 0.008, 0.62, steelM, 0, 0.024, -0.34, 0.001);
+      g.add(blade, edge, spine);
+    }
+    
+
+    if (opts && opts.withHand) {
+      const gloveM = mat(0x161e2b, 0x000000, 0.42, 0.25);
+      const armorM = mat(0x243146, 0x000000, 0.28, 0.72);
+      const gripZ = knifeId === 'knife_butterfly' ? 0.055 : (knifeId === 'knife_karambit' || knifeId === 'knife_kunai' ? 0.07 : 0.12);
+      const hand = new THREE.Group();
+      hand.name = 'knifeGripHand';
+      hand.position.set(0.014, -0.012, gripZ);
+      hand.rotation.set(-0.18, -0.08, -0.14);
+      const palm = bevelBox(0.056, 0.052, 0.068, gloveM, 0, 0, 0, 0.010);
+      const knuck = bevelBox(0.058, 0.018, 0.044, armorM, 0, 0.025, -0.012, 0.004);
+      const fingers = bevelBox(0.048, 0.032, 0.042, gloveM, -0.018, -0.010, -0.024, 0.008);
+      const cuff = cyl(0.030, 0.035, 0.045, 10, armorM, 0.005, -0.006, 0.052, Math.PI / 2);
+      hand.add(palm, knuck, fingers, cuff);
+      g.add(hand);
+
+      const wristAnchor = new THREE.Object3D();
+      wristAnchor.position.set(0.018, -0.018, gripZ + 0.072);
+      g.add(wristAnchor);
+      g.userData.wristAnchor = wristAnchor;
+    }
+
+    return g;
+  }
+
+  // Ejected spent curved tactical rifle magazine for realistic 3D reload VFX
+  function createEjectedMag(skinId = 'default') {
+    const g = new THREE.Group();
+    const darkM = mat(0x161d2b, 0x000000, 0.38, 0.72);
+    const steelM = mat(0x7c8ea3, 0x000000, 0.25, 0.88);
+    const top = bevelBox(0.028, 0.11, 0.058, darkM, 0, 0.04, 0, 0.004);
+    top.rotation.x = -0.14;
+    const bot = bevelBox(0.027, 0.10, 0.056, darkM, 0, -0.05, -0.022, 0.004);
+    bot.rotation.x = -0.32;
+    const plate = bevelBox(0.032, 0.015, 0.064, steelM, 0, -0.10, -0.042, 0.003);
+    plate.rotation.x = -0.32;
+    g.add(top, bot, plate);
+    
+
+    return g;
+  }
+
+  // ==================== HIGH-DETAIL AAA CYBERPUNK MECHA EXOSKELETON ====================
+  function buildCyberHumanoid(primaryColor, accentColor, armorLv, isBoss, loadout, walkerId = null) {
+    const g = new THREE.Group();
+    // Per-Walker signature palette override when using default skin so all 4 Walkers look unmistakably distinct!
+    const walkerPalettes = {
+      vanguard: { body: 0x242c3c, plate: 0xff6b35, glow: 0xff8c42 },
+      phantom:  { body: 0x1a2232, plate: 0x2cf4ff, glow: 0x2cf4ff },
+      aegis:    { body: 0xd6e2ee, plate: 0x18ffa8, glow: 0x18ffa8 },
+      bastion:  { body: 0x2a3648, plate: 0x56a8ff, glow: 0x38d0ff }
+    };
+    const isDefaultBody = (primaryColor === 0x1e2c44 || primaryColor === 0x1c283d || primaryColor === 0x23344d || primaryColor === 0x1e293b);
+    const wp = (walkerId && isDefaultBody) ? walkerPalettes[walkerId] : null;
+    const useBody = wp ? wp.body : primaryColor;
+    const usePlate = wp ? wp.plate : accentColor;
+    const useGlow = wp ? wp.glow : accentColor;
+
+    // AAA Matte Satin Tactical PBR Materials (soft sculpted shading, zero tin-foil glare, zero plastic blocks!)
+    const bodyM = new THREE.MeshStandardMaterial({ color: useBody, roughness: 0.46, metalness: 0.30, bumpMap: getMetalBump(), bumpScale: 0.006 });
+    const plateM = new THREE.MeshStandardMaterial({ color: usePlate, roughness: 0.36, metalness: 0.48, emissive: usePlate, emissiveIntensity: 0.05, bumpMap: getMetalBump(), bumpScale: 0.006 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x121824, roughness: 0.58, metalness: 0.38, bumpMap: getMetalBump(), bumpScale: 0.005 });
+    const suitM = new THREE.MeshStandardMaterial({ color: 0x1b2332, roughness: 0.70, metalness: 0.16, bumpMap: getMetalBump(), bumpScale: 0.005 });
+    const chromeM = new THREE.MeshStandardMaterial({ color: 0x90a8c0, roughness: 0.25, metalness: 0.85 });
+    const glowM = new THREE.MeshStandardMaterial({ color: useGlow, emissive: useGlow, emissiveIntensity: 1.4, roughness: 0.15, metalness: 0.2 });
+    const visorGlassM = new THREE.MeshStandardMaterial({ color: 0x050e1c, emissive: useGlow, emissiveIntensity: 0.85, roughness: 0.10, metalness: 0.88 });
+    const pouchM = new THREE.MeshStandardMaterial({ color: 0x202a38, roughness: 0.80, metalness: 0.10 });
+
+    const isHeavy = walkerId === 'bastion';
+    const isAgile = walkerId === 'vanguard' || walkerId === 'phantom';
+    const bulk = isHeavy ? 1.10 : (isAgile ? 0.94 : 1.0);
+
+    function latheSeg(pts, matRef, segs = 18) {
+      return new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), segs), matRef);
+    }
+    function armorPoly(pts, depth, matRef, bevel = 0.012) {
+      const sh = new THREE.Shape();
+      pts.forEach(([x, y], i) => { if (i === 0) sh.moveTo(x, y); else sh.lineTo(x, y); });
+      sh.closePath();
+      const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 });
+      geo.center();
+      return new THREE.Mesh(geo, matRef);
+    }
+    function shellArc(rTop, rBot, h, aStart, aLen, matRef, x = 0, y = 0, z = 0) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, 16, 1, false, aStart, aLen), matRef.clone());
+      m.material.side = THREE.DoubleSide;
+      m.position.set(x, y, z);
+      return m;
+    }
+
+    // ---------- 1. ANATOMICAL MUSCULAR LEGS + FITTED ARMOR GREAVES + TACTICAL BOOTS ----------
+    function buildTacticalLeg(side) {
+      const leg = new THREE.Group();
+      // Grounded Tactical Combat Boot (sole at local y = -0.44 -> world y = 0.0)
+      leg.add(bevelBox(0.106 * bulk, 0.032, 0.235, darkM, 0, -0.424, 0.038, 0.008));
+      leg.add(sphere(0.056 * bulk, bodyM, 0, -0.388, 0.088, 0.92, 0.62, 1.45));
+      leg.add(cyl(0.050 * bulk, 0.054 * bulk, 0.09, 14, darkM, 0, -0.35, -0.005));
+
+      // Sculpted Anatomical Calf + Fitted Contoured Greave (zero LEGO bricks!)
+      leg.add(latheSeg([
+        [0.048 * bulk, -0.31], [0.056 * bulk, -0.21], [0.072 * bulk, -0.08], [0.066 * bulk, 0.02], [0.056 * bulk, 0.08]
+      ], suitM, 18));
+      leg.add(shellArc(0.073 * bulk, 0.056 * bulk, 0.29, -1.0, 2.0, bodyM, 0, -0.12, 0.006));
+      leg.add(shellArc(0.076 * bulk, 0.060 * bulk, 0.16, -0.52, 1.04, plateM, 0, -0.10, 0.010));
+      leg.add(bevelBox(0.010, 0.13, 0.014, glowM, side * 0.068 * bulk, -0.11, 0.016, 0.002));
+
+      // Sculpted Rounded-Hex Knee Guard
+      leg.add(sphere(0.062 * bulk, darkM, 0, 0.095, 0.004, 0.95, 1.05, 1.05));
+      const kneeCap = armorPoly([[-0.042, -0.030], [0.042, -0.030], [0.050, 0.010], [0.028, 0.048], [-0.028, 0.048], [-0.050, 0.010]], 0.026, plateM, 0.008);
+      kneeCap.position.set(0, 0.102, 0.062 * bulk);
+      kneeCap.rotation.x = -0.14;
+      leg.add(kneeCap);
+
+      // Sculpted Athletic Thigh + Fitted Outer Thigh Armor + Tactical Holster
+      leg.add(latheSeg([
+        [0.062 * bulk, 0.12], [0.086 * bulk, 0.24], [0.096 * bulk, 0.37], [0.088 * bulk, 0.46]
+      ], suitM, 18));
+      leg.add(shellArc(0.099 * bulk, 0.082 * bulk, 0.26, -1.05, 2.10, bodyM, 0, 0.29, 0.006));
+      leg.add(shellArc(0.101 * bulk, 0.088 * bulk, 0.18, side > 0 ? 0.65 : -2.15, 1.5, plateM, 0, 0.30, 0));
+      leg.add(cyl(0.098 * bulk, 0.096 * bulk, 0.024, 14, darkM, 0, 0.24, 0));
+      if (side > 0) {
+        leg.add(bevelBox(0.034, 0.12, 0.068, pouchM, 0.102 * bulk, 0.27, 0.010, 0.007));
+      }
+
+      leg.traverse(o => { if (o.isMesh) o.userData.hitbox = 'leg'; });
+      return leg;
+    }
+
+    // Natural Connected Athletic Stance (hips at ±0.118 so zero awkward crotch gap!)
+    const legL = buildTacticalLeg(-1);
+    legL.position.set(-0.118, 0.44, 0.030);
+    legL.rotation.set(-0.04, 0.14, -0.055);
+    legL.name = 'legL';
+    const legR = buildTacticalLeg(1);
+    legR.position.set(0.118, 0.44, -0.035);
+    legR.rotation.set(0.04, -0.18, 0.055);
+    legR.name = 'legR';
+    g.add(legL, legR);
+
+    // ---------- 2. SCULPTED PELVIS, BATTLE BELT & WAIST ----------
+    const pelvis = latheSeg([
+      [0.105 * bulk, 0.80], [0.165 * bulk, 0.87], [0.168 * bulk, 0.95], [0.140 * bulk, 1.01]
+    ], darkM, 20);
+    pelvis.scale.set(1.06, 1.0, 0.72);
+    const hipL = sphere(0.088 * bulk, suitM, -0.118, 0.86, 0.01);
+    const hipR = sphere(0.088 * bulk, suitM, 0.118, 0.86, -0.01);
+    const codpiece = armorPoly([[-0.055, -0.072], [0.055, -0.072], [0.078, 0.022], [0.062, 0.064], [-0.062, 0.064], [-0.078, 0.022]], 0.046, bodyM, 0.010);
+    codpiece.position.set(0, 0.875, 0.102 * bulk);
+    const beltRing = cyl(0.168 * bulk, 0.170 * bulk, 0.056, 20, darkM, 0, 0.965, 0);
+    beltRing.scale.set(1.06, 1.0, 0.75);
+    const beltBuckle = bevelBox(0.072, 0.046, 0.028, plateM, 0, 0.965, 0.128 * bulk, 0.007);
+    const beltLed = bevelBox(0.036, 0.014, 0.012, glowM, 0, 0.965, 0.144 * bulk, 0.002);
+    const beltPouchL = bevelBox(0.044, 0.082, 0.064, pouchM, -0.178 * bulk, 0.95, 0.035, 0.007);
+    const beltPouchR = bevelBox(0.044, 0.082, 0.064, pouchM, 0.178 * bulk, 0.95, 0.015, 0.007);
+    [pelvis, hipL, hipR, codpiece, beltRing, beltBuckle, beltLed, beltPouchL, beltPouchR].forEach(m => { m.userData.hitbox = 'lower'; });
+    g.add(pelvis, hipL, hipR, codpiece, beltRing, beltBuckle, beltLed, beltPouchL, beltPouchR);
+
+    // ---------- 3. ATHLETIC V-TAPER TORSO + CONTOURED BALLISTIC CHEST ARMOR ----------
+    const torsoCore = latheSeg([
+      [0.138 * bulk, 0.98], [0.132 * bulk, 1.09], [0.156 * bulk, 1.21], [0.200 * bulk, 1.37], [0.188 * bulk, 1.49], [0.102 * bulk, 1.56]
+    ], suitM, 22);
+    torsoCore.scale.set(1.06, 1.0, 0.68);
+    torsoCore.userData.hitbox = 'upper';
+    g.add(torsoCore);
+
+    // Contoured Chest Armor Shell + Angled Pectoral Facets + Sternum Core
+    const chestShell = shellArc(0.208 * bulk, 0.168 * bulk, 0.25, -1.22, 2.44, bodyM, 0, 1.36, 0.008);
+    chestShell.scale.set(1.06, 1.0, 0.72);
+    const backShell = shellArc(0.202 * bulk, 0.162 * bulk, 0.26, Math.PI - 1.1, 2.2, bodyM, 0, 1.36, -0.006);
+    backShell.scale.set(1.05, 1.0, 0.72);
+    const chestPlate = armorPoly([
+      [-0.125, -0.11], [0.125, -0.11], [0.185, 0.025], [0.155, 0.125], [0.068, 0.145], [-0.068, 0.145], [-0.155, 0.125], [-0.185, 0.025]
+    ], 0.042, plateM, 0.012);
+    chestPlate.position.set(0, 1.375, 0.132 * bulk);
+    const sternumFrame = bevelBox(0.068, 0.094, 0.030, darkM, 0, 1.385, 0.154 * bulk, 0.008);
+    const sternumCore = cyl(0.024, 0.024, 0.016, 6, glowM, 0, 1.385, 0.170 * bulk, Math.PI / 2);
+    // Sculpted collarbone titanium stabilization struts + angled pectoral accents
+    [-1, 1].forEach(s => {
+      const strut = bevelBox(0.048, 0.024, 0.145, chromeM, s * 0.115 * bulk, 1.525, 0.025, 0.006);
+      strut.rotation.z = -s * 0.18;
+      strut.userData.hitbox = 'upper';
+      const pecSeam = bevelBox(0.068, 0.012, 0.014, glowM, s * 0.092 * bulk, 1.435, 0.152 * bulk, 0.002);
+      pecSeam.rotation.z = -s * 0.24;
+      pecSeam.userData.hitbox = 'upper';
+      g.add(strut, pecSeam);
+    });
+    // 3 Compact MOLLE Rifle Mag Pouches along lower chest
+    for (let mi = -1; mi <= 1; mi++) {
+      const magP = bevelBox(0.058, 0.092, 0.036, pouchM, mi * 0.072, 1.225, 0.138 * bulk, 0.006);
+      magP.userData.hitbox = 'upper';
+      g.add(magP);
+    }
+    const ab1 = shellArc(0.154 * bulk, 0.145 * bulk, 0.062, -0.88, 1.76, darkM, 0, 1.14, 0.010); ab1.scale.set(1.05, 1.0, 0.72);
+    const ab2 = shellArc(0.146 * bulk, 0.140 * bulk, 0.058, -0.82, 1.64, plateM, 0, 1.06, 0.010); ab2.scale.set(1.05, 1.0, 0.72);
+    const spinePack = bevelBox(0.175 * bulk, 0.25, 0.076, darkM, 0, 1.36, -0.152 * bulk, 0.018);
+    const spineCore = cyl(0.018, 0.018, 0.17, 12, glowM, 0, 1.36, -0.188 * bulk);
+    // Layered armored exo-vertebrae along spine pack
+    for (let vi = 0; vi < 4; vi++) {
+      const vert = bevelBox(0.088 * bulk, 0.032, 0.026, plateM, 0, 1.24 + vi * 0.062, -0.184 * bulk, 0.006);
+      vert.userData.hitbox = 'upper';
+      g.add(vert);
+    }
+    [chestShell, backShell, chestPlate, sternumFrame, sternumCore, ab1, ab2, spinePack, spineCore].forEach(m => { m.userData.hitbox = 'upper'; });
+    g.add(chestShell, backShell, chestPlate, sternumFrame, sternumCore, ab1, ab2, spinePack, spineCore);
+
+    // ---------- 4. SCULPTED ARTICULATED ARMS & SLEEK TAPERED PAULDRONS ----------
+    function buildArticulatedArm(side, elbowBendX, elbowBendY, elbowBendZ) {
+      const shoulderGrp = new THREE.Group();
+      shoulderGrp.add(sphere(0.062 * bulk, suitM, 0, 0, 0));
+      shoulderGrp.add(latheSeg([[0.046 * bulk, -0.22], [0.058 * bulk, -0.11], [0.060 * bulk, 0.0]], suitM, 14));
+      shoulderGrp.add(shellArc(0.064 * bulk, 0.053 * bulk, 0.16, side > 0 ? 0.2 : -2.1, 1.9, bodyM, 0, -0.11, 0));
+
+      const elbowGrp = new THREE.Group();
+      elbowGrp.position.set(0, -0.23, 0);
+      elbowGrp.rotation.set(elbowBendX, elbowBendY, elbowBendZ);
+      elbowGrp.add(sphere(0.046 * bulk, darkM, 0, 0, 0));
+      elbowGrp.add(latheSeg([[0.038 * bulk, -0.23], [0.052 * bulk, -0.09], [0.048 * bulk, 0.0]], suitM, 14));
+      elbowGrp.add(shellArc(0.056 * bulk, 0.044 * bulk, 0.19, -1.2, 2.4, plateM, 0, -0.115, 0.004));
+      elbowGrp.add(bevelBox(0.010, 0.11, 0.014, glowM, side * 0.052 * bulk, -0.115, 0.016, 0.002));
+      elbowGrp.add(bevelBox(0.056, 0.070, 0.068, darkM, 0, -0.255, 0.010, 0.015));
+      elbowGrp.add(bevelBox(0.058, 0.022, 0.044, bodyM, 0, -0.238, 0.032, 0.006));
+      shoulderGrp.add(elbowGrp);
+
+      shoulderGrp.traverse(o => { if (o.isMesh) o.userData.hitbox = 'arm'; });
+      return shoulderGrp;
+    }
+
+    const hasWeapon = !!(loadout && loadout.weaponId);
+    const armR = hasWeapon
+      ? buildArticulatedArm(1, -1.04, 0.34, 0.36)
+      : buildArticulatedArm(1, -0.32, 0, 0.08);
+    armR.position.set(0.235 * bulk, 1.44, 0.012);
+    armR.rotation.set(hasWeapon ? -0.34 : -0.10, 0, hasWeapon ? -0.14 : -0.08);
+
+    const armL = hasWeapon
+      ? buildArticulatedArm(-1, -0.98, -0.44, -0.46)
+      : buildArticulatedArm(-1, -0.28, 0, -0.08);
+    armL.position.set(-0.235 * bulk, 1.44, 0.022);
+    armL.rotation.set(hasWeapon ? -0.60 : -0.08, hasWeapon ? 0.36 : 0, hasWeapon ? 0.18 : 0.08);
+    g.add(armL, armR);
+
+    // Sleek Tapered Layered Shoulder Pauldrons (hugging deltoid, NOT inflated balloons & NOT boxy bricks!)
+    function buildSleekPauldron(side) {
+      const p = new THREE.Group();
+      const cap = shellArc(0.082 * bulk, 0.094 * bulk, 0.135, side > 0 ? -0.15 : -2.65, 2.5, bodyM, 0, -0.01, 0);
+      cap.rotation.z = -side * 0.28;
+      const trim = shellArc(0.088 * bulk, 0.098 * bulk, 0.052, side > 0 ? -0.1 : -2.5, 2.3, plateM, 0, 0.025, 0);
+      trim.rotation.z = -side * 0.34;
+      const led = bevelBox(0.010, 0.016, 0.072, glowM, side * 0.088 * bulk, 0.01, 0.005, 0.002);
+      led.rotation.z = -side * 0.28;
+      p.add(cap, trim, led);
+      p.traverse(o => { if (o.isMesh) o.userData.hitbox = 'upper'; });
+      return p;
+    }
+    const pL = buildSleekPauldron(-1); pL.position.set(-0.238 * bulk, 1.465, 0.008);
+    const pR = buildSleekPauldron(1);  pR.position.set(0.238 * bulk, 1.465, 0.008);
+    g.add(pL, pR);
+
+    if (hasWeapon) {
+      if (loadout.weaponId === 'melee_katana') {
+        const k3d = createKnifeModel(loadout.knifeId || 'knife_default');
+        k3d.scale.setScalar(0.48);
+        k3d.position.set(0.26 * bulk, 1.08, 0.24);
+        k3d.rotation.set(0.16, Math.PI + 0.25, -0.10);
+        k3d.traverse(o => { if (o.isMesh) o.userData.hitbox = 'arm'; });
+        g.add(k3d);
+      } else {
+        const gun3d = createWeaponModel(loadout.weaponId, loadout.skinId || 'default', loadout.mods || {});
+        gun3d.scale.setScalar(0.92);
+        gun3d.position.set(0.09, 1.175, 0.238);
+        gun3d.rotation.set(0.18, Math.PI + 0.66, -0.22);
+        gun3d.traverse(o => { if (o.isMesh) o.userData.hitbox = 'arm'; });
+        g.add(gun3d);
+      }
+    }
+
+    // ---------- 5. NECK & STREAMLINED SCI-FI TACTICAL PILOT HELMET (Sleek Spartan/Apex Look!) ----------
+    g.add(latheSeg([[0.076, 1.53], [0.060, 1.59], [0.064, 1.65]], suitM, 14));
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.725, 0.012);
+    headGroup.rotation.set(0.03, -0.06, 0);
+    // Next-Gen Faceted Tactical Pilot Helmet (Sleek V-Visor + Sculpted Aero-Crest + Twin Respirators!)
+    const cranium = sphere(0.124, bodyM, 0, 0.026, -0.012, 0.86, 1.02, 1.16);
+    const crownCrest = bevelBox(0.046, 0.032, 0.215, plateM, 0, 0.130, -0.016, 0.010);
+    const crownLed = bevelBox(0.014, 0.010, 0.125, glowM, 0, 0.146, -0.010, 0.002);
+    // Aggressive Swept Brow Visor Hood + Rear Occipital Guard
+    const browHood = shellArc(0.124, 0.129, 0.044, -1.18, 2.36, bodyM, 0, 0.068, 0.014);
+    browHood.rotation.x = 0.20;
+    const rearGuard = bevelBox(0.145, 0.078, 0.056, darkM, 0, -0.028, -0.115, 0.014);
+    // Recessed Curved Obsidian Visor + Sharp Dual-Angle Glowing Tactical Optics
+    const visorArc = shellArc(0.119, 0.113, 0.068, -1.08, 2.16, visorGlassM, 0, 0.018, 0.016);
+    const visorEyeL = bevelBox(0.056, 0.014, 0.016, glowM, -0.042, 0.022, 0.128, 0.003); visorEyeL.rotation.z = -0.16; visorEyeL.rotation.y = -0.24;
+    const visorEyeR = bevelBox(0.056, 0.014, 0.016, glowM, 0.042, 0.022, 0.128, 0.003);  visorEyeR.rotation.z = 0.16;  visorEyeR.rotation.y = 0.24;
+    const noseBridge = bevelBox(0.018, 0.042, 0.026, plateM, 0, 0.010, 0.126, 0.004);
+    // Sculpted Tapered Jaw / Twin Respirator Pods
+    const jawFront = armorPoly([[-0.042, -0.046], [0.042, -0.046], [0.074, 0.014], [0.056, 0.036], [-0.056, 0.036], [-0.074, 0.014]], 0.056, darkM, 0.010);
+    jawFront.position.set(0, -0.048, 0.090);
+    const chinTrim = bevelBox(0.056, 0.024, 0.032, plateM, 0, -0.066, 0.108, 0.006);
+    const respL = cyl(0.018, 0.020, 0.026, 10, chromeM, -0.048, -0.046, 0.102, Math.PI / 2, 0.35);
+    const respR = cyl(0.018, 0.020, 0.026, 10, chromeM, 0.048, -0.046, 0.102, Math.PI / 2, -0.35);
+    const cheekL = shellArc(0.116, 0.094, 0.076, -1.55, 1.12, darkM, 0, -0.046, 0.012);
+    const cheekR = shellArc(0.116, 0.094, 0.076, 0.43, 1.12, darkM, 0, -0.046, 0.012);
+    const earL = cyl(0.034, 0.030, 0.028, 14, darkM, -0.110, 0.006, -0.012, 0, 0, Math.PI / 2);
+    const earR = cyl(0.034, 0.030, 0.028, 14, darkM, 0.110, 0.006, -0.012, 0, 0, Math.PI / 2);
+    const earLedL = cyl(0.010, 0.010, 0.008, 10, glowM, -0.125, 0.006, -0.012, 0, 0, Math.PI / 2);
+    const earLedR = cyl(0.010, 0.010, 0.008, 10, glowM, 0.125, 0.006, -0.012, 0, 0, Math.PI / 2);
+    const helmAnt = cyl(0.0032, 0.0042, 0.13, 6, chromeM, -0.116, 0.092, -0.032);
+    headGroup.add(cranium, crownCrest, crownLed, browHood, rearGuard, visorArc, visorEyeL, visorEyeR, noseBridge, jawFront, chinTrim, respL, respR, cheekL, cheekR, earL, earR, earLedL, earLedR, helmAnt);
+
+    // ==================== FITTED 3D EQUIPPED HELMET / ARMOR / BACKPACK (CYBERPUNK) ====================
+    const hideGear = !!(loadout && loadout.hideGear);
+    const eqHelmetCfg = (!hideGear && loadout && loadout.helmetId && GameData.HELMETS) ? GameData.HELMETS[loadout.helmetId] : null;
+    if (eqHelmetCfg) {
+      const hOverlay = buildCyberHelmetGroup(eqHelmetCfg, 0.130);
+      hOverlay.position.set(0, 0.038, -0.012);
+      hOverlay.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'head'; o.userData.isEquippedGear = true; } });
+      headGroup.add(hOverlay);
+    }
+
+    const eqArmorCfg = (!hideGear && loadout && loadout.armorId && GameData.ARMORS) ? GameData.ARMORS[loadout.armorId] : null;
+    if (eqArmorCfg) {
+      const aGrp = buildCyberArmorGroup(eqArmorCfg, 0.34 * bulk, 0.31, 0.21 * bulk);
+      aGrp.position.set(0, 1.32, 0.0);
+      aGrp.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'upper'; o.userData.isEquippedGear = true; } });
+      g.add(aGrp);
+    }
+
+    const eqBagCfg = (!hideGear && loadout && loadout.backpackId && GameData.BACKPACKS) ? GameData.BACKPACKS[loadout.backpackId] : null;
+    if (eqBagCfg) {
+      const cells = (eqBagCfg.cols || 4) * (eqBagCfg.rows || 4);
+      const bScale = cells >= 30 ? 1.12 : (cells >= 20 ? 0.98 : (cells >= 12 ? 0.86 : 0.74));
+      const bagGroup = buildCyberBackpackGroup(eqBagCfg, bScale);
+      bagGroup.position.set(0, 1.35, -0.115 * bulk - (eqArmorCfg ? 0.024 : 0.008));
+      bagGroup.rotation.x = 0.05;
+      bagGroup.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'upper'; o.userData.isEquippedGear = true; } });
+      g.add(bagGroup);
+    }
+
+    headGroup.traverse(o => { if (o.isMesh) o.userData.hitbox = 'head'; });
+    g.add(headGroup);
+
+    // Boss Quantum Halo
+    if (isBoss && armorLv >= 4) {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.46, 0.036, 10, 28),
+        glowM
+      );
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(0, 2.22, 0);
+      g.add(halo);
+    }
+
+    // Distinct Faceted Tactical Archetype Gear per Rift Walker (NO balloon spheres!)
+    if (walkerId === 'vanguard') {
+      [-0.085, 0.085].forEach(nx => {
+        const pod = bevelBox(0.064, 0.20, 0.078, darkM, nx, 1.35, -0.21, 0.012);
+        pod.rotation.x = 0.22;
+        const noz = cyl(0.026, 0.034, 0.040, 12, glowM, nx, 1.24, -0.23, 0.22);
+        g.add(pod, noz);
+      });
+      [-1, 1].forEach(s => {
+        const fin = bevelBox(0.016, 0.062, 0.145, plateM, s * 0.118, 0.065, -0.045, 0.004);
+        fin.rotation.x = 0.32; fin.rotation.y = s * 0.14;
+        headGroup.add(fin);
+      });
+    } else if (walkerId === 'phantom') {
+      // Sleek Recon Tactical Cowl + Quad-Lens Panoramic NVG Mount + Long-Range Antenna (NO blocky head cube!)
+      const nvgBridge = bevelBox(0.138, 0.024, 0.032, darkM, 0, 0.076, 0.118, 0.006);
+      headGroup.add(nvgBridge);
+      [-0.052, -0.018, 0.018, 0.052].forEach(lx => {
+        headGroup.add(cyl(0.0125, 0.0135, 0.042, 10, chromeM, lx, 0.072, 0.132, Math.PI / 2));
+        headGroup.add(cyl(0.0085, 0.0085, 0.008, 10, glowM, lx, 0.072, 0.154, Math.PI / 2));
+      });
+      const reconCollar = shellArc(0.155, 0.175, 0.072, -2.2, 4.4, darkM, 0, 1.56, -0.01);
+      g.add(reconCollar);
+      g.add(cyl(0.004, 0.004, 0.30, 6, chromeM, -0.142, 1.66, -0.155));
+    } else if (walkerId === 'aegis') {
+      [-1, 1].forEach(s => {
+        const wing = bevelBox(0.022, 0.28, 0.115, plateM, s * 0.155, 1.42, -0.21, 0.008);
+        wing.rotation.z = -s * 0.24; wing.rotation.y = -s * 0.28;
+        const tip = bevelBox(0.014, 0.20, 0.024, glowM, s * 0.185, 1.44, -0.24, 0.003);
+        tip.rotation.z = -s * 0.24;
+        g.add(wing, tip);
+      });
+      g.add(bevelBox(0.088, 0.024, 0.018, glowM, 0, 1.37, -0.215, 0.003));
+      g.add(bevelBox(0.024, 0.088, 0.018, glowM, 0, 1.37, -0.215, 0.003));
+    } else if (walkerId === 'bastion') {
+      // Heavy Juggernaut Blast Collar + Layered Heavy Angular Shoulder Shields + Forearm Energy Buckler
+      const blastCollar = bevelBox(0.32, 0.082, 0.25, plateM, 0, 1.56, 0.005, 0.016);
+      g.add(blastCollar);
+      [-1, 1].forEach(s => {
+        const heavyShield = bevelBox(0.052, 0.195, 0.22, plateM, s * 0.305, 1.47, 0.005, 0.014);
+        heavyShield.rotation.z = -s * 0.18;
+        const heavyTrim = bevelBox(0.016, 0.16, 0.18, darkM, s * 0.332, 1.46, 0.005, 0.006);
+        heavyTrim.rotation.z = -s * 0.18;
+        g.add(heavyShield, heavyTrim);
+      });
+      const buckler = cyl(0.105, 0.105, 0.022, 6, plateM, -0.09, 1.20, 0.26, Math.PI / 2, 0.35);
+      const bucklerCore = cyl(0.058, 0.058, 0.026, 6, glowM, -0.09, 1.20, 0.262, Math.PI / 2, 0.35);
+      g.add(buckler, bucklerCore);
+    }
+
+    
+
+    return g;
+  }
+
+  let _botAnimeIdx = 0;
+  function buildBlenderAnimeWalker(walkerId, bodyHex, accentHex, visorHex, tier, equippedLoadout, isDefaultSkin = true, teamRingHex = null, poseMode = 'combat') {
+    if (!window.GameGLB || !GameGLB.getRawClone) return null;
+    const wId = ['vanguard', 'phantom', 'aegis', 'bastion'].includes(walkerId) ? walkerId : 'vanguard';
+    const glb = GameGLB.getRawClone('walker_' + wId);
+    if (!glb) return null;
+
+    const g = new THREE.Group();
+    g.userData.isBlenderAnime = true;
+    g.userData.walkerId = wId;
+
+    // Assign exact combat hitbox zones from Blender object names + optional Walker Skin outfit tinting
+    const tintPrimary = !isDefaultSkin && bodyHex != null ? new THREE.Color(bodyHex) : null;
+    const tintAccent = !isDefaultSkin && accentHex != null ? new THREE.Color(accentHex) : null;
+    const tintGlow = !isDefaultSkin && (visorHex != null || accentHex != null) ? new THREE.Color(visorHex != null ? visorHex : accentHex) : null;
+
+    glb.traverse(o => {
+      if (!o.isMesh) return;
+      const n = (o.name || (o.parent && o.parent.name) || '');
+      if (/^Head_/i.test(n)) o.userData.hitbox = 'head';
+      else if (/^Lower_/i.test(n)) o.userData.hitbox = 'lower';
+      else o.userData.hitbox = 'upper';
+
+      const m = o.material;
+      if (!m) return;
+      const mn = m.name || '';
+      if (mn.includes('Mat_Face') || mn.includes('Mat_Skin') || mn.includes('Mat_Hair') || mn.includes('Mat_Eye') || mn.includes('Mat_Lash') || mn.includes('Mat_Blush') || mn.includes('Mat_Mouth')) {
+        if (mn.includes('Mat_Face')) {
+          m.roughness = 0.84;
+          m.metalness = 0.0;
+          if (m.emissiveMap) m.emissiveIntensity = 0.65;
+          else if (m.emissive) { m.emissive.setHex(0x3a241d); m.emissiveIntensity = 0.14; }
+        }
+        if (mn.includes('Mat_Skin')) {
+          m.roughness = 0.84;
+          m.metalness = 0.0;
+          if (m.emissive) {
+            m.emissive.setHex(0x3a241d);
+            m.emissiveIntensity = 0.14;
+          }
+        }
+        if (mn.includes('Mat_Hair')) { m.roughness = 0.36; m.metalness = 0.04; }
+        return;
+      }
+      if (tintPrimary && mn.includes('Mat_Outfit_Primary')) {
+        m.color.lerp(tintPrimary, 0.78);
+      } else if (tintAccent && mn.includes('Mat_Outfit_Accent')) {
+        m.color.lerp(tintAccent, 0.82);
+      } else if (tintGlow && mn.includes('Mat_Glow')) {
+        m.color.copy(tintGlow);
+        if (m.emissive) {
+          m.emissive.copy(tintGlow);
+          m.emissiveIntensity = tier === 'red' ? 1.7 : (tier === 'gold' ? 1.45 : 1.15);
+        }
+      }
+    });
+    g.add(glb);
+
+    // Insert articulated Elbow_L / Elbow_R pivots inside Pivot_ArmL / Pivot_ArmR so two-handed gun grips bend naturally!
+    const armLObj = glb.getObjectByName('Pivot_ArmL');
+    const armRObj = glb.getObjectByName('Pivot_ArmR');
+    const upperObj = glb.getObjectByName('Pivot_Upper');
+    const isHeavy = wId === 'bastion';
+    function insertElbowPivot(armObj, pivotName, ex, ey, ez, re) {
+      if (!armObj) return null;
+      const elb = new THREE.Group();
+      elb.name = pivotName;
+      elb.position.set(ex, ey, ez);
+      const moveChildren = armObj.children.filter(ch => re.test(ch.name || ''));
+      moveChildren.forEach(ch => {
+        ch.position.x -= ex;
+        ch.position.y -= ey;
+        ch.position.z -= ez;
+        elb.add(ch);
+      });
+      armObj.add(elb);
+      return elb;
+    }
+    const elbowRObj = insertElbowPivot(armRObj, 'Elbow_R', isHeavy ? 0.060 : 0.045, isHeavy ? -0.245 : -0.225, 0, /^Upper_(Forearm|Hand|SleeveBand|WristGlow)_1/);
+    const elbowLObj = insertElbowPivot(armLObj, 'Elbow_L', isHeavy ? -0.070 : -0.055, isHeavy ? -0.245 : -0.225, 0, /^Upper_(Forearm|Hand|SleeveBand|WristGlow)_-1/);
+
+    const wKey = (equippedLoadout && equippedLoadout.weaponId) || 'm4a1';
+    const sKey = (equippedLoadout && equippedLoadout.skinId) || 'default';
+    const wMods = (equippedLoadout && equippedLoadout.mods) || null;
+    const isKatana = wKey === 'melee_katana';
+    const isPistol = wKey === 'revolver357';
+    g.userData.twoHandedGun = !isKatana;
+
+    const headObj = glb.getObjectByName('Pivot_Head');
+    if (armRObj && armLObj && elbowRObj && elbowLObj && upperObj) {
+      if (isKatana) {
+        // Natural relaxed low-ready side grip (looks athletic in 3P & remote views!)
+        armRObj.rotation.set(-0.14, 0.08, 0.14);
+        elbowRObj.rotation.set(-0.42, 0.10, 0);
+        armLObj.rotation.set(0.06, 0.12, 0.08);
+        elbowLObj.rotation.set(-0.28, 0.10, 0);
+      } else if (poseMode === 'lobby') {
+        // Realistic tactical diagonal low-ready across chest (~30° downward slant + subtle contrapposto twist, eyes forward)
+        upperObj.rotation.y = 0.14;
+        if (headObj) headObj.rotation.y = -0.14;
+        armRObj.rotation.set(-0.04, isHeavy ? -0.24 : -0.16, isHeavy ? -0.08 : -0.06);
+        elbowRObj.rotation.set(-1.36, isHeavy ? -0.24 : -0.18, 0.06);
+        armLObj.rotation.set(-0.14, (isHeavy ? 0.34 : 0.24) + (isPistol ? 0.14 : 0), isHeavy ? 0.10 : 0.08);
+        elbowLObj.rotation.set(-0.94, isHeavy ? 0.28 : 0.22, -0.04);
+      } else {
+        // Combat Two-Handed Forward-Biased Diagonal Low-Ready (~15° slight cant, stock seated on right shoulder)
+        armRObj.rotation.set(0.10, isHeavy ? -0.26 : -0.18, isHeavy ? -0.09 : -0.07);
+        elbowRObj.rotation.set(-1.52, isHeavy ? -0.14 : -0.10, 0.05);
+        armLObj.rotation.set(-0.74, (isHeavy ? 0.54 : 0.44) + (isPistol ? 0.16 : 0), isHeavy ? 0.14 : 0.12);
+        elbowLObj.rotation.set(-0.40, isHeavy ? 0.22 : 0.18, -0.04);
+      }
+    }
+
+    // Capture articulated Blender joint pivots AFTER applying default stance
+    const capPiv = (obj) => obj ? { obj, rx: obj.rotation.x, ry: obj.rotation.y, rz: obj.rotation.z, y: obj.position.y } : null;
+    const animParts = {
+      upper:  capPiv(upperObj),
+      head:   capPiv(headObj),
+      armL:   capPiv(armLObj),
+      armR:   capPiv(armRObj),
+      elbowL: capPiv(elbowLObj),
+      elbowR: capPiv(elbowRObj),
+      legL:   capPiv(glb.getObjectByName('Pivot_LegL')),
+      legR:   capPiv(glb.getObjectByName('Pivot_LegR'))
+    };
+    g.userData.animParts = animParts;
+
+    // Attach equipped 3D weapon aligned cleanly between RightHand (pistol grip) and LeftHand (foregrip), or tactical Knife in right hand!
+    try {
+      const kId = (equippedLoadout && equippedLoadout.knifeId) || 'knife_default';
+      const KNIFE_3P_FIT = {
+        knife_butterfly: { scale: 0.44, handleZ: 0.15 },
+        knife_karambit:  { scale: 0.44, handleZ: 0.10 },
+        knife_kunai:     { scale: 0.44, handleZ: 0.12 },
+        knife_tanto:     { scale: 0.48, handleZ: 0.16 },
+        knife_default:   { scale: 0.46, handleZ: 0.16 },
+        knife_dragon:    { scale: 0.56, handleZ: 0.19 },
+        knife_katana:    { scale: 0.56, handleZ: 0.20 },
+        knife_scythe:    { scale: 0.54, handleZ: 0.18 }
+      };
+      const kFit = KNIFE_3P_FIT[kId] || KNIFE_3P_FIT.knife_default;
+      const gun = isKatana ? createKnifeModel(kId) : createWeaponModel(wKey, sKey, wMods);
+      const gunScale = isKatana ? (kFit.scale * (isHeavy ? 1.10 : 1.0)) : (isHeavy ? 0.78 : 0.68);
+      gun.scale.setScalar(gunScale);
+      gun.traverse(o => { if (o.isMesh) o.userData.hitbox = 'upper'; });
+
+      if (!isKatana && upperObj && elbowRObj && elbowLObj) {
+        const palmRLocal = isHeavy ? new THREE.Vector3(-0.012, -0.283, 0.120) : new THREE.Vector3(-0.010, -0.268, 0.118);
+        const palmLLocal = isHeavy ? new THREE.Vector3(-0.010, -0.283, 0.080) : new THREE.Vector3(-0.011, -0.268, 0.078);
+        glb.updateMatrixWorld(true);
+        const pR = elbowRObj.localToWorld(palmRLocal);
+        const pL = elbowLObj.localToWorld(palmLLocal);
+        upperObj.worldToLocal(pR);
+        upperObj.worldToLocal(pL);
+
+        const gunDir = pL.clone().sub(pR);
+        if (gunDir.lengthSq() < 0.002) gunDir.set(0, 0, 1);
+        gunDir.normalize();
+
+        const gunRig = new THREE.Group();
+        gunRig.name = 'TwoHandGunRig';
+        gunRig.position.copy(pR);
+        // Orient local -Z (weapon barrel axis) along pR -> pL while keeping magazine/optics strictly upright (+Y up, zero barrel roll!)
+        gunRig.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(pR, pL, new THREE.Vector3(0, 1, 0)));
+        gun.position.set(0, 0.055 * gunScale, -0.025 * gunScale);
+        gunRig.add(gun);
+        upperObj.add(gunRig);
+        animParts.gunRig = capPiv(gunRig);
+      } else if (isKatana && (elbowRObj || armRObj)) {
+        const host = elbowRObj || armRObj;
+        const knifeRig = new THREE.Group();
+        knifeRig.name = 'KnifeHandRig';
+        if (host === elbowRObj) {
+          knifeRig.position.set(isHeavy ? -0.012 : -0.010, isHeavy ? -0.283 : -0.268, isHeavy ? 0.120 : 0.118);
+        } else {
+          knifeRig.position.set(isHeavy ? 0.045 : 0.035, -0.46, 0.14);
+        }
+        knifeRig.rotation.set(0.42, -0.14, -0.06);
+        // Flip knife 180 deg around Y so -Z blade tip points +Z forward (handle stays centered in right palm)
+        gun.rotation.set(0, Math.PI, 0);
+        gun.position.set(0, 0, kFit.handleZ * gunScale);
+        knifeRig.add(gun);
+        host.add(knifeRig);
+      } else if (armRObj) {
+        const hs = wId === 'bastion' ? 1.07 : (wId === 'phantom' ? 1.02 : (wId === 'aegis' ? 0.99 : 1.0));
+        gun.position.set(isHeavy ? 0.095 : 0.085, -0.44 * hs, 0.22);
+        gun.rotation.set(0.20, Math.PI - 0.14, 0.06);
+        armRObj.add(gun);
+      } else {
+        gun.position.set(isHeavy ? 0.30 : 0.22, isHeavy ? 0.92 : 0.86, 0.24);
+        gun.rotation.set(0.18, Math.PI - 0.14, 0.06);
+        g.add(gun);
+      }
+    } catch {}
+
+    // Subtle ground tactical ring in combat so allies/enemies/boss are instantly readable without ruining outfits!
+    if (teamRingHex != null) {
+      const ringM = new THREE.MeshBasicMaterial({ color: teamRingHex, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+      const tRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.50, 28), ringM);
+      tRing.rotation.x = -Math.PI / 2;
+      tRing.position.y = 0.025;
+      tRing.userData.ignoreHit = true;
+      g.add(tRing);
+    }
+
+    
+
+    setupSecondarySpringParts(g, glb);
+    attachEquippedGearToWalker(g, glb, headObj, upperObj, equippedLoadout, isHeavy);
+
+    return g;
+  }
+
+  // ==================== SHARED FORM-FITTING CYBERPUNK 3D GEAR BUILDERS ====================
+  function makeBeveledPoly(pts, depth, material, bevel = 0.004) {
+    const sh = new THREE.Shape();
+    pts.forEach(([x, y], i) => { if (i === 0) sh.moveTo(x, y); else sh.lineTo(x, y); });
+    sh.closePath();
+    const lowEndPoly = !!(typeof window !== 'undefined' && window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd);
+    const useBevel = !lowEndPoly && bevel > 0;
+    const geo = new THREE.ExtrudeGeometry(sh, {
+      depth,
+      bevelEnabled: useBevel,
+      bevelThickness: useBevel ? bevel : 0,
+      bevelSize: useBevel ? bevel : 0,
+      bevelSegments: useBevel ? 2 : 1,
+      curveSegments: lowEndPoly ? 3 : 6
+    });
+    geo.translate(0, 0, -depth * 0.5);
+    return new THREE.Mesh(geo, material);
+  }
+
+  function makeCyberGearPalette(hexColor) {
+    const col = hexColor || 0x2cf4ff;
+    return {
+      carbonM: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.48, metalness: 0.52, bumpMap: getMetalBump(), bumpScale: 0.008 }),
+      alloyM: new THREE.MeshStandardMaterial({ color: col, roughness: 0.28, metalness: 0.76, bumpMap: getMetalBump(), bumpScale: 0.008 }),
+      titaniumM: new THREE.MeshStandardMaterial({ color: 0x9db2c8, roughness: 0.24, metalness: 0.86 }),
+      neonM: new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.25, roughness: 0.16, metalness: 0.20 }),
+      visorM: new THREE.MeshStandardMaterial({ color: 0x0b1626, roughness: 0.12, metalness: 0.90, transparent: true, opacity: 0.82, side: THREE.DoubleSide })
+    };
+  }
+
+  function buildCyberHelmetGroup(hCfg, baseR) {
+    const hLv = (hCfg && hCfg.lv) || 1;
+    const pal = makeCyberGearPalette((hCfg && hCfg.color) || 0x38a8ff);
+    const grp = new THREE.Group();
+    grp.name = 'Gear_Helmet';
+
+    // 1) Low-profile aerodynamic cranium dome + form-fitting carbon inner collar rim
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(baseR, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.54), pal.alloyM);
+    dome.scale.set(1.01, 0.87, 1.13);
+    grp.add(dome);
+
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(baseR * 0.99, 0.008, 8, 24), pal.carbonM);
+    rim.rotation.x = Math.PI / 2;
+    rim.scale.set(1.01, 1.12, 1.0);
+    rim.position.y = -0.002;
+    grp.add(rim);
+
+    // 2) Swept dorsal aero-spine + recessed neon optic crest
+    const spine = makeBeveledPoly(
+      [[-baseR * 0.82, 0], [-baseR * 0.55, baseR * 0.20], [baseR * 0.52, baseR * 0.16], [baseR * 0.88, -baseR * 0.02], [baseR * 0.40, -baseR * 0.05], [-baseR * 0.60, -baseR * 0.04]],
+      0.020, pal.carbonM, 0.003
+    );
+    spine.rotation.y = Math.PI / 2;
+    spine.position.set(0, baseR * 0.80, -0.004);
+    grp.add(spine);
+
+    const crestOptic = bevelBox(0.009, 0.008, baseR * 1.10, pal.neonM, 0, baseR * 0.90, -0.002, 0.002);
+    grp.add(crestOptic);
+
+    // 3) Cyber temple hexagonal ear-pods with neon neural rings
+    [-1, 1].forEach(s => {
+      const pod = cyl(0.025, 0.028, 0.014, 6, pal.carbonM, s * (baseR * 0.99), -0.022, -0.004, 0, Math.PI / 2);
+      grp.add(pod);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0028, 6, 16), pal.neonM);
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(s * (baseR * 1.05), -0.022, -0.004);
+      grp.add(ring);
+    });
+
+    // Swept neural micro-antenna on left temple (Lv2+)
+    if (hLv >= 2) {
+      const ant = cyl(0.0022, 0.0036, 0.088, 6, pal.titaniumM, -baseR * 1.03, 0.036, -0.018, -0.38, 0.12);
+      grp.add(ant);
+      const antTip = sphere(0.0042, pal.neonM, -baseR * 1.06, 0.075, -0.048);
+      grp.add(antTip);
+
+      // Curved wrap-around smoked-glass brow visor + neon trim arc
+      const visorArc = new THREE.Mesh(
+        new THREE.CylinderGeometry(baseR * 1.045, baseR * 1.025, 0.028, 20, 1, true, -Math.PI * 0.34, Math.PI * 0.68),
+        pal.visorM
+      );
+      visorArc.scale.set(1.01, 1.0, 1.11);
+      visorArc.position.set(0, -0.004, 0.008);
+      visorArc.rotation.x = 0.08;
+      grp.add(visorArc);
+
+      const browArc = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.035, 0.0035, 6, 18, Math.PI * 0.64), pal.neonM);
+      browArc.rotation.x = Math.PI / 2 + 0.08;
+      browArc.rotation.z = -Math.PI * 0.32 - Math.PI / 2;
+      browArc.scale.set(1.01, 1.11, 1.0);
+      browArc.position.set(0, 0.008, 0.008);
+      grp.add(browArc);
+    }
+
+    // Lv3+: Swept angled cheek-fin guards hugging the jaw
+    if (hLv >= 3) {
+      [-1, 1].forEach(s => {
+        const cheek = makeBeveledPoly([[0, 0], [0.056, -0.010], [0.068, -0.034], [0.018, -0.042], [-0.012, -0.016]], 0.010, pal.alloyM, 0.002);
+        cheek.rotation.y = s * (Math.PI * 0.42);
+        cheek.position.set(s * (baseR * 0.88), -0.026, baseR * 0.56);
+        grp.add(cheek);
+      });
+    }
+
+    // Lv4+: Low-profile tri-lens curved cyber-optic sensor array
+    if (hLv >= 4) {
+      const housing = makeBeveledPoly([[-0.044, -0.010], [0.044, -0.010], [0.036, 0.014], [-0.036, 0.014]], 0.022, pal.carbonM, 0.003);
+      housing.position.set(0, 0.026, baseR * 1.06);
+      housing.rotation.x = -0.18;
+      grp.add(housing);
+      [-0.024, 0, 0.024].forEach((ox, idx) => {
+        const lens = cyl(idx === 1 ? 0.0085 : 0.0068, idx === 1 ? 0.0085 : 0.0068, 0.010, 10, pal.neonM, ox, 0.026, baseR * 1.085, Math.PI / 2);
+        grp.add(lens);
+      });
+    }
+
+    // Lv5: Swept V-chevron holographic wing-crest fins + upper halo arc
+    if (hLv >= 5) {
+      [-1, 1].forEach(s => {
+        const wing = makeBeveledPoly([[0, 0], [-0.075, 0.042], [-0.105, 0.054], [-0.042, 0.012]], 0.007, pal.neonM, 0.0015);
+        wing.rotation.y = s * (Math.PI * 0.46);
+        wing.rotation.z = s * 0.14;
+        wing.position.set(s * (baseR * 0.96), 0.032, -0.020);
+        grp.add(wing);
+      });
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.09, 0.005, 8, 22, Math.PI * 0.9), pal.neonM);
+      halo.rotation.z = Math.PI * 0.05;
+      halo.position.set(0, 0.024, -0.006);
+      grp.add(halo);
+    }
+    return grp;
+  }
+
+  function buildCyberArmorGroup(aCfg, tW, tH, tDepth) {
+    const aLv = (aCfg && aCfg.lv) || 1;
+    const pal = makeCyberGearPalette((aCfg && aCfg.color) || 0x38a8ff);
+    const grp = new THREE.Group();
+    grp.name = 'Gear_Armor';
+
+    const fZ = tDepth * 0.5 + 0.006;
+    const bZ = -tDepth * 0.5 - 0.006;
+
+    // 1) Contoured V-taper dual pectoral chest plates wrapping around front curve
+    [-1, 1].forEach(s => {
+      const pec = makeBeveledPoly(
+        [[0.008 * s, tH * 0.34], [tW * 0.45 * s, tH * 0.38], [tW * 0.47 * s, tH * 0.06], [tW * 0.32 * s, -tH * 0.06], [0.010 * s, -tH * 0.03]],
+        0.018, pal.alloyM, 0.004
+      );
+      pec.rotation.y = s * 0.18;
+      pec.position.set(0, 0, fZ);
+      grp.add(pec);
+    });
+
+    // Central hexagonal sternum plate + slim neon V-chevron
+    const sternum = makeBeveledPoly(
+      [[0, tH * 0.28], [tW * 0.14, tH * 0.16], [tW * 0.11, -tH * 0.06], [0, -tH * 0.12], [-tW * 0.11, -tH * 0.06], [-tW * 0.14, tH * 0.16]],
+      0.022, pal.carbonM, 0.003
+    );
+    sternum.position.set(0, 0, fZ + 0.006);
+    grp.add(sternum);
+
+    // 2) Tapered abdominal chevron plates hugging V-waist
+    [0, 1].forEach(ri => {
+      const wScale = ri === 0 ? 0.33 : 0.25;
+      const yOff = -tH * (0.14 + ri * 0.14);
+      const ab = makeBeveledPoly(
+        [[-tW * wScale, 0.034], [0, 0.016], [tW * wScale, 0.034], [tW * (wScale - 0.06), -0.026], [0, -0.044], [-tW * (wScale - 0.06), -0.026]],
+        0.016, ri === 0 ? pal.alloyM : pal.carbonM, 0.003
+      );
+      ab.position.set(0, yOff, fZ - 0.002);
+      grp.add(ab);
+    });
+
+    // 3) Curved side rib-wrap bands bridging chest & back without floating gaps
+    [-1, 1].forEach(s => {
+      const sideRib = makeBeveledPoly(
+        [[-tDepth * 0.38, tH * 0.16], [tDepth * 0.38, tH * 0.18], [tDepth * 0.34, -tH * 0.22], [-tDepth * 0.34, -tH * 0.20]],
+        0.014, pal.carbonM, 0.003
+      );
+      sideRib.rotation.y = Math.PI / 2;
+      sideRib.rotation.z = s * 0.08;
+      sideRib.position.set(s * (tW * 0.465), -tH * 0.04, 0);
+      grp.add(sideRib);
+    });
+
+    // 4) Articulated rear exo-spine + angled scapular wing-plates
+    for (let si = 0; si < 4; si++) {
+      const vw = tW * (0.13 - si * 0.014);
+      const vert = makeBeveledPoly(
+        [[-vw, 0.026], [0, 0.014], [vw, 0.026], [vw * 0.72, -0.024], [0, -0.034], [-vw * 0.72, -0.024]],
+        0.018, pal.carbonM, 0.003
+      );
+      vert.position.set(0, tH * (0.28 - si * 0.15), bZ - 0.006);
+      grp.add(vert);
+    }
+    [-1, 1].forEach(s => {
+      const scap = makeBeveledPoly(
+        [[0.025 * s, tH * 0.35], [tW * 0.40 * s, tH * 0.38], [tW * 0.34 * s, tH * 0.02], [0.030 * s, tH * 0.06]],
+        0.016, pal.alloyM, 0.004
+      );
+      scap.rotation.y = -s * 0.16;
+      scap.position.set(0, 0, bZ);
+      grp.add(scap);
+
+      // Slim contoured collarbone shoulder straps
+      const strap = bevelBox(0.038, 0.014, tDepth * 0.86, pal.carbonM, s * (tW * 0.29), tH * 0.41, 0, 0.003);
+      strap.rotation.z = -s * 0.10;
+      grp.add(strap);
+    });
+
+    // Lv3+: Cyberpunk Split-Tech Collar + Aerodynamic Teardrop Shoulder Shells
+    if (aLv >= 3) {
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(tW * 0.25, 0.011, 8, 18, Math.PI * 1.45), pal.alloyM);
+      collar.rotation.x = Math.PI / 2 - 0.22;
+      collar.rotation.z = Math.PI * 0.78;
+      collar.position.set(0, tH * 0.45, 0.012);
+      grp.add(collar);
+
+      const collarGlow = new THREE.Mesh(new THREE.TorusGeometry(tW * 0.236, 0.0032, 6, 18, Math.PI * 1.35), pal.neonM);
+      collarGlow.rotation.x = Math.PI / 2 - 0.22;
+      collarGlow.rotation.z = Math.PI * 0.82;
+      collarGlow.position.set(0, tH * 0.456, 0.016);
+      grp.add(collarGlow);
+
+      [-1, 1].forEach(s => {
+        const sh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.068, 14, 10, s > 0 ? -Math.PI * 0.38 : Math.PI * 0.62, Math.PI * 0.76, 0.18, Math.PI * 0.56),
+          pal.alloyM
+        );
+        sh.scale.set(0.76, 1.08, 1.18);
+        sh.rotation.z = -s * 0.24;
+        sh.position.set(s * (tW * 0.50), tH * 0.32, 0);
+        grp.add(sh);
+      });
+    }
+
+    // Lv4+: Glowing collarbone & ribcage neon fiber trims
+    if (aLv >= 4) {
+      [-1, 1].forEach(s => {
+        const chestLed = bevelBox(tW * 0.26, 0.009, 0.008, pal.neonM, s * (tW * 0.24), tH * 0.25, fZ + 0.012, 0.002);
+        chestLed.rotation.z = -s * 0.24;
+        chestLed.rotation.y = s * 0.18;
+        grp.add(chestLed);
+
+        const backLed = bevelBox(tW * 0.20, 0.008, 0.008, pal.neonM, s * (tW * 0.22), tH * 0.22, bZ - 0.010, 0.002);
+        backLed.rotation.z = s * 0.28;
+        backLed.rotation.y = -s * 0.16;
+        grp.add(backLed);
+      });
+    }
+
+    // Lv5: Faceted cyber-crystal sternum core + twin mini dorsal exo-fins
+    if (aLv >= 5) {
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), pal.neonM);
+      core.scale.set(1.1, 1.35, 0.42);
+      core.position.set(0, tH * 0.08, fZ + 0.020);
+      grp.add(core);
+
+      [-1, 1].forEach(s => {
+        const fin = makeBeveledPoly([[0, 0], [0.055 * s, 0.070], [0.030 * s, -0.020]], 0.008, pal.neonM, 0.002);
+        fin.rotation.y = s * 0.42;
+        fin.position.set(s * (tW * 0.16), tH * 0.30, bZ - 0.022);
+        grp.add(fin);
+      });
+    }
+    return grp;
+  }
+
+  function buildCyberBackpackGroup(bCfg, bScale) {
+    const cells = ((bCfg && bCfg.cols) || 4) * ((bCfg && bCfg.rows) || 4);
+    const bCol = cells >= 30 ? 0xffd038 : (cells >= 20 ? 0x2cf4ff : (cells >= 12 ? 0x38bdf8 : 0x38d986));
+    const pal = makeCyberGearPalette(bCol);
+    const grp = new THREE.Group();
+    grp.name = 'Gear_Backpack';
+
+    const s = bScale;
+    const depth = 0.082 * s;
+    const shellZ = -depth * 0.5;
+
+    // 1) Tapered Hex-Chevron Hard-Shell Carapace (slim, anatomical V-taper)
+    const carapace = makeBeveledPoly(
+      [
+        [-0.088 * s, 0.165 * s], [0.088 * s, 0.165 * s],
+        [0.122 * s, 0.095 * s], [0.105 * s, -0.055 * s],
+        [0.058 * s, -0.155 * s], [0, -0.185 * s],
+        [-0.058 * s, -0.155 * s], [-0.105 * s, -0.055 * s],
+        [-0.122 * s, 0.095 * s]
+      ],
+      depth, pal.carbonM, 0.010 * s
+    );
+    carapace.position.set(0, 0, shellZ);
+    grp.add(carapace);
+
+    // 2) Layered upper armored split-lid + glowing V-chevron LED bar
+    const lid = makeBeveledPoly(
+      [[-0.082 * s, 0.145 * s], [0.082 * s, 0.145 * s], [0.105 * s, 0.055 * s], [0, 0.015 * s], [-0.105 * s, 0.055 * s]],
+      0.022 * s, pal.alloyM, 0.005 * s
+    );
+    lid.position.set(0, 0, -depth - 0.008 * s);
+    grp.add(lid);
+
+    [-1, 1].forEach(side => {
+      const chev = bevelBox(0.072 * s, 0.009 * s, 0.010 * s, pal.neonM, side * 0.036 * s, 0.028 * s, -depth - 0.014 * s, 0.002);
+      chev.rotation.z = side * 0.36;
+      grp.add(chev);
+
+      // Upper contoured shoulder latch hooks hugging inward (+Z) into back
+      const latch = bevelBox(0.028 * s, 0.018 * s, 0.045 * s, pal.titaniumM, side * 0.068 * s, 0.145 * s, 0.014 * s, 0.003);
+      latch.rotation.x = 0.25;
+      grp.add(latch);
+    });
+
+    // 3 slim vertical spine telemetry bars
+    [-0.026 * s, 0, 0.026 * s].forEach((tx, idx) => {
+      const bar = bevelBox(0.008 * s, (idx === 1 ? 0.11 : 0.08) * s, 0.010 * s, pal.neonM, tx, -0.075 * s, -depth - 0.008 * s, 0.002);
+      grp.add(bar);
+    });
+
+    // 3) Medium/Large (cells >= 20): Twin angled cyber-thruster / power-cell pods
+    if (cells >= 20) {
+      [-1, 1].forEach(side => {
+        const pod = cyl(0.022 * s, 0.017 * s, 0.165 * s, 10, pal.titaniumM, side * 0.114 * s, -0.025 * s, shellZ - 0.004 * s, 0.08, -side * 0.16);
+        grp.add(pod);
+        const vent = cyl(0.0235 * s, 0.0235 * s, 0.016 * s, 10, pal.neonM, side * 0.108 * s, 0.030 * s, shellZ - 0.004 * s, 0.08, -side * 0.16);
+        grp.add(vent);
+      });
+    }
+
+    // 4) Mega (cells >= 30): Swept aero-fin winglets + slim telemetry whip antenna
+    if (cells >= 30) {
+      [-1, 1].forEach(side => {
+        const fin = makeBeveledPoly(
+          [[0, 0], [0.068 * s * side, 0.085 * s], [0.042 * s * side, -0.045 * s], [0, -0.065 * s]],
+          0.008 * s, pal.alloyM, 0.002
+        );
+        fin.rotation.y = side * 0.42;
+        fin.position.set(side * 0.088 * s, 0.095 * s, -depth * 0.85);
+        grp.add(fin);
+      });
+      const ant = cyl(0.0025, 0.0042, 0.22, 6, pal.titaniumM, 0.078 * s, 0.245 * s, shellZ, -0.14, -0.10);
+      grp.add(ant);
+      grp.add(sphere(0.0055, pal.neonM, 0.090 * s, 0.352 * s, shellZ - 0.015));
+    }
+    return grp;
+  }
+
+  // ==================== 3D EQUIPPED GEAR (HELMET / ARMOR / BACKPACK) ON ANIME WALKERS ====================
+  function attachEquippedGearToWalker(rootGroup, glb, headObj, upperObj, loadout, isHeavy = false) {
+    if (!rootGroup || !glb || !loadout || loadout.hideGear) return;
+    const hCfg = (loadout.helmetId && GameData.HELMETS) ? GameData.HELMETS[loadout.helmetId] : null;
+    const aCfg = (loadout.armorId && GameData.ARMORS) ? GameData.ARMORS[loadout.armorId] : null;
+    const bCfg = (loadout.backpackId && GameData.BACKPACKS) ? GameData.BACKPACKS[loadout.backpackId] : null;
+    if (!hCfg && !aCfg && !bCfg) return;
+
+    glb.updateMatrixWorld(true);
+    const _v = new THREE.Vector3();
+    function measureLocalCoreBox(parentObj, includeRe, excludeRe) {
+      if (!parentObj) return null;
+      const pInv = parentObj.matrixWorld.clone().invert();
+      const box = new THREE.Box3();
+      let count = 0;
+      parentObj.traverse(ch => {
+        if (!ch.isMesh || !ch.geometry) return;
+        const n = ch.name || (ch.parent && ch.parent.name) || '';
+        if (includeRe && !includeRe.test(n)) return;
+        if (excludeRe && excludeRe.test(n)) return;
+        if (!ch.geometry.boundingBox) ch.geometry.computeBoundingBox();
+        const gb = ch.geometry.boundingBox;
+        if (!gb) return;
+        const m = ch.matrixWorld.clone().premultiply(pInv);
+        const xs = [gb.min.x, gb.max.x], ys = [gb.min.y, gb.max.y], zs = [gb.min.z, gb.max.z];
+        for (let ix = 0; ix < 2; ix++) for (let iy = 0; iy < 2; iy++) for (let iz = 0; iz < 2; iz++) {
+          _v.set(xs[ix], ys[iy], zs[iz]).applyMatrix4(m);
+          box.expandByPoint(_v);
+          count++;
+        }
+      });
+      return count > 0 ? box : null;
+    }
+
+    const attached = [];
+
+    // 1) Form-fitting Cyberpunk Helmet attached to Pivot_Head
+    if (hCfg) {
+      const targetHead = headObj || rootGroup;
+      const hBox = measureLocalCoreBox(targetHead, /^Head_/i, /Hair|TwinTail|Ponytail|LongHair|NapeHair|Bangs|Ribbon|Ring|Ear|Antenna/i);
+      const hCenter = hBox ? hBox.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, headObj ? 0.11 : 1.72, 0);
+      const hSize = hBox ? hBox.getSize(new THREE.Vector3()) : new THREE.Vector3(0.20, 0.22, 0.21);
+      const hMaxY = hBox ? hBox.max.y : (hCenter.y + 0.11);
+      const hLv = hCfg.lv || 1;
+      const baseR = Math.max(0.098, Math.min(0.144, Math.max(hSize.x, hSize.z) * 0.515 + 0.008 + hLv * 0.0015));
+
+      const hGrp = buildCyberHelmetGroup(hCfg, baseR);
+      hGrp.position.set(hCenter.x, hMaxY - baseR * 0.44, hCenter.z - 0.008);
+      hGrp.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'head'; o.userData.isEquippedGear = true; } });
+      targetHead.add(hGrp);
+      attached.push(hGrp);
+    }
+
+    // Measure Torso core once for Armor + Backpack
+    const targetUpper = upperObj || rootGroup;
+    const tBox = measureLocalCoreBox(targetUpper, /^Upper_/i, /Arm|Forearm|Hand|Sleeve|Wrist|Cape|Wing|Skirt|Tail|Ribbon/i);
+    const tCenter = tBox ? tBox.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, upperObj ? 0.22 : 1.24, 0);
+    const tSize = tBox ? tBox.getSize(new THREE.Vector3()) : new THREE.Vector3(0.30, 0.36, 0.20);
+    const tFrontZ = tBox ? tBox.max.z : (tCenter.z + 0.10);
+    const tBackZ = tBox ? tBox.min.z : (tCenter.z - 0.10);
+
+    // 2) Form-fitting Cyberpunk Armor Cuirass attached to Pivot_Upper
+    if (aCfg) {
+      const aLv = aCfg.lv || 1;
+      const tW = Math.max(0.24, Math.min(0.40, tSize.x * 0.90 + aLv * 0.005));
+      const tH = Math.max(0.23, Math.min(0.35, tSize.y * 0.68 + aLv * 0.004));
+      const tDepth = Math.max(0.16, tFrontZ - tBackZ);
+
+      const aGrp = buildCyberArmorGroup(aCfg, tW, tH, tDepth);
+      aGrp.position.set(tCenter.x, tCenter.y + tSize.y * 0.05, (tFrontZ + tBackZ) * 0.5);
+      aGrp.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'upper'; o.userData.isEquippedGear = true; } });
+      targetUpper.add(aGrp);
+      attached.push(aGrp);
+    }
+
+    // 3) Form-fitting Cyberpunk Hex-Chevron Backpack attached to Pivot_Upper
+    if (bCfg) {
+      const cells = (bCfg.cols || 4) * (bCfg.rows || 4);
+      const bScale = (cells >= 30 ? 1.12 : (cells >= 20 ? 0.98 : (cells >= 12 ? 0.86 : 0.76))) * (isHeavy ? 1.06 : 1.0);
+      const bGrp = buildCyberBackpackGroup(bCfg, bScale);
+      const bagZ = tBackZ - (aCfg ? 0.024 : 0.008);
+      bGrp.position.set(tCenter.x, tCenter.y + 0.03, bagZ);
+      bGrp.rotation.x = 0.05;
+      bGrp.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'upper'; o.userData.isEquippedGear = true; } });
+      targetUpper.add(bGrp);
+      attached.push(bGrp);
+    }
+
+    rootGroup.userData.equippedGearMeshes = attached;
+  }
+
+  // ==================== SECONDARY SPRING PHYSICS (HAIR, TWIN-TAILS, CAPE, WINGS, SKIRT, ACCESSORIES) ====================
+  function setupSecondarySpringParts(rootGroup, glb) {
+    if (!rootGroup || !glb || typeof THREE === 'undefined') return;
+    glb.updateMatrixWorld(true);
+    const springParts = [];
+    const _v = new THREE.Vector3();
+
+    function computeLocalBox(parentObj, nodes) {
+      const parentInv = parentObj.matrixWorld.clone().invert();
+      const box = new THREE.Box3();
+      let hasAny = false;
+      nodes.forEach(n => {
+        if (!n) return;
+        n.traverse(ch => {
+          if (!ch.isMesh || !ch.geometry) return;
+          if (!ch.geometry.boundingBox) ch.geometry.computeBoundingBox();
+          const gb = ch.geometry.boundingBox;
+          if (!gb) return;
+          const m = ch.matrixWorld.clone().premultiply(parentInv);
+          const xs = [gb.min.x, gb.max.x], ys = [gb.min.y, gb.max.y], zs = [gb.min.z, gb.max.z];
+          for (let ix = 0; ix < 2; ix++) for (let iy = 0; iy < 2; iy++) for (let iz = 0; iz < 2; iz++) {
+            _v.set(xs[ix], ys[iy], zs[iz]).applyMatrix4(m);
+            box.expandByPoint(_v);
+            hasAny = true;
+          }
+        });
+      });
+      return hasAny ? box : null;
+    }
+
+    function wrapSpringPivot(parentObj, nodes, opts) {
+      const list = (nodes || []).filter(n => n && n.parent === parentObj);
+      if (!list.length) return;
+      const box = computeLocalBox(parentObj, list);
+      if (!box) return;
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      let anchor;
+      if (opts.anchorNode && opts.anchorNode.parent === parentObj) {
+        anchor = opts.anchorNode.position.clone();
+      } else {
+        const ay = opts.anchorY === 'mid' ? center.y : (box.max.y - 0.012);
+        const az = opts.anchorZ === 'back' ? box.min.z : (opts.anchorZ === 'front' ? box.max.z : center.z);
+        anchor = new THREE.Vector3(center.x, ay, az);
+      }
+      const piv = new THREE.Group();
+      piv.name = 'Spring_' + (opts.tag || 'Part');
+      piv.position.copy(anchor);
+      list.forEach(m => {
+        m.position.sub(anchor);
+        piv.add(m);
+      });
+      parentObj.add(piv);
+      springParts.push({
+        obj: piv,
+        kind: opts.kind || 'backHair',
+        side: opts.side || 0,
+        weight: opts.weight != null ? opts.weight : 1.0,
+        phase: opts.phase || (springParts.length * 0.9),
+        stiff: opts.stiff || 56,
+        damp: opts.damp || 8.8,
+        maxX: opts.maxX || 0.45,
+        maxZ: opts.maxZ || 0.42,
+        rx: 0, ry: 0, rz: 0,
+        vx: 0, vy: 0, vz: 0
+      });
+    }
+
+    const headObj = glb.getObjectByName('Pivot_Head');
+    if (headObj) {
+      const hc = headObj.children;
+      // Twin-tails (Aegis)
+      const ttR = hc.filter(n => /^Head_TwinTail_1_/i.test(n.name));
+      const ttL = hc.filter(n => /^Head_TwinTail_-1_/i.test(n.name));
+      if (ttR.length) wrapSpringPivot(headObj, ttR, { tag: 'TwinTail_R', kind: 'twinTail', side: 1, weight: 1.18, stiff: 52, damp: 8.0, maxX: 0.52, maxZ: 0.48, anchorNode: headObj.getObjectByName('Head_HairRing_1') });
+      if (ttL.length) wrapSpringPivot(headObj, ttL, { tag: 'TwinTail_L', kind: 'twinTail', side: -1, weight: 1.18, stiff: 52, damp: 8.0, maxX: 0.52, maxZ: 0.48, anchorNode: headObj.getObjectByName('Head_HairRing_-1') });
+
+      // Ponytail (Vanguard)
+      const pt = hc.filter(n => /^Head_Ponytail_/i.test(n.name));
+      if (pt.length) wrapSpringPivot(headObj, pt, { tag: 'Ponytail', kind: 'backHair', weight: 1.18, stiff: 50, damp: 7.8, maxX: 0.56, maxZ: 0.50, anchorNode: headObj.getObjectByName('Head_PonytailRing') });
+
+      // LongHair (Phantom) / NapeHair (Bastion) split into lateral strands for layered motion
+      const backHairs = hc.filter(n => /^Head_(LongHair|NapeHair)_/i.test(n.name));
+      if (backHairs.length) {
+        const leftS = [], midS = [], rightS = [];
+        backHairs.forEach(n => {
+          const b = computeLocalBox(headObj, [n]);
+          if (!b) return;
+          const cx = (b.min.x + b.max.x) * 0.5;
+          if (cx < -0.025) leftS.push(n);
+          else if (cx > 0.025) rightS.push(n);
+          else midS.push(n);
+        });
+        if (leftS.length) wrapSpringPivot(headObj, leftS, { tag: 'BackHair_L', kind: 'backHair', side: -0.5, weight: 1.05, stiff: 54, damp: 8.4, maxX: 0.48, maxZ: 0.45 });
+        if (midS.length) wrapSpringPivot(headObj, midS, { tag: 'BackHair_C', kind: 'backHair', side: 0, weight: 1.0, stiff: 52, damp: 8.2, maxX: 0.48, maxZ: 0.45 });
+        if (rightS.length) wrapSpringPivot(headObj, rightS, { tag: 'BackHair_R', kind: 'backHair', side: 0.5, weight: 1.05, stiff: 54, damp: 8.4, maxX: 0.48, maxZ: 0.45 });
+      }
+
+      // Bangs (subtle outward/sideways flutter, never clips into face)
+      const bangs = hc.filter(n => /^Head_Bang_/i.test(n.name));
+      if (bangs.length) wrapSpringPivot(headObj, bangs, { tag: 'Bangs', kind: 'bangs', weight: 0.34, stiff: 82, damp: 11.5, maxX: 0.14, maxZ: 0.18 });
+
+      // Cyber ears / HoloPin
+      const earR = hc.filter(n => /^Head_CyberEar(Outer|Inner)_1$/i.test(n.name));
+      const earL = hc.filter(n => /^Head_CyberEar(Outer|Inner)_-1$/i.test(n.name));
+      if (earR.length) wrapSpringPivot(headObj, earR, { tag: 'CyberEar_R', kind: 'ear', side: 1, weight: 0.65, stiff: 72, damp: 10.0, maxX: 0.22, maxZ: 0.24, anchorY: 'mid' });
+      if (earL.length) wrapSpringPivot(headObj, earL, { tag: 'CyberEar_L', kind: 'ear', side: -1, weight: 0.65, stiff: 72, damp: 10.0, maxX: 0.22, maxZ: 0.24, anchorY: 'mid' });
+      const holoPin = hc.filter(n => /^Head_HoloPin$/i.test(n.name));
+      if (holoPin.length) wrapSpringPivot(headObj, holoPin, { tag: 'HoloPin', kind: 'ear', side: 1, weight: 0.55, stiff: 74, damp: 10.2, maxX: 0.20, maxZ: 0.22, anchorY: 'mid' });
+    }
+
+    const upperObj = glb.getObjectByName('Pivot_Upper');
+    if (upperObj) {
+      const uc = upperObj.children;
+      const capeL = uc.filter(n => /^Upper_CapeFlow_L$/i.test(n.name));
+      const capeR = uc.filter(n => /^Upper_CapeGlow_R$/i.test(n.name));
+      if (capeL.length) wrapSpringPivot(upperObj, capeL, { tag: 'Cape_L', kind: 'cape', side: -1, weight: 1.12, stiff: 48, damp: 7.6, maxX: 0.55, maxZ: 0.45 });
+      if (capeR.length) wrapSpringPivot(upperObj, capeR, { tag: 'Cape_R', kind: 'cape', side: 1, weight: 1.12, stiff: 48, damp: 7.6, maxX: 0.55, maxZ: 0.45 });
+
+      const bladeR = uc.filter(n => /^Upper_HoloBlade_1$/i.test(n.name));
+      const bladeL = uc.filter(n => /^Upper_HoloBlade_-1$/i.test(n.name));
+      if (bladeR.length) wrapSpringPivot(upperObj, bladeR, { tag: 'HoloBlade_R', kind: 'wing', side: 1, weight: 0.82, stiff: 64, damp: 9.2, maxX: 0.34, maxZ: 0.36, anchorY: 'mid' });
+      if (bladeL.length) wrapSpringPivot(upperObj, bladeL, { tag: 'HoloBlade_L', kind: 'wing', side: -1, weight: 0.82, stiff: 64, damp: 9.2, maxX: 0.34, maxZ: 0.36, anchorY: 'mid' });
+
+      const wingR = uc.filter(n => /^Upper_WingHub_1$/i.test(n.name));
+      const wingL = uc.filter(n => /^Upper_WingHub_-1$/i.test(n.name));
+      if (wingR.length) wrapSpringPivot(upperObj, wingR, { tag: 'WingHub_R', kind: 'wing', side: 1, weight: 0.85, stiff: 60, damp: 9.0, maxX: 0.36, maxZ: 0.36, anchorNode: wingR[0] });
+      if (wingL.length) wrapSpringPivot(upperObj, wingL, { tag: 'WingHub_L', kind: 'wing', side: -1, weight: 0.85, stiff: 60, damp: 9.0, maxX: 0.36, maxZ: 0.36, anchorNode: wingL[0] });
+    }
+
+    // Skirts on GLB root
+    const glbRoot = glb.children && glb.children.length === 1 && !/^Lower_|^Pivot_/i.test(glb.children[0].name || '') ? glb.children[0] : glb;
+    const rc = glbRoot.children || [];
+    const skirts = rc.filter(n => /^Lower_.*Skirt/i.test(n.name || ''));
+    if (skirts.length) {
+      wrapSpringPivot(glbRoot, skirts, { tag: 'Skirt', kind: 'skirt', weight: 0.62, stiff: 68, damp: 10.2, maxX: 0.24, maxZ: 0.22 });
+    }
+
+    rootGroup.userData.springParts = springParts;
+  }
+
+  function updateCharacterSecondaryMotion(mesh, opts = {}) {
+    if (!mesh || !mesh.userData) return;
+    const nowT = opts.time != null ? opts.time : (typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
+    const st = mesh.userData._secState || (mesh.userData._secState = {
+      lastT: nowT,
+      lastYaw: mesh.rotation.y || 0,
+      smoothYawVel: 0,
+      upperLag: 0
+    });
+    let dt = opts.dt != null ? opts.dt : (nowT - st.lastT);
+    st.lastT = nowT;
+    if (!(dt > 0.0005)) dt = 0.016;
+    if (dt > 0.04) dt = 0.04;
+
+    let rawYawVel = opts.yawVel;
+    if (rawYawVel == null) {
+      let dYaw = (mesh.rotation.y || 0) - st.lastYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      rawYawVel = dYaw / dt;
+    }
+    st.lastYaw = mesh.rotation.y || 0;
+    const lerpF = Math.min(1, dt * 14);
+    st.smoothYawVel += (rawYawVel - st.smoothYawVel) * lerpF;
+    const yv = Math.max(-16, Math.min(16, st.smoothYawVel));
+    const absYv = Math.abs(yv);
+
+    const spd = Math.max(0, Math.min(1.2, opts.moveSpeed || 0));
+    const velY = Math.max(-18, Math.min(18, opts.velY || 0));
+    const isLobby = !!opts.isLobby;
+
+    const springParts = mesh.userData.springParts;
+    if (Array.isArray(springParts) && springParts.length) {
+      for (let i = 0; i < springParts.length; i++) {
+        const sp = springParts[i];
+        if (!sp || !sp.obj) continue;
+        let tx = 0, ty = 0, tz = 0;
+        const w = sp.weight;
+
+        // Ambient living micro-breeze
+        tx += (Math.sin(nowT * 1.9 + sp.phase) * 0.024 + 0.012) * w;
+        tz += Math.cos(nowT * 1.4 + sp.phase * 1.6) * 0.020 * w;
+
+        // Centrifugal + tangential inertia from rotation/dragging
+        if (sp.kind === 'bangs') {
+          tx += absYv * 0.010 * w;
+          tz += yv * 0.018 * w;
+          ty += -yv * 0.012 * w;
+        } else {
+          // Back hair, capes, skirts, wings, twin-tails, ears
+          tx += absYv * 0.032 * w;
+          if (sp.side) tz += sp.side * absYv * 0.030 * w;
+          tz += yv * 0.055 * w;
+          ty += -yv * 0.044 * w;
+        }
+
+        // Running / locomotion trail & bounce
+        if (spd > 0.02) {
+          const runTrail = sp.kind === 'bangs' ? 0.06 : (sp.kind === 'skirt' ? 0.16 : 0.34);
+          tx += spd * runTrail * w + Math.sin(nowT * 10.0 + sp.phase) * 0.045 * spd * w;
+          tz += Math.cos(nowT * 5.0 + sp.phase) * 0.032 * spd * w;
+        }
+
+        // Vertical jump / fall air drag
+        if (Math.abs(velY) > 0.25 && sp.kind !== 'bangs') {
+          tx += (velY < 0 ? Math.min(0.36, -velY * 0.032) : -Math.min(0.14, velY * 0.014)) * w;
+        }
+
+        if (sp.kind === 'bangs' && tx < 0) tx = 0;
+        tx = Math.max(-sp.maxX, Math.min(sp.maxX, tx));
+        tz = Math.max(-sp.maxZ, Math.min(sp.maxZ, tz));
+        ty = Math.max(-0.42, Math.min(0.42, ty));
+
+        const ax = (tx - sp.rx) * sp.stiff - sp.vx * sp.damp;
+        const az = (tz - sp.rz) * sp.stiff - sp.vz * sp.damp;
+        const ay = (ty - sp.ry) * sp.stiff - sp.vy * sp.damp;
+        sp.vx += ax * dt;
+        sp.vz += az * dt;
+        sp.vy += ay * dt;
+        sp.rx = Math.max(-sp.maxX, Math.min(sp.maxX, sp.rx + sp.vx * dt));
+        sp.rz = Math.max(-sp.maxZ, Math.min(sp.maxZ, sp.rz + sp.vz * dt));
+        sp.ry = Math.max(-0.45, Math.min(0.45, sp.ry + sp.vy * dt));
+        sp.obj.rotation.set(sp.rx, sp.ry, sp.rz);
+      }
+    }
+
+    // Subtle upper-torso & head follow-through in Lobby/Stash/Skins preview
+    const ap = mesh.userData.animParts;
+    if (isLobby && ap) {
+      const targetLag = Math.max(-0.18, Math.min(0.18, -yv * 0.026));
+      st.upperLag += (targetLag - st.upperLag) * Math.min(1, dt * 10);
+      if (ap.upper && ap.upper.obj) {
+        ap.upper.obj.rotation.y = ap.upper.ry + st.upperLag;
+        ap.upper.obj.rotation.x = ap.upper.rx + Math.sin(nowT * 2.1) * 0.018;
+      }
+      if (ap.head && ap.head.obj) {
+        ap.head.obj.rotation.y = ap.head.ry + st.upperLag * 0.7;
+        ap.head.obj.rotation.z = ap.head.rz - st.upperLag * 0.25;
+      }
+    }
+
+    // Dorsal spinRings / embers smooth spin & subtle inertia tilt (never flips through back!)
+    if (Array.isArray(mesh.userData.spinRings)) {
+      mesh.userData.spinRings.forEach(sr => {
+        if (sr && sr.mesh) {
+          if (!isLobby) sr.mesh.rotation.z += (sr.speed || 1.6) * dt;
+          sr.mesh.rotation.y = Math.max(-0.16, Math.min(0.16, -yv * 0.015));
+          sr.mesh.rotation.x = Math.min(0.14, absYv * 0.012 + spd * 0.08);
+        }
+      });
+    }
+    if (!isLobby && Array.isArray(mesh.userData.fxEmbers)) {
+      mesh.userData.fxEmbers.forEach(em => {
+        if (!em || !em.mesh) return;
+        const a = nowT * (em.spd || 1.4) + (em.phase || 0);
+        em.mesh.position.x = Math.cos(a) * (em.rad || 0.42);
+        em.mesh.position.z = Math.sin(a) * (em.rad || 0.42);
+        em.mesh.rotation.y = a * 2;
+      });
+    }
+  }
+
+  function createBotModel(role = 'enemy', isBoss = false, loadout = null) {
+    const armorCfg = loadout && loadout.armorId ? GameData.ARMORS[loadout.armorId] : null;
+    const armorLv = armorCfg ? armorCfg.lv : (isBoss ? 3 : 1);
+    const scale = isBoss ? (1.32 + armorLv * 0.04) : (0.97 + armorLv * 0.02);
+    const tierAccent = armorCfg ? armorCfg.color : (isBoss ? 0xe8a838 : 0xf43f5e);
+    const ringCol = role === 'ally' ? 0x38bdf8 : (isBoss ? 0xe8a838 : 0xf43f5e);
+    const primaryColor = role === 'ally' ? 0x1a56db : (isBoss ? 0x240914 : 0x1c2538);
+    const accentColor = role === 'ally' ? 0x38bdf8 : tierAccent;
+
+    const animeIds = ['vanguard', 'phantom', 'aegis', 'bastion'];
+    const wId = (loadout && loadout.walkerId) ? loadout.walkerId : (isBoss ? 'bastion' : animeIds[(_botAnimeIdx++) % animeIds.length]);
+    const opSkin = (loadout && loadout.opSkinId && GameData.OPERATOR_SKINS && GameData.OPERATOR_SKINS[loadout.opSkinId]) || null;
+    const useCustomSkin = !!(opSkin && opSkin.id !== 'op_default');
+    const g = buildBlenderAnimeWalker(
+      wId,
+      useCustomSkin ? opSkin.body : primaryColor,
+      useCustomSkin ? opSkin.accent : accentColor,
+      useCustomSkin ? opSkin.visor : accentColor,
+      useCustomSkin ? (opSkin.tier || 'gold') : (isBoss ? 'red' : 'blue'),
+      loadout,
+      !useCustomSkin,
+      ringCol
+    ) || buildCyberHumanoid(primaryColor, accentColor, armorLv, isBoss, loadout, wId);
+
+    // Floating HP bar (marked ignoreHit so bullets pass right through UI bars!)
+    const hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.96, 0.11),
+      new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide })
+    );
+    hpBg.position.set(0, 2.32, 0);
+    hpBg.name = 'hpBarBg';
+    hpBg.userData.ignoreHit = true;
+    const hpFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.92, 0.075),
+      new THREE.MeshBasicMaterial({ color: accentColor, side: THREE.DoubleSide })
+    );
+    hpFill.position.set(0, 0, 0.005);
+    hpFill.name = 'hpBarFill';
+    hpFill.userData.ignoreHit = true;
+    hpBg.add(hpFill);
+    g.add(hpBg);
+
+    if (loadout && loadout.tagText) {
+      const c = document.createElement('canvas');
+      c.width = 320; c.height = 56;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(6, 10, 22, 0.82)';
+      ctx.fillRect(4, 8, 312, 40);
+      ctx.strokeStyle = '#' + accentColor.toString(16).padStart(6, '0');
+      ctx.lineWidth = 3;
+      ctx.strokeRect(4, 8, 312, 40);
+      ctx.fillStyle = isBoss ? '#ffd038' : '#e6f1ff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(loadout.tagText, 160, 28);
+      const tex = new THREE.CanvasTexture(c);
+      const tagSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+      tagSprite.position.set(0, 2.62, 0);
+      tagSprite.scale.set(1.9, 0.34, 1);
+      g.add(tagSprite);
+    }
+
+    g.scale.setScalar(scale);
+    g.traverse(obj => {
+      if (obj && obj.isMesh && !(obj.userData && obj.userData.ignoreHit)) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+
+    return g;
+  }
+
+  function createRemotePlayerModel(nickname = '玩家', team = 'rival', walkerId = null, opSkinId = null, weaponId = 'm4a1', skinId = 'default', knifeId = 'knife_default', gear = null) {
+    const role = team === 'blue' ? 'ally' : 'enemy';
+    const g = createBotModel(role, false, {
+      weaponId: weaponId || 'm4a1',
+      skinId: skinId || 'default',
+      knifeId: knifeId || 'knife_default',
+      helmetId: (gear && gear.helmetId) || '',
+      armorId: (gear && gear.armorId) || '',
+      backpackId: (gear && gear.backpackId) || '',
+      walkerId,
+      opSkinId
+    });
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 64;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = 'rgba(6, 12, 26, 0.82)';
+    ctx.fillRect(8, 12, 240, 40);
+    ctx.strokeStyle = team === 'blue' ? '#00f0ff' : '#ff3855';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(8, 12, 240, 40);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(nickname, 128, 32);
+    const tex = new THREE.CanvasTexture(c);
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+    label.position.set(0, 2.6, 0);
+    label.scale.set(1.6, 0.4, 1);
+    label.name = 'nameLabel';
+    g.add(label);
+    
+
+    return g;
+  }
+
+  function createOperatorPreviewModel(opSkinId = 'op_default', walkerId = 'phantom', equippedLoadout = null) {
+    const sk = (GameData.OPERATOR_SKINS && GameData.OPERATOR_SKINS[opSkinId]) || GameData.OPERATOR_SKINS.op_default;
+    const wId = (sk.walkerId && sk.walkerId !== 'all') ? sk.walkerId : (walkerId || 'phantom');
+    const tier = sk.tier || 'green';
+    const lv = tier === 'red' ? 5 : (tier === 'gold' ? 4 : (tier === 'purple' ? 3 : 2));
+    const ld = equippedLoadout || { weaponId: 'm4a1', skinId: 'default' };
+    const isDefaultSkin = (opSkinId === 'op_default');
+    const poseMode = (ld && ld.poseMode) || 'lobby';
+    const blenderModel = buildBlenderAnimeWalker(wId, sk.body, sk.accent, sk.visor, tier, ld, isDefaultSkin, null, poseMode);
+    const g = blenderModel || buildCyberHumanoid(sk.body, sk.accent, lv, tier === 'red', ld, wId);
+
+    // Distinct Skin-Tier Visual Transformation (so every Walker Skin looks unmistakably different, NOT a flat recolor!)
+    const trimHex = tier === 'gold' ? 0xffd038 : (tier === 'red' ? 0xff2a55 : sk.accent);
+    const trimM = new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.22, metalness: 0.88, emissive: trimHex, emissiveIntensity: 0.28 });
+    const glowM = new THREE.MeshStandardMaterial({ color: sk.visor || trimHex, emissive: sk.visor || trimHex, emissiveIntensity: 1.45, roughness: 0.14, metalness: 0.2 });
+    const coatM = new THREE.MeshStandardMaterial({ color: sk.body, roughness: 0.42, metalness: 0.48 });
+
+    g.userData.spinRings = [];
+    g.userData.fxEmbers = [];
+
+    if (!blenderModel && (tier === 'blue' || tier === 'purple' || tier === 'gold' || tier === 'red')) {
+      // Tactical Armored Forearm Bracers + Glowing Knee Guards + Illuminated Chest Core
+      g.add(bevelBox(0.11, 0.08, 0.045, trimM, 0, 1.38, 0.155, 0.008));
+      g.add(bevelBox(0.06, 0.04, 0.025, glowM, 0, 1.38, 0.175, 0.004));
+      [-1, 1].forEach(s => {
+        g.add(bevelBox(0.085, 0.11, 0.05, trimM, s * 0.135, 0.56, 0.095, 0.008)); // armored knee guard
+        g.add(bevelBox(0.045, 0.024, 0.02, glowM, s * 0.135, 0.56, 0.122, 0.003));
+      });
+    }
+
+    if (!blenderModel && (tier === 'purple' || tier === 'gold' || tier === 'red')) {
+      // Sleek Fitted Cyber Trench Coat-Tails / Tactical Waist-Tassets (cleanly draped around hips!)
+      [-1, 1].forEach(s => {
+        const tasset = bevelBox(0.032, 0.46, 0.24, coatM, s * 0.215, 0.78, -0.02, 0.006);
+        tasset.rotation.z = s * 0.10;
+        const tTrim = bevelBox(0.036, 0.025, 0.245, trimM, s * 0.235, 0.56, -0.02, 0.004);
+        g.add(tasset, tTrim);
+      });
+      const backTail = bevelBox(0.32, 0.52, 0.028, coatM, 0, 0.74, -0.175, 0.006);
+      backTail.rotation.x = 0.12;
+      const backTrim = bevelBox(0.325, 0.028, 0.032, glowM, 0, 0.49, -0.205, 0.004);
+      g.add(backTail, backTrim);
+      // Sculpted Shoulder Armor Trim Plates
+      [-1, 1].forEach(s => {
+        const pauldron = bevelBox(0.09, 0.16, 0.20, trimM, s * 0.30, 1.48, 0.01, 0.012);
+        pauldron.rotation.z = -s * 0.18;
+        g.add(pauldron);
+      });
+    }
+
+    if (tier === 'gold' || tier === 'red') {
+      // Imperial / Mythic Subtle Live-Animated Dorsal Star-Ring & Orbiting Embers!
+      if (!blenderModel) {
+        g.add(bevelBox(0.032, 0.095, 0.18, trimM, 0, 1.85, 0.01, 0.006));
+        g.add(bevelBox(0.016, 0.055, 0.14, glowM, 0, 1.87, 0.03, 0.003));
+      }
+      const dRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.24, 0.009, 8, 32),
+        new THREE.MeshBasicMaterial({ color: trimHex, transparent: true, opacity: 0.78 })
+      );
+      dRing.position.set(0, 1.42, -0.24);
+      g.add(dRing);
+      g.userData.spinRings.push({ mesh: dRing, speed: tier === 'red' ? 2.4 : 1.4 });
+      const emberCount = tier === 'red' ? 6 : 4;
+      for (let i = 0; i < emberCount; i++) {
+        const em = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.022, 0),
+          new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? trimHex : (sk.visor || 0xffffff), transparent: true, opacity: 0.9 })
+        );
+        em.position.set(0, 1.2 + (i % 3) * 0.25, 0);
+        g.add(em);
+        g.userData.fxEmbers.push({ mesh: em, rad: 0.42 + (i % 2) * 0.12, spd: 1.4 + i * 0.18, phase: (i / emberCount) * Math.PI * 2 });
+      }
+    }
+
+    g.position.y = -0.68;
+    g.scale.setScalar(0.68);
+    
+
+    return g;
+  }
+
+  // ==================== DISTINCT 3D SKINS FOR EVERY CRATE TIER ====================
+  function createCrateModel(tier = 0, nameHint = '') {
+    const g = new THREE.Group();
+    const isMed = /医疗|补给|急救/.test(nameHint || '');
+    const styles = [
+      { body: isMed ? 0x25445c : 0x24344d, accent: 0x456080, trim: 0x2cf4ff }, // Tier 0: Titanium Supply Case
+      { body: 0x1c3d32, accent: 0x2e5e4e, trim: 0x18ffa8 },                    // Tier 1: Military Armory Case
+      { body: 0x3b2c12, accent: 0x8f6b24, trim: 0xffd038 },                    // Tier 2: Gold-Obsidian Vault Safe
+      { body: 0x3a0f1c, accent: 0x8c1c36, trim: 0xff3355 }                     // Tier 3: Mythic Crimson Relic Chest
+    ];
+    const c = styles[Math.min(3, Math.max(0, tier))];
+    const bodyM = new THREE.MeshStandardMaterial({ color: c.body, roughness: 0.45, metalness: 0.28, bumpMap: getBrushedGunTex(), bumpScale: 0.008 });
+    const accM = new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.36, metalness: 0.42 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x182230, roughness: 0.50, metalness: 0.30 });
+    const trimM = new THREE.MeshStandardMaterial({ color: c.trim, emissive: c.trim, emissiveIntensity: 1.0, roughness: 0.2, metalness: 0.2 });
+
+    if (tier >= 3) {
+      // Mythic Relic Vault Chest (chamfered obsidian-crimson chest + golden corner armor + floating holo lock-ring)
+      g.add(bevelBox(1.24, 0.88, 0.96, bodyM, 0, 0.44, 0, 0.07));
+      g.add(bevelBox(1.28, 0.24, 1.00, accM, 0, 0.96, 0, 0.05));
+      g.add(bevelBox(1.30, 0.07, 1.02, trimM, 0, 0.82, 0, 0.015));
+      [-0.56, 0.56].forEach(cx => {
+        g.add(bevelBox(0.14, 0.96, 0.98, darkM, cx, 0.48, 0, 0.02));
+      });
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 8, 24), trimM);
+      halo.position.set(0, 1.28, 0);
+      halo.rotation.x = Math.PI / 2;
+      g.add(halo);
+    } else if (tier === 2) {
+      // Heavy Brushed-Gold Encrypted Vault Safe (upright armored safe + 3D vault wheel dial + glowing lock bars!)
+      g.add(bevelBox(1.14, 1.24, 0.92, bodyM, 0, 0.62, 0, 0.06));
+      g.add(bevelBox(1.18, 0.16, 0.96, darkM, 0, 1.22, 0, 0.03));
+      g.add(bevelBox(0.92, 0.96, 0.08, accM, 0, 0.60, 0.46, 0.02));
+      g.add(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.028, 8, 18), trimM)).position.set(0, 0.64, 0.52);
+      g.add(bevelBox(0.36, 0.04, 0.04, trimM, 0, 0.64, 0.52, 0.008));
+      g.add(bevelBox(0.04, 0.36, 0.04, trimM, 0, 0.64, 0.52, 0.008));
+    } else if (tier === 1) {
+      // Long Military Armory Weapon Case (wide low-profile gun trunk + dual latches + emerald strip)
+      g.add(bevelBox(1.32, 0.56, 0.72, bodyM, 0, 0.28, 0, 0.05));
+      g.add(bevelBox(1.34, 0.16, 0.74, darkM, 0, 0.60, 0, 0.03));
+      g.add(bevelBox(1.36, 0.045, 0.76, trimM, 0, 0.50, 0, 0.01));
+      [-0.36, 0.36].forEach(lx => g.add(bevelBox(0.14, 0.22, 0.06, accM, lx, 0.44, 0.37, 0.01)));
+    } else {
+      // Standard Titanium Supply Case (compact beveled tactical case + biometric clasp)
+      g.add(bevelBox(0.98, 0.60, 0.80, bodyM, 0, 0.30, 0, 0.05));
+      g.add(bevelBox(1.00, 0.16, 0.82, darkM, 0, 0.64, 0, 0.03));
+      g.add(bevelBox(1.02, 0.045, 0.84, trimM, 0, 0.54, 0, 0.01));
+      g.add(cyl(0.10, 0.10, 0.05, 8, trimM, 0, 0.42, 0.41, Math.PI / 2));
+    }
+
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.08, 9, 8),
+      new THREE.MeshBasicMaterial({ color: c.trim, transparent: true, opacity: 0.35 })
+    );
+    beacon.position.y = 4.5;
+    beacon.visible = false;
+    beacon.name = 'scanBeacon';
+    g.add(beacon);
+
+    
+
+    return g;
+  }
+
+  // ==================== 3D THROWABLE SKIN MODELS & DEPLOYED FORMS ====================
+  function createThrowableModel(type = 'frag', skinId = 'throw_default') {
+    const sk = (GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[skinId]) || {
+      body: 0x263448, accent: 0x627a96, emissive: 0x2cf4ff, shape: 'canister'
+    };
+    const gType = sk.gadgetType || type || 'frag';
+    const glowHex = sk.emissive || (gType === 'flash' ? 0x66e8ff : (gType === 'smoke' ? 0x9ec5e6 : 0xff6a1a));
+    const bodyM  = new THREE.MeshStandardMaterial({ color: sk.body, roughness: 0.28, metalness: 0.78, bumpMap: getBrushedGunTex(), bumpScale: 0.008 });
+    const accM   = new THREE.MeshStandardMaterial({ color: sk.accent, roughness: 0.24, metalness: 0.86 });
+    const darkM  = new THREE.MeshStandardMaterial({ color: 0x161c26, roughness: 0.42, metalness: 0.65 });
+    const steelM = new THREE.MeshStandardMaterial({ color: 0x9eb2c7, roughness: 0.22, metalness: 0.90 });
+    const glowM  = new THREE.MeshStandardMaterial({ color: glowHex, emissive: glowHex, emissiveIntensity: 1.45, roughness: 0.15, metalness: 0.2 });
+    const g = new THREE.Group();
+
+    // Shared Realistic Military Fuze Assembly: Threaded Collar + Strike Head + Curved Safety Spoon Lever + Pull-Ring Pin!
+    function addFuzeAssembly(topY, leverLen = 0.17, radiusOffset = 0.088) {
+      g.add(cyl(0.036, 0.044, 0.036, 12, accM, 0, topY + 0.018, 0));
+      g.add(bevelBox(0.056, 0.038, 0.046, darkM, 0, topY + 0.052, 0, 0.005));
+      g.add(bevelBox(0.068, 0.012, 0.030, steelM, 0.036, topY + 0.066, 0, 0.002));
+      const spoonArm = bevelBox(0.012, leverLen, 0.028, steelM, radiusOffset, topY + 0.052 - leverLen * 0.48, 0, 0.002);
+      spoonArm.rotation.z = 0.14;
+      g.add(spoonArm);
+      g.add(cyl(0.005, 0.005, 0.034, 8, steelM, -0.038, topY + 0.052, 0, 0, 0, Math.PI / 2));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.005, 8, 20), steelM);
+      ring.position.set(-0.074, topY + 0.052, 0);
+      ring.rotation.y = 0.25;
+      g.add(ring);
+    }
+
+    if (gType === 'frag') {
+      if (sk.shape === 'duck') {
+        // 🐤 TACTICAL CYBER BOMB DUCK (Wearing mini helmet & glowing NVG visor!)
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.088, 16, 12), bodyM)); // duck body
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.064, 16, 12), bodyM);
+        head.position.set(0, 0.105, 0.035);
+        g.add(head);
+        g.add(bevelBox(0.044, 0.022, 0.048, glowM, 0, 0.095, 0.10, 0.006)); // orange beak
+        // Mini tactical helmet + glowing NVG eyes
+        const helm = new THREE.Mesh(new THREE.SphereGeometry(0.069, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), accM);
+        helm.position.set(0, 0.112, 0.034);
+        g.add(helm);
+        g.add(sphere(0.013, mat(0x00ff9d, 0x00ff9d, 0.1, 0.1), -0.024, 0.118, 0.092));
+        g.add(sphere(0.013, mat(0x00ff9d, 0x00ff9d, 0.1, 0.1), 0.024, 0.118, 0.092));
+        g.add(bevelBox(0.11, 0.04, 0.09, accM, 0, 0, -0.04, 0.01)); // tactical vest + tail
+        
+
+    return g;
+      } else if (sk.shape === 'shuriken') {
+        // 🌀 QUANTUM 4-BLADE SHURIKEN GRENADE
+        g.add(cyl(0.042, 0.042, 0.026, 14, darkM, 0, 0, 0, Math.PI / 2));
+        g.add(new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.007, 8, 20), glowM));
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2;
+          const bGrp = new THREE.Group();
+          bGrp.rotation.z = ang;
+          bGrp.add(bevelBox(0.036, 0.13, 0.012, steelM, 0.012, 0.095, 0, 0.002));
+          bGrp.add(bevelBox(0.010, 0.12, 0.015, glowM, 0.030, 0.095, 0, 0.001));
+          g.add(bGrp);
+        }
+        
+
+    return g;
+      } else if (sk.shape === 'cube' || sk.shape === 'orb') {
+        // 🤖 MINI TACTICAL SPIDER-BOT GRENADE (4 jointed mechanical legs + armored head + glowing cyclops visor eye + top antenna!)
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.092, 16, 12), bodyM));
+        g.add(bevelBox(0.135, 0.048, 0.135, accM, 0, -0.015, 0, 0.008)); // armored chassis waist
+        g.add(bevelBox(0.088, 0.034, 0.032, darkM, 0, 0.022, 0.078, 0.006)); // visor housing
+        g.add(bevelBox(0.068, 0.018, 0.016, glowM, 0, 0.022, 0.092, 0.003)); // glowing robot eye!
+        g.add(cyl(0.005, 0.005, 0.085, 8, steelM, 0.035, 0.115, -0.02));     // antenna mast
+        g.add(sphere(0.013, glowM, 0.035, 0.16, -0.02));                    // blinking antenna tip
+        // 4 articulated mechanical spider legs!
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const legG = new THREE.Group();
+          legG.rotation.y = ang;
+          const upper = bevelBox(0.022, 0.022, 0.095, accM, 0, -0.01, 0.095, 0.004);
+          upper.rotation.x = -0.35;
+          const knee = sphere(0.015, glowM, 0, 0.008, 0.138);
+          const lower = bevelBox(0.018, 0.105, 0.018, darkM, 0, -0.045, 0.155, 0.003);
+          lower.rotation.x = 0.22;
+          legG.add(upper, knee, lower);
+          g.add(legG);
+        }
+        
+
+    return g;
+      } else if (sk.shape === 'hex') {
+        g.add(cyl(0.088, 0.088, 0.17, 8, bodyM, 0, 0, 0));
+        g.add(cyl(0.062, 0.088, 0.042, 8, accM, 0, 0.105, 0));
+        g.add(cyl(0.088, 0.062, 0.042, 8, accM, 0, -0.105, 0));
+        for (let r = -1; r <= 1; r++) {
+          g.add(cyl(0.095, 0.095, 0.020, 8, r === 0 ? glowM : accM, 0, r * 0.048, 0));
+        }
+        addFuzeAssembly(0.122, 0.18, 0.106);
+      } else {
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.098, 16, 14), bodyM));
+        for (let r = -1; r <= 1; r++) {
+          g.add(cyl(0.102 - Math.abs(r) * 0.012, 0.102 - Math.abs(r) * 0.012, 0.018, 14, r === 0 ? glowM : darkM, 0, r * 0.044, 0));
+        }
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2;
+          g.add(bevelBox(0.012, 0.13, 0.014, accM, Math.cos(ang) * 0.094, 0, Math.sin(ang) * 0.094, 0.002));
+        }
+        addFuzeAssembly(0.092, 0.16, 0.112);
+      }
+    } else if (gType === 'flash') {
+      if (sk.shape === 'cat') {
+        // 🐱 NEON CYBER CAT-HEAD FLASH BOT (Glowing mechanical cat ears + cute glowing cyber eyes!)
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.092, 16, 14), bodyM));
+        [-1, 1].forEach(s => {
+          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.075, 4), accM);
+          ear.position.set(s * 0.062, 0.096, 0);
+          ear.rotation.z = -s * 0.28;
+          g.add(ear);
+          g.add(sphere(0.018, glowM, s * 0.034, 0.018, 0.084));
+        });
+        g.add(bevelBox(0.028, 0.012, 0.014, accM, 0, -0.012, 0.090, 0.003));
+        
+
+    return g;
+      } else if (sk.shape === 'crystal') {
+        // 💎 FLOATING STAR-CRYSTAL CLUSTER FLASH
+        g.add(cyl(0.055, 0.068, 0.036, 6, darkM, 0, -0.095, 0));
+        g.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), glowM));
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2;
+          const sp = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.14, 5), accM);
+          sp.position.set(Math.cos(ang) * 0.052, -0.015, Math.sin(ang) * 0.052);
+          sp.rotation.set(Math.sin(ang) * 0.42, 0, -Math.cos(ang) * 0.42);
+          g.add(sp);
+        }
+        
+
+    return g;
+      } else if (sk.shape === 'orb' || sk.shape === 'cube') {
+        // 🛸 MINI CYBER FLASH-DRONE (Flying mini-robot with front glowing optical lens eye + 4 swept rotor arms!)
+        g.add(bevelBox(0.13, 0.075, 0.13, bodyM, 0, 0, 0, 0.014));
+        g.add(cyl(0.036, 0.042, 0.032, 14, darkM, 0, 0, 0.07, Math.PI / 2));  // camera lens barrel
+        g.add(sphere(0.026, glowM, 0, 0, 0.084));                             // glowing optical flash eye!
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const arm = bevelBox(0.020, 0.014, 0.11, accM, Math.cos(ang) * 0.09, 0.015, Math.sin(ang) * 0.09, 0.003);
+          arm.rotation.y = -ang + Math.PI / 2;
+          g.add(arm);
+          const rotor = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.005, 8, 16), glowM);
+          rotor.rotation.x = Math.PI / 2;
+          rotor.position.set(Math.cos(ang) * 0.135, 0.026, Math.sin(ang) * 0.135);
+          g.add(rotor);
+        }
+        
+
+    return g;
+      }
+      const bodyH = 0.22;
+      const sides = sk.shape === 'hex' ? 6 : (sk.shape === 'cube' ? 4 : 12);
+      g.add(cyl(0.072, 0.072, bodyH, sides, bodyM, 0, 0, 0));
+      g.add(cyl(0.082, 0.082, 0.032, sides, accM, 0, bodyH / 2 - 0.01, 0));
+      g.add(cyl(0.082, 0.082, 0.032, sides, accM, 0, -bodyH / 2 + 0.01, 0));
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const px = Math.cos(ang) * 0.072;
+        const pz = Math.sin(ang) * 0.072;
+        g.add(cyl(0.014, 0.014, 0.018, 10, darkM, px, 0.042, pz, 0, 0, Math.PI / 2));
+        g.add(sphere(0.010, glowM, px * 1.03, 0.042, pz * 1.03));
+        g.add(cyl(0.014, 0.014, 0.018, 10, darkM, px, -0.042, pz, 0, 0, Math.PI / 2));
+        g.add(sphere(0.010, glowM, px * 1.03, -0.042, pz * 1.03));
+      }
+      if (sk.shape === 'orb') {
+        const corona = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.008, 8, 24), glowM);
+        corona.rotation.x = Math.PI / 2;
+        g.add(corona);
+      } else if (sk.shape === 'cube') {
+        const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.007, 8, 20), glowM);
+        r1.rotation.set(0.6, 0.4, 0);
+        g.add(r1);
+      }
+      addFuzeAssembly(bodyH / 2 + 0.006, 0.19, 0.095);
+    } else {
+      const canH = 0.25;
+      const stripeM = new THREE.MeshStandardMaterial({ color: sk.smokeColor || glowHex, emissive: sk.smokeColor || glowHex, emissiveIntensity: 0.75, roughness: 0.35 });
+      if (sk.shape === 'lantern') {
+        // 🏮 CYBER SKY-LANTERN SMOKE EMITTER
+        g.add(cyl(0.082, 0.068, 0.18, 6, stripeM, 0, 0, 0));
+        g.add(cyl(0.092, 0.092, 0.024, 6, accM, 0, 0.095, 0));
+        g.add(cyl(0.076, 0.076, 0.024, 6, accM, 0, -0.095, 0));
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2;
+          g.add(bevelBox(0.010, 0.19, 0.010, darkM, Math.cos(ang) * 0.082, 0, Math.sin(ang) * 0.082, 0.001));
+        }
+        const handleRing = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.005, 8, 16), accM);
+        handleRing.position.set(0, 0.13, 0);
+        g.add(handleRing);
+        
+
+    return g;
+      } else if (sk.shape === 'jelly') {
+        // 🪼 DEEP-SEA HOLO JELLYFISH SMOKE DRONE
+        const bellM = new THREE.MeshStandardMaterial({ color: sk.accent, emissive: sk.emissive, emissiveIntensity: 0.9, transparent: true, opacity: 0.72, roughness: 0.15 });
+        const bell = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), bellM);
+        bell.position.y = 0.03;
+        g.add(bell);
+        g.add(sphere(0.042, stripeM, 0, 0.045, 0));
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2;
+          const tent = cyl(0.007, 0.004, 0.16, 6, stripeM, Math.cos(ang) * 0.048, -0.06, Math.sin(ang) * 0.048);
+          tent.rotation.set(Math.sin(ang) * 0.18, 0, -Math.cos(ang) * 0.18);
+          g.add(tent);
+        }
+        
+
+    return g;
+      } else if (sk.shape === 'orb' || sk.shape === 'cube') {
+        // 🤖 MINI SMOKE HELPER ROBOT (Cute/Tactical round bot with twin glowing LED eyes, antenna & twin side smoke exhaust pipes!)
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.098, 16, 14), bodyM));
+        g.add(cyl(0.086, 0.095, 0.065, 16, accM, 0, -0.072, 0));              // lower drive base
+        g.add(bevelBox(0.115, 0.044, 0.036, darkM, 0, 0.025, 0.082, 0.008));  // face screen
+        g.add(sphere(0.013, stripeM, -0.028, 0.025, 0.098));                  // left glowing LED eye
+        g.add(sphere(0.013, stripeM, 0.028, 0.025, 0.098));                   // right glowing LED eye
+        g.add(cyl(0.022, 0.022, 0.12, 10, steelM, -0.105, 0.02, -0.01));      // left smoke chimney
+        g.add(cyl(0.022, 0.022, 0.12, 10, steelM, 0.105, 0.02, -0.01));       // right smoke chimney
+        g.add(cyl(0.026, 0.026, 0.018, 10, stripeM, -0.105, 0.082, -0.01));   // left glowing exhaust
+        g.add(cyl(0.026, 0.026, 0.018, 10, stripeM, 0.105, 0.082, -0.01));    // right glowing exhaust
+        g.add(cyl(0.005, 0.005, 0.075, 8, steelM, 0, 0.128, 0));              // head antenna
+        g.add(sphere(0.012, stripeM, 0, 0.168, 0));
+        
+
+    return g;
+      }
+      if (sk.shape === 'hex') {
+        g.add(cyl(0.048, 0.048, canH, 12, bodyM, -0.044, 0, 0));
+        g.add(cyl(0.048, 0.048, canH, 12, bodyM, 0.044, 0, 0));
+        g.add(bevelBox(0.15, 0.022, 0.095, accM, 0, 0.06, 0, 0.004));
+        g.add(bevelBox(0.15, 0.022, 0.095, accM, 0, -0.06, 0, 0.004));
+        g.add(cyl(0.051, 0.051, 0.036, 12, stripeM, -0.044, 0, 0));
+        g.add(cyl(0.051, 0.051, 0.036, 12, stripeM, 0.044, 0, 0));
+      } else {
+        g.add(cyl(0.068, 0.068, canH, 16, bodyM, 0, 0, 0));
+        g.add(cyl(0.072, 0.072, 0.045, 16, stripeM, 0, 0.025, 0));
+        g.add(cyl(0.073, 0.073, 0.018, 16, accM, 0, canH / 2 - 0.008, 0));
+        g.add(cyl(0.073, 0.073, 0.018, 16, accM, 0, -canH / 2 + 0.008, 0));
+        for (let v = 0; v < 4; v++) {
+          const ang = (v / 4) * Math.PI * 2 + 0.4;
+          g.add(cyl(0.012, 0.012, 0.010, 8, darkM, Math.cos(ang) * 0.044, canH / 2 + 0.002, Math.sin(ang) * 0.044));
+        }
+        if (sk.shape === 'cube' || sk.shape === 'orb') {
+          for (let f = 0; f < 4; f++) {
+            const ang = (f / 4) * Math.PI * 2;
+            const fin = bevelBox(0.012, 0.16, 0.024, accM, Math.cos(ang) * 0.076, -0.01, Math.sin(ang) * 0.076, 0.003);
+            fin.rotation.y = -ang;
+            g.add(fin);
+          }
+        }
+      }
+      addFuzeAssembly(canH / 2 + 0.004, 0.20, 0.088);
+    }
+    
+
+    return g;
+  }
+
+  // Distinct 3D Deployed/Detonated Form when thrown grenade triggers!
+  function createThrowableDeployedForm(type = 'frag', skinId = 'throw_default') {
+    const sk = (GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[skinId]) || { emissive: 0x2cf4ff, smokeColor: 0xbfd8ea, shape: 'canister' };
+    const col = type === 'flash' ? (sk.fxColor || 0xffffff) : (type === 'smoke' ? (sk.smokeColor || 0x8ad8ff) : (sk.fxColor || sk.emissive || 0xff6a1a));
+    const g = new THREE.Group();
+
+    if (type === 'smoke') {
+      const landed = createThrowableModel('smoke', skinId);
+      landed.rotation.z = Math.PI / 2.2;
+      landed.scale.setScalar(1.35);
+      g.add(landed);
+      const vRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.45, 0.05, 8, 22),
+        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.72 })
+      );
+      vRing.rotation.x = Math.PI / 2;
+      vRing.position.y = 0.22;
+      g.add(vRing);
+      
+
+    return g;
+    }
+
+    if (type === 'flash') {
+      const core = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.7, 0),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 })
+      );
+      g.add(core);
+      for (let i = 0; i < 3; i++) {
+        const r = new THREE.Mesh(
+          new THREE.TorusGeometry(1.15, 0.055, 8, 28),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.88 })
+        );
+        if (i === 0) r.rotation.x = Math.PI / 2;
+        if (i === 1) r.rotation.y = Math.PI / 2;
+        g.add(r);
+      }
+      
+
+    return g;
+    }
+
+    const core = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.85, 1),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.82 })
+    );
+    const ring1 = new THREE.Mesh(
+      new THREE.TorusGeometry(1.3, 0.075, 8, 28),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.92 })
+    );
+    ring1.rotation.x = Math.PI / 2;
+    const ring2 = new THREE.Mesh(
+      new THREE.TorusGeometry(1.0, 0.05, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffe082, transparent: true, opacity: 0.85 })
+    );
+    ring2.rotation.set(Math.PI / 3, Math.PI / 4, 0);
+    g.add(core, ring1, ring2);
+    
+
+    return g;
+  }
+
+  // ==================== BESPOKE 3D MODELS FOR EVERY ITEM (21 LOOT + ALL GEAR/SUPPLIES) ====================
+  function createItem3DModel(item) {
+    const body = new THREE.Group();
+    body.name = 'itemBody';
+    const spinParts = [];
+    const rColors = { common: 0x9aa7b8, uncommon: 0x38d986, rare: 0x38a8ff, epic: 0xb86bff, gold: 0xffd038, red: 0xff3b4e };
+    const rCol = rColors[(item && item.rarity) || 'common'] || 0x2cf4ff;
+    const rawId = String((item && (item.id || item.gearId || item.unlockWeaponId)) || '').toLowerCase();
+    const idStr = String((item && (item.unlockWeaponId || item.gearId || item.id)) || '').toLowerCase();
+    const gType = (item && item.gearType) || '';
+
+    const metalDark = mat(0x1b2433, 0x000000, 0.30, 0.82);
+    const metalMid = mat(0x3a4b63, 0x000000, 0.26, 0.80);
+    const steel = mat(0x8fa3ba, 0x000000, 0.20, 0.90);
+    const obsidianMat = mat(0x10141c, 0x000000, 0.24, 0.72);
+    const goldMat = mat(0xe6b428, 0x3a2400, 0.18, 0.94);
+    const goldRichMat = mat(0xffcf40, 0x4a3000, 0.16, 0.96);
+    const copperMat = mat(0xc86d36, 0x000000, 0.26, 0.88);
+    const glowMat = (col, op = 1) => new THREE.MeshStandardMaterial({
+      color: col, emissive: col, emissiveIntensity: 1.05, roughness: 0.16, metalness: 0.25,
+      transparent: op < 1, opacity: op
+    });
+    const glassMat = (col, op = 0.45) => new THREE.MeshStandardMaterial({
+      color: col, emissive: col, emissiveIntensity: 0.4, roughness: 0.08, metalness: 0.12,
+      transparent: true, opacity: op
+    });
+
+    function lathe(pts, segs, material, x = 0, y = 0, z = 0) {
+      const vecs = pts.map(([r, py]) => new THREE.Vector2(Math.max(0.001, r), py));
+      const geo = new THREE.LatheGeometry(vecs, segs || 24);
+      const m = new THREE.Mesh(geo, material);
+      m.position.set(x, y, z);
+      return m;
+    }
+
+    function wireCage(size, thickness, material, x = 0, y = 0, z = 0) {
+      const grp = new THREE.Group();
+      const h = size * 0.5;
+      [-h, h].forEach(a => {
+        [-h, h].forEach(b => {
+          grp.add(bevelBox(size + thickness, thickness, thickness, material, 0, a, b, thickness * 0.2));
+          grp.add(bevelBox(thickness, size + thickness, thickness, material, a, 0, b, thickness * 0.2));
+          grp.add(bevelBox(thickness, thickness, size + thickness, material, a, b, 0, thickness * 0.2));
+        });
+      });
+      grp.position.set(x, y, z);
+      return grp;
+    }
+
+    if (item && (item.unlockWeaponId || gType === 'weapon')) {
+      const wId = item.unlockWeaponId || item.gearId || 'ak47';
+      const skId = item.skinId || 'default';
+      const wMesh = createWeaponModel(wId, skId, item.mods || {});
+      wMesh.rotation.z = Math.PI / 2;
+      wMesh.position.y = 0.24;
+      wMesh.scale.setScalar(1.3);
+      body.add(wMesh);
+    } else if (item && (item.unlockArmorId || gType === 'armor' || idStr.includes('armor_'))) {
+      // Sculpted Tactical Ballistic Plate Carrier Vest with SAPI plates, shoulder straps & MOLLE mag pouches
+      const armorCol = (GameData && GameData.ARMORS && GameData.ARMORS[item.gearId || item.id] && GameData.ARMORS[item.gearId || item.id].color) || rCol;
+      const vestM = mat(0x213047, 0x000000, 0.45, 0.45);
+      const plateM = mat(0x141d2c, 0x000000, 0.24, 0.80);
+      const accentM = mat(armorCol, armorCol, 0.2, 0.45);
+      body.add(bevelBox(0.46, 0.50, 0.22, vestM, 0, 0.28, 0, 0.03));
+      body.add(bevelBox(0.32, 0.34, 0.25, plateM, 0, 0.30, 0, 0.024));
+      [-0.15, 0.15].forEach(sx => body.add(bevelBox(0.09, 0.14, 0.18, vestM, sx, 0.54, 0, 0.02)));
+      [-0.10, 0, 0.10].forEach(px => body.add(bevelBox(0.08, 0.13, 0.07, metalMid, px, 0.20, 0.13, 0.014)));
+      body.add(bevelBox(0.12, 0.12, 0.03, accentM, 0, 0.37, 0.128, 0.01));
+    } else if (gType === 'helmet' || idStr.includes('helmet')) {
+      // Sculpted Tactical Combat Helmet with NVG mount, ear guards & glowing curved visor
+      const helmCol = (GameData && GameData.HELMETS && GameData.HELMETS[item.gearId || item.id] && GameData.HELMETS[item.gearId || item.id].color) || rCol;
+      const shellM = mat(0x22334c, 0x000000, 0.26, 0.74);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.25, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.66), shellM);
+      dome.position.y = 0.23;
+      body.add(dome);
+      const brim = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.016, 8, 28), metalDark);
+      brim.rotation.x = Math.PI / 2;
+      brim.position.y = 0.18;
+      body.add(brim);
+      const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.235, 0.10, 20, 1, true, -Math.PI * 0.32, Math.PI * 0.64), glowMat(helmCol, 0.88));
+      visor.position.set(0, 0.22, 0.015);
+      body.add(visor);
+      [-0.24, 0.24].forEach(ex => body.add(cyl(0.06, 0.06, 0.05, 14, metalDark, ex, 0.19, -0.02, 0, Math.PI / 2)));
+      body.add(bevelBox(0.10, 0.065, 0.09, metalMid, 0, 0.42, 0.15, 0.012));
+      body.add(cyl(0.024, 0.024, 0.09, 12, glowMat(helmCol), -0.032, 0.42, 0.22, Math.PI / 2, 0));
+      body.add(cyl(0.024, 0.024, 0.09, 12, glowMat(helmCol), 0.032, 0.42, 0.22, Math.PI / 2, 0));
+    } else if (gType === 'backpack' || idStr.includes('bag_')) {
+      // Sculpted Multi-Pocket Tactical Rucksack
+      const packM = mat(0x27364a, 0x000000, 0.52, 0.28);
+      body.add(bevelBox(0.38, 0.48, 0.22, packM, 0, 0.27, 0, 0.04));
+      body.add(bevelBox(0.30, 0.20, 0.12, mat(0x1c2838, 0, 0.5, 0.32), 0, 0.22, 0.12, 0.025));
+      [-0.21, 0.21].forEach(px => body.add(bevelBox(0.07, 0.26, 0.14, metalDark, px, 0.24, 0.02, 0.018)));
+      body.add(bevelBox(0.24, 0.03, 0.04, glowMat(rCol), 0, 0.41, 0.11, 0.008));
+      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.014, 8, 16, Math.PI), metalMid);
+      handle.position.set(0, 0.51, 0);
+      body.add(handle);
+    } else if (gType === 'ammo' || idStr.includes('ammo')) {
+      // Military Hinged Steel Ammo Crate with brass latch & glowing caliber band
+      const crateM = mat(0x2d4030, 0x000000, 0.38, 0.68);
+      body.add(bevelBox(0.44, 0.24, 0.26, crateM, 0, 0.18, 0, 0.02));
+      body.add(bevelBox(0.46, 0.05, 0.28, mat(0x223325, 0, 0.34, 0.74), 0, 0.30, 0, 0.01));
+      body.add(bevelBox(0.07, 0.09, 0.035, goldMat, 0, 0.22, 0.135, 0.008));
+      body.add(bevelBox(0.36, 0.035, 0.27, glowMat(rCol), 0, 0.19, 0, 0.005));
+      [-0.13, 0.13].forEach(bx => body.add(bevelBox(0.024, 0.055, 0.024, steel, bx, 0.35, 0, 0.005)));
+      body.add(bevelBox(0.28, 0.022, 0.028, steel, 0, 0.38, 0, 0.006));
+    } else if (gType === 'mag' || gType === 'magazine' || idStr.includes('mag_')) {
+      // Curved Tactical Magazine with visible brass cartridges at feed lips
+      const magBody = bevelBox(0.09, 0.32, 0.17, metalDark, 0, 0.22, 0, 0.016);
+      magBody.rotation.x = -0.14;
+      body.add(magBody);
+      body.add(bevelBox(0.11, 0.05, 0.19, metalMid, 0, 0.07, 0.025, 0.012));
+      const stripe = bevelBox(0.096, 0.14, 0.028, glowMat(rCol), 0, 0.22, 0, 0.004);
+      stripe.rotation.x = -0.14;
+      body.add(stripe);
+      [-0.02, 0.02].forEach(bx => body.add(cyl(0.015, 0.016, 0.13, 12, goldMat, bx, 0.39, -0.02, Math.PI / 2, 0)));
+    } else if (gType === 'attachment' || idStr.includes('att_')) {
+      // Precision Machined Tactical Optic / Attachment Module
+      body.add(bevelBox(0.13, 0.07, 0.28, metalDark, 0, 0.14, 0, 0.012));
+      body.add(cyl(0.08, 0.08, 0.26, 20, metalMid, 0, 0.24, 0, Math.PI / 2, 0));
+      body.add(cyl(0.062, 0.062, 0.02, 18, glowMat(rCol), 0, 0.24, 0.132, Math.PI / 2, 0));
+      body.add(cyl(0.052, 0.052, 0.02, 18, glowMat(0x2cf4ff), 0, 0.24, -0.132, Math.PI / 2, 0));
+    } else if (rawId === 'medkit') {
+      body.add(bevelBox(0.40, 0.15, 0.32, mat(0xeaf2fa, 0x000000, 0.28, 0.25), 0, 0.18, 0, 0.028));
+      body.add(bevelBox(0.17, 0.028, 0.055, glowMat(0xff2a44), 0, 0.265, 0, 0.006));
+      body.add(bevelBox(0.055, 0.028, 0.17, glowMat(0xff2a44), 0, 0.265, 0, 0.006));
+      [-0.13, 0.13].forEach(lx => body.add(bevelBox(0.055, 0.045, 0.035, metalDark, lx, 0.18, 0.17, 0.008)));
+    } else if (rawId === 'shield_cell') {
+      body.add(cyl(0.14, 0.14, 0.34, 6, metalDark, 0, 0.23, 0));
+      for (let k = 0; k < 3; k++) {
+        body.add(cyl(0.15, 0.15, 0.04, 6, glowMat(0x2cf4ff), 0, 0.14 + k * 0.095, 0));
+      }
+      body.add(cyl(0.075, 0.105, 0.055, 12, steel, 0, 0.42, 0));
+    } else if (rawId === 'frag' || rawId === 'flash' || rawId === 'smoke') {
+      const th = createThrowableModel(rawId, rawId === 'frag' ? 'throw_default' : (rawId === 'flash' ? 'flash_default' : 'smoke_default'));
+      th.position.y = 0.24;
+      th.scale.setScalar(1.65);
+      body.add(th);
+    } else if (rawId === 'pcb') {
+      // 1. 废旧电路板: Multi-chip circuit wafer with gold edge fingers & vertical capacitors
+      body.add(bevelBox(0.42, 0.03, 0.32, mat(0x186638, 0x000000, 0.34, 0.38), 0, 0.16, 0, 0.006));
+      body.add(bevelBox(0.12, 0.038, 0.12, metalDark, -0.06, 0.188, -0.02, 0.006));
+      body.add(bevelBox(0.08, 0.032, 0.08, metalDark, 0.10, 0.184, 0.06, 0.005));
+      for (let i = -3; i <= 3; i++) {
+        body.add(bevelBox(0.02, 0.034, 0.05, goldMat, i * 0.044, 0.162, 0.145, 0.002));
+      }
+      body.add(cyl(0.024, 0.024, 0.07, 12, steel, 0.12, 0.205, -0.09));
+      body.add(cyl(0.020, 0.020, 0.06, 12, copperMat, -0.15, 0.20, 0.07));
+      body.add(bevelBox(0.28, 0.008, 0.015, copperMat, 0, 0.178, -0.1, 0.002));
+    } else if (rawId === 'wire') {
+      // 2. 铜芯线束: Coiled copper cables bound cleanly with connector housing
+      for (let i = 0; i < 3; i++) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.155 - i * 0.01, 0.024, 10, 24), copperMat);
+        coil.rotation.x = Math.PI / 2 + (i - 1) * 0.12;
+        coil.position.y = 0.16 + i * 0.032;
+        body.add(coil);
+      }
+      [-0.145, 0.145].forEach(tx => body.add(bevelBox(0.05, 0.11, 0.07, metalDark, tx, 0.19, 0, 0.01)));
+      body.add(bevelBox(0.07, 0.048, 0.10, mat(0x2864b8, 0, 0.35, 0.35), 0.04, 0.195, 0.18, 0.01));
+    } else if (rawId === 'battery') {
+      // 3. 旧锂电池: Industrial cell pack with twin terminals & emerald charge strip
+      body.add(bevelBox(0.24, 0.16, 0.34, mat(0x2a3a4d, 0, 0.32, 0.62), 0, 0.18, 0, 0.024));
+      body.add(bevelBox(0.246, 0.164, 0.11, mat(0x269952, 0, 0.32, 0.35), 0, 0.18, -0.02, 0.01));
+      body.add(cyl(0.04, 0.04, 0.045, 14, steel, 0, 0.18, -0.19, Math.PI / 2, 0));
+      body.add(bevelBox(0.08, 0.02, 0.03, glowMat(0x38ff8c), 0, 0.27, 0.08, 0.004));
+    } else if (rawId === 'ration') {
+      // 4. 战术压缩粮: Fluted ration canister with brass label band & pull-tab ring
+      body.add(cyl(0.165, 0.165, 0.21, 20, mat(0x475939, 0, 0.38, 0.58), 0, 0.17, 0));
+      body.add(cyl(0.172, 0.172, 0.032, 20, steel, 0, 0.27, 0));
+      body.add(cyl(0.172, 0.172, 0.028, 20, steel, 0, 0.07, 0));
+      body.add(cyl(0.17, 0.17, 0.068, 20, mat(0xc98a2e, 0, 0.42, 0.28), 0, 0.17, 0));
+      const tab = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.008, 6, 14), steel);
+      tab.rotation.x = Math.PI / 2;
+      tab.position.set(0.048, 0.292, 0);
+      body.add(tab);
+    } else if (rawId === 'lens') {
+      // 5. 光学瞄具镜片: Precision anodized optical barrel + cyan coated convex lens
+      const barrel = cyl(0.175, 0.155, 0.15, 24, metalDark, 0, 0.22, 0, Math.PI / 2.6, 0);
+      body.add(barrel);
+      const glass = new THREE.Mesh(new THREE.SphereGeometry(0.14, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.44), glassMat(0x2cf4ff, 0.72));
+      glass.rotation.x = Math.PI / 2.6;
+      glass.position.set(0, 0.258, 0.028);
+      body.add(glass);
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.015, 8, 24), glowMat(0x38d986));
+      trim.rotation.x = Math.PI / 2.6 + Math.PI / 2;
+      trim.position.set(0, 0.24, 0.02);
+      body.add(trim);
+    } else if (rawId === 'capacitor') {
+      // 6. 高能电容组: Twin vertical super-capacitor cylinders wired on a copper busbar
+      body.add(bevelBox(0.36, 0.05, 0.20, metalDark, 0, 0.09, 0, 0.01));
+      [-0.095, 0.095].forEach(cx => {
+        body.add(cyl(0.078, 0.078, 0.32, 18, mat(0x1c4b82, 0, 0.24, 0.74), cx, 0.27, 0));
+        body.add(cyl(0.083, 0.083, 0.028, 18, glowMat(0x38ffaa), cx, 0.33, 0));
+        body.add(cyl(0.024, 0.024, 0.055, 12, copperMat, cx, 0.45, 0));
+      });
+      body.add(bevelBox(0.23, 0.02, 0.038, copperMat, 0, 0.47, 0, 0.005));
+    } else if (rawId === 'med_gel') {
+      // 7. 医用纳米凝胶: Pressurized glass bio-ampoule with glowing emerald nanogel
+      body.add(cyl(0.09, 0.09, 0.34, 18, glassMat(0x38ff9c, 0.55), 0, 0.25, 0));
+      body.add(cyl(0.062, 0.062, 0.24, 16, glowMat(0x28ff88, 0.92), 0, 0.24, 0));
+      body.add(cyl(0.104, 0.104, 0.055, 18, mat(0xeef5ff, 0, 0.22, 0.35), 0, 0.43, 0));
+      body.add(cyl(0.10, 0.10, 0.048, 18, metalMid, 0, 0.09, 0));
+      body.add(cyl(0.022, 0.038, 0.08, 12, steel, 0, 0.50, 0));
+    } else if (rawId === 'shield_mod') {
+      // 8. 备用护盾芯: Octagonal energy shield core with rotating cyan crystal
+      body.add(cyl(0.145, 0.145, 0.30, 8, metalDark, 0, 0.23, 0));
+      const inner = new THREE.Mesh(new THREE.OctahedronGeometry(0.105, 0), glowMat(0x2cf4ff));
+      inner.position.y = 0.23;
+      body.add(inner);
+      spinParts.push({ mesh: inner, sy: 2.6 });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.015, 8, 22), glowMat(0x38d986));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.23;
+      body.add(ring);
+    } else if (rawId === 'usb') {
+      // 9. 加密数据U盘: Chamfered titanium flash key with USB-C plug & blue status bar
+      body.add(bevelBox(0.135, 0.06, 0.30, mat(0x1e2c42, 0, 0.2, 0.86), 0, 0.18, -0.035, 0.014));
+      body.add(bevelBox(0.085, 0.04, 0.11, steel, 0, 0.18, 0.155, 0.006));
+      body.add(bevelBox(0.075, 0.016, 0.075, glowMat(0x38a8ff), 0, 0.215, -0.055, 0.004));
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.008, 6, 14), steel);
+      loop.rotation.x = Math.PI / 2;
+      loop.position.set(0, 0.18, -0.205);
+      body.add(loop);
+    } else if (rawId === 'neural') {
+      // 10. 神经接口模块: Synaptic hub with golden contact pins & rotating cyan core
+      body.add(cyl(0.165, 0.185, 0.085, 20, metalDark, 0, 0.17, 0));
+      const cpu = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 1), glowMat(0x2cf4ff));
+      cpu.position.y = 0.26;
+      body.add(cpu);
+      spinParts.push({ mesh: cpu, sy: 2.2, sx: 0.8 });
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const pin = bevelBox(0.02, 0.02, 0.13, goldMat, Math.cos(a) * 0.175, 0.185, Math.sin(a) * 0.175, 0.004);
+        pin.rotation.y = -a + Math.PI / 2;
+        body.add(pin);
+      }
+    } else if (rawId === 'scope_dev') {
+      // 11. 便携示波器: Rugged handheld oscilloscope with crisp waveform monitor & knobs
+      body.add(bevelBox(0.44, 0.21, 0.28, mat(0x263547, 0, 0.32, 0.58), 0, 0.20, 0, 0.024));
+      body.add(bevelBox(0.23, 0.02, 0.17, mat(0x071a12, 0x0a3820, 0.15, 0.2), -0.065, 0.31, 0, 0.005));
+      body.add(bevelBox(0.19, 0.008, 0.018, glowMat(0x28ff9c), -0.065, 0.322, 0, 0.002));
+      [-0.055, 0.055].forEach(kz => body.add(cyl(0.03, 0.03, 0.038, 12, steel, 0.135, 0.32, kz)));
+      body.add(cyl(0.016, 0.016, 0.11, 12, goldMat, -0.145, 0.215, -0.17, Math.PI / 2, 0));
+    } else if (rawId === 'radar') {
+      // 12. 微型雷达阵列: Clean tripod + parabolic scanning dish
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        const leg = cyl(0.016, 0.02, 0.25, 10, metalMid, Math.cos(a) * 0.11, 0.12, Math.sin(a) * 0.11, Math.sin(a) * 0.42, -Math.cos(a) * 0.42);
+        body.add(leg);
+      }
+      const dishGrp = new THREE.Group();
+      dishGrp.position.y = 0.27;
+      const dish = new THREE.Mesh(new THREE.SphereGeometry(0.20, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.38), mat(0xd8e6f5, 0, 0.24, 0.74));
+      dish.rotation.x = Math.PI * 0.68;
+      dishGrp.add(dish);
+      dishGrp.add(cyl(0.013, 0.013, 0.20, 10, glowMat(0x38a8ff), 0, 0.075, 0.11, Math.PI / 3, 0));
+      body.add(dishGrp);
+      spinParts.push({ mesh: dishGrp, sy: 2.0 });
+    } else if (rawId === 'hdd') {
+      // 13. 军用加密硬盘
+      body.add(bevelBox(0.32, 0.11, 0.42, metalDark, 0, 0.16, 0, 0.024));
+      for (let i = -2; i <= 2; i++) {
+        body.add(bevelBox(0.25, 0.028, 0.03, steel, 0, 0.225, i * 0.072, 0.004));
+      }
+      body.add(bevelBox(0.055, 0.024, 0.055, glowMat(0xb86bff), 0.09, 0.225, 0.15, 0.005));
+      body.add(bevelBox(0.34, 0.12, 0.065, mat(0x4a2078, 0, 0.36, 0.42), 0, 0.16, -0.18, 0.014));
+    } else if (rawId === 'cyber_eye') {
+      // 14. 赛博义眼原型 (Remodeled): Brushed titanium ocular sphere + multi-ring iris + posterior socket & optic nerves
+      const eyeGrp = new THREE.Group();
+      eyeGrp.position.y = 0.28;
+      eyeGrp.add(sphere(0.175, mat(0xdde6f2, 0, 0.18, 0.85), 0, 0, 0));
+      eyeGrp.add(cyl(0.14, 0.12, 0.08, 20, metalDark, 0, 0, -0.12, Math.PI / 2, 0));
+      const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.018, 10, 24), steel);
+      bezel.position.z = 0.14;
+      eyeGrp.add(bezel);
+      const iris = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.018, 10, 24), glowMat(0xb86bff));
+      iris.position.z = 0.156;
+      eyeGrp.add(iris);
+      eyeGrp.add(cyl(0.044, 0.044, 0.026, 18, glowMat(0x2cf4ff), 0, 0, 0.168, Math.PI / 2, 0));
+      eyeGrp.add(sphere(0.092, glassMat(0xa0f0ff, 0.36), 0, 0, 0.135));
+      for (let i = 0; i < 3; i++) {
+        eyeGrp.add(cyl(0.012, 0.009, 0.18, 10, copperMat, (i - 1) * 0.048, -0.015, -0.22, Math.PI / 2 + (i - 1) * 0.14, 0));
+      }
+      body.add(eyeGrp);
+      spinParts.push({ mesh: eyeGrp, sy: 1.4 });
+    } else if (rawId === 'gpu') {
+      // 15. 算力显卡阵列: Dual-fan turbine GPU with copper heatpipe & RGB strip
+      body.add(bevelBox(0.54, 0.105, 0.25, metalDark, 0, 0.18, 0, 0.02));
+      body.add(bevelBox(0.49, 0.02, 0.026, glowMat(0xb86bff), 0, 0.236, 0.11, 0.005));
+      body.add(bevelBox(0.44, 0.018, 0.036, goldMat, 0, 0.124, -0.13, 0.004));
+      [-0.135, 0.135].forEach(fx => {
+        const fan = new THREE.Group();
+        fan.position.set(fx, 0.236, -0.01);
+        const shroud = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.012, 8, 20), steel);
+        shroud.rotation.x = Math.PI / 2;
+        fan.add(shroud);
+        for (let b = 0; b < 5; b++) {
+          const bl = bevelBox(0.072, 0.009, 0.02, metalMid, 0, 0, 0, 0.003);
+          bl.rotation.y = (b / 5) * Math.PI * 2;
+          fan.add(bl);
+        }
+        fan.add(cyl(0.024, 0.024, 0.018, 12, glowMat(0x2cf4ff), 0, 0.005, 0));
+        body.add(fan);
+        spinParts.push({ mesh: fan, sy: 8.5 });
+      });
+    } else if (rawId === 'gyro') {
+      // 16. 量子陀螺仪: Triple spinning gimbal rings orbiting a violet crystal core
+      const gCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.105, 0), glowMat(0xd070ff));
+      gCore.position.y = 0.30;
+      body.add(gCore);
+      spinParts.push({ mesh: gCore, sy: 3.2, sx: 1.8 });
+      const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.015, 8, 24), goldMat);
+      r1.position.y = 0.30;
+      body.add(r1);
+      spinParts.push({ mesh: r1, sx: 2.5, sy: 1.4 });
+      const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.014, 8, 28), glowMat(0xb86bff));
+      r2.position.y = 0.30;
+      body.add(r2);
+      spinParts.push({ mesh: r2, sy: -2.8, sz: 1.9 });
+      body.add(cyl(0.135, 0.175, 0.05, 18, metalDark, 0, 0.065, 0));
+    } else if (rawId === 'gold_chip') {
+      // 17. 黄金协议芯片
+      body.add(bevelBox(0.32, 0.06, 0.32, goldMat, 0, 0.20, 0, 0.015));
+      body.add(bevelBox(0.18, 0.072, 0.18, obsidianMat, 0, 0.205, 0, 0.01));
+      body.add(bevelBox(0.095, 0.08, 0.095, glowMat(0xffe066), 0, 0.21, 0, 0.008));
+      for (let i = -2; i <= 2; i++) {
+        body.add(bevelBox(0.022, 0.028, 0.38, goldMat, i * 0.055, 0.19, 0, 0.003));
+        body.add(bevelBox(0.38, 0.028, 0.022, goldMat, 0, 0.19, i * 0.055, 0.003));
+      }
+    } else if (rawId === 'blueprint') {
+      // 18. 零号机密蓝图: Gilded tactical cylinder scroll + unfurled cyan blueprint sheet
+      body.add(cyl(0.072, 0.072, 0.46, 20, mat(0x163868, 0x0a254d, 0.26, 0.45), 0, 0.20, 0, 0, Math.PI / 2));
+      [-0.23, 0.23].forEach(ex => body.add(cyl(0.084, 0.084, 0.042, 20, goldMat, ex, 0.20, 0, 0, Math.PI / 2)));
+      body.add(bevelBox(0.34, 0.008, 0.22, glowMat(0x2cf4ff, 0.70), 0, 0.15, 0.14, 0.002));
+      body.add(bevelBox(0.28, 0.012, 0.024, glowMat(0xffd038), 0, 0.156, 0.14, 0.002));
+    } else if (rawId === 'fusion_core') {
+      // 19. 聚变微型反应核: Armored reactor vessel with golden containment ribs & plasma sphere
+      body.add(cyl(0.175, 0.195, 0.075, 20, metalDark, 0, 0.10, 0));
+      body.add(cyl(0.175, 0.175, 0.075, 20, metalDark, 0, 0.44, 0));
+      body.add(cyl(0.135, 0.135, 0.29, 20, glassMat(0xffaa22, 0.52), 0, 0.27, 0));
+      const plasma = new THREE.Mesh(new THREE.OctahedronGeometry(0.10, 1), glowMat(0xffe066));
+      plasma.position.y = 0.27;
+      body.add(plasma);
+      spinParts.push({ mesh: plasma, sy: 4.0, sx: 1.5 });
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        body.add(bevelBox(0.038, 0.37, 0.048, goldMat, Math.cos(a) * 0.16, 0.27, Math.sin(a) * 0.16, 0.006));
+      }
+      const valve = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.014, 8, 18), goldMat);
+      valve.rotation.x = Math.PI / 2;
+      valve.position.y = 0.505;
+      body.add(valve);
+    } else if (rawId === 'skynet_matrix') {
+      // 20. 天网核心矩阵 (Remodeled): Sculpted 12-beam titanium hypercube frame + 8 corner emitters + obsidian AI monolith
+      const frame = wireCage(0.30, 0.018, steel, 0, 0.31, 0);
+      [-0.15, 0.15].forEach(cx => [-0.15, 0.15].forEach(cy => [-0.15, 0.15].forEach(cz => {
+        frame.add(sphere(0.022, glowMat(0xff2a44), cx, cy, cz));
+      })));
+      body.add(frame);
+      spinParts.push({ mesh: frame, sx: 0.9, sy: 1.7 });
+      const monolith = bevelBox(0.16, 0.22, 0.16, mat(0x16070c, 0x3b0812, 0.16, 0.92), 0, 0.31, 0, 0.022);
+      monolith.add(bevelBox(0.172, 0.022, 0.172, glowMat(0xff3b4e), 0, 0, 0, 0.004));
+      monolith.add(bevelBox(0.022, 0.23, 0.172, glowMat(0xff3b4e), 0, 0, 0, 0.004));
+      body.add(monolith);
+      spinParts.push({ mesh: monolith, sx: -1.4, sy: -2.3 });
+    } else if (rawId === 'star_heart') {
+      // 21. 零号协议·星核 (Remodeled): Stepped obsidian cradle + faceted crimson star core + 3 orbital eclipse rings
+      body.add(cyl(0.17, 0.21, 0.06, 6, obsidianMat, 0, 0.07, 0));
+      body.add(cyl(0.13, 0.16, 0.035, 6, goldMat, 0, 0.115, 0));
+      const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.155, 0), new THREE.MeshStandardMaterial({
+        color: 0xff2a4b, emissive: 0xff1e42, emissiveIntensity: 1.3, roughness: 0.08, metalness: 0.45
+      }));
+      heart.scale.set(1, 1.38, 1);
+      heart.position.y = 0.36;
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.012, 8, 24), goldRichMat);
+      collar.rotation.x = Math.PI / 2;
+      heart.add(collar);
+      body.add(heart);
+      spinParts.push({ mesh: heart, sy: 2.5 });
+      const eRing1 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.016, 10, 32), goldRichMat);
+      eRing1.position.y = 0.36;
+      eRing1.rotation.set(0.55, 0.2, 0);
+      body.add(eRing1);
+      spinParts.push({ mesh: eRing1, sx: 1.8, sy: 3.1 });
+      const eRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.013, 10, 32), glowMat(0xff3b5c));
+      eRing2.position.y = 0.36;
+      eRing2.rotation.set(-0.6, -0.35, 0);
+      body.add(eRing2);
+      spinParts.push({ mesh: eRing2, sx: -2.1, sy: -2.7 });
+    } else if (rawId === 'bolts') {
+      body.add(bevelBox(0.32, 0.08, 0.24, metalDark, 0, 0.14, 0, 0.012));
+      [[-0.08, -0.05], [0.08, -0.05], [-0.08, 0.05], [0.08, 0.05]].forEach(([bx, bz]) => {
+        body.add(cyl(0.022, 0.022, 0.09, 6, steel, bx, 0.21, bz));
+        body.add(cyl(0.034, 0.034, 0.024, 6, steel, bx, 0.25, bz));
+      });
+    } else if (rawId === 'tape') {
+      const outer = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.058, 12, 24), mat(0x2d3748, 0, 0.52, 0.28));
+      outer.rotation.x = Math.PI / 2; outer.position.y = 0.16;
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.11, 18, 1, true), mat(0xa88a5e, 0, 0.7, 0.1));
+      core.position.y = 0.16;
+      body.add(outer, core);
+    } else if (rawId === 'radio') {
+      body.add(bevelBox(0.18, 0.34, 0.10, metalDark, 0, 0.24, 0, 0.018));
+      body.add(cyl(0.012, 0.018, 0.26, 8, metalMid, 0.055, 0.52, 0));
+      body.add(bevelBox(0.13, 0.10, 0.016, mat(0x0b2418, 0x0f4028, 0.2, 0.2), 0, 0.31, 0.052, 0.004));
+      body.add(bevelBox(0.12, 0.09, 0.012, steel, 0, 0.18, 0.052, 0.003));
+      body.add(sphere(0.016, glowMat(0x38ff8c), -0.05, 0.38, 0.052));
+    } else if (rawId === 'powerbank') {
+      body.add(bevelBox(0.22, 0.075, 0.34, metalMid, 0, 0.17, 0, 0.018));
+      for (let i = 0; i < 4; i++) body.add(bevelBox(0.032, 0.015, 0.032, glowMat(0x2cf4ff), -0.06 + i * 0.04, 0.212, 0.09, 0.003));
+    } else if (rawId === 'fuel_cell') {
+      body.add(cyl(0.13, 0.13, 0.36, 16, mat(0x2d4a3e, 0, 0.35, 0.65), 0, 0.25, 0));
+      body.add(cyl(0.136, 0.136, 0.07, 16, mat(0xff8c1a, 0, 0.4, 0.3), 0, 0.26, 0));
+      body.add(cyl(0.055, 0.08, 0.06, 12, steel, 0, 0.45, 0));
+      body.add(cyl(0.045, 0.045, 0.02, 12, glowMat(0x38ffaa), 0, 0.34, 0.13, Math.PI / 2, 0));
+    } else if (rawId === 'drone_core') {
+      body.add(bevelBox(0.18, 0.07, 0.18, metalDark, 0, 0.22, 0, 0.016));
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const arm = bevelBox(0.03, 0.022, 0.18, steel, Math.cos(a) * 0.12, 0.22, Math.sin(a) * 0.12, 0.004);
+        arm.rotation.y = -a + Math.PI / 2;
+        body.add(arm);
+        const rot = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.008, 6, 16), glowMat(0x38a8ff));
+        rot.rotation.x = Math.PI / 2; rot.position.set(Math.cos(a) * 0.19, 0.24, Math.sin(a) * 0.19);
+        body.add(rot); spinParts.push({ mesh: rot, sz: 9.0 });
+      }
+    } else if (rawId === 'thermo_cam') {
+      body.add(bevelBox(0.36, 0.16, 0.22, metalDark, 0, 0.22, 0, 0.025));
+      body.add(cyl(0.068, 0.068, 0.12, 16, steel, -0.08, 0.22, 0.14, Math.PI / 2, 0));
+      body.add(cyl(0.055, 0.055, 0.02, 16, glowMat(0xff922b), -0.08, 0.22, 0.20, Math.PI / 2, 0));
+      body.add(cyl(0.042, 0.042, 0.09, 14, steel, 0.09, 0.22, 0.13, Math.PI / 2, 0));
+      body.add(cyl(0.032, 0.032, 0.02, 14, glowMat(0x2cf4ff), 0.09, 0.22, 0.18, Math.PI / 2, 0));
+    } else if (rawId === 'gold_watch') {
+      // 29. 星轨机械腕表 (Remodeled): Machined chronograph dial, gold notched bezel, hands, crown & leather watch cushion
+      body.add(bevelBox(0.24, 0.11, 0.26, mat(0x1b1510, 0, 0.65, 0.15), 0, 0.16, 0, 0.04));
+      body.add(bevelBox(0.12, 0.025, 0.34, mat(0x2a1c12, 0, 0.55, 0.2), 0, 0.215, 0, 0.01));
+      body.add(cyl(0.115, 0.115, 0.042, 24, goldRichMat, 0, 0.255, 0));
+      body.add(cyl(0.095, 0.095, 0.045, 24, mat(0x091628, 0x051428, 0.14, 0.45), 0, 0.257, 0));
+      body.add(cyl(0.02, 0.02, 0.026, 12, goldMat, 0.125, 0.255, 0, 0, Math.PI / 2));
+      for (let h = 0; h < 12; h++) {
+        const a = (h / 12) * Math.PI * 2;
+        body.add(bevelBox(0.008, 0.01, 0.018, goldRichMat, Math.sin(a) * 0.075, 0.28, Math.cos(a) * 0.075, 0.001));
+      }
+      const handH = bevelBox(0.012, 0.008, 0.05, glowMat(0x38d9ff), 0.018, 0.284, 0.01, 0.001);
+      handH.rotation.y = 0.9;
+      const handM = bevelBox(0.009, 0.008, 0.068, goldRichMat, -0.015, 0.285, -0.02, 0.001);
+      handM.rotation.y = -0.45;
+      body.add(handH, handM);
+    } else if (rawId === 'plasma_coil') {
+      body.add(cyl(0.075, 0.075, 0.42, 16, glassMat(0x2cf4ff, 0.55), 0, 0.22, 0, 0, Math.PI / 2));
+      for (let i = -3; i <= 3; i++) {
+        const cRing = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.018, 8, 20), copperMat);
+        cRing.rotation.y = Math.PI / 2; cRing.position.set(i * 0.052, 0.22, 0);
+        body.add(cRing);
+      }
+      body.add(cyl(0.04, 0.04, 0.46, 12, glowMat(0x2cf4ff), 0, 0.22, 0, 0, Math.PI / 2));
+    } else if (rawId === 'laptop') {
+      body.add(bevelBox(0.42, 0.042, 0.30, metalDark, 0, 0.12, 0.02, 0.008));
+      body.add(bevelBox(0.34, 0.012, 0.18, metalMid, 0, 0.145, 0.04, 0.003));
+      const lid = new THREE.Group();
+      lid.position.set(0, 0.14, -0.12);
+      lid.rotation.x = -0.35;
+      lid.add(bevelBox(0.42, 0.28, 0.025, metalDark, 0, 0.14, 0, 0.008));
+      lid.add(bevelBox(0.36, 0.22, 0.008, glowMat(0xb86bff, 0.88), 0, 0.14, 0.014, 0.002));
+      body.add(lid);
+    } else if (rawId === 'gold_bar') {
+      // 32. 高纯度星金锭 (Remodeled): True tapered trapezoidal cast 24K bullion ingot + dark purity recess plate
+      const barBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.20, 0.12, 4, 1), goldRichMat);
+      barBase.rotation.y = Math.PI / 4;
+      barBase.scale.set(1.55, 1, 0.78);
+      barBase.position.y = 0.16;
+      body.add(barBase);
+      body.add(bevelBox(0.22, 0.015, 0.09, goldMat, 0, 0.222, 0, 0.004));
+      body.add(bevelBox(0.14, 0.018, 0.055, obsidianMat, 0, 0.224, 0, 0.003));
+      body.add(bevelBox(0.10, 0.020, 0.02, glowMat(0xffe066), 0, 0.226, 0, 0.002));
+    } else if (rawId === 'cryo_flask') {
+      body.add(cyl(0.13, 0.15, 0.07, 16, metalDark, 0, 0.10, 0));
+      body.add(cyl(0.13, 0.13, 0.07, 16, metalDark, 0, 0.44, 0));
+      body.add(cyl(0.11, 0.11, 0.28, 16, glassMat(0xc066ff, 0.48), 0, 0.27, 0));
+      const dust = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 1), glowMat(0xd475ff));
+      dust.position.y = 0.27; body.add(dust); spinParts.push({ mesh: dust, sy: 3.5, sx: 1.2 });
+    } else if (rawId === 'server_blade') {
+      body.add(bevelBox(0.58, 0.095, 0.26, metalDark, 0, 0.17, 0, 0.014));
+      body.add(bevelBox(0.54, 0.02, 0.04, steel, 0, 0.17, 0.132, 0.004));
+      for (let i = 0; i < 6; i++) body.add(bevelBox(0.035, 0.018, 0.016, glowMat(i % 2 === 0 ? 0x2cf4ff : 0xb86bff), -0.20 + i * 0.08, 0.17, 0.145, 0.002));
+    } else if (rawId === 'wine_bottle') {
+      // 35. 星际典藏陈酿 (Remodeled): Smooth LatheGeometry luxury crystal decanter + gold crest collar + luminous amber vintage
+      const bottleShell = lathe([
+        [0.01, 0.04], [0.115, 0.04], [0.128, 0.09], [0.125, 0.26],
+        [0.105, 0.32], [0.048, 0.37], [0.042, 0.49], [0.052, 0.51],
+        [0.052, 0.53], [0.01, 0.53]
+      ], 26, glassMat(0xffaa22, 0.62), 0, 0.02, 0);
+      body.add(bottleShell);
+      const innerWine = cyl(0.10, 0.105, 0.22, 20, glowMat(0xff9914, 0.85), 0, 0.19, 0);
+      body.add(innerWine);
+      body.add(cyl(0.128, 0.128, 0.085, 24, goldRichMat, 0, 0.21, 0));
+      body.add(cyl(0.046, 0.046, 0.09, 18, goldMat, 0, 0.47, 0));
+      body.add(bevelBox(0.06, 0.06, 0.02, glowMat(0xffe066), 0, 0.21, 0.124, 0.004));
+    } else if (rawId === 'gold_lion') {
+      // 36. 鎏金星狮雕像 (Remodeled): Sculpted heraldic cyber-lion statue with arched haunches, chest, front paws, layered mane & glowing eyes!
+      body.add(bevelBox(0.38, 0.055, 0.24, obsidianMat, 0, 0.07, 0, 0.012));
+      body.add(bevelBox(0.33, 0.022, 0.20, goldMat, 0, 0.105, 0, 0.008));
+      // Seated rear haunches + arched chest torso
+      body.add(bevelBox(0.16, 0.12, 0.14, goldMat, -0.07, 0.175, 0, 0.032));
+      const chest = bevelBox(0.15, 0.19, 0.15, goldRichMat, 0.04, 0.225, 0, 0.032);
+      chest.rotation.z = -0.35;
+      body.add(chest);
+      // Front muscular legs & planted paws
+      [-0.048, 0.048].forEach(lz => {
+        body.add(cyl(0.024, 0.020, 0.13, 12, goldMat, 0.095, 0.175, lz, 0, -0.15));
+        body.add(bevelBox(0.052, 0.025, 0.036, goldRichMat, 0.118, 0.122, lz, 0.008));
+      });
+      // Sculpted layered golden mane & chiseled lion head/snout/ears
+      const mane = new THREE.Mesh(new THREE.DodecahedronGeometry(0.096, 1), goldMat);
+      mane.scale.set(0.88, 1.08, 1.05);
+      mane.position.set(0.085, 0.345, 0);
+      body.add(mane);
+      for (let m = 0; m < 8; m++) {
+        const ma = (m / 8) * Math.PI * 2;
+        const spike = cyl(0.004, 0.026, 0.06, 6, goldRichMat, 0.075, 0.345 + Math.cos(ma) * 0.09, Math.sin(ma) * 0.09, ma, -0.3);
+        body.add(spike);
+      }
+      body.add(bevelBox(0.09, 0.078, 0.082, goldRichMat, 0.125, 0.35, 0, 0.022));
+      body.add(bevelBox(0.06, 0.046, 0.058, goldMat, 0.168, 0.335, 0, 0.015));
+      [-0.036, 0.036].forEach(ez => {
+        body.add(cyl(0.004, 0.018, 0.035, 6, goldRichMat, 0.115, 0.40, ez));
+        body.add(sphere(0.012, glowMat(0x2cf4ff), 0.165, 0.365, ez * 0.68));
+      });
+      // Curved tail wrapping over plinth
+      const tail = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 8, 16, Math.PI * 1.15), goldMat);
+      tail.position.set(-0.15, 0.21, 0);
+      tail.rotation.z = Math.PI * 0.65;
+      body.add(tail);
+    } else if (rawId === 'quantum_cpu') {
+      body.add(bevelBox(0.36, 0.055, 0.36, goldMat, 0, 0.14, 0, 0.016));
+      body.add(bevelBox(0.26, 0.068, 0.26, metalDark, 0, 0.145, 0, 0.012));
+      const qCrys = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), glowMat(0xffe066));
+      qCrys.position.y = 0.32; body.add(qCrys); spinParts.push({ mesh: qCrys, sy: 3.4, sx: 1.2 });
+      const qRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.014, 8, 24), goldMat);
+      qRing.rotation.x = Math.PI / 2; qRing.position.y = 0.30; body.add(qRing); spinParts.push({ mesh: qRing, sz: 2.5 });
+    } else if (rawId === 'eclipse_crown') {
+      // 38. 星蚀皇冠遗物 (Remodeled): Smooth turned imperial circlet + 8 tapered spires + ruby prisms + levitating halo core
+      const crownBody = lathe([
+        [0.148, 0.0], [0.162, 0.015], [0.158, 0.065], [0.188, 0.115], [0.172, 0.122]
+      ], 28, goldRichMat, 0, 0.14, 0);
+      body.add(crownBody);
+      body.add(cyl(0.165, 0.165, 0.025, 24, obsidianMat, 0, 0.195, 0));
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const spireH = (i % 2 === 0) ? 0.13 : 0.085;
+        body.add(cyl(0.005, 0.026, spireH, 6, goldRichMat, Math.cos(a) * 0.174, 0.255 + spireH * 0.45, Math.sin(a) * 0.174));
+        if (i % 2 === 0) {
+          const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), glowMat(0xff2a44));
+          gem.position.set(Math.cos(a) * 0.172, 0.198, Math.sin(a) * 0.172);
+          body.add(gem);
+        }
+      }
+      const cCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.082, 0), glowMat(0xff3b5c));
+      cCore.position.y = 0.35; body.add(cCore); spinParts.push({ mesh: cCore, sy: 2.8 });
+    } else if (rawId === 'antimatter_orb') {
+      // 39. 反物质奇点容器 (Remodeled): Armored hex containment pod with glass chamber & spinning antimatter core
+      body.add(cyl(0.19, 0.215, 0.07, 6, metalDark, 0, 0.09, 0));
+      body.add(cyl(0.19, 0.19, 0.07, 6, metalDark, 0, 0.55, 0));
+      body.add(cyl(0.145, 0.145, 0.39, 20, glassMat(0xff2a44, 0.32), 0, 0.32, 0));
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        body.add(bevelBox(0.036, 0.43, 0.048, goldRichMat, Math.cos(a) * 0.175, 0.32, Math.sin(a) * 0.175, 0.008));
+      }
+      const amOrb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 1), new THREE.MeshStandardMaterial({ color: 0x0b0410, emissive: 0xff1e42, emissiveIntensity: 1.5, roughness: 0.1, metalness: 0.85 }));
+      amOrb.position.y = 0.32; body.add(amOrb); spinParts.push({ mesh: amOrb, sx: 2.4, sy: 4.0 });
+      const amR1 = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.013, 8, 28), glowMat(0xff2a44));
+      amR1.position.y = 0.32; body.add(amR1); spinParts.push({ mesh: amR1, sx: 3.4, sy: -2.6 });
+      const amR2 = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.011, 8, 28), goldRichMat);
+      amR2.position.y = 0.32; body.add(amR2); spinParts.push({ mesh: amR2, sy: 3.6, sz: 2.2 });
+    } else if (rawId === 'nano_alloy') {
+      for (let i = 0; i < 3; i++) {
+        body.add(bevelBox(0.38 - i * 0.04, 0.048, 0.28 - i * 0.02, i === 1 ? steel : metalMid, 0, 0.12 + i * 0.055, 0, 0.010));
+      }
+      body.add(bevelBox(0.24, 0.018, 0.22, glowMat(0x2cf4ff), 0, 0.26, 0, 0.004));
+    } else if (rawId === 'fiber_spool') {
+      body.add(cyl(0.18, 0.18, 0.04, 20, metalDark, 0, 0.11, 0));
+      body.add(cyl(0.18, 0.18, 0.04, 20, metalDark, 0, 0.33, 0));
+      body.add(cyl(0.135, 0.135, 0.19, 20, glowMat(0x2cf4ff, 0.78), 0, 0.22, 0));
+      body.add(cyl(0.06, 0.06, 0.26, 14, steel, 0, 0.22, 0));
+    } else if (rawId === 'coolant_tube') {
+      body.add(cyl(0.10, 0.10, 0.42, 16, glassMat(0x60e8ff, 0.72), 0, 0.26, 0));
+      body.add(cyl(0.125, 0.125, 0.07, 16, metalDark, 0, 0.09, 0));
+      body.add(cyl(0.125, 0.125, 0.07, 16, metalDark, 0, 0.44, 0));
+      body.add(cyl(0.05, 0.05, 0.30, 12, glowMat(0x7cf4ff), 0, 0.26, 0));
+    } else if (rawId === 'holo_badge') {
+      body.add(bevelBox(0.32, 0.036, 0.22, metalDark, 0, 0.13, 0, 0.012));
+      body.add(bevelBox(0.24, 0.042, 0.06, glowMat(0x38d986), 0, 0.135, -0.05, 0.006));
+      const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), glowMat(0x38d986, 0.85));
+      crest.position.y = 0.27; body.add(crest); spinParts.push({ mesh: crest, sy: 2.2 });
+    } else if (rawId === 'nano_injector') {
+      body.add(cyl(0.065, 0.065, 0.34, 14, glassMat(0x28ff9a, 0.72), 0, 0.24, 0));
+      body.add(cyl(0.085, 0.085, 0.08, 14, metalDark, 0, 0.10, 0));
+      body.add(cyl(0.085, 0.085, 0.08, 14, steel, 0, 0.39, 0));
+      body.add(cyl(0.022, 0.012, 0.12, 10, steel, 0, 0.48, 0));
+    } else if (rawId === 'phase_cell') {
+      body.add(cyl(0.125, 0.125, 0.34, 6, metalDark, 0, 0.23, 0));
+      for (let i = 0; i < 3; i++) {
+        body.add(cyl(0.135, 0.135, 0.038, 6, glowMat(0x2cf4ff), 0, 0.14 + i * 0.09, 0));
+      }
+      body.add(cyl(0.09, 0.09, 0.05, 12, steel, 0, 0.41, 0));
+    } else if (rawId === 'servo_arm') {
+      // 46. 仿生精密伺服臂 (Remodeled): Connected pedestal mount, dual-piston actuator, glowing joint & 3-prong robotic claw
+      body.add(cyl(0.13, 0.16, 0.06, 16, metalDark, -0.04, 0.06, 0));
+      body.add(bevelBox(0.12, 0.22, 0.12, metalMid, -0.03, 0.18, 0, 0.022));
+      body.add(cyl(0.018, 0.018, 0.20, 10, steel, -0.09, 0.19, 0.05));
+      body.add(cyl(0.055, 0.055, 0.15, 16, glowMat(0x38d986), -0.01, 0.30, 0, 0, Math.PI / 2));
+      const forearm = bevelBox(0.10, 0.22, 0.10, metalDark, 0.04, 0.41, 0, 0.018);
+      forearm.rotation.z = -0.25;
+      body.add(forearm);
+      for (let c = 0; c < 3; c++) {
+        const ca = (c / 3) * Math.PI * 2;
+        const finger = bevelBox(0.022, 0.08, 0.022, steel, 0.07 + Math.cos(ca) * 0.045, 0.54, Math.sin(ca) * 0.045, 0.004);
+        finger.rotation.z = Math.cos(ca) * 0.28;
+        body.add(finger);
+      }
+    } else if (rawId === 'cyber_visor') {
+      body.add(bevelBox(0.44, 0.15, 0.18, metalDark, 0, 0.22, 0, 0.03));
+      body.add(bevelBox(0.38, 0.10, 0.04, glowMat(0x38a8ff, 0.85), 0, 0.22, 0.09, 0.01));
+      [-0.22, 0.22].forEach(sx => body.add(cyl(0.045, 0.045, 0.04, 12, steel, sx, 0.22, -0.02, 0, Math.PI / 2)));
+    } else if (rawId === 'ion_thruster') {
+      body.add(cyl(0.13, 0.18, 0.22, 16, metalDark, 0, 0.24, 0));
+      body.add(cyl(0.19, 0.14, 0.14, 16, steel, 0, 0.12, 0));
+      const fan = new THREE.Mesh(new THREE.OctahedronGeometry(0.10, 0), glowMat(0x38a8ff));
+      fan.position.y = 0.36; body.add(fan); spinParts.push({ mesh: fan, sy: 4.5 });
+    } else if (rawId === 'data_cube') {
+      body.add(bevelBox(0.30, 0.05, 0.30, metalDark, 0, 0.09, 0, 0.01));
+      const cube = bevelBox(0.18, 0.18, 0.18, glowMat(0x2cf4ff, 0.86), 0, 0.28, 0, 0.02);
+      body.add(cube); spinParts.push({ mesh: cube, sx: 1.4, sy: 2.6 });
+    } else if (rawId === 'emp_capacitor') {
+      body.add(bevelBox(0.46, 0.09, 0.26, metalDark, 0, 0.11, 0, 0.016));
+      [-0.12, 0.12].forEach(cx => {
+        body.add(cyl(0.085, 0.085, 0.22, 16, copperMat, cx, 0.25, 0));
+        body.add(cyl(0.095, 0.095, 0.04, 16, glowMat(0x38a8ff), cx, 0.31, 0));
+      });
+    } else if (rawId === 'grav_module') {
+      body.add(cyl(0.24, 0.26, 0.06, 18, metalDark, 0, 0.10, 0));
+      const disc = cyl(0.16, 0.16, 0.07, 20, glowMat(0xb86bff), 0, 0.28, 0);
+      body.add(disc); spinParts.push({ mesh: disc, sy: 3.0 });
+      const gRing = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.015, 8, 24), steel);
+      gRing.position.y = 0.28; body.add(gRing); spinParts.push({ mesh: gRing, sx: 2.4, sz: 1.8 });
+    } else if (rawId === 'bio_capsule') {
+      body.add(cyl(0.15, 0.16, 0.08, 16, metalDark, 0, 0.09, 0));
+      body.add(cyl(0.15, 0.15, 0.08, 16, metalDark, 0, 0.50, 0));
+      body.add(cyl(0.125, 0.125, 0.34, 16, glassMat(0xc084fc, 0.45), 0, 0.295, 0));
+      const helix = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 1), glowMat(0xe879f9));
+      helix.position.y = 0.295; body.add(helix); spinParts.push({ mesh: helix, sy: 3.2 });
+    } else if (rawId === 'chrono_core') {
+      body.add(cyl(0.22, 0.24, 0.08, 18, metalDark, 0, 0.10, 0));
+      const cDial = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 8, 24), glowMat(0xb86bff));
+      cDial.position.y = 0.29; body.add(cDial); spinParts.push({ mesh: cDial, sy: 3.6 });
+      const cGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), glowMat(0x2cf4ff));
+      cGem.position.y = 0.29; body.add(cGem); spinParts.push({ mesh: cGem, sx: 2.0, sy: -3.2 });
+    } else if (rawId === 'mech_heart') {
+      body.add(cyl(0.23, 0.25, 0.22, 6, metalMid, 0, 0.19, 0));
+      const mCore = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 0), glowMat(0xc066ff));
+      mCore.position.y = 0.34; body.add(mCore); spinParts.push({ mesh: mCore, sy: 2.8 });
+    } else if (rawId === 'solar_prism') {
+      // 55. 恒星折射棱镜 (Remodeled): Dual-tier dark/gold cradle + faceted golden crystal prism + refracted light halo
+      body.add(cyl(0.19, 0.22, 0.065, 12, obsidianMat, 0, 0.08, 0));
+      body.add(cyl(0.15, 0.18, 0.045, 12, goldRichMat, 0, 0.135, 0));
+      const prism = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.30, 4), glassMat(0xffd038, 0.85));
+      prism.position.y = 0.33; body.add(prism); spinParts.push({ mesh: prism, sy: 2.4 });
+      const sCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), glowMat(0xffe57f));
+      sCore.position.y = 0.29; body.add(sCore);
+    } else if (rawId === 'aegis_relic') {
+      // 56. 零号圣盾全息玺 (Remodeled): Sculpted golden ceremonial heater shield with dark carbon plate & cyan emblem
+      body.add(cyl(0.14, 0.17, 0.05, 16, obsidianMat, 0, 0.055, 0));
+      const shShape = new THREE.Shape();
+      shShape.moveTo(-0.17, 0.17); shShape.lineTo(0.17, 0.17);
+      shShape.lineTo(0.15, -0.02); shShape.lineTo(0, -0.20); shShape.lineTo(-0.15, -0.02); shShape.closePath();
+      const shGeo = new THREE.ExtrudeGeometry(shShape, { depth: 0.055, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 });
+      shGeo.center();
+      const shMesh = new THREE.Mesh(shGeo, goldRichMat);
+      shMesh.position.y = 0.27;
+      body.add(shMesh);
+      body.add(bevelBox(0.22, 0.22, 0.085, obsidianMat, 0, 0.29, 0, 0.018));
+      const aGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), glowMat(0x2cf4ff));
+      aGem.position.set(0, 0.29, 0.065); body.add(aGem); spinParts.push({ mesh: aGem, sz: 2.8 });
+    } else if (rawId === 'star_astrolabe') {
+      // 57. 星轨鎏金浑天仪 (Remodeled): Pedestal + brass meridian arc holding 3 nested armillary gold rings
+      body.add(cyl(0.17, 0.21, 0.065, 18, obsidianMat, 0, 0.08, 0));
+      const meridian = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 8, 24, Math.PI * 1.15), metalMid);
+      meridian.position.y = 0.31; meridian.rotation.z = -Math.PI * 0.075; body.add(meridian);
+      const star = new THREE.Mesh(new THREE.SphereGeometry(0.072, 16, 14), glowMat(0xffe066));
+      star.position.y = 0.31; body.add(star);
+      const rA = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.013, 8, 24), goldRichMat);
+      rA.position.y = 0.31; body.add(rA); spinParts.push({ mesh: rA, sx: 2.4, sy: 1.7 });
+      const rB = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.012, 8, 28), goldMat);
+      rB.position.y = 0.31; body.add(rB); spinParts.push({ mesh: rB, sy: -2.2, sz: 2.0 });
+    } else if (rawId === 'void_scepter') {
+      // 58. 虚空断层权杖 (Remodeled): Tapered grip shaft + wing-blade cradle crown + floating crimson shard & halo
+      body.add(cyl(0.036, 0.048, 0.44, 14, goldRichMat, 0, 0.25, 0));
+      body.add(cyl(0.054, 0.054, 0.05, 14, obsidianMat, 0, 0.04, 0));
+      body.add(cyl(0.095, 0.055, 0.09, 8, metalDark, 0, 0.48, 0));
+      [-0.085, 0.085].forEach(wx => {
+        const wing = bevelBox(0.024, 0.14, 0.06, goldRichMat, wx, 0.56, 0, 0.005);
+        wing.rotation.z = wx > 0 ? -0.35 : 0.35;
+        body.add(wing);
+      });
+      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), glowMat(0xff2a44));
+      shard.scale.set(0.85, 1.35, 0.85);
+      shard.position.y = 0.62; body.add(shard); spinParts.push({ mesh: shard, sy: 3.2 });
+    } else if (rawId === 'nebula_chalice') {
+      // 59. 星云圣杯奇物 (Remodeled): Smooth turned LatheGeometry royal golden chalice + twin curved side handles + crimson singularity orb
+      const cup = lathe([
+        [0.01, 0.0], [0.145, 0.0], [0.145, 0.03], [0.06, 0.075],
+        [0.042, 0.14], [0.062, 0.19], [0.045, 0.22],
+        [0.155, 0.29], [0.195, 0.39], [0.175, 0.40], [0.125, 0.29], [0.01, 0.27]
+      ], 28, goldRichMat, 0, 0.05, 0);
+      body.add(cup);
+      [-1, 1].forEach(side => {
+        const ear = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.012, 8, 18, Math.PI * 1.1), goldMat);
+        ear.position.set(side * 0.17, 0.355, 0);
+        ear.rotation.z = side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+        body.add(ear);
+      });
+      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.088, 1), glowMat(0xff3b5c));
+      orb.position.y = 0.48; body.add(orb); spinParts.push({ mesh: orb, sx: 2.2, sy: 3.5 });
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.010, 8, 24), glowMat(0xffd038));
+      halo.position.y = 0.48; body.add(halo); spinParts.push({ mesh: halo, sx: 2.8, sz: 1.9 });
+    } else if (rawId === 'rift_tesseract') {
+      // 60. 断层四维超立方 (Remodeled): Real sculpted 12-beam golden hypercube cage + counter-rotating crimson inner quantum core!
+      body.add(cyl(0.18, 0.22, 0.065, 16, obsidianMat, 0, 0.075, 0));
+      const outerCage = wireCage(0.27, 0.016, goldRichMat, 0, 0.32, 0);
+      body.add(outerCage); spinParts.push({ mesh: outerCage, sx: 1.3, sy: 2.1 });
+      const innerCube = bevelBox(0.14, 0.14, 0.14, glowMat(0xff2244), 0, 0.32, 0, 0.018);
+      body.add(innerCube); spinParts.push({ mesh: innerCube, sx: -2.0, sy: -3.0 });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.012, 8, 28), glowMat(0xff3b4e));
+      ring.position.y = 0.32; body.add(ring); spinParts.push({ mesh: ring, sy: 3.5, sz: 1.8 });
+    } else {
+      // Sleek fallback sculpted sci-fi relic pod
+      const sx = 0.26 + (item && item.w ? item.w * 0.08 : 0.08);
+      const sz = 0.26 + (item && item.h ? item.h * 0.08 : 0.08);
+      body.add(bevelBox(sx, 0.18, sz, metalDark, 0, 0.16, 0, 0.04));
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), glowMat(rCol));
+      core.position.y = 0.32;
+      body.add(core);
+      spinParts.push({ mesh: core, sy: 2.5 });
+    }
+
+    body.userData.spinParts = spinParts;
+    return body;
+  }
+
+  // ==================== REAL 3D DROPPED WORLD ITEM MODELS ====================
+  function createDroppedItemModel(item) {
+    const g = new THREE.Group();
+    const rColors = { common: 0x9aa7b8, uncommon: 0x38d986, rare: 0x38a8ff, epic: 0xb86bff, gold: 0xffd038, red: 0xff3b4e };
+    const rCol = rColors[(item && item.rarity) || 'common'] || 0x2cf4ff;
+
+    // Ground holographic pedestal ring
+    const glowRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.38, 0.54, 28),
+      new THREE.MeshBasicMaterial({ color: rCol, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
+    );
+    glowRing.rotation.x = -Math.PI / 2;
+    glowRing.position.y = 0.04;
+    g.add(glowRing);
+
+    // Subtle vertical light beam for high-value Gold / Red dropped items
+    if (item && (item.rarity === 'gold' || item.rarity === 'red')) {
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.28, item.rarity === 'red' ? 3.2 : 2.1, 14, 1, true),
+        new THREE.MeshBasicMaterial({ color: rCol, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+      );
+      beam.position.y = item.rarity === 'red' ? 1.6 : 1.05;
+      g.add(beam);
+    }
+
+    // Bespoke 3D Item Model!
+    const itemBody = createItem3DModel(item);
+    g.add(itemBody);
+    g.userData.itemBody = itemBody;
+    g.userData.spinParts = itemBody.userData.spinParts || [];
+    g.userData.bobPhase = Math.random() * Math.PI * 2;
+
+    // Floating name tag sprite
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 56;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = 'rgba(8, 16, 32, 0.84)';
+    ctx.fillRect(6, 6, 244, 44);
+    ctx.strokeStyle = '#' + rCol.toString(16).padStart(6, '0');
+    ctx.lineWidth = 3;
+    ctx.strokeRect(6, 6, 244, 44);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((item && item.name) ? item.name.slice(0, 12) : '掉落物品', 128, 28);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+    sp.position.set(0, 0.92, 0);
+    sp.scale.set(1.38, 0.3, 1);
+    sp.userData.ignoreHit = true;
+    g.add(sp);
+    
+
+    return g;
+  }
+
+  // ==================== REACTIVE WEAPON KILL-EVOLUTION VFX (Lv.0 ~ Lv.4) ====================
+  function applyWeaponReactiveStage(gunMesh, stage, skin) {
+    if (!gunMesh) return;
+    const prev = gunMesh.getObjectByName('reactiveVfxGroup');
+    if (prev) gunMesh.remove(prev);
+    if (!gunMesh.userData) gunMesh.userData = {};
+    gunMesh.userData.reactiveStage = stage || 0;
+    gunMesh.userData.reactiveFx = null;
+    if (!stage || stage <= 0) return;
+
+    const sk = skin || {};
+    const primaryCol = sk.emissive || sk.accent || 0x2cf4ff;
+    const secondaryCol = stage >= 4
+      ? (sk.tier === 'red' ? 0xffd038 : (sk.tier === 'gold' ? 0xff4080 : 0xff4dff))
+      : (sk.accent || primaryCol);
+
+    const grp = new THREE.Group();
+    grp.name = 'reactiveVfxGroup';
+    grp.scale.setScalar(0.58);
+    const fx = { stage, rings: [], embers: [], arcs: [], coreGlows: [], primaryCol, secondaryCol };
+
+    // Stage 1+ (2+ kills): Twin glowing plasma energy side rails + barrel muzzle heat halo
+    const railMat = new THREE.MeshBasicMaterial({ color: primaryCol, transparent: true, opacity: 0.55 + stage * 0.1 });
+    [-0.036, 0.036].forEach(rx => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 0.008, 0.34), railMat.clone());
+      strip.position.set(rx, 0.02, -0.14);
+      grp.add(strip);
+      fx.coreGlows.push({ mesh: strip, baseOp: 0.55 + stage * 0.1 });
+    });
+    const barrelHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.032, 0.0045, 8, 24),
+      new THREE.MeshBasicMaterial({ color: primaryCol, transparent: true, opacity: 0.72 })
+    );
+    barrelHalo.position.set(0, 0.022, -0.44);
+    grp.add(barrelHalo);
+    fx.rings.push({ mesh: barrelHalo, sx: 0, sy: 0, sz: 2.2 + stage * 0.8 });
+
+    // Stage 2+ (4+ kills): Hovering tilted holographic gyro ring + orbiting luminous energy embers
+    if (stage >= 2) {
+      const gyro1 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.068, 0.004, 8, 32),
+        new THREE.MeshBasicMaterial({ color: primaryCol, transparent: true, opacity: 0.75 })
+      );
+      gyro1.position.set(0, 0.022, -0.26);
+      gyro1.rotation.set(0.32, 0.18, 0);
+      grp.add(gyro1);
+      fx.rings.push({ mesh: gyro1, sx: 0.3, sy: 0.4, sz: 3.4 });
+
+      const emberCount = stage >= 4 ? 12 : (stage >= 3 ? 8 : 4);
+      for (let i = 0; i < emberCount; i++) {
+        const isStar = stage >= 4 && (i % 2 === 0);
+        const em = new THREE.Mesh(
+          new THREE.OctahedronGeometry(isStar ? 0.011 : 0.0075, 0),
+          new THREE.MeshBasicMaterial({ color: (i % 3 === 0) ? secondaryCol : primaryCol, transparent: true, opacity: 0.9 })
+        );
+        grp.add(em);
+        fx.embers.push({
+          mesh: em,
+          baseZ: -0.06 - (i / emberCount) * 0.42,
+          rad: 0.055 + (i % 3) * 0.016,
+          spd: 2.6 + (i % 4) * 0.7 + stage * 0.4,
+          phase: (i / emberCount) * Math.PI * 2,
+          lift: stage >= 4 ? 0.035 : 0.018
+        });
+      }
+    }
+
+    // Stage 3+ (6+ kills): Counter-rotating twin energy ring + crackling plasma lightning arcs along receiver
+    if (stage >= 3) {
+      const gyro2 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.082, 0.0038, 8, 32),
+        new THREE.MeshBasicMaterial({ color: secondaryCol, transparent: true, opacity: 0.72 })
+      );
+      gyro2.position.set(0, 0.022, -0.26);
+      gyro2.rotation.set(-0.38, -0.24, 0);
+      grp.add(gyro2);
+      fx.rings.push({ mesh: gyro2, sx: -0.45, sy: 0.3, sz: -4.2 });
+
+      for (let a = 0; a < 3; a++) {
+        const pts = [];
+        const segs = 6;
+        for (let s = 0; s <= segs; s++) {
+          const t = s / segs;
+          pts.push(new THREE.Vector3(
+            (a - 1) * 0.028 + (s > 0 && s < segs ? (Math.random() - 0.5) * 0.022 : 0),
+            0.052 + (s > 0 && s < segs ? Math.random() * 0.025 : 0),
+            -0.02 - t * 0.42
+          ));
+        }
+        const arcGeo = new THREE.BufferGeometry().setFromPoints(pts);
+        const arcMat = new THREE.LineBasicMaterial({ color: a === 1 ? 0xffffff : primaryCol, transparent: true, opacity: 0.85 });
+        const arcLine = new THREE.Line(arcGeo, arcMat);
+        grp.add(arcLine);
+        fx.arcs.push({ line: arcLine, phase: a * 2.1 });
+      }
+    }
+
+    // Stage 4 (8+ kills — 星蚀觉醒 MAX): Outer prismatic overdrive halo + glowing crystal core crown + blazing barrel core
+    if (stage >= 4) {
+      const outerHalo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.105, 0.0045, 8, 36),
+        new THREE.MeshBasicMaterial({ color: secondaryCol, transparent: true, opacity: 0.82 })
+      );
+      outerHalo.position.set(0, 0.022, -0.22);
+      outerHalo.rotation.set(Math.PI * 0.42, 0.2, 0);
+      grp.add(outerHalo);
+      fx.rings.push({ mesh: outerHalo, sx: 0.85, sy: -0.7, sz: 5.0 });
+
+      const barrelCore = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.024, 0.24, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: primaryCol, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+      );
+      barrelCore.rotation.x = Math.PI / 2;
+      barrelCore.position.set(0, 0.022, -0.38);
+      grp.add(barrelCore);
+      fx.coreGlows.push({ mesh: barrelCore, baseOp: 0.45 });
+    }
+
+    gunMesh.add(grp);
+    gunMesh.userData.reactiveFx = fx;
+
+    // Also boost gun skin's own emissive intensity proportionally with kill evolution stage!
+    gunMesh.traverse(ch => {
+      if (ch.isMesh && ch.material && ch.material.emissive && ch.material.emissiveIntensity > 0) {
+        if (ch.userData._baseEmissive === undefined) ch.userData._baseEmissive = ch.material.emissiveIntensity;
+        ch.material.emissiveIntensity = ch.userData._baseEmissive + stage * 0.28;
+      }
+    });
+  }
+
+  // ==================== SHARED OFFSCREEN 3D STUDIO ITEM THUMBNAIL RENDERER ====================
+  let _thumbState = null;
+  const _thumbCache = new Map();
+
+  function _getThumbKey(item, wCells = 1, hCells = 1) {
+    if (!item) return '';
+    return `${item.id || ''}|${item.gearType || ''}|${item.gearId || item.unlockWeaponId || ''}|${item.skinId || ''}|${item.rarity || 'common'}|${wCells}x${hCells}`;
+  }
+
+  function _ensureThumbRenderer() {
+    if (_thumbState) return _thumbState;
+    if (typeof document === 'undefined' || typeof THREE === 'undefined') return null;
+    if (window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd) return null;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 160;
+      const useMobile = !!(window.SZ_DEVICE && window.SZ_DEVICE.isMobile);
+      const renderer = window.createSafeWebGLRenderer
+        ? window.createSafeWebGLRenderer({ canvas, alpha: true, antialias: !useMobile, preserveDrawingBuffer: true })
+        : new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !useMobile, preserveDrawingBuffer: true });
+      if (!renderer) return null;
+      renderer.setPixelRatio(1);
+      if (THREE.ACESFilmicToneMapping) renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.28;
+      if (THREE.SRGBColorSpace && 'outputColorSpace' in renderer) {
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+      }
+      renderer.setClearColor(0x000000, 0);
+
+      const scene = new THREE.Scene();
+      if (typeof createStudioEnvMap === 'function') {
+        try { scene.environment = createStudioEnvMap(renderer); } catch { }
+      }
+      const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 40);
+      scene.add(new THREE.HemisphereLight(0xf6fbff, 0x203556, 1.55));
+      const keyL = new THREE.DirectionalLight(0xfff8ee, 2.05);
+      keyL.position.set(2.8, 4.2, 3.4);
+      scene.add(keyL);
+      const fillL = new THREE.DirectionalLight(0x9dd8ff, 0.95);
+      fillL.position.set(-2.4, 2.0, 2.5);
+      scene.add(fillL);
+      const rimL = new THREE.DirectionalLight(0x2cf4ff, 1.35);
+      rimL.position.set(-2.8, 1.6, -2.6);
+      scene.add(rimL);
+      const amberRim = new THREE.DirectionalLight(0xffcb66, 0.85);
+      amberRim.position.set(2.6, -0.8, -2.2);
+      scene.add(amberRim);
+
+      _thumbState = { canvas, renderer, scene, cam, broken: false };
+      return _thumbState;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function getCachedItemThumb(item, wCells = 1, hCells = 1) {
+    const k = _getThumbKey(item, wCells, hCells);
+    return k ? (_thumbCache.get(k) || null) : null;
+  }
+
+  function renderItemThumb(item, wCells = 1, hCells = 1) {
+    if (!item) return null;
+    const key = _getThumbKey(item, wCells, hCells);
+    if (_thumbCache.has(key)) return _thumbCache.get(key);
+    const st = _ensureThumbRenderer();
+    if (!st || st.broken) return null;
+
+    let pivot = null;
+    try {
+      const cols = Math.max(1, Number(wCells) || 1);
+      const rows = Math.max(1, Number(hCells) || 1);
+      const pxW = Math.min(280, Math.max(128, Math.round(cols * 108)));
+      const pxH = Math.min(260, Math.max(128, Math.round(rows * 108)));
+      if (st.canvas.width !== pxW || st.canvas.height !== pxH) {
+        st.renderer.setSize(pxW, pxH, false);
+      }
+
+      const raw = createItem3DModel(item);
+      const isLongGun = !!(item.unlockWeaponId || item.gearType === 'weapon');
+      if (isLongGun) {
+        raw.rotation.set(0.10, Math.PI * 0.48, 0.16);
+      } else {
+        raw.rotation.set(0.24, -0.56, 0.04);
+      }
+      raw.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(raw);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      pivot = new THREE.Group();
+      raw.position.sub(center);
+      pivot.add(raw);
+      st.scene.add(pivot);
+
+      const aspect = pxW / pxH;
+      const fovRad = (28 * Math.PI) / 180;
+      const padMult = isLongGun ? 1.06 : 1.18;
+      const halfH = Math.max(size.y * 0.5, (size.x * 0.5) / Math.max(0.4, aspect), 0.05) * padMult;
+      const dist = Math.max(0.36, halfH / Math.tan(fovRad * 0.5) + size.z * 0.52);
+
+      st.cam.aspect = aspect;
+      st.cam.position.set(0, 0, dist);
+      st.cam.lookAt(0, 0, 0);
+      st.cam.updateProjectionMatrix();
+
+      st.renderer.clear(true, true, true);
+      st.renderer.render(st.scene, st.cam);
+      const url = st.canvas.toDataURL('image/png');
+      st.scene.remove(pivot);
+      pivot = null;
+
+      if (url && url.length > 64) {
+        if (_thumbCache.size > 360) {
+          const firstKey = _thumbCache.keys().next().value;
+          if (firstKey !== undefined) _thumbCache.delete(firstKey);
+        }
+        _thumbCache.set(key, url);
+        return url;
+      }
+    } catch (e) {
+      if (pivot && st.scene) try { st.scene.remove(pivot); } catch { }
+      st.broken = true;
+    }
+    return null;
+  }
+
+  function hydrateItemThumbs(rootEl, itemLookupFn) {
+    if (!rootEl || typeof itemLookupFn !== 'function') return;
+    const nodes = Array.from(rootEl.querySelectorAll('.item-3d-wrap[data-thumb-key]'));
+    if (!nodes.length) return;
+
+    const batchId = (rootEl._thumbBatchId || 0) + 1;
+    rootEl._thumbBatchId = batchId;
+    let idx = 0;
+
+    const applyThumb = (wrap, url) => {
+      if (!url || !wrap.isConnected) return;
+      const img = wrap.querySelector('img.item-3d-thumb');
+      if (!img) return;
+      img.onload = () => {
+        if (!wrap.isConnected) return;
+        img.classList.add('loaded');
+        wrap.classList.add('thumb-ready');
+      };
+      img.src = url;
+    };
+
+    const step = () => {
+      if (!rootEl.isConnected || rootEl._thumbBatchId !== batchId) return;
+      let count = 0;
+      while (idx < nodes.length && count < 8) {
+        const wrap = nodes[idx++];
+        const item = itemLookupFn(wrap);
+        if (!item) continue;
+        const wC = Number(wrap.dataset.thumbW) || item.w || 1;
+        const hC = Number(wrap.dataset.thumbH) || item.h || 1;
+        const cached = getCachedItemThumb(item, wC, hC);
+        if (cached) {
+          applyThumb(wrap, cached);
+          continue;
+        }
+        const url = renderItemThumb(item, wC, hC);
+        if (url) applyThumb(wrap, url);
+        count++;
+      }
+      if (idx < nodes.length && typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(step);
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(step);
+    else step();
+  }
+
+  // ==================== 6 SCULPTED CYBERPUNK 3D VEHICLES (ATV / LUNAR / TRUCK / MOTO / HELI / JET) ====================
+  function createCyberVehicleModel(type = 'atv') {
+    const typeColors = {
+      atv: 0x2cf4ff,
+      lunar: 0xffd038,
+      truck: 0xff7a18,
+      moto: 0xff2a85,
+      heli: 0x38bdf8,
+      jet: 0xa78bfa
+    };
+    const pal = makeCyberGearPalette(typeColors[type] || 0x2cf4ff);
+    const glassM = new THREE.MeshStandardMaterial({ color: 0x0b1626, roughness: 0.10, metalness: 0.92, transparent: true, opacity: 0.78 });
+    const tireM = new THREE.MeshStandardMaterial({ color: 0x10141c, roughness: 0.82, metalness: 0.18 });
+    const goldFoilM = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.88 });
+    const g = new THREE.Group();
+    const wheels = [];
+    let mainRotor = null;
+    let tailRotor = null;
+    let dish = null;
+    const afterburners = [];
+
+    function addCyberWheel(wx, wy, wz, rad, width, rimMat) {
+      const wg = new THREE.Group();
+      wg.position.set(wx, wy, wz);
+      const tire = cyl(rad, rad, width, 16, tireM, 0, 0, 0, 0, Math.PI / 2);
+      const hub = cyl(rad * 0.56, rad * 0.56, width + 0.02, 8, pal.titaniumM, 0, 0, 0, 0, Math.PI / 2);
+      const ringL = new THREE.Mesh(new THREE.TorusGeometry(rad * 0.68, rad * 0.08, 6, 16), rimMat || pal.neonM);
+      ringL.rotation.y = Math.PI / 2;
+      ringL.position.x = -width * 0.51;
+      const ringR = ringL.clone();
+      ringR.position.x = width * 0.51;
+      wg.add(tire, hub, ringL, ringR);
+      g.add(wg);
+      wheels.push(wg);
+      return wg;
+    }
+
+    if (type === 'atv') {
+      // Cyber 4x4 Tactical ATV
+      const hull = makeBeveledPoly([[-1.05, 0.22], [1.08, 0.26], [1.26, 0.52], [0.65, 0.78], [-0.55, 0.78], [-1.18, 0.50]], 1.05, pal.carbonM, 0.03);
+      hull.rotation.y = Math.PI / 2;
+      hull.position.set(0, 0.42, 0);
+      g.add(hull);
+      const cowl = makeBeveledPoly([[-0.45, 0.78], [0.58, 0.78], [1.05, 0.56], [0.35, 0.94], [-0.40, 0.94]], 0.92, pal.alloyM, 0.025);
+      cowl.rotation.y = Math.PI / 2;
+      cowl.position.set(0, 0.42, 0);
+      g.add(cowl);
+      // Roll cage bars + headlights + bull-bar
+      [-0.42, 0.42].forEach(rx => {
+        g.add(cyl(0.03, 0.03, 0.85, 8, pal.titaniumM, rx, 1.32, 0.15, 0.48, 0));
+        g.add(cyl(0.03, 0.03, 0.85, 8, pal.titaniumM, rx, 1.32, -0.35, -0.35, 0));
+        g.add(bevelBox(0.18, 0.09, 0.08, pal.neonM, rx * 0.75, 0.92, 1.24, 0.01));
+      });
+      g.add(cyl(0.03, 0.03, 0.88, 8, pal.titaniumM, 0, 1.66, -0.10, 0, Math.PI / 2));
+      g.add(bevelBox(1.12, 0.05, 0.06, pal.neonM, 0, 0.70, -1.16, 0.01));
+      [[-0.74, 0.92], [0.74, 0.92], [-0.74, -0.92], [0.74, -0.92]].forEach(([wx, wz]) => addCyberWheel(wx, 0.42, wz, 0.42, 0.34, pal.neonM));
+    } else if (type === 'lunar') {
+      // 6x6 Cyber Lunar Explorer Rover
+      const deck = makeBeveledPoly([[-1.45, 0.25], [1.45, 0.25], [1.62, 0.58], [1.20, 0.85], [-1.35, 0.85], [-1.60, 0.55]], 1.48, pal.carbonM, 0.04);
+      deck.rotation.y = Math.PI / 2;
+      deck.position.set(0, 0.44, 0);
+      g.add(deck);
+      g.add(bevelBox(1.56, 0.18, 2.55, goldFoilM, 0, 0.78, -0.05, 0.02));
+      // Pressurized domed glass cockpit
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.76, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), glassM);
+      dome.scale.set(0.95, 0.78, 1.15);
+      dome.position.set(0, 1.22, 0.52);
+      g.add(dome);
+      const canopyFrame = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.04, 8, 20), pal.alloyM);
+      canopyFrame.rotation.x = Math.PI / 2;
+      canopyFrame.scale.set(0.96, 1.16, 1);
+      canopyFrame.position.set(0, 1.24, 0.52);
+      g.add(canopyFrame);
+      // Twin angled solar panels + rotating radar dish
+      [-1, 1].forEach(s => {
+        const wing = bevelBox(0.95, 0.04, 1.35, pal.alloyM, s * 1.15, 1.22, -0.58, 0.01);
+        wing.rotation.z = s * 0.24;
+        g.add(wing);
+        g.add(bevelBox(0.86, 0.02, 0.06, pal.neonM, s * 1.15, 1.25, -0.58, 0.005));
+      });
+      const dishGrp = new THREE.Group();
+      dishGrp.position.set(0, 1.56, -1.05);
+      const para = cyl(0.38, 0.06, 0.18, 14, pal.titaniumM, 0, 0.12, 0, 0.65, 0);
+      const dPin = cyl(0.015, 0.015, 0.26, 6, pal.neonM, 0, 0.18, 0.08, 0.65, 0);
+      dishGrp.add(para, dPin);
+      g.add(dishGrp);
+      dish = dishGrp;
+      [-0.96, 0.96].forEach(wx => [-1.18, 0, 1.18].forEach(wz => addCyberWheel(wx, 0.44, wz, 0.44, 0.30, pal.neonM)));
+    } else if (type === 'truck') {
+      // Armored Cyber-Hauler 6x6 Truck
+      const cab = makeBeveledPoly([[0.35, 0.45], [1.95, 0.45], [2.25, 0.95], [1.72, 1.92], [0.35, 1.98]], 1.88, pal.alloyM, 0.05);
+      cab.rotation.y = Math.PI / 2;
+      cab.position.set(0, 0.36, 0);
+      g.add(cab);
+      const windshield = bevelBox(1.68, 0.55, 0.08, glassM, 0, 1.65, 1.88, 0.01);
+      windshield.rotation.x = -0.45;
+      g.add(windshield);
+      g.add(bevelBox(1.86, 0.10, 0.10, pal.neonM, 0, 1.24, 2.22, 0.01));
+      // Reinforced flatbed + glowing energy canisters
+      const bed = bevelBox(1.94, 0.62, 2.65, pal.carbonM, 0, 1.06, -0.95, 0.04);
+      g.add(bed);
+      [-0.52, 0.52].forEach(cx => {
+        g.add(cyl(0.24, 0.24, 2.1, 10, pal.titaniumM, cx, 1.56, -0.98, Math.PI / 2, 0));
+        g.add(bevelBox(0.10, 0.08, 1.85, pal.neonM, cx, 1.79, -0.98, 0.01));
+      });
+      [-1.08, 1.08].forEach(wx => [1.55, -0.45, -1.72].forEach(wz => addCyberWheel(wx, 0.52, wz, 0.52, 0.38, pal.neonM)));
+    } else if (type === 'moto') {
+      // Sleek Cyberpunk Neon-Ring Superbike
+      const frame = makeBeveledPoly([[-0.98, 0.30], [0.95, 0.30], [1.18, 0.68], [0.58, 1.04], [-0.15, 0.88], [-0.95, 0.96]], 0.34, pal.carbonM, 0.03);
+      frame.rotation.y = Math.PI / 2;
+      frame.position.set(0, 0.25, 0);
+      g.add(frame);
+      const fairing = makeBeveledPoly([[0.15, 0.65], [1.22, 0.65], [0.70, 1.08], [0.05, 0.92]], 0.38, pal.alloyM, 0.03);
+      fairing.rotation.y = Math.PI / 2;
+      fairing.position.set(0, 0.26, 0);
+      g.add(fairing);
+      const screen = bevelBox(0.30, 0.32, 0.06, glassM, 0, 1.24, 0.78, 0.01);
+      screen.rotation.x = -0.68;
+      g.add(screen);
+      g.add(cyl(0.022, 0.022, 0.66, 8, pal.titaniumM, 0, 1.15, 0.52, 0, Math.PI / 2));
+      [-0.14, 0.14].forEach(ex => g.add(cyl(0.05, 0.065, 0.42, 8, pal.neonM, ex, 0.62, -0.96, Math.PI / 2 + 0.18, 0)));
+      addCyberWheel(0, 0.38, 0.86, 0.38, 0.22, pal.neonM);
+      addCyberWheel(0, 0.38, -0.84, 0.38, 0.26, pal.neonM);
+    } else if (type === 'heli') {
+      // Cyber Stealth Attack Helicopter
+      const fuse = makeBeveledPoly([[-1.6, 0.35], [1.55, 0.35], [2.25, 0.72], [1.30, 1.48], [-0.95, 1.56], [-1.75, 0.96]], 1.25, pal.carbonM, 0.05);
+      fuse.rotation.y = Math.PI / 2;
+      fuse.position.set(0, 0.38, 0);
+      g.add(fuse);
+      const canopy = makeBeveledPoly([[0.65, 0.82], [2.12, 0.72], [1.32, 1.44], [0.60, 1.42]], 1.06, glassM, 0.03);
+      canopy.rotation.y = Math.PI / 2;
+      canopy.position.set(0, 0.40, 0);
+      g.add(canopy);
+      // Landing skids + stub missile wings + neon trim
+      [-0.82, 0.82].forEach(sx => {
+        g.add(cyl(0.04, 0.04, 2.7, 8, pal.titaniumM, sx, 0.10, 0.15, Math.PI / 2, 0));
+        g.add(cyl(0.032, 0.032, 0.55, 6, pal.titaniumM, sx * 0.85, 0.32, 0.82, 0, sx > 0 ? -0.35 : 0.35));
+        g.add(cyl(0.032, 0.032, 0.55, 6, pal.titaniumM, sx * 0.85, 0.32, -0.58, 0, sx > 0 ? -0.35 : 0.35));
+        g.add(bevelBox(1.15, 0.10, 0.65, pal.alloyM, sx * 1.32, 1.26, 0.10, 0.02));
+        g.add(cyl(0.14, 0.14, 0.72, 10, pal.neonM, sx * 1.58, 1.18, 0.16, Math.PI / 2, 0));
+      });
+      // Swept tail boom + ducted Fenestron tail rotor
+      g.add(bevelBox(0.34, 0.40, 2.65, pal.alloyM, 0, 1.35, -2.55, 0.03));
+      const fin = makeBeveledPoly([[0, 0], [-0.75, 1.05], [-1.15, 1.05], [-0.45, 0]], 0.14, pal.carbonM, 0.02);
+      fin.rotation.y = Math.PI / 2;
+      fin.position.set(0, 1.45, -3.55);
+      g.add(fin);
+      const tRotor = new THREE.Group();
+      tRotor.position.set(0.16, 1.88, -3.90);
+      for (let bi = 0; bi < 4; bi++) {
+        const b = bevelBox(0.03, 0.68, 0.09, pal.neonM, 0, 0, 0, 0.005);
+        b.rotation.x = bi * (Math.PI / 4);
+        tRotor.add(b);
+      }
+      g.add(tRotor);
+      tailRotor = tRotor;
+      // 4-blade main rotor
+      const mRotor = new THREE.Group();
+      mRotor.position.set(0, 2.18, -0.10);
+      mRotor.add(cyl(0.16, 0.20, 0.34, 12, pal.titaniumM, 0, -0.12, 0));
+      for (let bi = 0; bi < 4; bi++) {
+        const arm = new THREE.Group();
+        arm.rotation.y = bi * (Math.PI / 2);
+        arm.add(bevelBox(0.22, 0.03, 3.35, pal.carbonM, 0, 0, 1.72, 0.005));
+        arm.add(bevelBox(0.10, 0.034, 0.42, pal.neonM, 0, 0, 3.15, 0.004));
+        mRotor.add(arm);
+      }
+      g.add(mRotor);
+      mainRotor = mRotor;
+    } else {
+      // Stealth Cyber-Delta Fighter Jet
+      const body = makeBeveledPoly([[-2.25, 0.15], [2.45, 0.15], [3.35, 0.42], [1.75, 0.78], [-1.95, 0.72]], 0.96, pal.carbonM, 0.04);
+      body.rotation.y = Math.PI / 2;
+      body.position.set(0, 0.62, 0);
+      g.add(body);
+      // Bubble canopy
+      const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), glassM);
+      canopy.scale.set(0.86, 0.72, 2.25);
+      canopy.position.set(0, 1.26, 1.15);
+      g.add(canopy);
+      // Swept Delta Wings + Canted V-Tails
+      [-1, 1].forEach(s => {
+        const wing = makeBeveledPoly([[0, 0], [s * 2.55, -1.65], [s * 2.55, -2.25], [0, -2.15]], 0.09, pal.alloyM, 0.02);
+        wing.rotation.x = -Math.PI / 2;
+        wing.position.set(s * 0.45, 0.88, 0.75);
+        g.add(wing);
+        const edge = bevelBox(0.06, 0.05, 1.75, pal.neonM, s * 2.95, 0.88, -1.25, 0.005);
+        g.add(edge);
+        const vTail = makeBeveledPoly([[0, 0], [-0.95, 0.88], [-1.35, 0.88], [-0.35, 0]], 0.07, pal.alloyM, 0.015);
+        vTail.rotation.y = Math.PI / 2;
+        vTail.rotation.z = s * 0.42;
+        vTail.position.set(s * 0.42, 1.15, -1.45);
+        g.add(vTail);
+        // Twin afterburner cones
+        const cone = cyl(0.24, 0.16, 0.45, 12, pal.titaniumM, s * 0.28, 0.92, -2.35, Math.PI / 2, 0);
+        g.add(cone);
+        const flame = cyl(0.18, 0.02, 0.78, 10, pal.neonM, s * 0.28, 0.92, -2.82, Math.PI / 2, 0);
+        g.add(flame);
+        afterburners.push(flame);
+      });
+      // Nose landing wheel + twin rear wheels (skids retracted cleanly)
+      addCyberWheel(0, 0.28, 1.75, 0.24, 0.16, pal.neonM);
+      addCyberWheel(-0.68, 0.28, -0.75, 0.26, 0.18, pal.neonM);
+      addCyberWheel(0.68, 0.28, -0.75, 0.26, 0.18, pal.neonM);
+    }
+
+    g.userData = { vehicleType: type, wheels, mainRotor, tailRotor, afterburners, dish };
+    return g;
+  }
+
+  return { createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, updateCharacterSecondaryMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
+})();
