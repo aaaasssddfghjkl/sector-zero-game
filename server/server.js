@@ -1,0 +1,2883 @@
+// Sector Zero - Cross-Platform WebSocket Multiplayer + Account & Cloud Save Server
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+
+const PORT = process.env.PORT || 3000;
+const GAME_ROOT = path.resolve(__dirname, '..');
+const DB_FILE = process.env.SECTOR_DB_FILE || path.join(__dirname, 'users_db.json');
+
+// Lightweight persistent user store (Local JSON + Optional Supabase Cloud PostgreSQL Sync!)
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
+let usersDb = {};
+const sessions = new Map(); // token -> username
+
+function resolveSession(token) {
+  if (!token) return null;
+  if (sessions.has(token)) return sessions.get(token);
+  for (const [uname, rec] of Object.entries(usersDb)) {
+    if (rec && rec.authToken && rec.authToken === token) {
+      sessions.set(token, uname);
+      return uname;
+    }
+  }
+  return null;
+}
+
+try {
+  if (fs.existsSync(DB_FILE)) {
+    usersDb = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) || {};
+  }
+} catch { usersDb = {}; }
+
+let lastSupabaseError = '';
+
+function isBlockedNickname(name) {
+  const raw = String(name || '').normalize('NFKC');
+  const compact = raw.replace(/[\s\u200B-\u200D\uFEFF`~!@#$%^&*()\-_=+\[\]{}\\|;:'",.<>/?·—…]+/g, '');
+  return /(?:周|zhou).*?(?:永|yong).*?(?:明|ming)/i.test(compact);
+}
+
+function sanitizeBlockedNicknames() {
+  for (const [uname, rec] of Object.entries(usersDb)) {
+    if (!rec) continue;
+    let changed = false;
+    const fallback = '行者-' + (rec.uid || uname.slice(0, 6));
+    if (isBlockedNickname(rec.nickname)) {
+      rec.nickname = fallback;
+      changed = true;
+    }
+    if (rec.saveData && typeof rec.saveData === 'object' && isBlockedNickname(rec.saveData.nickname)) {
+      rec.saveData.nickname = fallback;
+      changed = true;
+    }
+    if (changed) persistUsers(uname);
+  }
+}
+
+// Auto-hydrate from Supabase if env vars are configured on Render
+async function loadFromSupabase() {
+  if (!SUPABASE_URL || !SUPABASE_KEY || typeof fetch === 'undefined') {
+    sanitizeBlockedNicknames();
+    return;
+  }
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/eclipse_users?select=username,payload`, {
+      headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY }
+    });
+    if (!r.ok) {
+      lastSupabaseError = `Load HTTP ${r.status}: ${await r.text().catch(() => '')}`;
+      console.warn('[Supabase]', lastSupabaseError);
+      sanitizeBlockedNicknames();
+      return;
+    }
+    const rows = await r.json();
+    if (Array.isArray(rows)) {
+      rows.forEach(row => {
+        if (row.username && row.payload) usersDb[row.username] = row.payload;
+      });
+      lastSupabaseError = '';
+      console.log(`[Supabase] Hydrated ${rows.length} accounts from cloud DB.`);
+    }
+  } catch (e) {
+    lastSupabaseError = e.message;
+    console.warn('[Supabase] Load failed:', e.message);
+  }
+  sanitizeBlockedNicknames();
+}
+const supabaseReadyPromise = loadFromSupabase();
+
+async function fetchUserFromSupabase(username) {
+  if (!SUPABASE_URL || !SUPABASE_KEY || typeof fetch === 'undefined' || !username) return null;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/eclipse_users?username=ilike.${encodeURIComponent(username)}&select=username,payload`, {
+      headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY }
+    });
+    if (!r.ok) return null;
+    const rows = await r.json();
+    if (Array.isArray(rows) && rows[0] && rows[0].payload) {
+      const key = String(rows[0].username || username).toLowerCase();
+      usersDb[key] = rows[0].payload;
+      return rows[0].payload;
+    }
+  } catch { }
+  return null;
+}
+
+// ==================== REAL-TIME GLOBAL EXCHANGE MARKET ENGINE ====================
+const EXCHANGE_COMMISSION = 0.08; // 8% 交易行佣金
+const exchangeItems = {
+  // 🔫 武器枪械与典藏星刃 (10 枪 + 7 星刃 = 17)
+  ak47: {"id":"ak47","category":"weapon","name":"碎星-07 脉冲步枪","icon":"🔫","rarity":"rare","gearType":"weapon","gearId":"ak47","w":4,"h":2,"basePrice":4500,"currentPrice":4500},
+  m4a1: {"id":"m4a1","category":"weapon","name":"流光-M9 磁轨卡宾","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"m4a1","w":4,"h":2,"basePrice":9500,"currentPrice":9500},
+  mp5: {"id":"mp5","category":"weapon","name":"蜂群-X 粒子冲锋","icon":"🔫","rarity":"rare","gearType":"weapon","gearId":"mp5","w":3,"h":1,"basePrice":8000,"currentPrice":8000},
+  revolver357: {"id":"revolver357","category":"weapon","name":"裁决者 · 磁爆左轮","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"revolver357","w":2,"h":1,"basePrice":11500,"currentPrice":11500},
+  m870: {"id":"m870","category":"weapon","name":"裂空-12 霰弹炮","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"m870","w":4,"h":2,"basePrice":15000,"currentPrice":15000},
+  m24: {"id":"m24","category":"weapon","name":"苍穹-99 光束狙击","icon":"🎯","rarity":"gold","gearType":"weapon","gearId":"m24","w":5,"h":2,"basePrice":25000,"currentPrice":25000},
+  vector: {"id":"vector","category":"weapon","name":"苍穹-V9 矢量冲锋","icon":"🔫","rarity":"rare","gearType":"weapon","gearId":"vector","w":3,"h":2,"basePrice":11500,"currentPrice":11500},
+  p90: {"id":"p90","category":"weapon","name":"星环-P90 顶置冲锋","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"p90","w":3,"h":2,"basePrice":15800,"currentPrice":15800},
+  scar: {"id":"scar","category":"weapon","name":"曜石-H 重型战步","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"scar","w":4,"h":2,"basePrice":21500,"currentPrice":21500},
+  m249: {"id":"m249","category":"weapon","name":"泰坦-249 星穹机枪","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"m249","w":5,"h":2,"basePrice":32000,"currentPrice":32000},
+  knife_butterfly: {"id":"knife_butterfly","category":"weapon","name":"双翼折光刃 · 蝶影","icon":"🗡️","rarity":"epic","gearType":"knife","gearId":"knife_butterfly","w":2,"h":1,"basePrice":28560,"currentPrice":28560},
+  knife_karambit: {"id":"knife_karambit","category":"weapon","name":"新月弧刃 · 蚀月","icon":"🗡️","rarity":"gold","gearType":"knife","gearId":"knife_karambit","w":2,"h":1,"basePrice":62160,"currentPrice":62160},
+  knife_dragon: {"id":"knife_dragon","category":"weapon","name":"赤星断界刃 · 典藏","icon":"🗡️","rarity":"red","gearType":"knife","gearId":"knife_dragon","w":3,"h":1,"basePrice":120960,"currentPrice":120960},
+  knife_tanto: {"id":"knife_tanto","category":"weapon","name":"霜刃短太刀 · 寒芒","icon":"🗡️","rarity":"rare","gearType":"knife","gearId":"knife_tanto","w":2,"h":1,"basePrice":15960,"currentPrice":15960},
+  knife_katana: {"id":"knife_katana","category":"weapon","name":"星蚀打刀 · 居合","icon":"🗡️","rarity":"epic","gearType":"knife","gearId":"knife_katana","w":3,"h":1,"basePrice":36960,"currentPrice":36960},
+  knife_kunai: {"id":"knife_kunai","category":"weapon","name":"虚空苦无 · 瞬影","icon":"🗡️","rarity":"gold","gearType":"knife","gearId":"knife_kunai","w":2,"h":1,"basePrice":70560,"currentPrice":70560},
+  knife_scythe: {"id":"knife_scythe","category":"weapon","name":"星穹裂界镰 · 终焉","icon":"🗡️","rarity":"red","gearType":"knife","gearId":"knife_scythe","w":3,"h":2,"basePrice":137760,"currentPrice":137760},
+  // 🛡️ 全 5 级头盔与全 5 级护甲 (10)
+  helmet_lv1: {"id":"helmet_lv1","category":"armor","name":"Lv1 轻型星钢盔","icon":"⛑️","rarity":"common","gearType":"helmet","gearId":"helmet_lv1","w":2,"h":2,"basePrice":2500,"currentPrice":2500},
+  helmet_lv2: {"id":"helmet_lv2","category":"armor","name":"Lv2 棱镜战术盔","icon":"⛑️","rarity":"uncommon","gearType":"helmet","gearId":"helmet_lv2","w":2,"h":2,"basePrice":7500,"currentPrice":7500},
+  helmet_lv3: {"id":"helmet_lv3","category":"armor","name":"Lv3 苍穹面罩盔","icon":"⛑️","rarity":"rare","gearType":"helmet","gearId":"helmet_lv3","w":2,"h":2,"basePrice":16500,"currentPrice":16500},
+  helmet_lv4: {"id":"helmet_lv4","category":"armor","name":"Lv4 曜石重装盔","icon":"⛑️","rarity":"epic","gearType":"helmet","gearId":"helmet_lv4","w":2,"h":2,"basePrice":34000,"currentPrice":34000},
+  helmet_lv5: {"id":"helmet_lv5","category":"armor","name":"Lv5 星蚀神谕盔","icon":"⛑️","rarity":"gold","gearType":"helmet","gearId":"helmet_lv5","w":2,"h":2,"basePrice":62000,"currentPrice":62000},
+  armor_lv1: {"id":"armor_lv1","category":"armor","name":"Lv1 织维轻甲","icon":"🛡️","rarity":"common","gearType":"armor","gearId":"armor_lv1","w":2,"h":2,"basePrice":3500,"currentPrice":3500},
+  armor_lv2: {"id":"armor_lv2","category":"armor","name":"Lv2 磁偏防弹甲","icon":"🛡️","rarity":"uncommon","gearType":"armor","gearId":"armor_lv2","w":2,"h":3,"basePrice":11000,"currentPrice":11000},
+  armor_lv3: {"id":"armor_lv3","category":"armor","name":"Lv3 断层重甲","icon":"🛡️","rarity":"rare","gearType":"armor","gearId":"armor_lv3","w":3,"h":3,"basePrice":26000,"currentPrice":26000},
+  armor_lv4: {"id":"armor_lv4","category":"armor","name":"Lv4 苍穹动力甲","icon":"🛡️","rarity":"epic","gearType":"armor","gearId":"armor_lv4","w":3,"h":3,"basePrice":54000,"currentPrice":54000},
+  armor_lv5: {"id":"armor_lv5","category":"armor","name":"Lv5 星蚀圣甲","icon":"🛡️","rarity":"gold","gearType":"armor","gearId":"armor_lv5","w":3,"h":4,"basePrice":98000,"currentPrice":98000},
+  // 🎒 全 3 级战术背包 (3)
+  bag_lv1: {"id":"bag_lv1","category":"backpack","name":"星旅轻囊 (4×4)","icon":"🎒","rarity":"common","gearType":"backpack","gearId":"bag_lv1","w":2,"h":2,"basePrice":2000,"currentPrice":2000},
+  bag_lv2: {"id":"bag_lv2","category":"backpack","name":"折跃扩容舱 (5×4)","icon":"🎒","rarity":"uncommon","gearType":"backpack","gearId":"bag_lv2","w":3,"h":3,"basePrice":9500,"currentPrice":9500},
+  bag_lv3: {"id":"bag_lv3","category":"backpack","name":"虚空重型背匣 (6×5)","icon":"🎒","rarity":"rare","gearType":"backpack","gearId":"bag_lv3","w":3,"h":4,"basePrice":24000,"currentPrice":24000},
+  // 📦 全 5 级独立战术弹匣 (5)
+  mag_std: {"id":"mag_std","category":"magazine","name":"Lv1 制式标准弹匣","icon":"📦","rarity":"common","gearType":"magazine","gearId":"mag_std","w":1,"h":2,"basePrice":3500,"currentPrice":3500},
+  mag_fast: {"id":"mag_fast","category":"magazine","name":"Lv2 碳纤快拔弹匣","icon":"📦","rarity":"uncommon","gearType":"magazine","gearId":"mag_fast","w":1,"h":2,"basePrice":12000,"currentPrice":12000},
+  mag_ext: {"id":"mag_ext","category":"magazine","name":"Lv3 战术扩容弹匣","icon":"📦","rarity":"rare","gearType":"magazine","gearId":"mag_ext","w":1,"h":2,"basePrice":26000,"currentPrice":26000},
+  mag_drum: {"id":"mag_drum","category":"magazine","name":"Lv4 重型双鼓弹鼓","icon":"📦","rarity":"epic","gearType":"magazine","gearId":"mag_drum","w":2,"h":2,"basePrice":52000,"currentPrice":52000},
+  mag_quantum: {"id":"mag_quantum","category":"magazine","name":"Lv5 星蚀磁轨量子匣","icon":"📦","rarity":"gold","gearType":"magazine","gearId":"mag_quantum","w":1,"h":2,"basePrice":98000,"currentPrice":98000},
+  // 🔥 全 5 级穿甲弹药 (5)
+  ammo_lv1: {"id":"ammo_lv1","category":"ammo","name":"Lv1 制式动能弹 (60发)","icon":"🔥","rarity":"common","gearType":"ammo","gearId":"ammo_lv1","ammoCount":60,"w":1,"h":1,"basePrice":1200,"currentPrice":1200},
+  ammo_lv2: {"id":"ammo_lv2","category":"ammo","name":"Lv2 钢芯穿甲弹 (60发)","icon":"🔥","rarity":"uncommon","gearType":"ammo","gearId":"ammo_lv2","ammoCount":60,"w":1,"h":1,"basePrice":2800,"currentPrice":2800},
+  ammo_lv3: {"id":"ammo_lv3","category":"ammo","name":"Lv3 钨金破甲弹 (60发)","icon":"🔥","rarity":"rare","gearType":"ammo","gearId":"ammo_lv3","ammoCount":60,"w":1,"h":1,"basePrice":5600,"currentPrice":5600},
+  ammo_lv4: {"id":"ammo_lv4","category":"ammo","name":"Lv4 等离子穿甲弹 (60发)","icon":"🔥","rarity":"epic","gearType":"ammo","gearId":"ammo_lv4","ammoCount":60,"w":1,"h":1,"basePrice":10500,"currentPrice":10500},
+  ammo_lv5: {"id":"ammo_lv5","category":"ammo","name":"Lv5 星蚀裂界弹 (60发)","icon":"🔥","rarity":"gold","gearType":"ammo","gearId":"ammo_lv5","ammoCount":60,"w":1,"h":1,"basePrice":18000,"currentPrice":18000},
+  // 💉 战术补给与投掷物 (5)
+  medkit: {"id":"medkit","category":"supply","name":"星能愈合剂","icon":"💉","rarity":"uncommon","gearType":"supply","gearId":"medkit","w":1,"h":1,"basePrice":1800,"currentPrice":1800},
+  shield_cell: {"id":"shield_cell","category":"supply","name":"力场充能芯","icon":"🔋","rarity":"uncommon","gearType":"supply","gearId":"shield_cell","w":1,"h":1,"basePrice":1600,"currentPrice":1600},
+  frag: {"id":"frag","category":"supply","name":"💣 高爆脉冲手雷","icon":"💣","rarity":"rare","gearType":"supply","gearId":"frag","w":1,"h":1,"basePrice":2200,"currentPrice":2200},
+  flash: {"id":"flash","category":"supply","name":"⚡ 致盲闪光弹","icon":"⚡","rarity":"rare","gearType":"supply","gearId":"flash","w":1,"h":1,"basePrice":1500,"currentPrice":1500},
+  smoke: {"id":"smoke","category":"supply","name":"☁️ 战术烟雾弹","icon":"☁️","rarity":"uncommon","gearType":"supply","gearId":"smoke","w":1,"h":1,"basePrice":1400,"currentPrice":1400},
+  // 🔧 全 7 槽位 41 款改枪配件 (41)
+  att_reflex_coyote: {"id":"att_reflex_coyote","category":"attachment","name":"土狼开放式反射镜","icon":"🎯","rarity":"uncommon","attSlot":"optic","attId":"reflex_coyote","w":1,"h":1,"basePrice":2600,"currentPrice":2600},
+  att_red_dot: {"id":"att_red_dot","category":"attachment","name":"全息红点瞄具","icon":"🎯","rarity":"uncommon","attSlot":"optic","attId":"red_dot","w":1,"h":1,"basePrice":3200,"currentPrice":3200},
+  att_holo_2x: {"id":"att_holo_2x","category":"attachment","name":"2倍棱镜全息镜","icon":"🎯","rarity":"rare","attSlot":"optic","attId":"holo_2x","w":1,"h":1,"basePrice":4800,"currentPrice":4800},
+  att_acog_4x: {"id":"att_acog_4x","category":"attachment","name":"4倍星穹光学镜","icon":"🎯","rarity":"rare","attSlot":"optic","attId":"acog_4x","w":2,"h":1,"basePrice":6800,"currentPrice":6800},
+  att_lpvo_6x: {"id":"att_lpvo_6x","category":"attachment","name":"1-6x 可变倍战术镜","icon":"🎯","rarity":"epic","attSlot":"optic","attId":"lpvo_6x","w":2,"h":1,"basePrice":8900,"currentPrice":8900},
+  att_thermal_8x: {"id":"att_thermal_8x","category":"attachment","name":"8倍星蚀热感镜","icon":"🎯","rarity":"epic","attSlot":"optic","attId":"thermal_8x","w":2,"h":1,"basePrice":11500,"currentPrice":11500},
+  att_holo_prism_3x: {"id":"att_holo_prism_3x","category":"attachment","name":"3倍星蚀全息棱镜","icon":"🎯","rarity":"epic","attSlot":"optic","attId":"holo_prism_3x","w":2,"h":1,"basePrice":7600,"currentPrice":7600},
+  att_smart_target_6x: {"id":"att_smart_target_6x","category":"attachment","name":"智能锁敌热感镜","icon":"🎯","rarity":"gold","attSlot":"optic","attId":"smart_target_6x","w":2,"h":1,"basePrice":14800,"currentPrice":14800},
+  att_flash_hider: {"id":"att_flash_hider","category":"attachment","name":"三叉战术消焰器","icon":"🔇","rarity":"uncommon","attSlot":"muzzle","attId":"flash_hider","w":1,"h":1,"basePrice":2900,"currentPrice":2900},
+  att_suppressor: {"id":"att_suppressor","category":"attachment","name":"战术消音器","icon":"🔇","rarity":"rare","attSlot":"muzzle","attId":"suppressor","w":1,"h":1,"basePrice":4500,"currentPrice":4500},
+  att_compensator: {"id":"att_compensator","category":"attachment","name":"重型制退补偿器","icon":"🔇","rarity":"rare","attSlot":"muzzle","attId":"compensator","w":1,"h":1,"basePrice":5200,"currentPrice":5200},
+  att_heavy_brake: {"id":"att_heavy_brake","category":"attachment","name":"双室坦克制退器","icon":"🔇","rarity":"rare","attSlot":"muzzle","attId":"heavy_brake","w":2,"h":1,"basePrice":6800,"currentPrice":6800},
+  att_plasma_amp: {"id":"att_plasma_amp","category":"attachment","name":"星能增压枪口","icon":"🔇","rarity":"epic","attSlot":"muzzle","attId":"plasma_amp","w":2,"h":1,"basePrice":8200,"currentPrice":8200},
+  att_quantum_sil: {"id":"att_quantum_sil","category":"attachment","name":"量子消音穿甲管","icon":"🔇","rarity":"gold","attSlot":"muzzle","attId":"quantum_sil","w":2,"h":1,"basePrice":12000,"currentPrice":12000},
+  att_titan_brake: {"id":"att_titan_brake","category":"attachment","name":"泰坦三室稳压制退","icon":"🔇","rarity":"epic","attSlot":"muzzle","attId":"titan_brake","w":2,"h":1,"basePrice":9600,"currentPrice":9600},
+  att_void_suppressor: {"id":"att_void_suppressor","category":"attachment","name":"虚空零噪消音管","icon":"🔇","rarity":"gold","attSlot":"muzzle","attId":"void_suppressor","w":2,"h":1,"basePrice":15500,"currentPrice":15500},
+  att_short_cqb: {"id":"att_short_cqb","category":"attachment","name":"CQB 短突击枪管","icon":"🔩","rarity":"uncommon","attSlot":"barrel","attId":"short_cqb","w":1,"h":1,"basePrice":3800,"currentPrice":3800},
+  att_heavy_fluted: {"id":"att_heavy_fluted","category":"attachment","name":"重型凹槽精密管","icon":"🔩","rarity":"rare","attSlot":"barrel","attId":"heavy_fluted","w":2,"h":1,"basePrice":6400,"currentPrice":6400},
+  att_carbon_match: {"id":"att_carbon_match","category":"attachment","name":"碳纤维竞赛长管","icon":"🔩","rarity":"epic","attSlot":"barrel","attId":"carbon_match","w":2,"h":1,"basePrice":9800,"currentPrice":9800},
+  att_rail_overdrive: {"id":"att_rail_overdrive","category":"attachment","name":"电磁超频加速管","icon":"🔩","rarity":"gold","attSlot":"barrel","attId":"rail_overdrive","w":2,"h":1,"basePrice":16200,"currentPrice":16200},
+  att_picatinny_quad: {"id":"att_picatinny_quad","category":"attachment","name":"四向磁悬浮脉冲导轨","icon":"🛤️","rarity":"uncommon","attSlot":"rail","attId":"picatinny_quad","w":1,"h":1,"basePrice":4200,"currentPrice":4200},
+  att_mlok_carbon: {"id":"att_mlok_carbon","category":"attachment","name":"超导蜂窝光子导轨","icon":"🛤️","rarity":"rare","attSlot":"rail","attId":"mlok_carbon","w":2,"h":1,"basePrice":6800,"currentPrice":6800},
+  att_cyber_chassis: {"id":"att_cyber_chassis","category":"attachment","name":"星蚀全包量子护甲轨","icon":"🛤️","rarity":"epic","attSlot":"rail","attId":"cyber_chassis","w":2,"h":1,"basePrice":10800,"currentPrice":10800},
+  att_tri_laser_rail: {"id":"att_tri_laser_rail","category":"attachment","name":"三束全息矩阵导轨","icon":"🛤️","rarity":"gold","attSlot":"rail","attId":"tri_laser_rail","w":2,"h":1,"basePrice":13800,"currentPrice":13800},
+  att_stubby_ergo: {"id":"att_stubby_ergo","category":"attachment","name":"短直人体工学握把","icon":"✊","rarity":"uncommon","attSlot":"grip","attId":"stubby_ergo","w":1,"h":1,"basePrice":3200,"currentPrice":3200},
+  att_vertical: {"id":"att_vertical","category":"attachment","name":"垂直战术握把","icon":"✊","rarity":"uncommon","attSlot":"grip","attId":"vertical","w":1,"h":1,"basePrice":3800,"currentPrice":3800},
+  att_angled: {"id":"att_angled","category":"attachment","name":"轻量化斜握把","icon":"✊","rarity":"uncommon","attSlot":"grip","attId":"angled","w":1,"h":1,"basePrice":4200,"currentPrice":4200},
+  att_laser: {"id":"att_laser","category":"attachment","name":"侧挂 PEQ 绿光镭射","icon":"✊","rarity":"rare","attSlot":"grip","attId":"laser","w":1,"h":1,"basePrice":5200,"currentPrice":5200},
+  att_bipod_grip: {"id":"att_bipod_grip","category":"attachment","name":"折叠战术两脚架","icon":"✊","rarity":"rare","attSlot":"grip","attId":"bipod_grip","w":2,"h":1,"basePrice":6900,"currentPrice":6900},
+  att_gyro_stab: {"id":"att_gyro_stab","category":"attachment","name":"磁悬浮陀螺稳枪器","icon":"✊","rarity":"epic","attSlot":"grip","attId":"gyro_stab","w":2,"h":1,"basePrice":9600,"currentPrice":9600},
+  att_apex_vert: {"id":"att_apex_vert","category":"attachment","name":"巅峰碳纤防滑垂握","icon":"✊","rarity":"epic","attSlot":"grip","attId":"apex_vert","w":2,"h":1,"basePrice":11800,"currentPrice":11800},
+  att_fast_pull: {"id":"att_fast_pull","category":"attachment","name":"快拔环碳纤弹匣","icon":"🔋","rarity":"uncommon","attSlot":"mag","attId":"fast_pull","w":1,"h":1,"basePrice":4200,"currentPrice":4200},
+  att_extended: {"id":"att_extended","category":"attachment","name":"快速扩容弹匣","icon":"🔋","rarity":"rare","attSlot":"mag","attId":"extended","w":1,"h":1,"basePrice":5500,"currentPrice":5500},
+  att_transparent_45: {"id":"att_transparent_45","category":"attachment","name":"透明可视45发长匣","icon":"🔋","rarity":"epic","attSlot":"mag","attId":"transparent_45","w":2,"h":1,"basePrice":7200,"currentPrice":7200},
+  att_dual_drum: {"id":"att_dual_drum","category":"attachment","name":"钛合金双联弹鼓","icon":"🔋","rarity":"epic","attSlot":"mag","attId":"dual_drum","w":2,"h":1,"basePrice":9200,"currentPrice":9200},
+  att_star_core_mag: {"id":"att_star_core_mag","category":"attachment","name":"星核超容快换匣","icon":"🔋","rarity":"gold","attSlot":"mag","attId":"star_core_mag","w":2,"h":1,"basePrice":13500,"currentPrice":13500},
+  att_quantum_60_mag: {"id":"att_quantum_60_mag","category":"attachment","name":"量子四排60发神匣","icon":"🔋","rarity":"gold","attSlot":"mag","attId":"quantum_60_mag","w":2,"h":1,"basePrice":17500,"currentPrice":17500},
+  att_skeleton_fold: {"id":"att_skeleton_fold","category":"attachment","name":"镂空金属折叠托","icon":"📐","rarity":"uncommon","attSlot":"stock","attId":"skeleton_fold","w":1,"h":1,"basePrice":3600,"currentPrice":3600},
+  att_sniper_cheek: {"id":"att_sniper_cheek","category":"attachment","name":"精密可调贴腮托","icon":"📐","rarity":"rare","attSlot":"stock","attId":"sniper_cheek","w":2,"h":1,"basePrice":6800,"currentPrice":6800},
+  att_recoil_buffer: {"id":"att_recoil_buffer","category":"attachment","name":"液压缓冲重型托","icon":"📐","rarity":"epic","attSlot":"stock","attId":"recoil_buffer","w":2,"h":1,"basePrice":9400,"currentPrice":9400},
+  att_carbon_ultralight: {"id":"att_carbon_ultralight","category":"attachment","name":"超轻碳纤突击神托","icon":"📐","rarity":"gold","attSlot":"stock","attId":"carbon_ultralight","w":2,"h":1,"basePrice":12800,"currentPrice":12800},
+  // 💎 全图鉴 60 款搜索撤离战利品 (60)
+  pcb: {"id":"pcb","category":"loot","name":"废旧电路板","icon":"🟩","rarity":"common","w":1,"h":1,"basePrice":950,"currentPrice":950},
+  wire: {"id":"wire","category":"loot","name":"铜芯线束","icon":"🔌","rarity":"common","w":1,"h":1,"basePrice":1100,"currentPrice":1100},
+  battery: {"id":"battery","category":"loot","name":"旧锂电池","icon":"🔋","rarity":"common","w":1,"h":1,"basePrice":1350,"currentPrice":1350},
+  ration: {"id":"ration","category":"loot","name":"战术压缩粮","icon":"🥫","rarity":"common","w":1,"h":1,"basePrice":1500,"currentPrice":1500},
+  lens: {"id":"lens","category":"loot","name":"光学瞄具镜片","icon":"🔍","rarity":"uncommon","w":1,"h":1,"basePrice":2600,"currentPrice":2600},
+  capacitor: {"id":"capacitor","category":"loot","name":"高能电容组","icon":"⚡","rarity":"uncommon","w":1,"h":2,"basePrice":3800,"currentPrice":3800},
+  med_gel: {"id":"med_gel","category":"loot","name":"医用纳米凝胶","icon":"🧪","rarity":"uncommon","w":1,"h":1,"basePrice":3200,"currentPrice":3200},
+  shield_mod: {"id":"shield_mod","category":"loot","name":"备用护盾芯","icon":"💠","rarity":"uncommon","w":1,"h":1,"basePrice":3000,"currentPrice":3000},
+  usb: {"id":"usb","category":"loot","name":"加密数据U盘","icon":"💾","rarity":"rare","w":1,"h":1,"basePrice":6400,"currentPrice":6400},
+  neural: {"id":"neural","category":"loot","name":"神经接口模块","icon":"🧠","rarity":"rare","w":1,"h":1,"basePrice":7800,"currentPrice":7800},
+  scope_dev: {"id":"scope_dev","category":"loot","name":"便携示波器","icon":"📟","rarity":"rare","w":2,"h":1,"basePrice":9600,"currentPrice":9600},
+  radar: {"id":"radar","category":"loot","name":"微型雷达阵列","icon":"📡","rarity":"rare","w":2,"h":2,"basePrice":13500,"currentPrice":13500},
+  hdd: {"id":"hdd","category":"loot","name":"军用加密硬盘","icon":"💽","rarity":"epic","w":1,"h":2,"basePrice":16800,"currentPrice":16800},
+  cyber_eye: {"id":"cyber_eye","category":"loot","name":"赛博义眼原型","icon":"👁️","rarity":"epic","w":1,"h":1,"basePrice":19500,"currentPrice":19500},
+  gpu: {"id":"gpu","category":"loot","name":"算力显卡阵列","icon":"🖥️","rarity":"epic","w":2,"h":1,"basePrice":24000,"currentPrice":24000},
+  gyro: {"id":"gyro","category":"loot","name":"量子陀螺仪","icon":"🧭","rarity":"epic","w":2,"h":2,"basePrice":28500,"currentPrice":28500},
+  gold_chip: {"id":"gold_chip","category":"loot","name":"黄金协议芯片","icon":"🪙","rarity":"gold","w":1,"h":1,"basePrice":36000,"currentPrice":36000},
+  blueprint: {"id":"blueprint","category":"loot","name":"零号机密蓝图","icon":"📜","rarity":"gold","w":2,"h":1,"basePrice":48000,"currentPrice":48000},
+  fusion_core: {"id":"fusion_core","category":"loot","name":"聚变微型反应核","icon":"☢️","rarity":"gold","w":2,"h":2,"basePrice":65000,"currentPrice":65000},
+  skynet_matrix: {"id":"skynet_matrix","category":"loot","name":"天网核心矩阵","icon":"🟥","rarity":"red","w":2,"h":2,"basePrice":118000,"currentPrice":118000},
+  star_heart: {"id":"star_heart","category":"loot","name":"零号协议·星核","icon":"💎","rarity":"red","w":2,"h":2,"basePrice":168000,"currentPrice":168000},
+  bolts: {"id":"bolts","category":"loot","name":"高强钛螺栓盒","icon":"🔩","rarity":"common","w":1,"h":1,"basePrice":1250,"currentPrice":1250},
+  tape: {"id":"tape","category":"loot","name":"军规绝缘胶卷","icon":"🎞️","rarity":"common","w":1,"h":1,"basePrice":1600,"currentPrice":1600},
+  radio: {"id":"radio","category":"loot","name":"加密对讲机","icon":"📻","rarity":"uncommon","w":1,"h":2,"basePrice":3400,"currentPrice":3400},
+  powerbank: {"id":"powerbank","category":"loot","name":"核能充电宝","icon":"🔋","rarity":"uncommon","w":1,"h":1,"basePrice":4200,"currentPrice":4200},
+  fuel_cell: {"id":"fuel_cell","category":"loot","name":"高能氢燃料罐","icon":"⛽","rarity":"uncommon","w":1,"h":2,"basePrice":4900,"currentPrice":4900},
+  drone_core: {"id":"drone_core","category":"loot","name":"侦察机飞控芯","icon":"🛸","rarity":"rare","w":1,"h":1,"basePrice":8200,"currentPrice":8200},
+  thermo_cam: {"id":"thermo_cam","category":"loot","name":"微型热成像仪","icon":"📷","rarity":"rare","w":2,"h":1,"basePrice":11200,"currentPrice":11200},
+  gold_watch: {"id":"gold_watch","category":"loot","name":"星轨机械腕表","icon":"⌚","rarity":"rare","w":1,"h":1,"basePrice":14500,"currentPrice":14500},
+  plasma_coil: {"id":"plasma_coil","category":"loot","name":"磁轨加速线圈","icon":"🌀","rarity":"rare","w":2,"h":1,"basePrice":15800,"currentPrice":15800},
+  laptop: {"id":"laptop","category":"loot","name":"军用战术笔记本","icon":"💻","rarity":"epic","w":2,"h":2,"basePrice":22500,"currentPrice":22500},
+  gold_bar: {"id":"gold_bar","category":"loot","name":"高纯度星金锭","icon":"🧱","rarity":"epic","w":2,"h":1,"basePrice":27000,"currentPrice":27000},
+  cryo_flask: {"id":"cryo_flask","category":"loot","name":"液氮星尘提纯瓶","icon":"🧪","rarity":"epic","w":1,"h":2,"basePrice":31500,"currentPrice":31500},
+  server_blade: {"id":"server_blade","category":"loot","name":"量子刀片服务器","icon":"🗄️","rarity":"epic","w":3,"h":1,"basePrice":34000,"currentPrice":34000},
+  wine_bottle: {"id":"wine_bottle","category":"loot","name":"星际典藏陈酿","icon":"🍾","rarity":"gold","w":1,"h":2,"basePrice":46000,"currentPrice":46000},
+  gold_lion: {"id":"gold_lion","category":"loot","name":"鎏金星狮雕像","icon":"🦁","rarity":"gold","w":2,"h":2,"basePrice":58000,"currentPrice":58000},
+  quantum_cpu: {"id":"quantum_cpu","category":"loot","name":"零号量子处理器","icon":"💠","rarity":"gold","w":2,"h":2,"basePrice":74000,"currentPrice":74000},
+  eclipse_crown: {"id":"eclipse_crown","category":"loot","name":"星蚀皇冠遗物","icon":"👑","rarity":"red","w":2,"h":2,"basePrice":148000,"currentPrice":148000},
+  antimatter_orb: {"id":"antimatter_orb","category":"loot","name":"反物质奇点容器","icon":"⚛️","rarity":"red","w":2,"h":3,"basePrice":228000,"currentPrice":228000},
+  nano_alloy: {"id":"nano_alloy","category":"loot","name":"纳米钛合金片","icon":"🔩","rarity":"common","w":1,"h":1,"basePrice":1150,"currentPrice":1150},
+  fiber_spool: {"id":"fiber_spool","category":"loot","name":"超导光纤卷轴","icon":"🧵","rarity":"common","w":1,"h":1,"basePrice":1400,"currentPrice":1400},
+  coolant_tube: {"id":"coolant_tube","category":"loot","name":"低温液冷导管","icon":"🧪","rarity":"common","w":1,"h":2,"basePrice":1750,"currentPrice":1750},
+  holo_badge: {"id":"holo_badge","category":"loot","name":"断层通行全息卡","icon":"🪪","rarity":"uncommon","w":1,"h":1,"basePrice":2900,"currentPrice":2900},
+  nano_injector: {"id":"nano_injector","category":"loot","name":"纳米修复针剂","icon":"💉","rarity":"uncommon","w":1,"h":1,"basePrice":3600,"currentPrice":3600},
+  phase_cell: {"id":"phase_cell","category":"loot","name":"相位护盾电池","icon":"🔋","rarity":"uncommon","w":1,"h":1,"basePrice":3500,"currentPrice":3500},
+  servo_arm: {"id":"servo_arm","category":"loot","name":"仿生精密伺服臂","icon":"🦾","rarity":"uncommon","w":1,"h":2,"basePrice":4600,"currentPrice":4600},
+  cyber_visor: {"id":"cyber_visor","category":"loot","name":"全息战术目镜","icon":"🥽","rarity":"rare","w":2,"h":1,"basePrice":8900,"currentPrice":8900},
+  ion_thruster: {"id":"ion_thruster","category":"loot","name":"微型离子推进芯","icon":"🚀","rarity":"rare","w":1,"h":2,"basePrice":10800,"currentPrice":10800},
+  data_cube: {"id":"data_cube","category":"loot","name":"量子加密魔方","icon":"🧊","rarity":"rare","w":1,"h":1,"basePrice":12400,"currentPrice":12400},
+  emp_capacitor: {"id":"emp_capacitor","category":"loot","name":"脉冲电磁核心","icon":"⚡","rarity":"rare","w":2,"h":1,"basePrice":14900,"currentPrice":14900},
+  grav_module: {"id":"grav_module","category":"loot","name":"反重力悬浮模组","icon":"🛸","rarity":"epic","w":2,"h":2,"basePrice":21500,"currentPrice":21500},
+  bio_capsule: {"id":"bio_capsule","category":"loot","name":"星穹基因样本舱","icon":"🧬","rarity":"epic","w":1,"h":2,"basePrice":25800,"currentPrice":25800},
+  chrono_core: {"id":"chrono_core","category":"loot","name":"时空校准谐振器","icon":"⏱️","rarity":"epic","w":2,"h":1,"basePrice":29500,"currentPrice":29500},
+  mech_heart: {"id":"mech_heart","category":"loot","name":"机甲钛能动力炉","icon":"⚙️","rarity":"epic","w":2,"h":2,"basePrice":33500,"currentPrice":33500},
+  solar_prism: {"id":"solar_prism","category":"loot","name":"恒星折射棱镜","icon":"🔶","rarity":"gold","w":2,"h":2,"basePrice":52000,"currentPrice":52000},
+  aegis_relic: {"id":"aegis_relic","category":"loot","name":"零号圣盾全息玺","icon":"🛡️","rarity":"gold","w":2,"h":2,"basePrice":64000,"currentPrice":64000},
+  star_astrolabe: {"id":"star_astrolabe","category":"loot","name":"星轨鎏金浑天仪","icon":"🌐","rarity":"gold","w":2,"h":2,"basePrice":79000,"currentPrice":79000},
+  void_scepter: {"id":"void_scepter","category":"loot","name":"虚空断层权杖","icon":"🔱","rarity":"red","w":1,"h":3,"basePrice":138000,"currentPrice":138000},
+  nebula_chalice: {"id":"nebula_chalice","category":"loot","name":"星云圣杯奇物","icon":"🏆","rarity":"red","w":2,"h":2,"basePrice":186000,"currentPrice":186000},
+  rift_tesseract: {"id":"rift_tesseract","category":"loot","name":"断层四维超立方","icon":"💠","rarity":"red","w":2,"h":2,"basePrice":268000,"currentPrice":268000}
+};
+
+// Initialize 20 historical OHLC K-line candles per item
+function initCandles() {
+  for (const it of Object.values(exchangeItems)) {
+    it.candles = [];
+    let p = Math.round(it.basePrice * (0.94 + Math.random() * 0.12));
+    for (let i = 0; i < 20; i++) {
+      const o = p;
+      const delta = (Math.random() - 0.49) * 0.055;
+      const c = Math.max(Math.round(it.basePrice * 0.5), Math.min(Math.round(it.basePrice * 2.5), Math.round(o * (1 + delta))));
+      const h = Math.round(Math.max(o, c) * (1 + Math.random() * 0.025));
+      const l = Math.max(50, Math.round(Math.min(o, c) * (1 - Math.random() * 0.025)));
+      it.candles.push({ o, h, l, c, t: Date.now() - (20 - i) * 20000 });
+      p = c;
+    }
+    it.currentPrice = p;
+  }
+}
+initCandles();
+
+const exchangeListings = [];
+const MARKET_SELLERS = [
+  '夜风_07', 'KiroX', '星轨商人', '暮色行者', '林间白雾', 'Vortex99', '阿泽不空枪', '霜影K',
+  '霓虹猎手', '零度狙神', '赤红幽灵', '量子贩子', '铁砧军工', '断层拾荒者', '幽影小队', '白银枪客', '星蚀投行', '黑曜石商队'
+];
+
+const EXCHANGE_CYCLE_MS = 24 * 60 * 60 * 1000; // 24-hour trading cycle refresh
+let exchangeCycleStart = Date.now();
+let marketNews = [];
+
+const BALANCE_EVENT_POOL = [
+  { type: 'nerf', cat: 'weapon', targetId: 'ak47', delta: -0.055, title: '📉【削弱快讯】裂隙步枪 AK-47 垂直后坐力上调 → 抛压增加，AK 个股回落！' },
+  { type: 'buff', cat: 'weapon', targetId: 'm4a1', delta: 0.062, title: '📈【加强快讯】星穹卡宾枪 M4A1 射速与稳定度加强 → 实战 K/D 走高，M4 个股稳步拉升！' },
+  { type: 'buff', cat: 'weapon', targetId: 'm24', delta: 0.068, title: '📈【加强快讯】虚空狙击 M24 穿甲倍率上调 → 高端狙击需求回暖，带动枪械板块上行！' },
+  { type: 'nerf', cat: 'weapon', targetId: 'mp5', delta: -0.048, title: '📉【削弱快讯】光弧冲锋枪 MP5 远距离衰减加大 → 枪械板块承压回调！' },
+  { type: 'buff', cat: 'armor', targetId: null, delta: 0.052, title: '📈【加强快讯】重型护甲抗爆系数加强 → 护甲板块个股集体走强！' },
+  { type: 'nerf', cat: 'armor', targetId: null, delta: -0.045, title: '📉【削弱快讯】防弹护甲移速惩罚微调 → 护甲板块温和回调！' },
+  { type: 'buff', cat: 'attachment', targetId: null, delta: 0.048, title: '📈【加强快讯】战术配件开镜收益提升 → 配件板块稳步上扬！' },
+  { type: 'nerf', cat: 'attachment', targetId: null, delta: -0.042, title: '📉【削弱快讯】扩容弹匣换弹时间微调 → 配件板块震荡整理！' },
+  { type: 'buff', cat: 'backpack', targetId: null, delta: 0.058, title: '📈【供需紧缺】折跃扩容舱原料偏紧 → 背包板块震荡走高！' },
+  { type: 'nerf', cat: 'loot', targetId: null, delta: -0.052, title: '📉【爆率上调】断层高价值遗物产出增加 → 战利品板块获利回吐！' },
+  { type: 'buff', cat: 'loot', targetId: null, delta: 0.064, title: '📈【稀缺公告】星蚀核心产出收紧、机构增持 → 遗物板块走强！' }
+];
+
+// Auto-generate an individual Large-Cap Listed Stock for EVERY SINGLE product (all 29 products!)
+// Large-cap share capital (50万~200万总股本, 市值 ✦5亿~✦30亿) prevents unrealistic micro-cap explosions!
+const UNIT_BY_CAT = { weapon: '把', armor: '件', attachment: '套', backpack: '个', loot: '枚', ammo: '箱', magazine: '匣', supply: '份', bank: '座' };
+
+// 4 Original Sci-Fi Banks (Deposit for interest, with Bankruptcy Risk + New Bank Rebirth + Bank M&A + Multi-Bank Competition!)
+const marketBanks = [
+  { id: 'BANK_NOVA',  stockId: 'STK_BANK_NOVA',  name: '🏛️ 星穹中央银行', ratePerMin: 0.0012, riskLabel: '极低风险', health: 95, baseHealth: 95, status: 'active', replaceAt: 0, mergedCount: 0, mergedInto: null, mergedIntoName: '', baseStockPrice: 2800 },
+  { id: 'BANK_ORBIT', stockId: 'STK_BANK_ORBIT', name: '🏦 轨域商业银行', ratePerMin: 0.0028, riskLabel: '中低风险', health: 80, baseHealth: 80, status: 'active', replaceAt: 0, mergedCount: 0, mergedInto: null, mergedIntoName: '', baseStockPrice: 1950 },
+  { id: 'BANK_RIFT',  stockId: 'STK_BANK_RIFT',  name: '💎 断层信托银行', ratePerMin: 0.0055, riskLabel: '中高风险', health: 62, baseHealth: 62, status: 'active', replaceAt: 0, mergedCount: 0, mergedInto: null, mergedIntoName: '', baseStockPrice: 1400 },
+  { id: 'BANK_VOID',  stockId: 'STK_BANK_VOID',  name: '⚡ 虚空高利钱庄', ratePerMin: 0.0110, riskLabel: '极高风险', health: 44, baseHealth: 44, status: 'active', replaceAt: 0, mergedCount: 0, mergedInto: null, mergedIntoName: '', baseStockPrice: 950 }
+];
+
+const CHALLENGER_BANK_POOL = [
+  { name: '🛰️ 苍穹清算银行', ratePerMin: 0.0022, riskLabel: '低风险',   baseHealth: 86, baseStockPrice: 2250 },
+  { name: '⚙️ 脉冲联合金库', ratePerMin: 0.0042, riskLabel: '中等风险', baseHealth: 72, baseStockPrice: 1680 },
+  { name: '🔷 曜石储蓄银行', ratePerMin: 0.0018, riskLabel: '极低风险', baseHealth: 90, baseStockPrice: 2480 },
+  { name: '🌐 星环资本银行', ratePerMin: 0.0064, riskLabel: '中高风险', baseHealth: 58, baseStockPrice: 1320 },
+  { name: '🛡️ 零点信用金库', ratePerMin: 0.0034, riskLabel: '中低风险', baseHealth: 76, baseStockPrice: 1850 },
+  { name: '📡 天穹储备银行', ratePerMin: 0.0015, riskLabel: '极低风险', baseHealth: 92, baseStockPrice: 2620 },
+  { name: '💠 量子联邦银行', ratePerMin: 0.0050, riskLabel: '中高风险', baseHealth: 66, baseStockPrice: 1520 },
+  { name: '🔥 熔炉高息钱庄', ratePerMin: 0.0095, riskLabel: '极高风险', baseHealth: 48, baseStockPrice: 1060 },
+  { name: '⚓ 浮空港银号',   ratePerMin: 0.0038, riskLabel: '中等风险', baseHealth: 74, baseStockPrice: 1740 },
+  { name: '🌟 星尘互助银行', ratePerMin: 0.0078, riskLabel: '高风险',   baseHealth: 52, baseStockPrice: 1180 }
+];
+let nextBankSeq = 1;
+
+function spawnChallengerBank(simNow, reasonText) {
+  const existingNames = new Set(marketBanks.map(b => b.name));
+  const candidates = CHALLENGER_BANK_POOL.filter(c => !existingNames.has(c.name));
+  const tpl = candidates.length
+    ? candidates[Math.floor(Math.random() * candidates.length)]
+    : CHALLENGER_BANK_POOL[nextBankSeq % CHALLENGER_BANK_POOL.length];
+  const id = 'BANK_GEN_' + (nextBankSeq++);
+  const stockId = 'STK_' + id;
+  const displayName = existingNames.has(tpl.name) ? `${tpl.name}·${nextBankSeq}号` : tpl.name;
+  const newBk = {
+    id,
+    stockId,
+    name: displayName,
+    ratePerMin: tpl.ratePerMin,
+    riskLabel: tpl.riskLabel,
+    health: tpl.baseHealth,
+    baseHealth: tpl.baseHealth,
+    status: 'active',
+    replaceAt: 0,
+    mergedCount: 0,
+    mergedInto: null,
+    mergedIntoName: '',
+    baseStockPrice: tpl.baseStockPrice
+  };
+  marketBanks.push(newBk);
+  const totalShares = (110 + (nextBankSeq % 6) * 25) * 10000;
+  marketStocks.push({
+    id: stockId,
+    name: `${displayName}股`,
+    sector: 'bank',
+    itemId: id,
+    bankId: id,
+    unit: '行',
+    price: tpl.baseStockPrice,
+    openPrice: tpl.baseStockPrice,
+    cbAnchorPrice: tpl.baseStockPrice,
+    totalShares,
+    marketCap: totalShares * tpl.baseStockPrice,
+    haltedUntil: 0,
+    haltReason: '',
+    pendingResumePrice: null,
+    circulation: tpl.baseHealth,
+    kills: 0,
+    deaths: 0
+  });
+  marketNews.unshift({
+    id: 'bk_new_' + simNow + '_' + nextBankSeq,
+    type: 'buff',
+    cat: 'bank',
+    title: `🏦【新竞争银行开业】${reasonText}全新竞争银行「${displayName}」（${(tpl.ratePerMin * 100).toFixed(2)}%/分）正式获批成立并挂牌上市！`,
+    time: simNow
+  });
+  if (marketNews.length > 6) marketNews.length = 6;
+  return newBk;
+}
+
+const marketStocks = Object.values(exchangeItems).map((it, i) => {
+  const baseP = Math.max(150, Math.round((it.basePrice || 2000) * 0.28));
+  const isCombat = it.category !== 'loot';
+  const initCirc = Math.max(25, Math.round(240 - Math.min(180, (it.basePrice || 2000) / 140) + ((i * 19) % 45)));
+  const initDeaths = isCombat ? (160 + ((i * 37) % 240)) : 0;
+  const initKills = isCombat ? Math.round(initDeaths * (0.94 + ((i * 23) % 32) / 100)) : 0;
+  // Large-cap total shares: 600,000 ~ 2,000,000 shares
+  const totalShares = (60 + ((i * 17) % 140)) * 10000;
+  return {
+    id: 'STK_' + it.id.toUpperCase(),
+    name: `${it.icon || '📦'} ${it.name}股`,
+    sector: it.category,
+    itemId: it.id,
+    unit: UNIT_BY_CAT[it.category] || '件',
+    price: baseP,
+    openPrice: baseP,
+    cbAnchorPrice: baseP,
+    totalShares,
+    marketCap: totalShares * baseP,
+    haltedUntil: 0,
+    haltReason: '',
+    pendingResumePrice: null,
+    circulation: initCirc,
+    kills: initKills,
+    deaths: initDeaths
+  };
+});
+
+// Add each Bank's own Listed Stock into marketStocks!
+marketBanks.forEach((bk, i) => {
+  const totalShares = (120 + i * 35) * 10000;
+  marketStocks.push({
+    id: bk.stockId,
+    name: `${bk.name}股`,
+    sector: 'bank',
+    itemId: bk.id,
+    bankId: bk.id,
+    unit: '行',
+    price: bk.baseStockPrice,
+    openPrice: bk.baseStockPrice,
+    cbAnchorPrice: bk.baseStockPrice,
+    totalShares,
+    marketCap: totalShares * bk.baseStockPrice,
+    haltedUntil: 0,
+    haltReason: '',
+    pendingResumePrice: null,
+    circulation: bk.health,
+    kills: 0,
+    deaths: 0
+  });
+});
+
+const CIRCUIT_BREAKER_THRESHOLD = 30.0; // ±30% triggers circuit breaker halt
+const CIRCUIT_BREAKER_MS = 2 * 60 * 1000; // 2-minute trading halt while server stealth-rebalances price
+
+const SECTOR_IDX_MAP = {
+  IDX_WEAPON: { id: 'IDX_WEAPON', name: '🔫 枪械板块指数期货', sector: 'weapon', price: 5000, openPrice: 5000, cbAnchorPrice: 5000, haltedUntil: 0, haltReason: '', pendingResumePrice: null, changePct: 0 },
+  IDX_ARMOR:  { id: 'IDX_ARMOR',  name: '🛡️ 护甲板块指数期货', sector: 'armor', price: 5000, openPrice: 5000, cbAnchorPrice: 5000, haltedUntil: 0, haltReason: '', pendingResumePrice: null, changePct: 0 },
+  IDX_ATT:    { id: 'IDX_ATT',    name: '🔧 配件板块指数期货', sector: 'attachment', price: 5000, openPrice: 5000, cbAnchorPrice: 5000, haltedUntil: 0, haltReason: '', pendingResumePrice: null, changePct: 0 },
+  IDX_BAG:    { id: 'IDX_BAG',    name: '🎒 背包板块指数期货', sector: 'backpack', price: 5000, openPrice: 5000, cbAnchorPrice: 5000, haltedUntil: 0, haltReason: '', pendingResumePrice: null, changePct: 0 },
+  IDX_LOOT:   { id: 'IDX_LOOT',   name: '💎 战利品板块指数期货', sector: 'loot', price: 5000, openPrice: 5000, cbAnchorPrice: 5000, haltedUntil: 0, haltReason: '', pendingResumePrice: null, changePct: 0 },
+  IDX_AMMO:   { id: 'IDX_AMMO',   name: '🔥 弹药板块指数期货', sector: 'ammo', price: 5000, openPrice: 5000, cbAnchorPrice: 5000, haltedUntil: 0, haltReason: '', pendingResumePrice: null, changePct: 0 },
+  IDX_MAG:    { id: 'IDX_MAG',    name: '📦 弹匣板块指数期货', sector: 'magazine', price: 5000, openPrice: 5000, cbAnchorPrice: 5000, haltedUntil: 0, haltReason: '', pendingResumePrice: null, changePct: 0 },
+  IDX_SUP:    { id: 'IDX_SUP',    name: '💉 补给板块指数期货', sector: 'supply', price: 5000, openPrice: 5000, cbAnchorPrice: 5000, haltedUntil: 0, haltReason: '', pendingResumePrice: null, changePct: 0 },
+  IDX_BANK:   { id: 'IDX_BANK',   name: '🏦 银行板块指数期货', sector: 'bank', price: 5000, openPrice: 5000, cbAnchorPrice: 5000, haltedUntil: 0, haltReason: '', pendingResumePrice: null, changePct: 0 }
+};
+
+function checkCircuitBreaker(target, label) {
+  const now = Date.now();
+  // If currently halted, check if halt expired -> apply stealth-adjusted resume price!
+  if (target.haltedUntil && now >= target.haltedUntil) {
+    if (target.pendingResumePrice != null) {
+      target.price = target.pendingResumePrice;
+      target.pendingResumePrice = null;
+    }
+    target.cbAnchorPrice = target.price;
+    target.haltedUntil = 0;
+    target.haltReason = '';
+    marketNews.unshift({
+      id: 'cb_res_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      type: 'buff',
+      cat: target.sector || 'market',
+      title: `🔔【复牌公告】${label} 熔断结束恢复交易，复牌参考价 ✦${target.price.toLocaleString()}！`,
+      time: now
+    });
+    if (marketNews.length > 6) marketNews.length = 6;
+    return false;
+  }
+  if (target.haltedUntil && now < target.haltedUntil) return true;
+
+  // Check if price deviated >= ±15% from circuit-breaker anchor
+  const anchor = target.cbAnchorPrice || target.openPrice || target.price;
+  const cbPct = ((target.price - anchor) / Math.max(1, anchor)) * 100;
+  if (Math.abs(cbPct) >= CIRCUIT_BREAKER_THRESHOLD) {
+    const isUp = cbPct > 0;
+    target.haltedUntil = now + CIRCUIT_BREAKER_MS;
+    target.haltReason = isUp ? '暴涨熔断' : '暴跌熔断';
+    // Behind-the-scenes stealth price adjustment during the halt (pulls extreme spike/crash back 6%~11% + subtle jitter)
+    const pullRatio = 0.06 + Math.random() * 0.05;
+    const stealthMult = isUp ? (1 - pullRatio) : (1 + pullRatio);
+    target.pendingResumePrice = Math.max(150, Math.round(target.price * stealthMult));
+    marketNews.unshift({
+      id: 'cb_halt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      type: isUp ? 'buff' : 'nerf',
+      cat: target.sector || 'market',
+      title: `🚨【${target.haltReason}】${label} 波动达 ${cbPct >= 0 ? '+' : ''}${cbPct.toFixed(1)}%，触发熔断停牌 2 分钟！`,
+      time: now
+    });
+    if (marketNews.length > 6) marketNews.length = 6;
+    return true;
+  }
+  return false;
+}
+
+function recalcSectorIndices(resetOpen = false) {
+  const now = Date.now();
+  for (const st of marketStocks) {
+    st.kd = st.deaths > 0 ? +(st.kills / st.deaths).toFixed(2) : (st.kills > 0 ? st.kills : 1.0);
+    st.marketCap = Math.round((st.totalShares || 1000000) * st.price);
+    if (!resetOpen) checkCircuitBreaker(st, st.name);
+    else { st.cbAnchorPrice = st.price; st.haltedUntil = 0; st.pendingResumePrice = null; }
+    st.changePct = Math.round(((st.price - st.openPrice) / Math.max(1, st.openPrice)) * 1000) / 10;
+  }
+  for (const idx of Object.values(SECTOR_IDX_MAP)) {
+    const members = marketStocks.filter(s => s.sector === idx.sector);
+    if (!members.length) continue;
+    // Only update live futures index if not currently halted by circuit breaker
+    if (!(idx.haltedUntil && now < idx.haltedUntil)) {
+      const avgPrice = Math.round(members.reduce((s, m) => s + m.price, 0) / members.length * 3.5);
+      idx.price = Math.max(200, avgPrice);
+    }
+    if (resetOpen) {
+      idx.openPrice = idx.price;
+      idx.cbAnchorPrice = idx.price;
+      idx.haltedUntil = 0;
+      idx.pendingResumePrice = null;
+    } else {
+      checkCircuitBreaker(idx, idx.name);
+    }
+    const avgOpen = Math.round(members.reduce((s, m) => s + m.openPrice, 0) / members.length * 3.5);
+    idx.openPrice = Math.max(200, avgOpen);
+    idx.changePct = Math.round(((idx.price - idx.openPrice) / Math.max(1, idx.openPrice)) * 1000) / 10;
+    idx.totalCirculation = members.reduce((s, m) => s + (m.circulation || 0), 0);
+    const tKills = members.reduce((s, m) => s + (m.kills || 0), 0);
+    const tDeaths = members.reduce((s, m) => s + (m.deaths || 0), 0);
+    idx.avgKd = tDeaths > 0 ? +(tKills / tDeaths).toFixed(2) : 1.0;
+  }
+}
+recalcSectorIndices(true);
+
+function seedExchangeListings() {
+  const countMap = new Map();
+  for (let i = 0; i < exchangeListings.length; i++) {
+    const id = exchangeListings[i].itemId;
+    countMap.set(id, (countMap.get(id) || 0) + 1);
+  }
+  const now = Date.now();
+  for (const it of Object.values(exchangeItems)) {
+    const existingCount = countMap.get(it.id) || 0;
+    const targetDepth = 4 + (it.id.length % 3); // 4~6 realistic layered sell orders per item
+    if (existingCount < targetDepth) {
+      const toAdd = targetDepth - existingCount;
+      for (let k = 0; k < toAdd; k++) {
+        const layer = (existingCount + k) / targetDepth;
+        const mult = 0.94 + layer * 0.16 + (Math.random() - 0.5) * 0.025;
+        const p = Math.max(100, Math.round(it.currentPrice * mult));
+        exchangeListings.push({
+          id: 'mkt_' + it.id + '_' + now + '_' + Math.random().toString(36).slice(2, 6),
+          itemId: it.id,
+          name: it.name,
+          price: p,
+          sellerUsername: null,
+          sellerName: MARKET_SELLERS[Math.floor(Math.random() * MARKET_SELLERS.length)],
+          createdAt: now
+        });
+      }
+    }
+  }
+}
+
+function triggerBalanceNewsEvent() {
+  // Disabled: no fake buff/nerf patch news! Only real bank/circuit-breaker/player-column events appear in marketNews.
+  return;
+}
+function _legacyUnusedBalanceNewsEvent() {
+  const ev = BALANCE_EVENT_POOL[Math.floor(Math.random() * BALANCE_EVENT_POOL.length)];
+  const affected = Object.values(exchangeItems).filter(it => ev.targetId ? it.id === ev.targetId : it.category === ev.cat);
+  affected.forEach(it => {
+    const shock = ev.delta * (0.85 + Math.random() * 0.3);
+    adjustExchangePrice(it, shock, true);
+    if (ev.type === 'buff') {
+      const cheap = exchangeListings.filter(l => l.itemId === it.id && !l.sellerUsername).sort((a, b) => a.price - b.price).slice(0, 2);
+      cheap.forEach(c => {
+        const idx = exchangeListings.indexOf(c);
+        if (idx !== -1) exchangeListings.splice(idx, 1);
+      });
+    } else {
+      for (let k = 0; k < 2; k++) {
+        exchangeListings.push({
+          id: 'panic_' + it.id + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          itemId: it.id,
+          name: it.name,
+          price: Math.max(100, Math.round(it.currentPrice * (0.93 + k * 0.03))),
+          sellerUsername: null,
+          sellerName: MARKET_SELLERS[Math.floor(Math.random() * MARKET_SELLERS.length)],
+          createdAt: Date.now()
+        });
+      }
+    }
+  });
+  // Also shock matching sector stocks & K/D so individual stocks drive Sector Futures!
+  const affectedStocks = marketStocks.filter(st => ev.targetId ? st.itemId === ev.targetId : st.sector === ev.cat);
+  affectedStocks.forEach(st => {
+    const shock = ev.delta * (0.85 + Math.random() * 0.3);
+    st.price = Math.max(150, Math.round(st.price * (1 + shock)));
+    if (ev.type === 'buff') {
+      st.kills += 18 + Math.floor(Math.random() * 20);
+      st.deaths += 6 + Math.floor(Math.random() * 8);
+      st.circulation = Math.max(20, st.circulation - Math.floor(3 + Math.random() * 7));
+    } else {
+      st.kills += 6 + Math.floor(Math.random() * 8);
+      st.deaths += 22 + Math.floor(Math.random() * 22);
+      st.circulation += Math.floor(5 + Math.random() * 12);
+    }
+  });
+  recalcSectorIndices();
+  marketNews.unshift({
+    id: 'news_' + Date.now(),
+    type: ev.type,
+    cat: ev.cat,
+    title: ev.title,
+    time: Date.now()
+  });
+  if (marketNews.length > 6) marketNews.length = 6;
+}
+
+seedExchangeListings();
+triggerBalanceNewsEvent();
+triggerBalanceNewsEvent();
+
+function adjustExchangePrice(item, deltaRatio, newCandle = false) {
+  const minBound = Math.max(100, Math.round(item.basePrice * 0.45));
+  const maxBound = Math.round(item.basePrice * 3.0);
+  const prev = item.currentPrice;
+  item.currentPrice = Math.max(minBound, Math.min(maxBound, Math.round(item.currentPrice * (1 + deltaRatio))));
+  if (!Array.isArray(item.candles) || !item.candles.length) {
+    item.candles = [{ o: prev, h: Math.max(prev, item.currentPrice), l: Math.min(prev, item.currentPrice), c: item.currentPrice, t: Date.now() }];
+    return;
+  }
+  if (newCandle) {
+    const o = prev;
+    const c = item.currentPrice;
+    const h = Math.round(Math.max(o, c) * (1 + Math.random() * 0.014));
+    const l = Math.max(50, Math.round(Math.min(o, c) * (1 - Math.random() * 0.014)));
+    item.candles.push({ o, h, l, c, t: Date.now() });
+    if (item.candles.length > 32) item.candles.shift();
+  } else {
+    const last = item.candles[item.candles.length - 1];
+    last.c = item.currentPrice;
+    if (item.currentPrice > last.h) last.h = item.currentPrice;
+    if (item.currentPrice < last.l) last.l = item.currentPrice;
+  }
+}
+
+function deliverExchangeSaleMail(listing, catItem) {
+  if (!listing.sellerUsername || !usersDb[listing.sellerUsername]) return;
+  const rec = usersDb[listing.sellerUsername];
+  if (!rec.saveData || typeof rec.saveData !== 'object') rec.saveData = {};
+  if (!Array.isArray(rec.saveData.mailbox)) rec.saveData.mailbox = [];
+  const fee = Math.round(listing.price * EXCHANGE_COMMISSION);
+  const net = Math.max(1, listing.price - fee);
+  rec.saveData.mailbox.unshift({
+    id: 'mail_ex_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    title: `📈 交易行售出结算：${catItem.name}`,
+    body: `您挂单的【${catItem.name}】已以 ✦${listing.price.toLocaleString()} 成交！扣除 8% 交易行佣金（✦${fee.toLocaleString()}），实得 ✦${net.toLocaleString()} 星尘币，请点击领取。`,
+    from: '断层交易行',
+    credits: net,
+    diamonds: 0,
+    claimed: false,
+    createdAt: Date.now()
+  });
+  if (rec.saveData.mailbox.length > 60) rec.saveData.mailbox = rec.saveData.mailbox.slice(0, 60);
+  persistUsers(listing.sellerUsername);
+}
+
+function deliverExchangeExpiredMail(listing, catItem) {
+  if (!listing || !listing.sellerUsername || !usersDb[listing.sellerUsername]) return;
+  const rec = usersDb[listing.sellerUsername];
+  if (!rec.saveData || typeof rec.saveData !== 'object') rec.saveData = {};
+  if (!Array.isArray(rec.saveData.mailbox)) rec.saveData.mailbox = [];
+  const ci = catItem || { id: listing.itemId, name: listing.name || listing.itemId, icon: '📦', rarity: 'rare', currentPrice: listing.price || 1000, w: 1, h: 1 };
+  const returnItem = {
+    id: ci.id,
+    name: ci.name,
+    icon: ci.icon || '📦',
+    rarity: ci.rarity || 'rare',
+    value: ci.currentPrice || listing.price || 1000,
+    gearType: ci.gearType || null,
+    gearId: ci.gearId || null,
+    ammoCount: ci.ammoCount || 0,
+    attSlot: ci.attSlot || null,
+    attId: ci.attId || null,
+    w: ci.w || 1,
+    h: ci.h || 1,
+    firVerified: true
+  };
+  rec.saveData.mailbox.unshift({
+    id: 'mail_ex_exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    title: `⏳ 交易行挂单过期退回：${ci.name}`,
+    body: `您挂单的【${ci.name}】（挂单价 ✦${(listing.price || 0).toLocaleString()} · 时长 ${listing.durationHours || 24} 小时）已到期未售出，系统已自动将物品退回您的邮箱附件，请点击领取入库。`,
+    from: '断层交易行',
+    credits: 0,
+    diamonds: 0,
+    item: returnItem,
+    claimed: false,
+    createdAt: Date.now()
+  });
+  if (rec.saveData.mailbox.length > 60) rec.saveData.mailbox = rec.saveData.mailbox.slice(0, 60);
+  persistUsers(listing.sellerUsername);
+}
+
+function sweepExpiredExchangeListings() {
+  const now = Date.now();
+  let swept = 0;
+  for (let i = exchangeListings.length - 1; i >= 0; i--) {
+    const l = exchangeListings[i];
+    if (l && l.expiresAt && now >= l.expiresAt) {
+      exchangeListings.splice(i, 1);
+      if (l.sellerUsername) deliverExchangeExpiredMail(l, exchangeItems[l.itemId]);
+      swept++;
+    }
+  }
+  if (swept > 0) seedExchangeListings();
+}
+
+// Periodic organic market K-line tick (every 20s) — Player listings ONLY execute when a real buyer buys them!
+let simTickCount = 0;
+setInterval(() => {
+  simTickCount++;
+  sweepExpiredExchangeListings();
+  // 24-Hour Daily Trading Cycle Refresh (resets daily reference open & refreshes orderbook)
+  if (Date.now() - exchangeCycleStart >= EXCHANGE_CYCLE_MS) {
+    exchangeCycleStart = Date.now();
+    for (const it of Object.values(exchangeItems)) {
+      it.basePrice = it.currentPrice;
+    }
+    for (const st of marketStocks) {
+      st.openPrice = st.price;
+    }
+    recalcSectorIndices(true);
+    for (let i = exchangeListings.length - 1; i >= 0; i--) {
+      if (!exchangeListings[i].sellerUsername) exchangeListings.splice(i, 1);
+    }
+    triggerBalanceNewsEvent();
+  }
+  // Realistic market simulation: organic trading volume, K/D telemetry, circulation & stock->futures linkage
+  const simNow = Date.now();
+  for (const st of marketStocks) {
+    if (st.haltedUntil && simNow < st.haltedUntil) {
+      // Behind-the-scenes stealth price adjustment while halted (hidden from live price until resume!)
+      if (st.pendingResumePrice != null) {
+        st.pendingResumePrice = Math.max(150, Math.round(st.pendingResumePrice * (1 + (Math.random() - 0.5) * 0.015)));
+      }
+      continue;
+    }
+    if (st.sector !== 'loot') {
+      const kAdd = Math.floor(Math.random() * 7);
+      const dAdd = Math.floor(Math.random() * 6);
+      st.kills += kAdd;
+      st.deaths += dAdd;
+    }
+    const circDelta = Math.floor((Math.random() - 0.5) * 6);
+    st.circulation = Math.max(18, Math.min(600, st.circulation + circDelta));
+    const curKd = st.deaths > 0 ? st.kills / st.deaths : 1.08;
+    // Large-cap smooth institutional volatility (±0.15%~±0.45% per tick) scaled inversely by totalShares
+    const capDamp = 1000000 / Math.max(600000, st.totalShares || 1000000);
+    const kdEffect = Math.max(-0.0025, Math.min(0.0025, (curKd - 1.08) * 0.0028));
+    const scarcityEffect = st.circulation < 80 ? 0.0012 : (st.circulation > 280 ? -0.001 : 0);
+    const meanRev = -((st.price - st.openPrice) / Math.max(1, st.openPrice)) * 0.055;
+    const stDrift = ((Math.random() - 0.5) * 0.0065 + kdEffect + scarcityEffect + meanRev) * capDamp;
+    st.price = Math.max(150, Math.min(Math.round(st.openPrice * 1.8), Math.round(st.price * (1 + stDrift))));
+  }
+  // Simulate Bank liquidity health, bankruptcy -> rebirth of brand-new competing bank, AND bank M&A (always keeping >= 3-4 competing banks!)
+  for (let bi = marketBanks.length - 1; bi >= 0; bi--) {
+    const bk = marketBanks[bi];
+    const bkStkIdx = marketStocks.findIndex(s => s.id === bk.stockId);
+    const bkStk = bkStkIdx >= 0 ? marketStocks[bkStkIdx] : null;
+    if (bk.status === 'bankrupt' || bk.status === 'merged') {
+      if (simNow >= (bk.replaceAt || 0)) {
+        const wasMerged = bk.status === 'merged';
+        marketBanks.splice(bi, 1);
+        if (bkStkIdx >= 0) marketStocks.splice(bkStkIdx, 1);
+        spawnChallengerBank(simNow, wasMerged ? '为防止行业垄断，' : `${bk.name} 倒闭清算完毕，`);
+      }
+      continue;
+    }
+    const riskFactor = bk.ratePerMin * 460;
+    const hDelta = (Math.random() - 0.525) * riskFactor * 1.45 + (bk.baseHealth - bk.health) * 0.014;
+    bk.health = Math.max(0, Math.min(100, +(bk.health + hDelta).toFixed(1)));
+    if (bkStk) bkStk.circulation = Math.round(bk.health);
+    if (bk.health <= 0) {
+      bk.status = 'bankrupt';
+      bk.replaceAt = simNow + 45 * 1000;
+      if (bkStk) bkStk.price = Math.max(80, Math.round(bkStk.price * 0.42));
+      marketNews.unshift({
+        id: 'bk_fail_' + simNow + '_' + bi, type: 'nerf', cat: 'bank',
+        title: `💥【银行倒闭公告】${bk.name} 突发流动性挤兑宣布破产！该行股票暴跌并触发10%存款保险清算，稍后将有全新竞争银行入场！`, time: simNow
+      });
+      if (marketNews.length > 6) marketNews.length = 6;
+    }
+  }
+  // Bank Mergers & Acquisitions: strong bank absorbs a distressed rival while keeping >= 3 competing banks active!
+  const activeBanks = marketBanks.filter(b => b.status === 'active');
+  if (activeBanks.length >= 3) {
+    const acquirer = activeBanks.find(b => b.health >= 78);
+    const target = activeBanks.find(b => b.id !== (acquirer && acquirer.id) && b.health <= 36);
+    if (acquirer && target && Math.random() < 0.045) {
+      target.status = 'merged';
+      target.mergedInto = acquirer.id;
+      target.mergedIntoName = acquirer.name;
+      target.replaceAt = simNow + 30 * 1000;
+      acquirer.mergedCount = (acquirer.mergedCount || 0) + 1;
+      acquirer.baseHealth = Math.min(96, acquirer.baseHealth + 2);
+      const acqStk = marketStocks.find(s => s.id === acquirer.stockId);
+      const tgtStk = marketStocks.find(s => s.id === target.stockId);
+      if (acqStk) {
+        acqStk.totalShares = Math.round((acqStk.totalShares || 1200000) * 1.15);
+        acqStk.price = Math.round(acqStk.price * (1.09 + Math.random() * 0.06));
+        acqStk.marketCap = acqStk.totalShares * acqStk.price;
+      }
+      if (tgtStk) tgtStk.price = Math.max(100, Math.round(tgtStk.price * 0.78));
+      marketNews.unshift({
+        id: 'bk_ma_' + simNow, type: 'buff', cat: 'bank',
+        title: `🤝【银行吞并公告】${acquirer.name} 正式吞并濒危的 ${target.name}（累计吞并 ${acquirer.mergedCount} 家）！原储户存款自动转入 ${acquirer.name}，新竞争银行即将获批入场！`, time: simNow
+      });
+      if (marketNews.length > 6) marketNews.length = 6;
+    }
+  }
+  // Anti-monopoly guarantee: always maintain at least 3 active competing banks on the market
+  while (marketBanks.filter(b => b.status === 'active').length < 3 && marketBanks.length < 5) {
+    spawnChallengerBank(simNow, '反垄断竞争保障启动，');
+  }
+  recalcSectorIndices();
+  for (const it of Object.values(exchangeItems)) {
+    const dev = (it.currentPrice - it.basePrice) / Math.max(1, it.basePrice);
+    const meanRevert = -dev * 0.06;
+    const drift = (Math.random() - 0.5) * 0.009 + meanRevert;
+    adjustExchangePrice(it, drift, true);
+    if (Math.random() < 0.35) {
+      const npcIdx = exchangeListings.findIndex(l => l.itemId === it.id && !l.sellerUsername);
+      if (npcIdx !== -1) exchangeListings.splice(npcIdx, 1);
+    }
+  }
+  // Real-time continuous market tick (every 2 seconds, no 15s wait!)
+  if (simTickCount % 30 === 0) triggerBalanceNewsEvent();
+  seedExchangeListings();
+}, 2000);
+
+async function persistUsers(changedUsername = null, deleted = false) {
+  try { fs.writeFileSync(DB_FILE, JSON.stringify(usersDb), 'utf8'); } catch { }
+  if (!SUPABASE_URL || !SUPABASE_KEY || typeof fetch === 'undefined' || !changedUsername) return;
+  const headers = {
+    apikey: SUPABASE_KEY,
+    Authorization: 'Bearer ' + SUPABASE_KEY,
+    'Content-Type': 'application/json',
+    Prefer: 'resolution=merge-duplicates,return=minimal'
+  };
+  try {
+    if (deleted) {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/eclipse_users?username=eq.${encodeURIComponent(changedUsername)}`, {
+        method: 'DELETE', headers
+      });
+      if (!r.ok) lastSupabaseError = `Delete HTTP ${r.status}: ${await r.text().catch(() => '')}`;
+    } else if (usersDb[changedUsername]) {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/eclipse_users?on_conflict=username`, {
+        method: 'POST', headers,
+        body: JSON.stringify({ username: changedUsername, payload: usersDb[changedUsername] })
+      });
+      if (!r.ok) {
+        lastSupabaseError = `Save HTTP ${r.status}: ${await r.text().catch(() => '')}`;
+        console.warn('[Supabase]', lastSupabaseError);
+      } else {
+        lastSupabaseError = '';
+      }
+    }
+  } catch (e) {
+    lastSupabaseError = e.message;
+  }
+}
+
+function hashPass(password, salt) {
+  return crypto.scryptSync(String(password), salt, 32).toString('hex');
+}
+
+function readJsonBody(req) {
+  return new Promise(resolve => {
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > 512000) req.destroy();
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(body || '{}')); } catch { resolve({}); }
+    });
+    req.on('error', () => resolve({}));
+  });
+}
+
+function sendJson(res, status, obj) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, x-admin-key, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Cache-Control': 'no-store'
+  });
+  res.end(JSON.stringify(obj));
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+  '.apk': 'application/vnd.android.package-archive',
+  '.zip': 'application/zip',
+  '.exe': 'application/octet-stream',
+  '.glb': 'model/gltf-binary'
+};
+
+function ensureAllUids() {
+  let maxUid = 100000;
+  Object.values(usersDb).forEach(u => {
+    const n = Number(u && u.uid);
+    if (n > maxUid) maxUid = n;
+  });
+  Object.entries(usersDb)
+    .sort((a, b) => ((a[1] && a[1].createdAt) || 0) - ((b[1] && b[1].createdAt) || 0))
+    .forEach(([, u]) => {
+      if (u && !u.uid) {
+        maxUid += 1;
+        u.uid = maxUid;
+      }
+    });
+  return maxUid;
+}
+
+function ensureUserUid(username) {
+  const rec = usersDb[username];
+  if (!rec) return null;
+  if (!rec.uid) {
+    ensureAllUids();
+    persistUsers(username);
+  }
+  return rec.uid;
+}
+
+function normalizeUidQuery(q) {
+  return String(q || '').trim().replace(/^uid\s*[:：#]?\s*/i, '').replace(/^#/, '').trim();
+}
+
+function isNicknameTaken(nick, excludeUsername = '') {
+  const norm = String(nick || '').trim().toLowerCase();
+  if (!norm) return true;
+  const excl = String(excludeUsername || '').trim().toLowerCase();
+  for (const [uname, u] of Object.entries(usersDb)) {
+    if (!u || uname === excl) continue;
+    const existingNick = String(u.nickname || '').trim().toLowerCase();
+    if (existingNick && existingNick === norm) return true;
+  }
+  return false;
+}
+
+const RED_RELIC_IDS = ['skynet_matrix', 'star_heart', 'eclipse_crown', 'antimatter_orb', 'void_scepter', 'nebula_chalice', 'rift_tesseract'];
+
+function ensureSocialFields(rec) {
+  if (!rec || typeof rec !== 'object') return;
+  if (!Array.isArray(rec.friends)) rec.friends = [];
+  if (!Array.isArray(rec.friendRequestsIn)) rec.friendRequestsIn = [];
+  if (!Array.isArray(rec.friendRequestsOut)) rec.friendRequestsOut = [];
+  if (!Array.isArray(rec.hallInvites)) rec.hallInvites = [];
+}
+
+function getOnlineSocketsForUser(username) {
+  const low = String(username || '').trim().toLowerCase();
+  const list = [];
+  for (const p of clients.values()) {
+    if (p && p.authUsername === low && p.ws && p.ws.readyState === 1) {
+      list.push(p);
+    }
+  }
+  return list;
+}
+
+function getUserRedCount(rec) {
+  const col = rec && rec.saveData && rec.saveData.lootCollection;
+  if (!col || typeof col !== 'object') return 0;
+  let cnt = 0;
+  for (const id of RED_RELIC_IDS) {
+    if (col[id] && Number(col[id].deposited) > 0) cnt++;
+  }
+  return cnt;
+}
+
+function summarizeUserCard(uname, rec, viewerRec = null) {
+  ensureSocialFields(rec);
+  const livePlayers = getOnlineSocketsForUser(uname);
+  let inHallRoomId = '';
+  for (const p of livePlayers) {
+    if (p.roomId) {
+      const r = rooms.get(p.roomId);
+      if (r && r.mode === 'hall') { inHallRoomId = r.id; break; }
+    }
+  }
+  let relation = 'none';
+  if (viewerRec) {
+    ensureSocialFields(viewerRec);
+    if (viewerRec.friends.includes(uname)) relation = 'friend';
+    else if (viewerRec.friendRequestsOut.includes(uname)) relation = 'out';
+    else if (viewerRec.friendRequestsIn.includes(uname)) relation = 'in';
+  }
+  return {
+    uid: ensureUserUid(uname),
+    nickname: rec.nickname || uname,
+    rankPoints: Number(rec.saveData && rec.saveData.rankPoints) || 100,
+    redCount: getUserRedCount(rec),
+    online: livePlayers.length > 0,
+    inHallRoomId,
+    relation
+  };
+}
+
+function findUserByUidOrName(query) {
+  ensureAllUids();
+  const q = normalizeUidQuery(query);
+  if (!q) return null;
+  const num = Number(q);
+  if (Number.isInteger(num) && num >= 1) {
+    const hit = Object.entries(usersDb).find(([, u]) => u && Number(u.uid) === num);
+    if (hit) return { username: hit[0], rec: hit[1] };
+  }
+  const low = q.toLowerCase();
+  if (usersDb[low]) return { username: low, rec: usersDb[low] };
+  const byNick = Object.entries(usersDb).find(([, u]) => u && u.nickname && String(u.nickname).trim().toLowerCase() === low);
+  if (byNick) return { username: byNick[0], rec: byNick[1] };
+  return null;
+}
+
+// Serve game static files + Account API + WebSocket on the same port
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'Content-Type, x-admin-key, Authorization',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
+    });
+    res.end();
+    return;
+  }
+
+  const rawPath = (req.url || '/').split('?')[0];
+  let urlPath = rawPath;
+  try { urlPath = decodeURIComponent(rawPath); } catch { }
+  if (urlPath === '/edge-ping') {
+    sendJson(res, 200, { ok: true, node: 'render', ts: Date.now() });
+    return;
+  }
+  if (urlPath === '/health') {
+    await supabaseReadyPromise;
+    sendJson(res, 200, {
+      ok: true, rooms: rooms.size, players: clients.size,
+      users: Object.keys(usersDb).length,
+      supabaseConfigured: !!(SUPABASE_URL && SUPABASE_KEY),
+      lastSupabaseError: lastSupabaseError || null
+    });
+    return;
+  }
+
+// ==================== UID & GM ADMIN HELPERS ====================
+const ADMIN_SECRET = process.env.ADMIN_SECRET || 'ECLIPSE_GM_2026';
+const ALL_WEAPON_IDS = ['ak47', 'm4a1', 'mp5', 'revolver357', 'm870', 'm24', 'vector', 'p90', 'scar', 'm249'];
+
+function getClientIp(req) {
+  const edgeRealIp = String((req.headers && req.headers['x-eclipse-client-ip']) || '').trim();
+  const cfIp = String((req.headers && req.headers['cf-connecting-ip']) || '').trim();
+  const xff = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
+  const realIp = String((req.headers && req.headers['x-real-ip']) || '').trim();
+  const sockIp = String((req.socket && req.socket.remoteAddress) || '').trim();
+  const raw = edgeRealIp || cfIp || xff || realIp || sockIp || 'unknown';
+  return raw.replace(/^::ffff:/i, '');
+}
+
+function isValidAdminKey(req) {
+  const provided = String((req.headers && req.headers['x-admin-key']) || '').trim();
+  if (!provided || !ADMIN_SECRET) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(String(ADMIN_SECRET), 'utf8');
+  if (a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+const kickedTokens = new Map();
+function kickUserSessions(username, reason) {
+  const low = String(username || '').trim().toLowerCase();
+  const now = Date.now();
+  for (const [k, v] of kickedTokens.entries()) {
+    if (now - v.at > 24 * 3600 * 1000) kickedTokens.delete(k);
+  }
+  const rec = usersDb[low];
+  if (rec && rec.authToken) {
+    kickedTokens.set(rec.authToken, { reason, at: now });
+    sessions.delete(rec.authToken);
+    rec.authToken = '';
+  }
+  for (const [tok, uname] of sessions.entries()) {
+    if (uname === low) {
+      kickedTokens.set(tok, { reason, at: now });
+      sessions.delete(tok);
+    }
+  }
+}
+
+// ==================== ACCOUNT & CLOUD SAVE API ====================
+  if (urlPath === '/api/register' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    const body = await readJsonBody(req);
+    const username = String(body.username || '').trim().toLowerCase();
+    const password = String(body.password || '').trim();
+    const nickname = String(body.nickname || username).trim().slice(0, 14);
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+      return sendJson(res, 400, { ok: false, message: '账号需为 3~20 位英文字母、数字或下划线。' });
+    }
+    if (!nickname) {
+      return sendJson(res, 400, { ok: false, message: '请输入有效的游戏内昵称。' });
+    }
+    if (isBlockedNickname(nickname) || isBlockedNickname(username)) {
+      return sendJson(res, 400, { ok: false, message: '该昵称或账号包含系统屏蔽词，请更换其他名称。' });
+    }
+    if (password.length < 4) {
+      return sendJson(res, 400, { ok: false, message: '密码至少需要 4 位字符。' });
+    }
+    if (!usersDb[username]) await fetchUserFromSupabase(username);
+    if (usersDb[username]) {
+      return sendJson(res, 409, { ok: false, message: '该账号已被注册，请直接登录或换一个账号名。' });
+    }
+    if (isNicknameTaken(nickname)) {
+      return sendJson(res, 409, { ok: false, message: '该昵称已被其他玩家使用，请更换一个不重复的昵称。' });
+    }
+    const salt = crypto.randomBytes(12).toString('hex');
+    const hash = hashPass(password, salt);
+    const token = crypto.randomBytes(24).toString('hex');
+    const nextUid = ensureAllUids() + 1;
+    const clientIp = getClientIp(req);
+    const nowMs = Date.now();
+    // Always start fresh on register (never inherit old saveData from another account!)
+    usersDb[username] = {
+      uid: nextUid,
+      salt,
+      hash,
+      nickname,
+      authToken: token,
+      saveData: null,
+      friends: [],
+      friendRequestsIn: [],
+      friendRequestsOut: [],
+      hallInvites: [],
+      registerIp: clientIp,
+      lastLoginIp: clientIp,
+      createdAt: nowMs,
+      lastLoginAt: nowMs
+    };
+    await persistUsers(username);
+    sessions.set(token, username);
+    return sendJson(res, 200, { ok: true, token, username, uid: nextUid, nickname, saveData: null });
+  }
+
+  if (urlPath === '/api/login' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    const body = await readJsonBody(req);
+    let username = String(body.username || '').trim().toLowerCase();
+    const rawPass = String(body.password || '');
+    const trimPass = rawPass.trim();
+    let rec = usersDb[username];
+    if (!rec) rec = await fetchUserFromSupabase(username);
+    // Fallback: allow logging in if user typed their in-game nickname instead of username
+    if (!rec) {
+      const byNick = Object.entries(usersDb).find(([, v]) => v && v.nickname && String(v.nickname).trim().toLowerCase() === username);
+      if (byNick) { username = byNick[0]; rec = byNick[1]; }
+    }
+    if (!rec) {
+      return sendJson(res, 401, { ok: false, message: '该账号尚未注册，请先切换「注册新账号」或检查账号拼写。' });
+    }
+    const passOk = (hashPass(rawPass, rec.salt) === rec.hash) || (trimPass !== rawPass && hashPass(trimPass, rec.salt) === rec.hash);
+    if (!passOk) {
+      return sendJson(res, 401, { ok: false, message: '密码错误，请检查大小写或是否多输入了空格。' });
+    }
+    const token = rec.authToken || crypto.randomBytes(24).toString('hex');
+    rec.authToken = token;
+    rec.lastLoginIp = getClientIp(req);
+    rec.lastLoginAt = Date.now();
+    const uid = ensureUserUid(username);
+    await persistUsers(username);
+    sessions.set(token, username);
+    return sendJson(res, 200, { ok: true, token, username, uid, nickname: rec.nickname, saveData: rec.saveData });
+  }
+
+  if (urlPath === '/api/rename' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    const body = await readJsonBody(req);
+    const uname = resolveSession(body.token);
+    if (!uname || !usersDb[uname]) {
+      return sendJson(res, 401, { ok: false, message: '请先登录后再修改全服唯一昵称。' });
+    }
+    const newNick = String(body.nickname || '').trim().slice(0, 14);
+    if (!newNick) {
+      return sendJson(res, 400, { ok: false, message: '请输入有效的新昵称（1~14个字符）。' });
+    }
+    if (isBlockedNickname(newNick)) {
+      return sendJson(res, 400, { ok: false, message: '该昵称包含系统屏蔽词，请更换其他昵称。' });
+    }
+    if (isNicknameTaken(newNick, uname)) {
+      return sendJson(res, 409, { ok: false, message: '该昵称已被其他玩家使用，全服昵称不可重复！' });
+    }
+    usersDb[uname].nickname = newNick;
+    if (usersDb[uname].saveData && typeof usersDb[uname].saveData === 'object') {
+      usersDb[uname].saveData.nickname = newNick;
+    }
+    for (const p of getOnlineSocketsForUser(uname)) {
+      p.name = newNick;
+    }
+    await persistUsers(uname);
+    return sendJson(res, 200, { ok: true, nickname: newNick });
+  }
+
+  if (urlPath === '/api/save' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    const body = await readJsonBody(req);
+    const uname = resolveSession(body.token);
+    if (!uname || !usersDb[uname]) {
+      const kick = kickedTokens.get(body.token);
+      return sendJson(res, 401, { ok: false, kicked: !!kick, message: kick ? kick.reason : '登录已过期，请重新登录。' });
+    }
+    if (body.saveData && typeof body.saveData === 'object') {
+      const existingMb = (usersDb[uname].saveData && Array.isArray(usersDb[uname].saveData.mailbox)) ? usersDb[uname].saveData.mailbox : [];
+      const incomingMb = Array.isArray(body.saveData.mailbox) ? body.saveData.mailbox : [];
+      const incomingIds = new Set(incomingMb.map(m => m.id));
+      const newServerMails = existingMb.filter(m => m && m.id && !incomingIds.has(m.id) && !m.claimed);
+      body.saveData.mailbox = [...newServerMails, ...incomingMb].slice(0, 60);
+      usersDb[uname].saveData = body.saveData;
+      if (body.saveData.nickname) {
+        const cleanNick = String(body.saveData.nickname).trim().slice(0, 14);
+        if (!cleanNick || isBlockedNickname(cleanNick) || isNicknameTaken(cleanNick, uname)) {
+          const safeNick = (usersDb[uname].nickname && !isBlockedNickname(usersDb[uname].nickname) && !isNicknameTaken(usersDb[uname].nickname, uname))
+            ? usersDb[uname].nickname
+            : ('行者-' + (usersDb[uname].uid || '001'));
+          body.saveData.nickname = safeNick;
+          usersDb[uname].nickname = safeNick;
+        } else {
+          body.saveData.nickname = cleanNick;
+          usersDb[uname].nickname = cleanNick;
+        }
+      }
+      await persistUsers(uname);
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (urlPath === '/api/me' && req.method === 'GET') {
+    await supabaseReadyPromise;
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    const tok = q.get('token') || '';
+    const uname = resolveSession(tok);
+    if (!uname || !usersDb[uname]) {
+      const kick = kickedTokens.get(tok);
+      return sendJson(res, 401, { ok: false, kicked: !!kick, message: kick ? kick.reason : '登录已过期，请重新登录。' });
+    }
+    const uid = ensureUserUid(uname);
+    const curIp = getClientIp(req);
+    if (curIp && curIp !== 'unknown' && usersDb[uname].lastLoginIp !== curIp) {
+      usersDb[uname].lastLoginIp = curIp;
+      usersDb[uname].lastLoginAt = Date.now();
+      persistUsers(uname);
+    }
+    return sendJson(res, 200, { ok: true, username: uname, uid, nickname: usersDb[uname].nickname, saveData: usersDb[uname].saveData });
+  }
+
+  // ==================== FRIENDS SYSTEM & COLLECTION HALL INVITES ====================
+  if (urlPath === '/api/friends/list' && req.method === 'GET') {
+    await supabaseReadyPromise;
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    const uname = resolveSession(q.get('token') || '');
+    if (!uname || !usersDb[uname]) {
+      return sendJson(res, 401, { ok: false, message: '请先登录后使用好友系统。' });
+    }
+    const me = usersDb[uname];
+    ensureSocialFields(me);
+    const friends = me.friends
+      .filter(f => usersDb[f])
+      .map(f => summarizeUserCard(f, usersDb[f], me))
+      .sort((a, b) => (b.online - a.online) || (b.redCount - a.redCount));
+    const incoming = me.friendRequestsIn
+      .filter(f => usersDb[f])
+      .map(f => summarizeUserCard(f, usersDb[f], me));
+    const outgoing = me.friendRequestsOut
+      .filter(f => usersDb[f])
+      .map(f => summarizeUserCard(f, usersDb[f], me));
+    const liveInvites = me.hallInvites.filter(inv => {
+      if (!inv || !inv.roomId) return false;
+      const r = rooms.get(inv.roomId);
+      return !!(r && r.mode === 'hall');
+    });
+    if (liveInvites.length !== me.hallInvites.length) {
+      me.hallInvites = liveInvites;
+      persistUsers(uname);
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      myUid: ensureUserUid(uname),
+      myNickname: me.nickname || uname,
+      friends,
+      incoming,
+      outgoing,
+      hallInvites: liveInvites
+    });
+  }
+
+  if (urlPath === '/api/friends/search' && req.method === 'GET') {
+    await supabaseReadyPromise;
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    const uname = resolveSession(q.get('token') || '');
+    if (!uname || !usersDb[uname]) {
+      return sendJson(res, 401, { ok: false, message: '请先登录后搜索玩家。' });
+    }
+    const rawQuery = String(q.get('q') || '').trim();
+    const normUid = normalizeUidQuery(rawQuery);
+    if (!rawQuery) return sendJson(res, 200, { ok: true, results: [] });
+    ensureAllUids();
+    const me = usersDb[uname];
+    ensureSocialFields(me);
+    const low = rawQuery.toLowerCase();
+    const uidNum = Number(normUid);
+    const results = [];
+    for (const [targetUname, rec] of Object.entries(usersDb)) {
+      if (!rec || targetUname === uname) continue;
+      const nickLow = String(rec.nickname || '').trim().toLowerCase();
+      const uidMatch = Number.isInteger(uidNum) && uidNum >= 1 && Number(rec.uid) === uidNum;
+      const nameMatch = nickLow.includes(low) || targetUname === low;
+      if (uidMatch || nameMatch) {
+        results.push({ ...summarizeUserCard(targetUname, rec, me), _exact: uidMatch || nickLow === low });
+      }
+    }
+    results.sort((a, b) => (b._exact - a._exact) || (b.online - a.online) || (b.redCount - a.redCount));
+    return sendJson(res, 200, {
+      ok: true,
+      results: results.slice(0, 15).map(({ _exact, ...rest }) => rest)
+    });
+  }
+
+  if (urlPath === '/api/friends/request' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    const body = await readJsonBody(req);
+    const uname = resolveSession(body.token);
+    if (!uname || !usersDb[uname]) {
+      return sendJson(res, 401, { ok: false, message: '请先登录后添加好友。' });
+    }
+    const hit = findUserByUidOrName(body.query || body.target || '');
+    if (!hit || !hit.rec) {
+      return sendJson(res, 404, { ok: false, message: '未找到该 UID 或昵称对应的玩家。' });
+    }
+    if (hit.username === uname) {
+      return sendJson(res, 400, { ok: false, message: '不能添加自己为好友。' });
+    }
+    const me = usersDb[uname];
+    const target = hit.rec;
+    ensureSocialFields(me);
+    ensureSocialFields(target);
+    if (me.friends.includes(hit.username)) {
+      return sendJson(res, 400, { ok: false, message: '你们已经是好友了！' });
+    }
+    if (me.friendRequestsIn.includes(hit.username)) {
+      me.friendRequestsIn = me.friendRequestsIn.filter(x => x !== hit.username);
+      target.friendRequestsOut = target.friendRequestsOut.filter(x => x !== uname);
+      if (!me.friends.includes(hit.username)) me.friends.push(hit.username);
+      if (!target.friends.includes(uname)) target.friends.push(uname);
+      await persistUsers(uname);
+      await persistUsers(hit.username);
+      for (const p of getOnlineSocketsForUser(hit.username)) {
+        send(p.ws, { type: 'friend_event', event: 'accepted', byUid: ensureUserUid(uname), byNickname: me.nickname || uname });
+      }
+      return sendJson(res, 200, { ok: true, autoAccepted: true, message: `已与「${target.nickname || hit.username}」互加为好友！` });
+    }
+    if (me.friendRequestsOut.includes(hit.username)) {
+      return sendJson(res, 400, { ok: false, message: '已向对方发送过好友申请，请等待对方同意。' });
+    }
+    me.friendRequestsOut.push(hit.username);
+    if (!target.friendRequestsIn.includes(uname)) target.friendRequestsIn.push(uname);
+    await persistUsers(uname);
+    await persistUsers(hit.username);
+    for (const p of getOnlineSocketsForUser(hit.username)) {
+      send(p.ws, { type: 'friend_event', event: 'request', fromUid: ensureUserUid(uname), fromNickname: me.nickname || uname });
+    }
+    return sendJson(res, 200, { ok: true, message: `已向「${target.nickname || hit.username}」(UID:${ensureUserUid(hit.username)}) 发送好友申请！` });
+  }
+
+  if (urlPath === '/api/friends/respond' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    const body = await readJsonBody(req);
+    const uname = resolveSession(body.token);
+    if (!uname || !usersDb[uname]) {
+      return sendJson(res, 401, { ok: false, message: '请先登录。' });
+    }
+    const hit = findUserByUidOrName(body.fromUid || body.target || '');
+    if (!hit || !hit.rec) {
+      return sendJson(res, 404, { ok: false, message: '申请方账号不存在。' });
+    }
+    const me = usersDb[uname];
+    const sender = hit.rec;
+    ensureSocialFields(me);
+    ensureSocialFields(sender);
+    me.friendRequestsIn = me.friendRequestsIn.filter(x => x !== hit.username);
+    sender.friendRequestsOut = sender.friendRequestsOut.filter(x => x !== uname);
+    const accept = body.action === 'accept';
+    if (accept) {
+      if (!me.friends.includes(hit.username)) me.friends.push(hit.username);
+      if (!sender.friends.includes(uname)) sender.friends.push(uname);
+      for (const p of getOnlineSocketsForUser(hit.username)) {
+        send(p.ws, { type: 'friend_event', event: 'accepted', byUid: ensureUserUid(uname), byNickname: me.nickname || uname });
+      }
+    }
+    await persistUsers(uname);
+    await persistUsers(hit.username);
+    return sendJson(res, 200, { ok: true, message: accept ? `已同意「${sender.nickname || hit.username}」的好友申请！` : '已拒绝该好友申请。' });
+  }
+
+  if (urlPath === '/api/friends/remove' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    const body = await readJsonBody(req);
+    const uname = resolveSession(body.token);
+    if (!uname || !usersDb[uname]) {
+      return sendJson(res, 401, { ok: false, message: '请先登录。' });
+    }
+    const hit = findUserByUidOrName(body.targetUid || body.target || '');
+    if (!hit || !hit.rec) {
+      return sendJson(res, 404, { ok: false, message: '好友不存在。' });
+    }
+    const me = usersDb[uname];
+    const target = hit.rec;
+    ensureSocialFields(me);
+    ensureSocialFields(target);
+    me.friends = me.friends.filter(x => x !== hit.username);
+    target.friends = target.friends.filter(x => x !== uname);
+    await persistUsers(uname);
+    await persistUsers(hit.username);
+    return sendJson(res, 200, { ok: true, message: `已解除与「${target.nickname || hit.username}」的好友关系。` });
+  }
+
+  if (urlPath === '/api/friends/invite-hall' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    const body = await readJsonBody(req);
+    const uname = resolveSession(body.token);
+    if (!uname || !usersDb[uname]) {
+      return sendJson(res, 401, { ok: false, message: '请先登录后再邀请好友参观收藏大厅。' });
+    }
+    const roomId = String(body.roomId || '').trim().toUpperCase();
+    const room = rooms.get(roomId);
+    if (!room || room.mode !== 'hall') {
+      return sendJson(res, 404, { ok: false, message: '当前 3D 收藏大厅房间已关闭或不存在，请先进入自己的 3D 收藏大厅。' });
+    }
+    const hit = findUserByUidOrName(body.targetUid || body.target || '');
+    if (!hit || !hit.rec) {
+      return sendJson(res, 404, { ok: false, message: '未找到该好友账号。' });
+    }
+    const me = usersDb[uname];
+    const target = hit.rec;
+    ensureSocialFields(me);
+    ensureSocialFields(target);
+    if (!me.friends.includes(hit.username)) {
+      return sendJson(res, 400, { ok: false, message: '只能邀请好友列表中的玩家参观，请先加为好友！' });
+    }
+    const invitePayload = {
+      roomId: room.id,
+      hostUid: ensureUserUid(uname),
+      hostName: me.nickname || uname,
+      redCount: getUserRedCount(me),
+      totalRed: RED_RELIC_IDS.length,
+      at: Date.now()
+    };
+    target.hallInvites = [invitePayload, ...target.hallInvites.filter(i => i && i.roomId !== room.id)].slice(0, 10);
+    await persistUsers(hit.username);
+    const targetSockets = getOnlineSocketsForUser(hit.username);
+    for (const p of targetSockets) {
+      send(p.ws, { type: 'hall_invite', ...invitePayload });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      onlineNotified: targetSockets.length > 0,
+      message: targetSockets.length > 0
+        ? `已向在线好友「${target.nickname || hit.username}」发送 3D 收藏大厅参观邀请！`
+        : `已将 3D 收藏大厅邀请（房号 ${room.id}）留存给好友「${target.nickname || hit.username}」！`
+    });
+  }
+
+  // ==================== GM ADMIN UID LOOKUP, ACCOUNT DIRECTORY & PASSWORD RESET ====================
+  if (urlPath === '/api/admin/user' && req.method === 'GET') {
+    await supabaseReadyPromise;
+    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，无权限访问。' });
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    const hit = findUserByUidOrName(q.get('uid') || '');
+    if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
+    const sd = hit.rec.saveData || {};
+    return sendJson(res, 200, {
+      ok: true,
+      user: {
+        uid: hit.rec.uid,
+        username: hit.username,
+        nickname: hit.rec.nickname || hit.username,
+        registerIp: hit.rec.registerIp || '旧版未记录',
+        lastLoginIp: hit.rec.lastLoginIp || '暂无记录',
+        createdAt: Number(hit.rec.createdAt) || 0,
+        lastLoginAt: Number(hit.rec.lastLoginAt) || 0,
+        passwordProtected: true,
+        credits: Number(sd.credits) || 0,
+        diamonds: Number(sd.diamonds) || 0,
+        weaponXpCards: Number(sd.weaponXpCards) || 0,
+        ownedWeaponsCount: Array.isArray(sd.ownedWeapons) ? sd.ownedWeapons.length : 0,
+        stashCount: Array.isArray(sd.stash) ? sd.stash.length : 0
+      }
+    });
+  }
+
+  if (urlPath === '/api/admin/users' && req.method === 'GET') {
+    await supabaseReadyPromise;
+    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，无权限访问。' });
+    ensureAllUids();
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    const filter = String(q.get('q') || '').trim().toLowerCase();
+    const allEntries = Object.entries(usersDb);
+    const list = allEntries
+      .map(([uname, rec]) => {
+        if (!rec) return null;
+        const sd = rec.saveData || {};
+        const career = sd.career || {};
+        const row = {
+          uid: Number(rec.uid) || 0,
+          username: uname,
+          nickname: rec.nickname || uname,
+          registerIp: rec.registerIp || '旧版未记录',
+          lastLoginIp: rec.lastLoginIp || '暂无记录',
+          createdAt: Number(rec.createdAt) || 0,
+          lastLoginAt: Number(rec.lastLoginAt) || 0,
+          passwordStatus: 'scrypt_protected',
+          credits: Number(sd.credits) || 0,
+          diamonds: Number(sd.diamonds) || 0,
+          ownedWeaponsCount: Array.isArray(sd.ownedWeapons) ? sd.ownedWeapons.length : 0,
+          stashCount: Array.isArray(sd.stash) ? sd.stash.length : 0,
+          extractions: Number(career.extractions) || 0,
+          kills: Number(career.kills) || 0
+        };
+        if (filter) {
+          const hay = `${row.uid} ${row.username} ${row.nickname} ${row.registerIp} ${row.lastLoginIp}`.toLowerCase();
+          if (!hay.includes(filter)) return null;
+        }
+        return row;
+      })
+      .filter(Boolean)
+      .sort((a, b) => (b.createdAt || b.uid) - (a.createdAt || a.uid));
+
+    return sendJson(res, 200, {
+      ok: true,
+      stats: {
+        totalUsers: allEntries.length,
+        onlinePlayers: clients.size,
+        activeRooms: rooms.size,
+        supabaseConfigured: !!(SUPABASE_URL && SUPABASE_KEY)
+      },
+      users: list
+    });
+  }
+
+  if (urlPath === '/api/admin/reset-password' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，拒绝重置密码。' });
+    const body = await readJsonBody(req);
+    const newPassword = String(body.newPassword || '').trim();
+    if (newPassword.length < 4) {
+      return sendJson(res, 400, { ok: false, message: '新密码至少需要 4 位字符。' });
+    }
+    const hit = findUserByUidOrName(body.uid || '');
+    if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
+
+    const rec = hit.rec;
+    const oldToken = rec.authToken;
+    const salt = crypto.randomBytes(12).toString('hex');
+    const hash = hashPass(newPassword, salt);
+    rec.salt = salt;
+    rec.hash = hash;
+    rec.authToken = crypto.randomBytes(24).toString('hex');
+    if (oldToken) sessions.delete(oldToken);
+    sessions.set(rec.authToken, hit.username);
+    await persistUsers(hit.username);
+
+    return sendJson(res, 200, {
+      ok: true,
+      uid: rec.uid,
+      username: hit.username,
+      message: `已为 UID ${rec.uid}（${hit.username}）安全重置密码（scrypt 加密保存并失效旧会话）`
+    });
+  }
+
+  if (urlPath === '/api/admin/rename' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，拒绝修改昵称。' });
+    const body = await readJsonBody(req);
+    const newNickname = String(body.newNickname || '').trim().slice(0, 14);
+    if (!newNickname) {
+      return sendJson(res, 400, { ok: false, message: '新昵称不能为空（1~14 个字符）。' });
+    }
+    if (isBlockedNickname(newNickname)) {
+      return sendJson(res, 400, { ok: false, message: '该昵称包含系统屏蔽词，禁止设置。' });
+    }
+    const hit = findUserByUidOrName(body.uid || '');
+    if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
+
+    const rec = hit.rec;
+    const oldNickname = rec.nickname || hit.username;
+    rec.nickname = newNickname;
+    if (rec.saveData && typeof rec.saveData === 'object') {
+      rec.saveData.nickname = newNickname;
+    }
+    await persistUsers(hit.username);
+
+    return sendJson(res, 200, {
+      ok: true,
+      uid: rec.uid,
+      username: hit.username,
+      oldNickname,
+      nickname: newNickname,
+      message: `已将 UID ${rec.uid}（${hit.username}）的昵称从「${oldNickname}」修改为「${newNickname}」`
+    });
+  }
+
+  if (urlPath === '/api/admin/change-id' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，拒绝修改 ID。' });
+    const body = await readJsonBody(req);
+    const hit = findUserByUidOrName(body.uid || '');
+    if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
+
+    const oldUsername = hit.username;
+    const rec = hit.rec;
+    const oldUid = Number(rec.uid) || ensureUserUid(oldUsername);
+
+    const rawNewUid = body.newUid != null && String(body.newUid).trim() !== '' ? Number(String(body.newUid).trim()) : oldUid;
+    if (!Number.isInteger(rawNewUid) || rawNewUid < 1 || rawNewUid > 999999999) {
+      return sendJson(res, 400, { ok: false, message: '新 UID 必须为 1 ~ 999999999 之间的正整数。' });
+    }
+
+    const rawNewUsername = body.newUsername != null && String(body.newUsername).trim() !== ''
+      ? String(body.newUsername).trim().toLowerCase()
+      : oldUsername;
+    if (rawNewUsername.length < 2 || rawNewUsername.length > 24 || /\s/.test(rawNewUsername)) {
+      return sendJson(res, 400, { ok: false, message: '新登录账号需为 2~24 位不含空格的字符。' });
+    }
+    if (isBlockedNickname(rawNewUsername)) {
+      return sendJson(res, 400, { ok: false, message: '该账号 ID 包含系统屏蔽词，禁止设置。' });
+    }
+
+    if (rawNewUid === oldUid && rawNewUsername === oldUsername) {
+      return sendJson(res, 400, { ok: false, message: '新 UID 和新登录账号均未发生变化。' });
+    }
+
+    if (rawNewUid !== oldUid) {
+      const uidConflict = Object.entries(usersDb).find(([uname, u]) => uname !== oldUsername && u && Number(u.uid) === rawNewUid);
+      if (uidConflict) {
+        return sendJson(res, 409, { ok: false, message: `UID ${rawNewUid} 已被账号「${uidConflict[0]}」占用！` });
+      }
+    }
+    if (rawNewUsername !== oldUsername && usersDb[rawNewUsername]) {
+      return sendJson(res, 409, { ok: false, message: `登录账号「${rawNewUsername}」已存在！` });
+    }
+
+    const parts = [];
+    if (rawNewUid !== oldUid) parts.push(`UID：${oldUid} → ${rawNewUid}`);
+    if (rawNewUsername !== oldUsername) parts.push(`登录账号：${oldUsername} → ${rawNewUsername}`);
+    const kickReason = `⚠️ 管理员已修改您的账号 ID（${parts.join('，')}），为保证账号安全请使用新 ID 重新登录！`;
+
+    kickUserSessions(oldUsername, kickReason);
+    rec.uid = rawNewUid;
+    if (rawNewUsername !== oldUsername) {
+      usersDb[rawNewUsername] = rec;
+      delete usersDb[oldUsername];
+      await persistUsers(oldUsername, true);
+      await persistUsers(rawNewUsername);
+    } else {
+      await persistUsers(oldUsername);
+    }
+
+    return sendJson(res, 200, {
+      ok: true,
+      oldUid,
+      uid: rawNewUid,
+      oldUsername,
+      username: rawNewUsername,
+      message: `已修改 ID（${parts.join('，')}），并已通知该玩家下线重登！`
+    });
+  }
+
+  if (urlPath === '/api/admin/grant' && req.method === 'POST') {
+    await supabaseReadyPromise;
+    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，拒绝发放。' });
+    const body = await readJsonBody(req);
+    const hit = findUserByUidOrName(body.uid || '');
+    if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 对应的玩家账号。' });
+
+    const rec = hit.rec;
+    if (!rec.saveData || typeof rec.saveData !== 'object') rec.saveData = {};
+    const sd = rec.saveData;
+    const addCredits = Math.max(0, Math.round(Number(body.credits) || 0));
+    const addDiamonds = Math.max(0, Math.round(Number(body.diamonds) || 0));
+    const addXpCards = Math.max(0, Math.round(Number(body.weaponXpCards) || 0));
+    const itemType = String(body.itemType || '').trim();
+    const itemId = String(body.itemId || '').trim();
+    const itemName = String(body.itemName || itemId || '').trim();
+
+    if (addCredits > 0) sd.credits = (Number(sd.credits) || 0) + addCredits;
+    if (addDiamonds > 0) sd.diamonds = (Number(sd.diamonds) || 0) + addDiamonds;
+    if (addXpCards > 0) sd.weaponXpCards = (Number(sd.weaponXpCards) || 0) + addXpCards;
+
+    const grantedParts = [];
+    if (addCredits > 0) grantedParts.push(`✦ ${addCredits.toLocaleString()} 断层币`);
+    if (addDiamonds > 0) grantedParts.push(`◈ ${addDiamonds.toLocaleString()} 蚀晶`);
+    if (addXpCards > 0) grantedParts.push(`🎫 ${addXpCards} 张武器经验卡`);
+
+    if (itemType && itemId) {
+      if (itemType === 'weapon') {
+        if (!Array.isArray(sd.ownedWeapons)) sd.ownedWeapons = [];
+        if (!sd.ownedWeapons.includes(itemId)) sd.ownedWeapons.push(itemId);
+        grantedParts.push(`🔫 武器：${itemName}`);
+      } else if (itemType === 'skin') {
+        if (!Array.isArray(sd.ownedSkins)) sd.ownedSkins = ['default'];
+        if (!sd.ownedSkins.includes(itemId)) sd.ownedSkins.push(itemId);
+        grantedParts.push(`🎨 枪皮：${itemName}`);
+      } else if (itemType === 'knife') {
+        if (!Array.isArray(sd.ownedKnives)) sd.ownedKnives = ['knife_default'];
+        if (!sd.ownedKnives.includes(itemId)) sd.ownedKnives.push(itemId);
+        grantedParts.push(`🗡️ 近战刀：${itemName}`);
+      } else if (itemType === 'operator_skin') {
+        if (!Array.isArray(sd.ownedOperatorSkins)) sd.ownedOperatorSkins = ['op_default'];
+        if (!sd.ownedOperatorSkins.includes(itemId)) sd.ownedOperatorSkins.push(itemId);
+        grantedParts.push(`🦾 行者涂装：${itemName}`);
+      } else if (itemType === 'loot') {
+        if (!Array.isArray(sd.stash)) sd.stash = [];
+        const exItem = exchangeItems[itemId];
+        sd.stash.push({
+          id: itemId,
+          name: itemName || (exItem && exItem.name) || itemId,
+          icon: (exItem && exItem.icon) || '💎',
+          rarity: (exItem && exItem.rarity) || 'gold',
+          value: (exItem && exItem.basePrice) || 50000,
+          w: (exItem && exItem.w) || 2,
+          h: (exItem && exItem.h) || 2,
+          uid: 'gm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
+        });
+        grantedParts.push(`💎 仓库物品：${itemName}`);
+      }
+    }
+
+    if (grantedParts.length === 0) {
+      return sendJson(res, 400, { ok: false, message: '请至少填写一项要发放的货币或物品！' });
+    }
+
+    if (!Array.isArray(sd.mailbox)) sd.mailbox = [];
+    sd.mailbox.unshift({
+      id: 'gm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      title: String(body.title || '🎁 管理员定向补给发放').slice(0, 40),
+      body: (String(body.message || '司令部已向你的 UID 定向发放专属补给，已直接入账！') + '\n发放内容：' + grantedParts.join('、')).slice(0, 260),
+      at: Date.now(),
+      claimed: true,
+      rewards: {}
+    });
+    sd.mailbox = sd.mailbox.slice(0, 60);
+    await persistUsers(hit.username);
+
+    return sendJson(res, 200, {
+      ok: true,
+      message: `已成功向 UID ${rec.uid}（${rec.nickname || hit.username}）发放：${grantedParts.join('、')}！`,
+      user: {
+        uid: rec.uid,
+        nickname: rec.nickname || hit.username,
+        credits: Number(sd.credits) || 0,
+        diamonds: Number(sd.diamonds) || 0,
+        weaponXpCards: Number(sd.weaponXpCards) || 0
+      }
+    });
+  }
+
+  if (urlPath === '/api/delete_account' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const uname = resolveSession(body.token);
+    if (!uname || !usersDb[uname]) return sendJson(res, 401, { ok: false, message: '登录已过期，请重新登录后再试。' });
+    delete usersDb[uname];
+    sessions.delete(body.token);
+    persistUsers(uname, true);
+    return sendJson(res, 200, { ok: true, message: '账号及所有云端存档已永久删除。' });
+  }
+
+  if (urlPath === '/api/redeem' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const uname = resolveSession(body.token);
+    const code = String(body.code || '').trim();
+    if (!code) return sendJson(res, 400, { ok: false, message: '请输入兑换码。' });
+    if (!uname || !usersDb[uname]) {
+      return sendJson(res, 401, { ok: false, message: '请先登录账号后再领取兑换码（每人限领一次）。' });
+    }
+    const rec = usersDb[uname];
+    if (!rec.saveData || typeof rec.saveData !== 'object') rec.saveData = {};
+    if (!Array.isArray(rec.saveData.redeemedCodes)) rec.saveData.redeemedCodes = [];
+    if (rec.saveData.redeemedCodes.includes(code)) {
+      return sendJson(res, 409, { ok: false, message: '该兑换码已领取过，每人限领一次！' });
+    }
+    rec.saveData.redeemedCodes.push(code);
+    persistUsers(uname);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ==================== REAL-TIME EXCHANGE & MAILBOX SYNC ====================
+  if (urlPath === '/api/exchange' && req.method === 'GET') {
+    sweepExpiredExchangeListings();
+    seedExchangeListings(); // System automatically generates orders whenever any item has no active listings!
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    const tok = q.get('token') || '';
+    const reqUname = tok ? resolveSession(tok) : null;
+    const listingsByItem = new Map();
+    const myListings = [];
+    for (let i = 0; i < exchangeListings.length; i++) {
+      const l = exchangeListings[i];
+      let arr = listingsByItem.get(l.itemId);
+      if (!arr) { arr = []; listingsByItem.set(l.itemId, arr); }
+      arr.push(l);
+      if (reqUname && l.sellerUsername === reqUname) {
+        myListings.push({
+          id: l.id, itemId: l.itemId, name: l.name, price: l.price,
+          durationHours: l.durationHours || 24,
+          expiresAt: l.expiresAt || (l.createdAt + 24 * 3600 * 1000),
+          createdAt: l.createdAt
+        });
+      }
+    }
+    const items = Object.values(exchangeItems).map(it => {
+      const activeListings = (listingsByItem.get(it.id) || []).slice().sort((a, b) => a.price - b.price);
+      const minPrice = Math.max(100, Math.round(it.currentPrice * 0.80));
+      const maxPrice = Math.round(it.currentPrice * 1.25);
+      const changePct = Math.round(((it.currentPrice - it.basePrice) / it.basePrice) * 1000) / 10;
+      return {
+        id: it.id, name: it.name, category: it.category, icon: it.icon, rarity: it.rarity,
+        gearType: it.gearType || null, gearId: it.gearId || null,
+        ammoCount: it.ammoCount || 0,
+        attSlot: it.attSlot || null, attId: it.attId || null,
+        w: it.w || 1, h: it.h || 1,
+        basePrice: it.basePrice, currentPrice: it.currentPrice, minPrice, maxPrice, changePct,
+        lowestPrice: activeListings.length ? activeListings[0].price : it.currentPrice,
+        listingsCount: activeListings.length,
+        topListings: activeListings.slice(0, 8),
+        candles: (it.candles || []).slice(-26)
+      };
+    });
+    recalcSectorIndices();
+    return sendJson(res, 200, {
+      ok: true,
+      commissionRate: EXCHANGE_COMMISSION,
+      cycleStart: exchangeCycleStart,
+      cycleResetAt: exchangeCycleStart + EXCHANGE_CYCLE_MS,
+      marketNews: marketNews.slice(0, 5),
+      stocks: marketStocks,
+      banks: marketBanks,
+      sectorIndices: SECTOR_IDX_MAP,
+      myListings,
+      items
+    });
+  }
+
+  // Real player match K/D telemetry feeds directly into weapon stock K/D & Sector Futures!
+  if (urlPath === '/api/market/telemetry' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const wid = String(body.weaponId || '').trim();
+    const k = Math.max(0, Math.min(50, parseInt(body.kills, 10) || 0));
+    const d = Math.max(0, Math.min(50, parseInt(body.deaths, 10) || 0));
+    const st = marketStocks.find(s => s.itemId === wid);
+    if (st && (k > 0 || d > 0)) {
+      st.kills += k;
+      st.deaths += d;
+      const kdDelta = (k - d * 1.1) * 0.0018;
+      st.price = Math.max(150, Math.round(st.price * (1 + Math.max(-0.02, Math.min(0.02, kdDelta)))));
+      recalcSectorIndices();
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ==================== DAILY TOP-3 EARNERS AFTERNOON COLUMN & INVESTMENT EXPERTS ====================
+  if (!global.__dailyProfits) {
+    global.__dailyProfits = {
+      'npc_whale_1': { nickname: '星蚀巨鲸_01', profit: 185000, updatedAt: Date.now() },
+      'npc_whale_2': { nickname: '量化狙神_K', profit: 112000, updatedAt: Date.now() },
+      'npc_whale_3': { nickname: '断层操盘手', profit: 68500, updatedAt: Date.now() }
+    };
+  }
+  if (!global.__columnArticles) {
+    global.__columnArticles = [
+      {
+        id: 'art_seed_1',
+        author: '星蚀巨鲸_01',
+        rankBadge: '🥇 今日收益 #1',
+        sector: 'weapon',
+        stance: 'bull',
+        title: '午后复盘：高 K/D 枪械蓝筹股逢低吸筹，紧盯枪械期货多头波段！',
+        content: '今天上午枪械板块大盘股本稳健，M4A1 与 M24 实战 K/D 持续走强，建议关注 2× 融资温和建仓，顺势把握午后波段行情。',
+        createdAt: Date.now() - 1800000
+      }
+    ];
+  }
+
+  if (urlPath === '/api/market/profit' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const nick = String(body.nickname || '匿名行者').trim().slice(0, 14) || '匿名行者';
+    const key = (body.token && resolveSession(body.token)) || ('nick_' + nick);
+    const delta = Math.round(Number(body.delta) || 0);
+    if (!global.__dailyProfits[key]) global.__dailyProfits[key] = { nickname: nick, profit: 0, updatedAt: Date.now() };
+    global.__dailyProfits[key].nickname = nick;
+    global.__dailyProfits[key].profit += delta;
+    global.__dailyProfits[key].updatedAt = Date.now();
+    return sendJson(res, 200, { ok: true, profit: global.__dailyProfits[key].profit });
+  }
+
+  if (urlPath === '/api/market/column' && req.method === 'GET') {
+    recalcSectorIndices();
+    const sorted = Object.entries(global.__dailyProfits)
+      .map(([k, v]) => ({ key: k, nickname: v.nickname, profit: v.profit }))
+      .sort((a, b) => b.profit - a.profit);
+    const top3 = sorted.slice(0, 3);
+    // Compute Beijing Time (UTC+8) hour for afternoon column window (12:00 ~ 23:59)
+    const bjHour = (new Date().getUTCHours() + 8) % 24;
+    const isAfternoon = bjHour >= 12;
+
+    // 4 Cyberpunk Investment Experts dynamically analyzing LIVE stocks, K/D & sector indices!
+    const byGain = marketStocks.slice().sort((a, b) => (b.changePct || 0) - (a.changePct || 0));
+    const hotStk = byGain[0] || marketStocks[0];
+    const coldStk = byGain[byGain.length - 1] || marketStocks[0];
+    const bestKd = marketStocks.filter(s => s.sector === 'weapon').sort((a, b) => (b.kd || 1) - (a.kd || 1))[0] || marketStocks[0];
+    const wIdx = SECTOR_IDX_MAP.IDX_WEAPON;
+
+    const experts = [
+      {
+        name: '星渊·零号',
+        title: '🏛️ 价值研判师',
+        color: '#ffd038',
+        stance: '价值精选',
+        comment: `【${bestKd.name}】当前实战 K/D 高达 ${bestKd.kd}、市值 ✦${((bestKd.marketCap || 0) / 1e8).toFixed(1)} 亿，基本面扎实，适合分批布局现货。`
+      },
+      {
+        name: '寒潮·断层',
+        title: '⚡ 宏观波段猎手',
+        color: '#18ffa8',
+        stance: '空头观察',
+        comment: `【${coldStk.name}】今日回调 ${coldStk.changePct}%（存量 ${coldStk.circulation}${coldStk.unit}），若板块情绪继续走弱，可在枪械指数（✦${wIdx.price}）附近观察空单机会。`
+      },
+      {
+        name: '霓虹·星轨',
+        title: '🧠 成长与期权策略官',
+        color: '#ff5ca8',
+        stance: '期权策略',
+        comment: `【${hotStk.name}】领涨全服（${hotStk.changePct >= 0 ? '+' : ''}${hotStk.changePct}%）！若看好午后延续突破，可关注虚值 3% 看涨期权博取高倍收益。`
+      },
+      {
+        name: '曜影·九号',
+        title: '🦅 趋势盘口操盘手',
+        color: '#2cf4ff',
+        stance: '盘口动量',
+        comment: `盘口资金正围绕热门枪械与遗物板块轮动，结合 K/D 变化与全服存量节奏高抛低吸，效率更高。`
+      }
+    ];
+
+    return sendJson(res, 200, {
+      ok: true,
+      bjHour,
+      isAfternoon,
+      top3,
+      experts,
+      articles: global.__columnArticles.slice(0, 12)
+    });
+  }
+
+  if (urlPath === '/api/market/article' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const nick = String(body.nickname || '').trim().slice(0, 14);
+    const title = String(body.title || '').trim().slice(0, 48);
+    const content = String(body.content || '').trim().slice(0, 260);
+    const sector = ['weapon', 'armor', 'attachment', 'backpack', 'loot'].includes(body.sector) ? body.sector : 'weapon';
+    const stance = body.stance === 'bear' ? 'bear' : 'bull';
+    if (!title || !content) return sendJson(res, 400, { ok: false, message: '请输入文章标题和正文观点！' });
+
+    const bjHour = (new Date().getUTCHours() + 8) % 24;
+    if (bjHour < 12) {
+      return sendJson(res, 403, { ok: false, message: `午后专栏仅在每天下午 12:00 后开放发文（当前北京时间 ${bjHour}:00）！` });
+    }
+    const sorted = Object.entries(global.__dailyProfits)
+      .map(([k, v]) => ({ key: k, nickname: v.nickname, profit: v.profit }))
+      .sort((a, b) => b.profit - a.profit);
+    const top3 = sorted.slice(0, 3);
+    const rankIdx = top3.findIndex(x => x.nickname === nick);
+    if (rankIdx === -1) {
+      return sendJson(res, 403, { ok: false, message: '只有今日交易收益排名前 3 名的大佬，才有资格在下午发表全服财经专栏文章！' });
+    }
+    const badges = ['🥇 今日收益 #1', '🥈 今日收益 #2', '🥉 今日收益 #3'];
+    const art = {
+      id: 'art_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      author: nick,
+      rankBadge: badges[rankIdx] || '🏆 Top 3',
+      sector,
+      stance,
+      title,
+      content,
+      createdAt: Date.now()
+    };
+    global.__columnArticles.unshift(art);
+    if (global.__columnArticles.length > 20) global.__columnArticles.length = 20;
+    // Top-3 influencer article gently nudges market sentiment in that sector!
+    const nudge = stance === 'bull' ? 0.022 : -0.022;
+    marketStocks.filter(s => s.sector === sector).forEach(st => {
+      st.price = Math.max(150, Math.round(st.price * (1 + nudge)));
+    });
+    recalcSectorIndices();
+    return sendJson(res, 200, { ok: true, article: art });
+  }
+
+  if (urlPath === '/api/exchange/list' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const uname = body.token ? resolveSession(body.token) : null;
+    const itemId = String(body.itemId || '').trim();
+    const askPrice = Math.round(Number(body.price) || 0);
+    const catItem = exchangeItems[itemId];
+    if (!catItem) return sendJson(res, 400, { ok: false, message: '该物品暂不支持在交易行挂单。' });
+    const minPrice = Math.max(100, Math.round(catItem.currentPrice * 0.80));
+    const maxPrice = Math.round(catItem.currentPrice * 1.25);
+    if (askPrice < minPrice || askPrice > maxPrice) {
+      return sendJson(res, 400, {
+        ok: false,
+        message: `定价超出交易行保护区间！当前允许定价：✦${minPrice.toLocaleString()} ~ ✦${maxPrice.toLocaleString()}（实时均价的 80%~125%）`
+      });
+    }
+    const rawHours = Number(body.durationHours);
+    const allowedHours = [6, 12, 24, 48, 72];
+    const durationHours = allowedHours.includes(rawHours) ? rawHours : 24;
+    const nowMs = Date.now();
+    const listing = {
+      id: 'ex_' + nowMs + '_' + Math.random().toString(36).slice(2, 6),
+      itemId,
+      name: catItem.name,
+      price: askPrice,
+      durationHours,
+      expiresAt: nowMs + durationHours * 3600 * 1000,
+      sellerUsername: uname || null,
+      sellerName: (uname && usersDb[uname] ? usersDb[uname].nickname : String(body.sellerName || '匿名行者')).slice(0, 14),
+      createdAt: nowMs
+    };
+    exchangeListings.push(listing);
+    // Low undercut nudges market price down slowly
+    if (askPrice <= catItem.currentPrice * 0.88) {
+      adjustExchangePrice(catItem, -0.014);
+    }
+    const fee = Math.round(askPrice * EXCHANGE_COMMISSION);
+    const net = askPrice - fee;
+    return sendJson(res, 200, { ok: true, listing, fee, net, currentPrice: catItem.currentPrice });
+  }
+
+  if (urlPath === '/api/exchange/buy' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const itemId = String(body.itemId || '').trim();
+    const listingId = body.listingId ? String(body.listingId) : null;
+    const catItem = exchangeItems[itemId];
+    if (!catItem) return sendJson(res, 400, { ok: false, message: '未找到该商品。' });
+
+    let chosenIdx = -1;
+    if (listingId) {
+      chosenIdx = exchangeListings.findIndex(l => l.id === listingId && l.itemId === itemId);
+    } else {
+      let bestPrice = Infinity;
+      exchangeListings.forEach((l, i) => {
+        if (l.itemId === itemId && l.price < bestPrice) { bestPrice = l.price; chosenIdx = i; }
+      });
+    }
+
+    let paidPrice = catItem.currentPrice;
+    if (chosenIdx !== -1) {
+      const listing = exchangeListings.splice(chosenIdx, 1)[0];
+      paidPrice = listing.price;
+      deliverExchangeSaleMail(listing, catItem);
+      // Gradually push price up if bought at/above market, or nudge down if bargain
+      if (paidPrice >= catItem.currentPrice * 0.97) adjustExchangePrice(catItem, 0.022);
+      else adjustExchangePrice(catItem, -0.012);
+    } else {
+      // Buy directly from live exchange liquidity -> slowly pushes market price UP!
+      adjustExchangePrice(catItem, 0.025);
+    }
+    seedExchangeListings(); // Immediately replenish system orders if the item's book just emptied!
+    return sendJson(res, 200, {
+      ok: true,
+      paidPrice,
+      newPrice: catItem.currentPrice,
+      item: {
+        id: catItem.id, name: catItem.name, icon: catItem.icon, rarity: catItem.rarity,
+        value: catItem.currentPrice, gearType: catItem.gearType || null, gearId: catItem.gearId || null,
+        ammoCount: catItem.ammoCount || 0,
+        attSlot: catItem.attSlot || null, attId: catItem.attId || null,
+        w: catItem.w || 1, h: catItem.h || 1
+      }
+    });
+  }
+
+  if (urlPath === '/api/exchange/cancel' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const uname = body.token ? resolveSession(body.token) : null;
+    const lid = String(body.listingId || '');
+    const idx = exchangeListings.findIndex(l => l.id === lid && (!l.sellerUsername || l.sellerUsername === uname));
+    if (idx === -1) return sendJson(res, 404, { ok: false, message: '该挂单已被买走或不存在。' });
+    const removed = exchangeListings.splice(idx, 1)[0];
+    const ci = exchangeItems[removed.itemId];
+    seedExchangeListings();
+    const returnItem = ci ? {
+      id: ci.id, name: ci.name, icon: ci.icon || '📦', rarity: ci.rarity || 'rare',
+      value: ci.currentPrice || removed.price || 1000,
+      gearType: ci.gearType || null, gearId: ci.gearId || null,
+      ammoCount: ci.ammoCount || 0,
+      attSlot: ci.attSlot || null, attId: ci.attId || null,
+      w: ci.w || 1, h: ci.h || 1, firVerified: true
+    } : null;
+    return sendJson(res, 200, { ok: true, item: returnItem });
+  }
+
+  if (urlPath === '/api/mail' && req.method === 'GET') {
+    sweepExpiredExchangeListings();
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    const tok = q.get('token') || '';
+    const uname = resolveSession(tok);
+    if (!uname || !usersDb[uname]) {
+      const kick = kickedTokens.get(tok);
+      return sendJson(res, 401, { ok: false, kicked: !!kick, message: kick ? kick.reason : '登录已过期，请重新登录。' });
+    }
+    const mb = (usersDb[uname].saveData && Array.isArray(usersDb[uname].saveData.mailbox)) ? usersDb[uname].saveData.mailbox : [];
+    return sendJson(res, 200, { ok: true, mailbox: mb });
+  }
+
+  // ==================== NEW MULTI-BOARD GAME LEADERBOARD API (100% REAL PLAYERS + PER-WEAPON BOARDS!) ====================
+  if (urlPath === '/api/leaderboard' && req.method === 'GET') {
+    ensureAllUids();
+    const weaponBoards = {};
+    ALL_WEAPON_IDS.forEach(wid => { weaponBoards[wid] = []; });
+
+    const rows = Object.values(usersDb).map(u => {
+      const sd = u.saveData || {};
+      const st = sd.stats || {};
+      const rbm = st.rankByMode || {};
+      const ms = st.modeStats || {};
+      const extSt = ms.extraction || {};
+      const arSt = ms.arena || {};
+      const bmSt = ms.bomb || {};
+      const brSt = ms.br || {};
+      const stashVal = Array.isArray(sd.stash) ? sd.stash.reduce((s, it) => s + (Number(it && it.value) || 0), 0) : 0;
+      const credits = Number(sd.credits) || 0;
+      const wKills = sd.weaponKills || {};
+      const wXp = sd.weaponXp || {};
+      const wNames = sd.weaponCustomNames || {};
+
+      // Populate REAL per-weapon leaderboard entries (ONLY real players with kills or XP on that gun!)
+      ALL_WEAPON_IDS.forEach(wid => {
+        const k = Number(wKills[wid]) || 0;
+        const xp = Number(wXp[wid]) || 0;
+        if (k > 0 || xp > 0) {
+          const lv = Math.min(10, Math.floor(xp / 180) + 1);
+          const score = Math.round(k * 18 + lv * 160 + xp * 0.6);
+          weaponBoards[wid].push({
+            uid: u.uid || 0,
+            nickname: u.nickname || '行者',
+            wid,
+            customName: wNames[wid] ? String(wNames[wid]).slice(0, 18) : '',
+            lv,
+            kills: k,
+            xp,
+            score
+          });
+        }
+      });
+
+      return {
+        uid: u.uid || 0,
+        nickname: u.nickname || '行者',
+        extRank: Number(rbm.extraction != null ? rbm.extraction : st.rankPoints) || 100,
+        arenaRank: Number(rbm.arena) || 100,
+        bombRank: Number(rbm.bomb) || 100,
+        brRank: Number(rbm.br) || 100,
+        extractions: Number(extSt.extractions != null ? extSt.extractions : st.extractions) || 0,
+        extKills: Number(extSt.kills != null ? extSt.kills : st.kills) || 0,
+        extMatches: Number(extSt.matches != null ? extSt.matches : st.raids) || 0,
+        arenaWins: Number(arSt.wins != null ? arSt.wins : st.arenaWins) || 0,
+        arenaKills: Number(arSt.kills) || 0,
+        arenaMatches: Number(arSt.matches) || 0,
+        bombWins: Number(bmSt.wins) || 0,
+        bombKills: Number(bmSt.kills) || 0,
+        bombMatches: Number(bmSt.matches) || 0,
+        brWins: Number(brSt.wins) || 0,
+        brKills: Number(brSt.kills) || 0,
+        brMatches: Number(brSt.matches) || 0,
+        kills: Number(st.kills) || 0,
+        netWorth: Math.max(0, Math.round(credits + stashVal))
+      };
+    });
+    ALL_WEAPON_IDS.forEach(wid => {
+      weaponBoards[wid].sort((a, b) => (b.score - a.score) || (b.kills - a.kills));
+      weaponBoards[wid] = weaponBoards[wid].slice(0, 30);
+    });
+    const topExtract = rows.slice().sort((a, b) => (b.extRank - a.extRank) || (b.extractions - a.extractions) || (b.extKills - a.extKills)).slice(0, 30);
+    const topArena = rows.slice().sort((a, b) => (b.arenaRank - a.arenaRank) || (b.arenaKills - a.arenaKills) || (b.arenaWins - a.arenaWins)).slice(0, 30);
+    const topBomb = rows.slice().sort((a, b) => (b.bombRank - a.bombRank) || (b.bombWins - a.bombWins) || (b.bombKills - a.bombKills)).slice(0, 30);
+    const topBr = rows.slice().sort((a, b) => (b.brRank - a.brRank) || (b.brWins - a.brWins) || (b.brKills - a.brKills)).slice(0, 30);
+    const topKills = rows.slice().sort((a, b) => (b.kills - a.kills) || (b.extractions - a.extractions)).slice(0, 30);
+    const topWealth = rows.slice().sort((a, b) => (b.netWorth - a.netWorth) || (b.extRank - a.extRank)).slice(0, 30);
+    return sendJson(res, 200, {
+      ok: true,
+      totalPlayers: rows.length,
+      updatedAt: Date.now(),
+      extraction: topExtract,
+      arena: topArena,
+      bomb: topBomb,
+      br: topBr,
+      kills: topKills,
+      wealth: topWealth,
+      weaponBoards
+    });
+  }
+
+  let rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  if (rel === '零号扇区.apk' || rel === 'SectorZero.apk') {
+    rel = fs.existsSync(path.resolve(GAME_ROOT, 'SectorZero.apk')) ? 'SectorZero.apk' : '零号扇区.apk';
+  }
+  const fullPath = path.resolve(GAME_ROOT, rel);
+  if (!fullPath.startsWith(GAME_ROOT) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+    res.writeHead(404);
+    res.end('Not Found');
+    return;
+  }
+
+  const stat = fs.statSync(fullPath);
+  const ext = path.extname(fullPath).toLowerCase();
+  const headers = {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Length': stat.size,
+    'Access-Control-Allow-Origin': '*'
+  };
+  if (ext === '.apk') {
+    headers['Content-Disposition'] = 'attachment; filename="SectorZero.apk"';
+  } else if (ext === '.zip') {
+    headers['Content-Disposition'] = `attachment; filename="${path.basename(fullPath)}"`;
+  }
+  if (
+    rel === 'version.json' ||
+    rel === 'sw.js' ||
+    ext === '.html' ||
+    ((ext === '.js' || ext === '.css') && !(req.url || '').includes('?v='))
+  ) {
+    headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0';
+    headers['Pragma'] = 'no-cache';
+    headers['Expires'] = '0';
+    headers['Surrogate-Control'] = 'no-store';
+  } else if (ext === '.js' || ext === '.css') {
+    headers['Cache-Control'] = 'public, max-age=86400';
+  }
+  res.writeHead(200, headers);
+  fs.createReadStream(fullPath).pipe(res);
+});
+
+const wss = new WebSocketServer({ server, perMessageDeflate: false });
+
+const clients = new Map(); // ws -> playerObj
+const rooms = new Map();   // roomId -> roomObj
+const matchQueue = [];     // Real players waiting for real-player matchmaking (NO auto-bots!)
+
+function removeFromQueue(player) {
+  const idx = matchQueue.indexOf(player);
+  if (idx !== -1) matchQueue.splice(idx, 1);
+}
+
+function getQueueNeed(qMode, qMap, qSq) {
+  if (qMode === 'duel') return 2;
+  if (qMode === 'arena') return 8;
+  if (qMode === 'bomb') return 10;
+  if (qMode === 'br') return 8;
+  const sc = MAP_SQUAD_COUNTS[qMap] || 3;
+  const sq = Math.max(1, Math.min(4, Number(qSq) || 4));
+  return sc * sq;
+}
+
+function tryMatchQueue() {
+  // Group queued players: 4v4 / 5v5 / 1v1 do NOT split by squadSize!
+  const groups = new Map();
+  for (const p of matchQueue) {
+    if (!p.ws || p.ws.readyState !== 1) continue;
+    const key = p.queueMode === 'extraction'
+      ? `${p.queueMode}|${p.queueMap}|${p.queueSquadSize}`
+      : `${p.queueMode}|${p.queueMap}|0`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  for (const [key, list] of groups.entries()) {
+    const [qMode, qMap, qSq] = key.split('|');
+    const need = getQueueNeed(qMode, qMap, qSq);
+    // Broadcast REAL queue count / required players (e.g. 1/8 for 4v4, 1/10 for 5v5, 1/2 for 1v1)
+    list.forEach(p => send(p.ws, { type: 'queue_status', count: list.length, need }));
+    const oldestWaitMs = list.length > 0 ? (Date.now() - Math.min(...list.map(p => p.queueJoinedAt || Date.now()))) : 0;
+    if (list.length >= need || (list.length >= 1 && oldestWaitMs >= 6000)) {
+      const batch = list.splice(0, Math.min(need, list.length));
+      batch.forEach(p => removeFromQueue(p));
+      const code = makeRoomCode();
+      const squadSize = (qMode === 'duel' || qMode === 'br') ? 1 : (qMode === 'arena' ? 4 : (qMode === 'bomb' ? 5 : (Number(qSq) || 4)));
+      const squadCount = qMode === 'br' ? 16 : ((qMode === 'duel' || qMode === 'arena' || qMode === 'bomb') ? 2 : (MAP_SQUAD_COUNTS[qMap] || 3));
+      const room = {
+        id: code,
+        name: `排位匹配 #${code}`,
+        mode: qMode,
+        mapId: qMap || 'cargo_bay',
+        squadSize,
+        squadCount,
+        maxPlayers: squadSize * squadCount,
+        ranked: true,
+        players: new Map()
+      };
+      rooms.set(code, room);
+      batch.forEach(p => joinRoom(p, room, false));
+    }
+  }
+}
+
+setInterval(() => {
+  if (matchQueue.length > 0) tryMatchQueue();
+}, 2000);
+
+function makeRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  return rooms.has(code) ? makeRoomCode() : code;
+}
+
+function send(ws, payload) {
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function broadcastRoom(room, payload, excludeWs = null) {
+  const msg = JSON.stringify(payload);
+  for (const p of room.players.values()) {
+    if (p.ws !== excludeWs && p.ws.readyState === 1) {
+      p.ws.send(msg);
+    }
+  }
+}
+
+const MAP_SQUAD_COUNTS = {
+  cargo_bay: 3,
+  red_reactor: 4,
+  void_citadel: 5,
+  collection_hall: 1
+};
+
+function sanitizeHallData(raw, fallbackPlayer) {
+  const redItems = Array.isArray(raw && raw.redItems)
+    ? raw.redItems.slice(0, 20).map(it => ({
+        id: String((it && it.id) || '').slice(0, 32),
+        deposited: Math.max(0, Math.min(999, Number(it && it.deposited) || 0))
+      }))
+    : [];
+  const slotItems = Array.isArray(raw && raw.slotItems)
+    ? raw.slotItems.slice(0, 7).map(id => String(id || '').slice(0, 32))
+    : null;
+  return {
+    hostUid: Number(raw && raw.hostUid) || (fallbackPlayer && fallbackPlayer.authUid) || 0,
+    hostName: String((raw && raw.hostName) || (fallbackPlayer && fallbackPlayer.name) || '星蚀行者').slice(0, 14),
+    redItems,
+    slotItems
+  };
+}
+
+function getRoomList() {
+  const list = [];
+  for (const r of rooms.values()) {
+    if (r.mode === 'hall') continue;
+    list.push({
+      id: r.id,
+      name: r.name,
+      mode: r.mode,
+      mapId: r.mapId,
+      squadSize: r.squadSize,
+      squadCount: r.squadCount,
+      players: r.players.size,
+      maxPlayers: r.maxPlayers
+    });
+  }
+  return list;
+}
+
+function getOnlineStats() {
+  let inMatch = 0;
+  for (const r of rooms.values()) inMatch += r.players.size;
+  return { online: clients.size, inMatch, queuing: matchQueue.length };
+}
+
+function broadcastOnlineStats() {
+  const payload = JSON.stringify({ type: 'online_stats', ...getOnlineStats() });
+  for (const ws of clients.keys()) {
+    if (ws.readyState === 1) ws.send(payload);
+  }
+}
+
+function leaveCurrentRoom(player) {
+  if (!player.roomId) return;
+  const room = rooms.get(player.roomId);
+  if (room) {
+    room.players.delete(player.id);
+    broadcastRoom(room, { type: 'player_left', id: player.id, name: player.name });
+    if (room.players.size === 0) {
+      rooms.delete(room.id);
+    }
+  }
+  player.roomId = null;
+  broadcastOnlineStats();
+}
+
+wss.on('connection', (ws, req) => {
+  try {
+    if (req && req.socket && typeof req.socket.setNoDelay === 'function') {
+      req.socket.setNoDelay(true);
+    }
+  } catch { }
+  const player = {
+    id: 'p_' + Math.random().toString(36).slice(2, 9),
+    ws,
+    authUsername: null,
+    authUid: 0,
+    name: '特工-' + Math.floor(100 + Math.random() * 900),
+    roomId: null,
+    squadId: 1,
+    team: 'blue',
+    operatorId: 'phantom',
+    weaponId: 'ak47',
+    skinId: 'default',
+    x: 0, y: 1.7, z: 50,
+    yaw: 0, pitch: 0,
+    hp: 100, armor: 50, alive: true
+  };
+  clients.set(ws, player);
+
+  send(ws, { type: 'welcome', id: player.id, rooms: getRoomList(), ...getOnlineStats() });
+  broadcastOnlineStats();
+
+  ws.on('message', raw => {
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+
+    switch (msg.type) {
+      case 'auth_identity': {
+        const uname = resolveSession(msg.token);
+        if (uname && usersDb[uname]) {
+          player.authUsername = uname;
+          player.authUid = ensureUserUid(uname);
+          player.name = usersDb[uname].nickname || player.name;
+          send(ws, { type: 'auth_identity_ok', uid: player.authUid, nickname: player.name });
+        }
+        break;
+      }
+
+      case 'ping':
+        send(ws, { type: 'pong', t: msg.t, ...getOnlineStats() });
+        break;
+
+      case 'list_rooms':
+        send(ws, { type: 'room_list', rooms: getRoomList() });
+        break;
+
+      case 'queue_match': {
+        leaveCurrentRoom(player);
+        removeFromQueue(player);
+        if (msg.name) player.name = String(msg.name).slice(0, 14);
+        player.weaponId = msg.weaponId || 'ak47';
+        player.skinId = msg.skinId || 'default';
+        player.operatorId = msg.operatorId || 'phantom';
+        player.queueMode = (msg.mode === 'arena' || msg.mode === 'duel' || msg.mode === 'bomb' || msg.mode === 'br') ? msg.mode : 'extraction';
+        player.queueMap = MAP_SQUAD_COUNTS[msg.mapId] ? msg.mapId : 'cargo_bay';
+        player.queueSquadSize = (player.queueMode === 'duel' || player.queueMode === 'br') ? 1 : (player.queueMode === 'bomb' ? 5 : Math.max(1, Math.min(4, Number(msg.squadSize) || 4)));
+        player.queueJoinedAt = Date.now();
+        matchQueue.push(player);
+        tryMatchQueue();
+        broadcastOnlineStats();
+        break;
+      }
+
+      case 'cancel_queue':
+        removeFromQueue(player);
+        send(ws, { type: 'queue_cancelled' });
+        tryMatchQueue();
+        broadcastOnlineStats();
+        break;
+
+      case 'create_room': {
+        leaveCurrentRoom(player);
+        if (msg.name) player.name = String(msg.name).slice(0, 14);
+        player.weaponId = msg.weaponId || 'ak47';
+        player.skinId = msg.skinId || 'default';
+        player.operatorId = msg.operatorId || 'phantom';
+
+        const code = makeRoomCode();
+        const mode = ['extraction', 'arena', 'bomb', 'duel', 'hall', 'br'].includes(msg.mode) ? msg.mode : 'extraction';
+        const isHallMode = mode === 'hall';
+        const mapId = isHallMode ? 'collection_hall' : (MAP_SQUAD_COUNTS[msg.mapId] ? msg.mapId : 'cargo_bay');
+        const squadSize = isHallMode ? 8 : ((mode === 'duel' || mode === 'br') ? 1 : (mode === 'arena' ? 4 : (mode === 'bomb' ? 5 : Math.max(1, Math.min(4, Number(msg.squadSize) || 4)))));
+        const squadCount = isHallMode ? 1 : (mode === 'br' ? 16 : ((mode === 'duel' || mode === 'arena' || mode === 'bomb') ? 2 : (MAP_SQUAD_COUNTS[mapId] || 3)));
+        const room = {
+          id: code,
+          name: (msg.roomName || (isHallMode ? `${player.name}的红色收藏大厅` : (mode === 'br' ? `${player.name}的吃鸡房` : `${player.name}${mode === 'duel' ? '的单挑房' : '的小队'}`))).slice(0, 24),
+          mode,
+          mapId,
+          squadSize,
+          squadCount,
+          maxPlayers: squadSize * squadCount,
+          hallData: isHallMode ? sanitizeHallData(msg.hallData, player) : null,
+          players: new Map()
+        };
+        rooms.set(code, room);
+        joinRoom(player, room, true);
+        if (!isHallMode) {
+          const rMsg = JSON.stringify({ type: 'room_list', rooms: getRoomList() });
+          for (const cws of clients.keys()) { if (cws.readyState === 1) try { cws.send(rMsg); } catch {} }
+        }
+        break;
+      }
+
+      case 'join_room': {
+        leaveCurrentRoom(player);
+        if (msg.name) player.name = String(msg.name).slice(0, 14);
+        player.weaponId = msg.weaponId || 'ak47';
+        player.skinId = msg.skinId || 'default';
+        player.operatorId = msg.operatorId || 'phantom';
+
+        const reqMode = ['extraction', 'arena', 'bomb', 'duel', 'hall', 'br'].includes(msg.mode) ? msg.mode : 'extraction';
+        const reqMap = MAP_SQUAD_COUNTS[msg.mapId] ? msg.mapId : 'cargo_bay';
+        const reqSquadSize = (reqMode === 'duel' || reqMode === 'br') ? 1 : (reqMode === 'arena' ? 4 : (reqMode === 'bomb' ? 5 : Math.max(1, Math.min(4, Number(msg.squadSize) || 4))));
+        let room = null;
+        let isByCode = false;
+        if (msg.roomId) {
+          room = rooms.get(String(msg.roomId).toUpperCase().trim());
+          isByCode = true;
+        } else {
+          for (const r of rooms.values()) {
+            if (r.mode === 'hall') continue;
+            if (r.mode === reqMode && (reqMode !== 'extraction' || (r.mapId === reqMap && r.squadSize === reqSquadSize)) && r.players.size < r.maxPlayers) {
+              room = r;
+              break;
+            }
+          }
+          if (!room && reqMode !== 'hall') {
+            const code = makeRoomCode();
+            const squadCount = reqMode === 'br' ? 16 : ((reqMode === 'duel' || reqMode === 'arena' || reqMode === 'bomb') ? 2 : (MAP_SQUAD_COUNTS[reqMap] || 3));
+            room = {
+              id: code,
+              name: `${reqMode === 'duel' ? '1v1 单挑房 #' : (reqMode === 'br' ? '星蚀吃鸡 #' : '战区匹配 #')}${code}`,
+              mode: reqMode,
+              mapId: reqMap,
+              squadSize: reqSquadSize,
+              squadCount,
+              maxPlayers: reqSquadSize * squadCount,
+              hallData: null,
+              players: new Map()
+            };
+            rooms.set(code, room);
+          }
+        }
+
+        if (!room) {
+          send(ws, { type: 'error', message: '找不到该房间号或对方收藏大厅已关闭，请检查后重试。' });
+          return;
+        }
+        if (room.players.size >= room.maxPlayers) {
+          send(ws, { type: 'error', message: '房间已满员。' });
+          return;
+        }
+        joinRoom(player, room, isByCode && (room.mode === 'extraction' || room.mode === 'hall'));
+        if (room.mode !== 'hall') {
+          const rMsg = JSON.stringify({ type: 'room_list', rooms: getRoomList() });
+          for (const cws of clients.keys()) { if (cws.readyState === 1) try { cws.send(rMsg); } catch {} }
+        }
+        break;
+      }
+
+      case 'leave_room':
+        leaveCurrentRoom(player);
+        send(ws, { type: 'room_list', rooms: getRoomList() });
+        break;
+
+      case 'state': {
+        const room = rooms.get(player.roomId);
+        if (!room) return;
+        player.x = msg.x; player.y = msg.y; player.z = msg.z;
+        player.yaw = msg.yaw; player.pitch = msg.pitch;
+        player.hp = msg.hp; player.armor = msg.armor;
+        player.alive = msg.alive !== false;
+        player.slot = msg.slot || 1;
+        player.spd = Number(msg.spd) || 0;
+        player.crouching = !!msg.crouching;
+        player.ads = !!msg.ads;
+        player.sliding = !!msg.sliding;
+        player.inspecting = !!msg.inspecting;
+        player.reloading = !!msg.reloading;
+        player.airborne = !!msg.airborne;
+        player.slash = Number(msg.slash) || 0;
+        player.velY = Number(msg.velY) || 0;
+        if (msg.weaponId) player.weaponId = msg.weaponId;
+        if (msg.skinId) player.skinId = msg.skinId;
+        if (msg.knifeId) player.knifeId = msg.knifeId;
+        if (msg.helmetId !== undefined) player.helmetId = String(msg.helmetId || '').slice(0, 32);
+        if (msg.armorId !== undefined) player.armorId = String(msg.armorId || '').slice(0, 32);
+        if (msg.backpackId !== undefined) player.backpackId = String(msg.backpackId || '').slice(0, 32);
+        if (msg.walkerId) { player.walkerId = msg.walkerId; player.operatorId = msg.walkerId; }
+        if (msg.opSkinId) player.opSkinId = msg.opSkinId;
+
+        broadcastRoom(room, {
+          type: 'player_state',
+          id: player.id,
+          name: player.name,
+          squadId: player.squadId,
+          team: player.team,
+          operatorId: player.operatorId,
+          walkerId: player.walkerId || player.operatorId,
+          opSkinId: player.opSkinId || 'op_default',
+          weaponId: player.weaponId,
+          skinId: player.skinId,
+          knifeId: player.knifeId || 'knife_default',
+          helmetId: player.helmetId || '',
+          armorId: player.armorId || '',
+          backpackId: player.backpackId || '',
+          slot: player.slot,
+          x: player.x, y: player.y, z: player.z,
+          yaw: player.yaw, pitch: player.pitch,
+          hp: player.hp, armor: player.armor,
+          alive: player.alive,
+          spd: player.spd,
+          crouching: player.crouching,
+          ads: player.ads,
+          sliding: player.sliding,
+          inspecting: player.inspecting,
+          reloading: player.reloading,
+          airborne: player.airborne,
+          slash: player.slash,
+          velY: player.velY
+        }, ws);
+        break;
+      }
+
+      case 'squad_heal': {
+        const room = rooms.get(player.roomId);
+        if (!room) return;
+        for (const p of room.players.values()) {
+          if (p.id !== player.id && p.squadId === player.squadId && p.alive) {
+            send(p.ws, { type: 'receive_heal', fromName: player.name, hp: 45, armor: 30 });
+          }
+        }
+        break;
+      }
+
+      case 'shoot': {
+        const room = rooms.get(player.roomId);
+        if (!room) return;
+        broadcastRoom(room, {
+          type: 'remote_shoot',
+          id: player.id,
+          from: msg.from,
+          to: msg.to,
+          color: msg.color || 0x00f0ff
+        }, ws);
+        break;
+      }
+
+      case 'hit_player': {
+        const room = rooms.get(player.roomId);
+        if (!room || room.mode === 'hall') return;
+        const target = room.players.get(msg.targetId);
+        if (!target || !target.alive) return;
+        // Friendly fire protection for same squad!
+        if (target.squadId === player.squadId) return;
+        const dmg = Math.min(250, Math.max(1, Number(msg.dmg) || 10));
+        send(target.ws, {
+          type: 'take_damage',
+          fromId: player.id,
+          fromName: player.name,
+          dmg,
+          headshot: !!msg.headshot
+        });
+        break;
+      }
+
+      case 'player_killed': {
+        const room = rooms.get(player.roomId);
+        if (!room) return;
+        broadcastRoom(room, {
+          type: 'kill_event',
+          killerId: msg.killerId,
+          killerName: msg.killerName,
+          victimId: player.id,
+          victimName: player.name,
+          headshot: !!msg.headshot,
+          x: player.x, z: player.z
+        });
+        break;
+      }
+
+      case 'chat': {
+        const room = rooms.get(player.roomId);
+        if (!room || !msg.text) return;
+        const ch = msg.channel === 'team' ? 'team' : 'all';
+        const payload = {
+          type: 'chat',
+          fromId: player.id,
+          from: player.name,
+          channel: ch,
+          text: String(msg.text).slice(0, 80)
+        };
+        if (ch === 'team') {
+          for (const p of room.players.values()) {
+            const sameSide = (player.squadId && p.squadId && p.squadId === player.squadId)
+              || (player.team && p.team && p.team === player.team)
+              || p.id === player.id;
+            if (sameSide) send(p.ws, payload);
+          }
+        } else {
+          broadcastRoom(room, payload);
+        }
+        break;
+      }
+
+      case 'voice_chunk': {
+        const room = rooms.get(player.roomId);
+        if (!room || typeof msg.pcm !== 'string' || !msg.pcm.length || msg.pcm.length > 24000) return;
+        const ch = msg.channel === 'all' ? 'all' : 'team';
+        const sr = Math.max(8000, Math.min(24000, Number(msg.sr) || 16000));
+        const payload = {
+          type: 'voice_chunk',
+          fromId: player.id,
+          from: player.name,
+          channel: ch,
+          sr,
+          pcm: msg.pcm
+        };
+        for (const p of room.players.values()) {
+          if (p.id === player.id) continue;
+          if (ch === 'team') {
+            const sameSide = (player.squadId && p.squadId && p.squadId === player.squadId)
+              || (player.team && p.team && p.team === player.team);
+            if (!sameSide) continue;
+          }
+          send(p.ws, payload);
+        }
+        break;
+      }
+
+      case 'voice_state': {
+        const room = rooms.get(player.roomId);
+        if (!room) return;
+        const ch = msg.channel === 'all' ? 'all' : 'team';
+        const payload = {
+          type: 'voice_state',
+          fromId: player.id,
+          from: player.name,
+          channel: ch,
+          talking: !!msg.talking
+        };
+        for (const p of room.players.values()) {
+          if (p.id === player.id) continue;
+          if (ch === 'team') {
+            const sameSide = (player.squadId && p.squadId && p.squadId === player.squadId)
+              || (player.team && p.team && p.team === player.team);
+            if (!sameSide) continue;
+          }
+          send(p.ws, payload);
+        }
+        break;
+      }
+
+      case 'megaphone': {
+        const text = String(msg.text || '').trim().slice(0, 64);
+        if (!text) return;
+        const sender = String(msg.from || player.name || '行者').slice(0, 14);
+        const payload = JSON.stringify({ type: 'megaphone', from: sender, text, ts: Date.now() });
+        for (const wsClient of clients.keys()) {
+          if (wsClient.readyState === 1) wsClient.send(payload);
+        }
+        break;
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    removeFromQueue(player);
+    leaveCurrentRoom(player);
+    clients.delete(ws);
+    tryMatchQueue();
+    broadcastOnlineStats();
+  });
+});
+
+function joinRoom(player, room, preferFirstSquad = false) {
+  // Assign squadId (1..room.squadCount), max room.squadSize players per squad
+  const counts = {};
+  for (let s = 1; s <= room.squadCount; s++) counts[s] = 0;
+  for (const p of room.players.values()) {
+    counts[p.squadId] = (counts[p.squadId] || 0) + 1;
+  }
+
+  let assignedSquad = 1;
+  if (preferFirstSquad && counts[1] < room.squadSize) {
+    assignedSquad = 1;
+  } else {
+    // Pick squad with fewest members (so solo/random players spread across rival squads)
+    let bestSq = 1, bestCnt = Infinity;
+    for (let s = 1; s <= room.squadCount; s++) {
+      if (counts[s] < room.squadSize && counts[s] < bestCnt) {
+        bestCnt = counts[s];
+        bestSq = s;
+      }
+    }
+    assignedSquad = bestSq;
+  }
+
+  player.squadId = assignedSquad;
+  player.team = 'squad_' + assignedSquad;
+  player.roomId = room.id;
+  room.players.set(player.id, player);
+
+  const peers = [];
+  for (const p of room.players.values()) {
+    if (p.id !== player.id) {
+      peers.push({
+        id: p.id, name: p.name, squadId: p.squadId, team: p.team, operatorId: p.operatorId,
+        weaponId: p.weaponId, skinId: p.skinId,
+        helmetId: p.helmetId || '', armorId: p.armorId || '', backpackId: p.backpackId || '',
+        x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: p.hp, alive: p.alive
+      });
+    }
+  }
+
+  send(player.ws, {
+    type: 'joined_room',
+    room: {
+      id: room.id, name: room.name, mode: room.mode,
+      mapId: room.mapId, squadSize: room.squadSize, squadCount: room.squadCount,
+      hallData: room.hallData || null
+    },
+    yourId: player.id,
+    yourSquadId: player.squadId,
+    yourTeam: player.team,
+    peers
+  });
+
+  broadcastRoom(room, {
+    type: 'player_joined',
+    player: {
+      id: player.id, name: player.name, squadId: player.squadId, team: player.team, operatorId: player.operatorId,
+      weaponId: player.weaponId, skinId: player.skinId,
+      helmetId: player.helmetId || '', armorId: player.armorId || '', backpackId: player.backpackId || '',
+      x: player.x, y: player.y, z: player.z, yaw: player.yaw, hp: player.hp, alive: true
+    }
+  }, player.ws);
+}
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[Sector Zero Server] Running on http://0.0.0.0:${PORT}`);
+});
