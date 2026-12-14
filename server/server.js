@@ -12,11 +12,50 @@ const DB_FILE = process.env.SECTOR_DB_FILE || path.join(__dirname, 'users_db.jso
 // Lightweight persistent user store (Local JSON + Optional Supabase Cloud PostgreSQL Sync!)
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
-let usersDb = {};
+// Null-prototype map: usernames like "constructor" / "__proto__" must never hit Object.prototype
+let usersDb = Object.create(null);
 const sessions = new Map(); // token -> username
+const kickedTokens = new Map(); // token -> { reason, at } (must outlive a single request)
+const RESERVED_USERNAMES = new Set(Object.getOwnPropertyNames(Object.prototype));
+
+// Strip markup characters from player-supplied names/text (clients render them with innerHTML)
+function cleanText(value) {
+  if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return '';
+  return String(value).replace(/[<>"`]/g, '');
+}
+let dbPersistTimer = null;
+let dbPersistWaiters = [];
+let dbPersistChain = Promise.resolve();
+
+function persistLocalUsers() {
+  return new Promise(resolve => {
+    dbPersistWaiters.push(resolve);
+    clearTimeout(dbPersistTimer);
+    dbPersistTimer = setTimeout(() => {
+      dbPersistTimer = null;
+      const waiters = dbPersistWaiters.splice(0);
+      const tempFile = `${DB_FILE}.${process.pid}.tmp`;
+      const snapshot = JSON.stringify(usersDb);
+      dbPersistChain = dbPersistChain.then(async () => {
+        await fs.promises.writeFile(tempFile, snapshot, 'utf8');
+        await fs.promises.rename(tempFile, DB_FILE);
+        waiters.forEach(done => done(true));
+      }).catch(async error => {
+        console.error('[Local DB] Save failed:', error.message);
+        try { await fs.promises.unlink(tempFile); } catch { }
+        waiters.forEach(done => done(false));
+      });
+    }, 100);
+  });
+}
+
+// Tokens without this prefix were issued while users_db.json was downloadable, so they are rejected.
+const TOKEN_PREFIX = 'v2.';
+const newSessionToken = () => TOKEN_PREFIX + crypto.randomBytes(24).toString('hex');
+const isCurrentToken = token => typeof token === 'string' && token.startsWith(TOKEN_PREFIX);
 
 function resolveSession(token) {
-  if (!token) return null;
+  if (!isCurrentToken(token)) return null;
   if (sessions.has(token)) return sessions.get(token);
   for (const [uname, rec] of Object.entries(usersDb)) {
     if (rec && rec.authToken && rec.authToken === token) {
@@ -29,9 +68,13 @@ function resolveSession(token) {
 
 try {
   if (fs.existsSync(DB_FILE)) {
-    usersDb = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) || {};
+    Object.assign(usersDb, JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) || {});
   }
-} catch { usersDb = {}; }
+} catch (e) {
+  console.error('[Local DB] Load failed:', e.message);
+  // Keep the unreadable file for recovery instead of overwriting it on the next save
+  try { fs.copyFileSync(DB_FILE, `${DB_FILE}.corrupt-${Date.now()}`); } catch { }
+}
 
 let lastSupabaseError = '';
 
@@ -46,6 +89,11 @@ function sanitizeBlockedNicknames() {
     if (!rec) continue;
     let changed = false;
     const fallback = '行者-' + (rec.uid || uname.slice(0, 6));
+    if (typeof rec.nickname === 'string' && rec.nickname !== cleanText(rec.nickname)) {
+      rec.nickname = cleanText(rec.nickname).trim() || fallback;
+      if (rec.saveData && typeof rec.saveData === 'object') rec.saveData.nickname = rec.nickname;
+      changed = true;
+    }
     if (isBlockedNickname(rec.nickname)) {
       rec.nickname = fallback;
       changed = true;
@@ -265,6 +313,8 @@ const exchangeItems = {
   nebula_chalice: {"id":"nebula_chalice","category":"loot","name":"星云圣杯奇物","icon":"🏆","rarity":"red","w":2,"h":2,"basePrice":186000,"currentPrice":186000},
   rift_tesseract: {"id":"rift_tesseract","category":"loot","name":"断层四维超立方","icon":"💠","rarity":"red","w":2,"h":2,"basePrice":268000,"currentPrice":268000}
 };
+
+Object.setPrototypeOf(exchangeItems, null); // client-supplied itemId must only match real items
 
 // Initialize 20 historical OHLC K-line candles per item
 function initCandles() {
@@ -850,7 +900,7 @@ setInterval(() => {
 }, 2000);
 
 async function persistUsers(changedUsername = null, deleted = false) {
-  try { fs.writeFileSync(DB_FILE, JSON.stringify(usersDb), 'utf8'); } catch { }
+  await persistLocalUsers();
   if (!SUPABASE_URL || !SUPABASE_KEY || typeof fetch === 'undefined' || !changedUsername) return;
   const headers = {
     apikey: SUPABASE_KEY,
@@ -888,14 +938,19 @@ function hashPass(password, salt) {
 function readJsonBody(req) {
   return new Promise(resolve => {
     let body = '';
+    req.setEncoding('utf8'); // never split a multi-byte (Chinese) character between chunks
     req.on('data', chunk => {
       body += chunk;
       if (body.length > 512000) req.destroy();
     });
     req.on('end', () => {
-      try { resolve(JSON.parse(body || '{}')); } catch { resolve({}); }
+      let parsed = null;
+      try { parsed = JSON.parse(body || '{}'); } catch { }
+      // "null", numbers and arrays are valid JSON but not a request body
+      resolve(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {});
     });
     req.on('error', () => resolve({}));
+    req.on('close', () => resolve({})); // destroyed (too large) requests never emit 'end'
   });
 }
 
@@ -1042,8 +1097,23 @@ function findUserByUidOrName(query) {
   return null;
 }
 
+// Only these may be downloaded. server/ (user database, source), tools/, bundles etc. stay private.
+const PUBLIC_DIRS = new Set(['css', 'js', 'icons', 'models', 'BigNaiWa']);
+const PUBLIC_ROOT_FILES = new Set([
+  'index.html', 'admin.html', 'download.html', 'privacy.html', 'EclipseEcho_Client.html', '星蚀回响_直接玩.html',
+  'sw.js', 'manifest.json', 'admin-manifest.json', 'version.json',
+  'SectorZero.apk', '零号扇区.apk', '星蚀回响.apk', 'EclipseEcho_PC_Setup.zip'
+]);
+
+function isPublicPath(rel) {
+  const parts = rel.split(/[\\/]+/);
+  // No dotfiles / "..", and no Windows aliases (trailing dot or space, NTFS streams)
+  if (parts.some(p => p.startsWith('.') || /[. ]$/.test(p) || p.includes(':') || p.includes('\0'))) return false;
+  return parts.length === 1 ? PUBLIC_ROOT_FILES.has(parts[0]) : PUBLIC_DIRS.has(parts[0]);
+}
+
 // Serve game static files + Account API + WebSocket on the same port
-const server = http.createServer(async (req, res) => {
+const handleRequest = async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -1073,7 +1143,9 @@ const server = http.createServer(async (req, res) => {
   }
 
 // ==================== UID & GM ADMIN HELPERS ====================
-const ADMIN_SECRET = process.env.ADMIN_SECRET || 'ECLIPSE_GM_2026';
+// Never fall back to a source-controlled admin credential. Admin routes stay
+// unavailable until the deployment explicitly provides a secret.
+const ADMIN_SECRET = process.env.ADMIN_SECRET || '';
 const ALL_WEAPON_IDS = ['ak47', 'm4a1', 'mp5', 'revolver357', 'm870', 'm24', 'vector', 'p90', 'scar', 'm249'];
 
 function getClientIp(req) {
@@ -1099,7 +1171,6 @@ function isValidAdminKey(req) {
   }
 }
 
-const kickedTokens = new Map();
 function kickUserSessions(username, reason) {
   const low = String(username || '').trim().toLowerCase();
   const now = Date.now();
@@ -1126,8 +1197,8 @@ function kickUserSessions(username, reason) {
     const body = await readJsonBody(req);
     const username = String(body.username || '').trim().toLowerCase();
     const password = String(body.password || '').trim();
-    const nickname = String(body.nickname || username).trim().slice(0, 14);
-    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+    const nickname = cleanText(body.nickname || username).trim().slice(0, 14);
+    if (!/^[a-z0-9_]{3,20}$/.test(username) || RESERVED_USERNAMES.has(username)) {
       return sendJson(res, 400, { ok: false, message: '账号需为 3~20 位英文字母、数字或下划线。' });
     }
     if (!nickname) {
@@ -1148,7 +1219,7 @@ function kickUserSessions(username, reason) {
     }
     const salt = crypto.randomBytes(12).toString('hex');
     const hash = hashPass(password, salt);
-    const token = crypto.randomBytes(24).toString('hex');
+    const token = newSessionToken();
     const nextUid = ensureAllUids() + 1;
     const clientIp = getClientIp(req);
     const nowMs = Date.now();
@@ -1194,7 +1265,7 @@ function kickUserSessions(username, reason) {
     if (!passOk) {
       return sendJson(res, 401, { ok: false, message: '密码错误，请检查大小写或是否多输入了空格。' });
     }
-    const token = rec.authToken || crypto.randomBytes(24).toString('hex');
+    const token = isCurrentToken(rec.authToken) ? rec.authToken : newSessionToken();
     rec.authToken = token;
     rec.lastLoginIp = getClientIp(req);
     rec.lastLoginAt = Date.now();
@@ -1211,7 +1282,7 @@ function kickUserSessions(username, reason) {
     if (!uname || !usersDb[uname]) {
       return sendJson(res, 401, { ok: false, message: '请先登录后再修改全服唯一昵称。' });
     }
-    const newNick = String(body.nickname || '').trim().slice(0, 14);
+    const newNick = cleanText(body.nickname || '').trim().slice(0, 14);
     if (!newNick) {
       return sendJson(res, 400, { ok: false, message: '请输入有效的新昵称（1~14个字符）。' });
     }
@@ -1243,12 +1314,12 @@ function kickUserSessions(username, reason) {
     if (body.saveData && typeof body.saveData === 'object') {
       const existingMb = (usersDb[uname].saveData && Array.isArray(usersDb[uname].saveData.mailbox)) ? usersDb[uname].saveData.mailbox : [];
       const incomingMb = Array.isArray(body.saveData.mailbox) ? body.saveData.mailbox : [];
-      const incomingIds = new Set(incomingMb.map(m => m.id));
+      const incomingIds = new Set(incomingMb.map(m => m && m.id));
       const newServerMails = existingMb.filter(m => m && m.id && !incomingIds.has(m.id) && !m.claimed);
       body.saveData.mailbox = [...newServerMails, ...incomingMb].slice(0, 60);
       usersDb[uname].saveData = body.saveData;
       if (body.saveData.nickname) {
-        const cleanNick = String(body.saveData.nickname).trim().slice(0, 14);
+        const cleanNick = cleanText(body.saveData.nickname).trim().slice(0, 14);
         if (!cleanNick || isBlockedNickname(cleanNick) || isNicknameTaken(cleanNick, uname)) {
           const safeNick = (usersDb[uname].nickname && !isBlockedNickname(usersDb[uname].nickname) && !isNicknameTaken(usersDb[uname].nickname, uname))
             ? usersDb[uname].nickname
@@ -1594,7 +1665,7 @@ function kickUserSessions(username, reason) {
     const hash = hashPass(newPassword, salt);
     rec.salt = salt;
     rec.hash = hash;
-    rec.authToken = crypto.randomBytes(24).toString('hex');
+    rec.authToken = newSessionToken();
     if (oldToken) sessions.delete(oldToken);
     sessions.set(rec.authToken, hit.username);
     await persistUsers(hit.username);
@@ -1611,7 +1682,7 @@ function kickUserSessions(username, reason) {
     await supabaseReadyPromise;
     if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，拒绝修改昵称。' });
     const body = await readJsonBody(req);
-    const newNickname = String(body.newNickname || '').trim().slice(0, 14);
+    const newNickname = cleanText(body.newNickname || '').trim().slice(0, 14);
     if (!newNickname) {
       return sendJson(res, 400, { ok: false, message: '新昵称不能为空（1~14 个字符）。' });
     }
@@ -1658,7 +1729,7 @@ function kickUserSessions(username, reason) {
     const rawNewUsername = body.newUsername != null && String(body.newUsername).trim() !== ''
       ? String(body.newUsername).trim().toLowerCase()
       : oldUsername;
-    if (rawNewUsername.length < 2 || rawNewUsername.length > 24 || /\s/.test(rawNewUsername)) {
+    if (rawNewUsername.length < 2 || rawNewUsername.length > 24 || /[\s<>"`]/.test(rawNewUsername) || RESERVED_USERNAMES.has(rawNewUsername)) {
       return sendJson(res, 400, { ok: false, message: '新登录账号需为 2~24 位不含空格的字符。' });
     }
     if (isBlockedNickname(rawNewUsername)) {
@@ -1899,6 +1970,7 @@ function kickUserSessions(username, reason) {
   // ==================== DAILY TOP-3 EARNERS AFTERNOON COLUMN & INVESTMENT EXPERTS ====================
   if (!global.__dailyProfits) {
     global.__dailyProfits = {
+      __proto__: null,
       'npc_whale_1': { nickname: '星蚀巨鲸_01', profit: 185000, updatedAt: Date.now() },
       'npc_whale_2': { nickname: '量化狙神_K', profit: 112000, updatedAt: Date.now() },
       'npc_whale_3': { nickname: '断层操盘手', profit: 68500, updatedAt: Date.now() }
@@ -1921,9 +1993,10 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/market/profit' && req.method === 'POST') {
     const body = await readJsonBody(req);
-    const nick = String(body.nickname || '匿名行者').trim().slice(0, 14) || '匿名行者';
+    const nick = cleanText(body.nickname || '匿名行者').trim().slice(0, 14) || '匿名行者';
     const key = (body.token && resolveSession(body.token)) || ('nick_' + nick);
     const delta = Math.round(Number(body.delta) || 0);
+    if (!Number.isFinite(delta)) return sendJson(res, 400, { ok: false, message: '收益数值无效。' });
     if (!global.__dailyProfits[key]) global.__dailyProfits[key] = { nickname: nick, profit: 0, updatedAt: Date.now() };
     global.__dailyProfits[key].nickname = nick;
     global.__dailyProfits[key].profit += delta;
@@ -2035,6 +2108,9 @@ function kickUserSessions(username, reason) {
   if (urlPath === '/api/exchange/list' && req.method === 'POST') {
     const body = await readJsonBody(req);
     const uname = body.token ? resolveSession(body.token) : null;
+    if (!uname || !usersDb[uname]) {
+      return sendJson(res, 401, { ok: false, message: '請先登入再使用交易所' });
+    }
     const itemId = String(body.itemId || '').trim();
     const askPrice = Math.round(Number(body.price) || 0);
     const catItem = exchangeItems[itemId];
@@ -2059,7 +2135,7 @@ function kickUserSessions(username, reason) {
       durationHours,
       expiresAt: nowMs + durationHours * 3600 * 1000,
       sellerUsername: uname || null,
-      sellerName: (uname && usersDb[uname] ? usersDb[uname].nickname : String(body.sellerName || '匿名行者')).slice(0, 14),
+      sellerName: cleanText(uname && usersDb[uname] ? usersDb[uname].nickname : (body.sellerName || '匿名行者')).slice(0, 14),
       createdAt: nowMs
     };
     exchangeListings.push(listing);
@@ -2120,7 +2196,8 @@ function kickUserSessions(username, reason) {
     const body = await readJsonBody(req);
     const uname = body.token ? resolveSession(body.token) : null;
     const lid = String(body.listingId || '');
-    const idx = exchangeListings.findIndex(l => l.id === lid && (!l.sellerUsername || l.sellerUsername === uname));
+    // Owner only. Guest listings use the "ex_" prefix; system (NPC) listings can never be cancelled into free items.
+    const idx = exchangeListings.findIndex(l => l.id === lid && !!uname && l.sellerUsername === uname);
     if (idx === -1) return sendJson(res, 404, { ok: false, message: '该挂单已被买走或不存在。' });
     const removed = exchangeListings.splice(idx, 1)[0];
     const ci = exchangeItems[removed.itemId];
@@ -2242,7 +2319,7 @@ function kickUserSessions(username, reason) {
     rel = fs.existsSync(path.resolve(GAME_ROOT, 'SectorZero.apk')) ? 'SectorZero.apk' : '零号扇区.apk';
   }
   const fullPath = path.resolve(GAME_ROOT, rel);
-  if (!fullPath.startsWith(GAME_ROOT) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+  if (!isPublicPath(rel) || !fullPath.startsWith(GAME_ROOT + path.sep) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
     res.writeHead(404);
     res.end('Not Found');
     return;
@@ -2274,10 +2351,20 @@ function kickUserSessions(username, reason) {
     headers['Cache-Control'] = 'public, max-age=86400';
   }
   res.writeHead(200, headers);
-  fs.createReadStream(fullPath).pipe(res);
+  fs.createReadStream(fullPath).on('error', () => res.destroy()).pipe(res);
+};
+
+// One bad request must never take the whole server (and every live match) down
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch(error => {
+    console.error('[HTTP]', req.method, (req.url || '').split('?')[0], error);
+    if (!res.headersSent) sendJson(res, 500, { ok: false, message: '服务器内部错误。' });
+    else res.destroy();
+  });
 });
 
-const wss = new WebSocketServer({ server, perMessageDeflate: false });
+const wss = new WebSocketServer({ server, perMessageDeflate: false, maxPayload: 1024 * 1024 });
+wss.on('error', error => console.error('[WSS]', error.message));
 
 const clients = new Map(); // ws -> playerObj
 const rooms = new Map();   // roomId -> roomObj
@@ -2315,12 +2402,18 @@ function tryMatchQueue() {
     // Broadcast REAL queue count / required players (e.g. 1/8 for 4v4, 1/10 for 5v5, 1/2 for 1v1)
     list.forEach(p => send(p.ws, { type: 'queue_status', count: list.length, need }));
     const oldestWaitMs = list.length > 0 ? (Date.now() - Math.min(...list.map(p => p.queueJoinedAt || Date.now()))) : 0;
-    if (list.length >= need || (list.length >= 1 && oldestWaitMs >= 6000)) {
+    const anyNoAi = list.some(p => p.queueNoAi);
+    const maxRank = list.reduce((mx, p) => Math.max(mx, p.queueRank || 0), 0);
+    const waitThresholdMs = anyNoAi ? 18000 : (maxRank >= 1800 ? 12000 : 6000);
+    const minStartPlayers = anyNoAi ? 2 : 1;
+    if (list.length >= need || (list.length >= minStartPlayers && oldestWaitMs >= waitThresholdMs)) {
       const batch = list.splice(0, Math.min(need, list.length));
       batch.forEach(p => removeFromQueue(p));
+      const aiBackfill = !anyNoAi && (batch.length < need);
       const code = makeRoomCode();
-      const squadSize = (qMode === 'duel' || qMode === 'br') ? 1 : (qMode === 'arena' ? 4 : (qMode === 'bomb' ? 5 : (Number(qSq) || 4)));
-      const squadCount = qMode === 'br' ? 16 : ((qMode === 'duel' || qMode === 'arena' || qMode === 'bomb') ? 2 : (MAP_SQUAD_COUNTS[qMap] || 3));
+      const brSq = Math.max(1, Math.min(4, Number(qSq) || 1));
+      const squadSize = qMode === 'duel' ? 1 : (qMode === 'br' ? brSq : (qMode === 'arena' ? 4 : (qMode === 'bomb' ? 5 : (Number(qSq) || 4))));
+      const squadCount = qMode === 'br' ? Math.ceil(16 / squadSize) : ((qMode === 'duel' || qMode === 'arena' || qMode === 'bomb') ? 2 : (MAP_SQUAD_COUNTS[qMap] || 3));
       const room = {
         id: code,
         name: `排位匹配 #${code}`,
@@ -2330,6 +2423,8 @@ function tryMatchQueue() {
         squadCount,
         maxPlayers: squadSize * squadCount,
         ranked: true,
+        aiBackfill,
+        matchedHumans: batch.length,
         players: new Map()
       };
       rooms.set(code, room);
@@ -2368,8 +2463,12 @@ const MAP_SQUAD_COUNTS = {
   cargo_bay: 3,
   red_reactor: 4,
   void_citadel: 5,
+  ice_station: 4,
+  solar_forge: 4,
+  eclipse_island: 16,
   collection_hall: 1
 };
+Object.setPrototypeOf(MAP_SQUAD_COUNTS, null);
 
 function sanitizeHallData(raw, fallbackPlayer) {
   const redItems = Array.isArray(raw && raw.redItems)
@@ -2383,7 +2482,7 @@ function sanitizeHallData(raw, fallbackPlayer) {
     : null;
   return {
     hostUid: Number(raw && raw.hostUid) || (fallbackPlayer && fallbackPlayer.authUid) || 0,
-    hostName: String((raw && raw.hostName) || (fallbackPlayer && fallbackPlayer.name) || '星蚀行者').slice(0, 14),
+    hostName: cleanText((raw && raw.hostName) || (fallbackPlayer && fallbackPlayer.name) || '星蚀行者').slice(0, 14),
     redItems,
     slotItems
   };
@@ -2461,9 +2560,13 @@ wss.on('connection', (ws, req) => {
   send(ws, { type: 'welcome', id: player.id, rooms: getRoomList(), ...getOnlineStats() });
   broadcastOnlineStats();
 
-  ws.on('message', raw => {
+  // Without this listener a malformed frame crashes the process
+  ws.on('error', error => console.warn('[WS]', error.message));
+
+  const handleMessage = raw => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
 
     switch (msg.type) {
       case 'auth_identity': {
@@ -2488,13 +2591,16 @@ wss.on('connection', (ws, req) => {
       case 'queue_match': {
         leaveCurrentRoom(player);
         removeFromQueue(player);
-        if (msg.name) player.name = String(msg.name).slice(0, 14);
+        if (msg.name) player.name = cleanText(msg.name).slice(0, 14);
         player.weaponId = msg.weaponId || 'ak47';
         player.skinId = msg.skinId || 'default';
         player.operatorId = msg.operatorId || 'phantom';
         player.queueMode = (msg.mode === 'arena' || msg.mode === 'duel' || msg.mode === 'bomb' || msg.mode === 'br') ? msg.mode : 'extraction';
-        player.queueMap = MAP_SQUAD_COUNTS[msg.mapId] ? msg.mapId : 'cargo_bay';
-        player.queueSquadSize = (player.queueMode === 'duel' || player.queueMode === 'br') ? 1 : (player.queueMode === 'bomb' ? 5 : Math.max(1, Math.min(4, Number(msg.squadSize) || 4)));
+        const allowMap = MAP_SQUAD_COUNTS[msg.mapId] || ((player.queueMode === 'br' || player.queueMode === 'arena' || player.queueMode === 'bomb') && typeof msg.mapId === 'string' && msg.mapId.length <= 32);
+        player.queueMap = allowMap ? msg.mapId : 'cargo_bay';
+        player.queueSquadSize = player.queueMode === 'duel' ? 1 : (player.queueMode === 'bomb' ? 5 : (player.queueMode === 'br' ? Math.max(1, Math.min(4, Number(msg.squadSize) || 1)) : Math.max(1, Math.min(4, Number(msg.squadSize) || 4))));
+        player.queueRank = Math.max(0, Number(msg.rankPoints) || 100);
+        player.queueNoAi = !!msg.noAiBackfill;
         player.queueJoinedAt = Date.now();
         matchQueue.push(player);
         tryMatchQueue();
@@ -2510,8 +2616,9 @@ wss.on('connection', (ws, req) => {
         break;
 
       case 'create_room': {
+        removeFromQueue(player); // otherwise a later match drags this player into a second room
         leaveCurrentRoom(player);
-        if (msg.name) player.name = String(msg.name).slice(0, 14);
+        if (msg.name) player.name = cleanText(msg.name).slice(0, 14);
         player.weaponId = msg.weaponId || 'ak47';
         player.skinId = msg.skinId || 'default';
         player.operatorId = msg.operatorId || 'phantom';
@@ -2524,7 +2631,7 @@ wss.on('connection', (ws, req) => {
         const squadCount = isHallMode ? 1 : (mode === 'br' ? 16 : ((mode === 'duel' || mode === 'arena' || mode === 'bomb') ? 2 : (MAP_SQUAD_COUNTS[mapId] || 3)));
         const room = {
           id: code,
-          name: (msg.roomName || (isHallMode ? `${player.name}的红色收藏大厅` : (mode === 'br' ? `${player.name}的吃鸡房` : `${player.name}${mode === 'duel' ? '的单挑房' : '的小队'}`))).slice(0, 24),
+          name: cleanText(msg.roomName || (isHallMode ? `${player.name}的红色收藏大厅` : (mode === 'br' ? `${player.name}的吃鸡房` : `${player.name}${mode === 'duel' ? '的单挑房' : '的小队'}`))).slice(0, 24),
           mode,
           mapId,
           squadSize,
@@ -2543,8 +2650,9 @@ wss.on('connection', (ws, req) => {
       }
 
       case 'join_room': {
+        removeFromQueue(player);
         leaveCurrentRoom(player);
-        if (msg.name) player.name = String(msg.name).slice(0, 14);
+        if (msg.name) player.name = cleanText(msg.name).slice(0, 14);
         player.weaponId = msg.weaponId || 'ak47';
         player.skinId = msg.skinId || 'default';
         player.operatorId = msg.operatorId || 'phantom';
@@ -2729,7 +2837,7 @@ wss.on('connection', (ws, req) => {
           fromId: player.id,
           from: player.name,
           channel: ch,
-          text: String(msg.text).slice(0, 80)
+          text: cleanText(msg.text).slice(0, 80)
         };
         if (ch === 'team') {
           for (const p of room.players.values()) {
@@ -2793,9 +2901,9 @@ wss.on('connection', (ws, req) => {
       }
 
       case 'megaphone': {
-        const text = String(msg.text || '').trim().slice(0, 64);
+        const text = cleanText(msg.text || '').trim().slice(0, 64);
         if (!text) return;
-        const sender = String(msg.from || player.name || '行者').slice(0, 14);
+        const sender = cleanText(msg.from || player.name || '行者').slice(0, 14);
         const payload = JSON.stringify({ type: 'megaphone', from: sender, text, ts: Date.now() });
         for (const wsClient of clients.keys()) {
           if (wsClient.readyState === 1) wsClient.send(payload);
@@ -2803,6 +2911,10 @@ wss.on('connection', (ws, req) => {
         break;
       }
     }
+  };
+
+  ws.on('message', raw => {
+    try { handleMessage(raw); } catch (error) { console.error('[WS message]', error); }
   });
 
   ws.on('close', () => {
@@ -2859,6 +2971,8 @@ function joinRoom(player, room, preferFirstSquad = false) {
     room: {
       id: room.id, name: room.name, mode: room.mode,
       mapId: room.mapId, squadSize: room.squadSize, squadCount: room.squadCount,
+      aiBackfill: !!room.aiBackfill,
+      matchedHumans: room.matchedHumans || room.players.size,
       hallData: room.hallData || null
     },
     yourId: player.id,

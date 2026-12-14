@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#e8a838" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="admin-manifest.json?v=219" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=219" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=219" />
+  <link rel="manifest" href="admin-manifest.json?v=225" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=225" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=225" />
   <title>星蚀回响 · GM 后台管理 App</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -443,7 +443,7 @@
       <div class="field">
         <label>GM 管理员密钥（x-admin-key）</label>
         <div class="key-input-row">
-          <input id="gm-key-inp" type="password" placeholder="输入后端 ADMIN_SECRET（默认 ECLIPSE_GM_2026）" autocomplete="off" />
+          <input id="gm-key-inp" type="password" placeholder="输入后端 ADMIN_SECRET 管理密钥" autocomplete="off" />
           <button id="btn-toggle-key" type="button">显示</button>
         </div>
       </div>
@@ -602,7 +602,15 @@
     let deferredInstall = null;
 
     if (location.protocol === 'https:' || location.protocol === 'http:') {
-      el('gm-node-sel').value = location.origin;
+      const sel = el('gm-node-sel');
+      const hasOrigin = Array.from(sel.options).some(opt => opt.value === location.origin);
+      if (!hasOrigin) {
+        const opt = document.createElement('option');
+        opt.value = location.origin;
+        opt.textContent = `当前站点 (${location.host})`;
+        sel.insertBefore(opt, sel.firstChild);
+      }
+      sel.value = location.origin;
     }
 
     function showToast(msg, durationMs = 2800) {

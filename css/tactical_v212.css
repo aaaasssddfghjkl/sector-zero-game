@@ -1,0 +1,352 @@
+/* === v212: MODULAR COMBAT VFX & NARROW-WINDOW / ULTRAWIDE HUD CONVERGENCE === */
+.combat-fx-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 24;
+  overflow: hidden;
+}
+
+/* Pooled Floating Damage Popups (Armor / Shatter / Headshot / Flesh) */
+.cfx-dmg {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(0.85);
+  opacity: 0;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+  font-size: 13.5px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92), 0 0 2px #000;
+  will-change: transform, opacity;
+}
+.cfx-dmg.flesh { color: #f8fafc; }
+.cfx-dmg.armor { color: #38bdf8; }
+.cfx-dmg.head  { color: #ff3b5c; font-size: 15.5px; }
+.cfx-dmg.break {
+  color: #ffd038;
+  font-size: 16px;
+  text-shadow: 0 0 12px rgba(255, 208, 56, 0.72), 0 2px 6px #000;
+}
+.cfx-dmg.show {
+  animation: cfxDmgPop 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes cfxDmgPop {
+  0%   { opacity: 0; transform: translate(-50%, -35%) scale(0.75); }
+  18%  { opacity: 1; transform: translate(-50%, -65%) scale(1.12); }
+  75%  { opacity: 0.95; transform: translate(-50%, -125%) scale(1.0); }
+  100% { opacity: 0; transform: translate(-50%, -155%) scale(0.92); }
+}
+
+/* 360-degree Directional Incoming Threat Arc */
+.combat-dir-arc {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 170px;
+  height: 170px;
+  transform: translate(-50%, -50%) rotate(0deg);
+  opacity: 0;
+  transition: opacity 0.14s ease-out;
+}
+.combat-dir-arc.active { opacity: 0.92; }
+.cfx-arc-wedge {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 68px;
+  height: 16px;
+  transform: translateX(-50%);
+  border-radius: 999px 999px 4px 4px;
+  background: linear-gradient(180deg, rgba(255, 42, 85, 0.95) 0%, rgba(255, 42, 85, 0) 100%);
+  box-shadow: 0 0 14px rgba(255, 42, 85, 0.75);
+}
+.combat-dir-arc.heavy .cfx-arc-wedge {
+  width: 90px;
+  height: 20px;
+  background: linear-gradient(180deg, #ff2a55 0%, rgba(255, 160, 40, 0.25) 70%, transparent 100%);
+}
+
+/* Low-HP Heartbeat Vignette */
+.combat-lowhp-vignette {
+  position: fixed;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 54%, rgba(190, 18, 46, var(--lowhp-alpha, 0.45)) 100%);
+  transition: opacity 0.25s ease;
+}
+.combat-lowhp-vignette.low-hp {
+  opacity: 1;
+  animation: cfxHeartbeat 1.1s ease-in-out infinite;
+}
+@keyframes cfxHeartbeat {
+  0%, 100% { transform: scale(1); opacity: 0.72; }
+  22%      { transform: scale(1.012); opacity: 1; }
+  45%      { transform: scale(1); opacity: 0.78; }
+  62%      { transform: scale(1.008); opacity: 0.96; }
+}
+
+/* Boss Telegraph Banner & Scope Hold-Breath Pill & Reconnect Banner */
+.combat-boss-telegraph {
+  position: fixed;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  border-radius: 4px;
+  background: rgba(36, 8, 16, 0.88);
+  border: 1px solid rgba(255, 59, 92, 0.78);
+  color: #ffd038;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  box-shadow: 0 0 18px rgba(255, 42, 85, 0.35);
+}
+.combat-breath-pill {
+  position: fixed;
+  top: calc(50% + 74px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: rgba(11, 14, 20, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cfx-breath-track {
+  width: 56px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.cfx-breath-fill {
+  height: 100%;
+  width: 100%;
+  background: #38bdf8;
+}
+.combat-reconnect-banner {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  border-radius: 4px;
+  background: rgba(11, 20, 34, 0.90);
+  border: 1px solid rgba(232, 168, 56, 0.65);
+  color: #ffd038;
+  font-size: 12px;
+  font-weight: 800;
+  z-index: 30;
+}
+
+/* ==================== NARROW DESKTOP / TABLET / ULTRAWIDE HUD CONVERGENCE ==================== */
+@media (max-width: 1220px) and (min-width: 768px) {
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-top {
+    top: 8px;
+    max-width: calc(100vw - 340px);
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-banner {
+    padding: 5px 11px;
+    gap: 8px;
+    font-size: 11.5px;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-compass {
+    padding: 2px 10px;
+    font-size: 11px;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-minimap-wrap {
+    top: 10px;
+    left: 10px;
+    width: 146px;
+    padding: 4px;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #minimap-canvas {
+    width: 136px;
+    height: 136px;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-left {
+    bottom: 12px;
+    left: 12px;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-left .bars-box {
+    width: 212px;
+    padding: 8px 11px;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .abilities-row {
+    flex-wrap: wrap;
+    max-width: 340px;
+    gap: 5px;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .skill-chip {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-right {
+    bottom: 12px;
+    right: 12px;
+    padding: 9px 13px;
+    min-width: 175px;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-keyguide-box {
+    width: 185px;
+  }
+}
+
+@media (min-width: 1920px) {
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-minimap-wrap { top: 24px; left: 28px; }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-killfeed { top: 24px; right: 28px; }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-left { bottom: 26px; left: 28px; }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-right { bottom: 26px; right: 28px; }
+}
+
+/* === v215: SCI-FI ORBITAL HUD & MOBILE TOUCH CONTROLS (ZERO BACKDROP-FILTER) === */
+#hud-screen .hud-banner,
+#hud-screen .hud-compass,
+#hud-screen .hud-minimap-wrap,
+#hud-screen .hud-bottom-left .bars-box,
+#hud-screen .hud-bottom-right,
+#hud-screen .kf-item {
+  background: linear-gradient(165deg, rgba(6, 14, 28, 0.88) 0%, rgba(4, 9, 18, 0.92) 100%) !important;
+  border-color: rgba(0, 240, 255, 0.34) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  box-shadow: inset 0 1px 0 rgba(0, 240, 255, 0.14), 0 6px 20px rgba(0, 0, 0, 0.45) !important;
+}
+
+#hud-screen .hud-bottom-left .bars-box {
+  border-left: 3px solid #00f0ff !important;
+}
+
+#hud-screen .hud-bottom-right {
+  border-right: 3px solid #ffb800 !important;
+}
+
+#hud-screen .bar-fill.armor {
+  background: linear-gradient(90deg, #0284c7, #00f0ff) !important;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.45);
+}
+
+#hud-screen .bar-fill.hp {
+  background: linear-gradient(90deg, #059669, #00ffa6) !important;
+  box-shadow: 0 0 10px rgba(0, 255, 166, 0.40);
+}
+
+#hud-screen .weapon-slots-mini span {
+  border-radius: 0;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+  border: 1px solid rgba(0, 240, 255, 0.22);
+  background: rgba(6, 14, 28, 0.72);
+  padding: 2px 7px;
+}
+
+#hud-screen .weapon-slots-mini span.active {
+  background: rgba(0, 240, 255, 0.20);
+  border-color: #00f0ff;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.30);
+}
+
+#hud-screen .skill-chip {
+  background: rgba(8, 17, 34, 0.88) !important;
+  border: 1px solid rgba(0, 240, 255, 0.24) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+
+#hud-screen .skill-chip.ready {
+  border-color: #00f0ff !important;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.22);
+}
+
+/* Mobile Touch Controls: Cyber Holo Rings & Zero Blur */
+#mobile-controls .m-btn {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: linear-gradient(165deg, rgba(10, 20, 38, 0.84) 0%, rgba(5, 10, 20, 0.90) 100%) !important;
+  border: 1.5px solid rgba(0, 240, 255, 0.38) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(0, 240, 255, 0.18) !important;
+}
+
+#mobile-controls .m-btn:active,
+#mobile-controls .m-btn.active-toggle {
+  background: rgba(0, 240, 255, 0.28) !important;
+  border-color: #00f0ff !important;
+  box-shadow: 0 0 18px rgba(0, 240, 255, 0.45) !important;
+}
+
+#mobile-controls #m-btn-fire,
+#mobile-controls #m-btn-fire-l {
+  background: radial-gradient(circle, rgba(255, 59, 92, 0.34) 0%, rgba(18, 10, 18, 0.88) 76%) !important;
+  border: 2px solid rgba(255, 92, 114, 0.82) !important;
+  box-shadow: 0 0 18px rgba(255, 59, 92, 0.32), inset 0 0 10px rgba(255, 92, 114, 0.22) !important;
+}
+
+#mobile-controls #m-btn-ads {
+  border-color: rgba(0, 240, 255, 0.68) !important;
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.20), inset 0 0 8px rgba(0, 240, 255, 0.12) !important;
+}
+
+#mobile-controls #m-btn-swap {
+  border-color: rgba(0, 240, 255, 0.56) !important;
+}
+
+#mobile-controls #m-btn-swap.holding-knife {
+  border-color: #ffb800 !important;
+  color: #ffd038 !important;
+  background: radial-gradient(circle, rgba(255, 184, 0, 0.28) 0%, rgba(18, 14, 8, 0.90) 76%) !important;
+  box-shadow: 0 0 16px rgba(255, 184, 0, 0.36) !important;
+}
+
+#mobile-controls .mobile-top-actions .m-btn.sm,
+#mobile-controls .mobile-consumables .m-btn.mini {
+  border-radius: 0 !important;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+
+#mobile-controls #joy-base {
+  background:
+    radial-gradient(circle, rgba(0, 240, 255, 0.10) 0%, rgba(4, 10, 22, 0.62) 72%),
+    linear-gradient(90deg, transparent calc(50% - 0.5px), rgba(0, 240, 255, 0.22) 50%, transparent calc(50% + 0.5px)),
+    linear-gradient(0deg, transparent calc(50% - 0.5px), rgba(0, 240, 255, 0.22) 50%, transparent calc(50% + 0.5px)) !important;
+  border: 2px solid rgba(0, 240, 255, 0.52) !important;
+  box-shadow: 0 0 22px rgba(0, 240, 255, 0.20), inset 0 0 14px rgba(0, 240, 255, 0.14) !important;
+}
+
+#mobile-controls #joy-knob {
+  background: radial-gradient(circle, #e0ffff 0%, #00f0ff 55%, #0284c7 100%) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.78) !important;
+}
+
+/* === v215: DECLUTTER TOP-CENTER IN-GAME PROMPTS (ESSENTIAL ALERTS ONLY) === */
+#hud-screen #hud-compass,
+#hud-screen #hud-contract-box,
+#hud-screen #hud-mp-bar,
+#hud-screen #hud-medals-stack {
+  display: none !important;
+}
+
+#hud-screen #hud-toast {
+  top: 52px;
+  font-size: 11.5px;
+  padding: 4px 12px;
+  border-radius: 0;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  background: rgba(6, 14, 28, 0.90);
+  border: 1px solid rgba(255, 184, 0, 0.65);
+  max-width: 78vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

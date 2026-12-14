@@ -2443,16 +2443,17 @@ window.GameModels = (function () {
     const hideGear = !!(loadout && loadout.hideGear);
     const eqHelmetCfg = (!hideGear && loadout && loadout.helmetId && GameData.HELMETS) ? GameData.HELMETS[loadout.helmetId] : null;
     if (eqHelmetCfg) {
-      const hOverlay = buildCyberHelmetGroup(eqHelmetCfg, 0.130);
-      hOverlay.position.set(0, 0.038, -0.012);
+      const hOverlay = buildCyberHelmetGroup(eqHelmetCfg, 0.128);
+      hOverlay.position.set(0, 0.012, -0.008);
+      hOverlay.rotation.x = -0.05;
       hOverlay.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'head'; o.userData.isEquippedGear = true; } });
       headGroup.add(hOverlay);
     }
 
     const eqArmorCfg = (!hideGear && loadout && loadout.armorId && GameData.ARMORS) ? GameData.ARMORS[loadout.armorId] : null;
     if (eqArmorCfg) {
-      const aGrp = buildCyberArmorGroup(eqArmorCfg, 0.34 * bulk, 0.31, 0.21 * bulk);
-      aGrp.position.set(0, 1.32, 0.0);
+      const aGrp = buildCyberArmorGroup(eqArmorCfg, 0.32 * bulk, 0.30, 0.20 * bulk);
+      aGrp.position.set(0, 1.31, 0.0);
       aGrp.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'upper'; o.userData.isEquippedGear = true; } });
       g.add(aGrp);
     }
@@ -2460,10 +2461,10 @@ window.GameModels = (function () {
     const eqBagCfg = (!hideGear && loadout && loadout.backpackId && GameData.BACKPACKS) ? GameData.BACKPACKS[loadout.backpackId] : null;
     if (eqBagCfg) {
       const cells = (eqBagCfg.cols || 4) * (eqBagCfg.rows || 4);
-      const bScale = cells >= 30 ? 1.12 : (cells >= 20 ? 0.98 : (cells >= 12 ? 0.86 : 0.74));
+      const bScale = cells >= 30 ? 1.08 : (cells >= 20 ? 0.96 : (cells >= 12 ? 0.86 : 0.74));
       const bagGroup = buildCyberBackpackGroup(eqBagCfg, bScale);
-      bagGroup.position.set(0, 1.35, -0.115 * bulk - (eqArmorCfg ? 0.024 : 0.008));
-      bagGroup.rotation.x = 0.05;
+      bagGroup.position.set(0, 1.33, -0.102 * bulk - (eqArmorCfg ? 0.016 : 0.002));
+      bagGroup.rotation.x = 0.04;
       bagGroup.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'upper'; o.userData.isEquippedGear = true; } });
       g.add(bagGroup);
     }
@@ -2745,7 +2746,7 @@ window.GameModels = (function () {
     
 
     setupSecondarySpringParts(g, glb);
-    attachEquippedGearToWalker(g, glb, headObj, upperObj, equippedLoadout, isHeavy);
+    attachEquippedGearToWalker(g, glb, headObj, upperObj, equippedLoadout, isHeavy, wId);
 
     return g;
   }
@@ -3096,13 +3097,50 @@ window.GameModels = (function () {
     return grp;
   }
 
+  // ==================== PER-CHARACTER 3D GEAR FIT REGISTRY (MANDATORY FOR ALL WALKERS) ====================
+  // [規範] 未來每新增任何新角色 (Walker)，都必須在此註冊對應 walkerId 的頭盔/護甲/背包訂製貼合參數，
+  // 確保零浮空、零穿模、不被翅膀/尾翼/光環/肩甲撐開。
+  const WALKER_GEAR_FIT = {
+    vanguard: {
+      // Head_AnimeFace: X[-0.114,0.114] Y[0.000,0.240] Z[-0.112,0.113]; Upper_Torso: X[-0.127,0.127] Y[-0.066,0.479] Z[-0.094,0.111]
+      helmet:   { r: 0.125, rPerLv: 0.0018, x: 0, y: 0.146, z: -0.008, rotX: -0.06, sx: 1.01, sy: 0.94, sz: 1.06 },
+      armor:    { w: 0.258, h: 0.285, d: 0.206, x: 0, y: 0.282, z: 0.008, wPerLv: 0.004, hPerLv: 0.003 },
+      backpack: { x: 0, y: 0.248, zNoArmor: -0.090, zArmor: -0.104, rotX: 0.04, scaleMult: 0.86 }
+    },
+    phantom: {
+      // Head_AnimeFace: X[-0.114,0.114] Y[0.003,0.242] Z[-0.112,0.113] (cat-ears Y[0.242,0.278]); Upper_Torso: Z[-0.094,0.111]
+      helmet:   { r: 0.125, rPerLv: 0.0018, x: 0, y: 0.149, z: -0.009, rotX: -0.07, sx: 1.01, sy: 0.92, sz: 1.06 },
+      armor:    { w: 0.258, h: 0.290, d: 0.206, x: 0, y: 0.288, z: 0.008, wPerLv: 0.004, hPerLv: 0.003 },
+      backpack: { x: 0, y: 0.262, zNoArmor: -0.090, zArmor: -0.104, rotX: 0.04, scaleMult: 0.86 }
+    },
+    aegis: {
+      // Head_AnimeFace: X[-0.114,0.114] Y[-0.001,0.238] Z[-0.112,0.113] (halo Y[0.258,0.271]); Upper_Torso: Z[-0.094,0.111] (feathers excluded)
+      helmet:   { r: 0.124, rPerLv: 0.0018, x: 0, y: 0.145, z: -0.008, rotX: -0.06, sx: 1.01, sy: 0.92, sz: 1.06 },
+      armor:    { w: 0.256, h: 0.282, d: 0.206, x: 0, y: 0.278, z: 0.008, wPerLv: 0.004, hPerLv: 0.003 },
+      backpack: { x: 0, y: 0.244, zNoArmor: -0.090, zArmor: -0.104, rotX: 0.04, scaleMult: 0.84 }
+    },
+    bastion: {
+      // Head_AnimeFace: Y[0.002,0.255]; Upper_MechaChest_Cuirass: X[-0.167,0.167] Y[0.240,0.500] Z[-0.098,0.153]; Upper_ThrusterPack: Z[-0.168,-0.104]
+      helmet:   { r: 0.128, rPerLv: 0.0020, x: 0, y: 0.158, z: -0.006, rotX: -0.05, sx: 1.02, sy: 0.96, sz: 1.07 },
+      armor:    { w: 0.362, h: 0.315, d: 0.258, x: 0, y: 0.338, z: 0.024, wPerLv: 0.005, hPerLv: 0.004 },
+      backpack: { x: 0, y: 0.325, zNoArmor: -0.146, zArmor: -0.156, rotX: 0.03, scaleMult: 1.04 }
+    }
+  };
+  const _warnedUnfitWalkers = new Set();
+
   // ==================== 3D EQUIPPED GEAR (HELMET / ARMOR / BACKPACK) ON ANIME WALKERS ====================
-  function attachEquippedGearToWalker(rootGroup, glb, headObj, upperObj, loadout, isHeavy = false) {
+  function attachEquippedGearToWalker(rootGroup, glb, headObj, upperObj, loadout, isHeavy = false, walkerId = '') {
     if (!rootGroup || !glb || !loadout || loadout.hideGear) return;
     const hCfg = (loadout.helmetId && GameData.HELMETS) ? GameData.HELMETS[loadout.helmetId] : null;
     const aCfg = (loadout.armorId && GameData.ARMORS) ? GameData.ARMORS[loadout.armorId] : null;
     const bCfg = (loadout.backpackId && GameData.BACKPACKS) ? GameData.BACKPACKS[loadout.backpackId] : null;
     if (!hCfg && !aCfg && !bCfg) return;
+
+    const fit = (walkerId && WALKER_GEAR_FIT[walkerId]) || null;
+    if (walkerId && !fit && !_warnedUnfitWalkers.has(walkerId)) {
+      _warnedUnfitWalkers.add(walkerId);
+      console.warn('[GearFit] Missing WALKER_GEAR_FIT entry for walker:', walkerId);
+    }
 
     glb.updateMatrixWorld(true);
     const _v = new THREE.Vector3();
@@ -3135,37 +3173,61 @@ window.GameModels = (function () {
     // 1) Form-fitting Cyberpunk Helmet attached to Pivot_Head
     if (hCfg) {
       const targetHead = headObj || rootGroup;
-      const hBox = measureLocalCoreBox(targetHead, /^Head_/i, /Hair|TwinTail|Ponytail|LongHair|NapeHair|Bangs|Ribbon|Ring|Ear|Antenna/i);
-      const hCenter = hBox ? hBox.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, headObj ? 0.11 : 1.72, 0);
-      const hSize = hBox ? hBox.getSize(new THREE.Vector3()) : new THREE.Vector3(0.20, 0.22, 0.21);
-      const hMaxY = hBox ? hBox.max.y : (hCenter.y + 0.11);
       const hLv = hCfg.lv || 1;
-      const baseR = Math.max(0.098, Math.min(0.144, Math.max(hSize.x, hSize.z) * 0.515 + 0.008 + hLv * 0.0015));
-
-      const hGrp = buildCyberHelmetGroup(hCfg, baseR);
-      hGrp.position.set(hCenter.x, hMaxY - baseR * 0.44, hCenter.z - 0.008);
+      let hGrp;
+      if (fit && fit.helmet) {
+        const hf = fit.helmet;
+        const baseR = hf.r + (hLv - 1) * (hf.rPerLv || 0.0018);
+        hGrp = buildCyberHelmetGroup(hCfg, baseR);
+        hGrp.position.set(hf.x, hf.y, hf.z);
+        hGrp.rotation.x = hf.rotX != null ? hf.rotX : -0.06;
+        hGrp.scale.set(hf.sx || 1, hf.sy || 1, hf.sz || 1);
+      } else {
+        const hBox = measureLocalCoreBox(targetHead, /^Head_AnimeFace$/i) ||
+          measureLocalCoreBox(targetHead, /^Head_/i, /Hair|TwinTail|Ponytail|LongHair|NapeHair|Bangs|Ribbon|Ring|Ear|Antenna|Halo|Pin|Mic|Com/i);
+        const hCenter = hBox ? hBox.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, headObj ? 0.12 : 1.72, 0);
+        const hSize = hBox ? hBox.getSize(new THREE.Vector3()) : new THREE.Vector3(0.228, 0.240, 0.225);
+        const baseR = Math.max(0.115, Math.min(0.138, Math.max(hSize.x, hSize.z) * 0.535 + (hLv - 1) * 0.0018));
+        hGrp = buildCyberHelmetGroup(hCfg, baseR);
+        hGrp.position.set(hCenter.x, hBox ? (hBox.min.y + hSize.y * 0.615) : (headObj ? 0.148 : 1.72), hCenter.z - 0.008);
+        hGrp.rotation.x = -0.06;
+        hGrp.scale.set(1.01, 0.94, 1.06);
+      }
       hGrp.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'head'; o.userData.isEquippedGear = true; } });
       targetHead.add(hGrp);
       attached.push(hGrp);
     }
 
-    // Measure Torso core once for Armor + Backpack
+    // Strict core torso box fallback (only evaluated when armor or backpack lacks an explicit fit)
     const targetUpper = upperObj || rootGroup;
-    const tBox = measureLocalCoreBox(targetUpper, /^Upper_/i, /Arm|Forearm|Hand|Sleeve|Wrist|Cape|Wing|Skirt|Tail|Ribbon/i);
-    const tCenter = tBox ? tBox.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, upperObj ? 0.22 : 1.24, 0);
-    const tSize = tBox ? tBox.getSize(new THREE.Vector3()) : new THREE.Vector3(0.30, 0.36, 0.20);
-    const tFrontZ = tBox ? tBox.max.z : (tCenter.z + 0.10);
-    const tBackZ = tBox ? tBox.min.z : (tCenter.z - 0.10);
+    let tBox = null, tCenter = null, tSize = null, tFrontZ = 0.11, tBackZ = -0.095;
+    if ((aCfg && !(fit && fit.armor)) || (bCfg && !(fit && fit.backpack))) {
+      tBox = measureLocalCoreBox(targetUpper, /^Upper_(Torso|MechaChest_Cuirass)$/i) ||
+        measureLocalCoreBox(targetUpper, /^Upper_/i, /Arm|Forearm|Hand|Sleeve|Wrist|Cape|Wing|Skirt|Tail|Ribbon|Fin|Feather|Blade|Pauldron|Thruster|Neck|Collar|Choker|Belt|MedCore/i);
+      tCenter = tBox ? tBox.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, upperObj ? 0.24 : 1.24, 0.008);
+      tSize = tBox ? tBox.getSize(new THREE.Vector3()) : new THREE.Vector3(0.254, 0.54, 0.205);
+      tFrontZ = tBox ? tBox.max.z : (tCenter.z + 0.102);
+      tBackZ = tBox ? tBox.min.z : (tCenter.z - 0.102);
+    }
 
     // 2) Form-fitting Cyberpunk Armor Cuirass attached to Pivot_Upper
     if (aCfg) {
       const aLv = aCfg.lv || 1;
-      const tW = Math.max(0.24, Math.min(0.40, tSize.x * 0.90 + aLv * 0.005));
-      const tH = Math.max(0.23, Math.min(0.35, tSize.y * 0.68 + aLv * 0.004));
-      const tDepth = Math.max(0.16, tFrontZ - tBackZ);
-
-      const aGrp = buildCyberArmorGroup(aCfg, tW, tH, tDepth);
-      aGrp.position.set(tCenter.x, tCenter.y + tSize.y * 0.05, (tFrontZ + tBackZ) * 0.5);
+      let aGrp;
+      if (fit && fit.armor) {
+        const af = fit.armor;
+        const tW = af.w + (aLv - 1) * (af.wPerLv || 0.004);
+        const tH = af.h + (aLv - 1) * (af.hPerLv || 0.003);
+        const tDepth = af.d;
+        aGrp = buildCyberArmorGroup(aCfg, tW, tH, tDepth);
+        aGrp.position.set(af.x, af.y, af.z);
+      } else {
+        const tW = Math.max(0.24, Math.min(0.40, tSize.x * 1.02 + (aLv - 1) * 0.004));
+        const tH = Math.max(0.24, Math.min(0.32, tSize.y * 0.56 + (aLv - 1) * 0.003));
+        const tDepth = Math.max(0.19, tFrontZ - tBackZ);
+        aGrp = buildCyberArmorGroup(aCfg, tW, tH, tDepth);
+        aGrp.position.set(tCenter.x, tBox ? (tBox.min.y + tSize.y * 0.63) : 0.28, (tFrontZ + tBackZ) * 0.5);
+      }
       aGrp.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'upper'; o.userData.isEquippedGear = true; } });
       targetUpper.add(aGrp);
       attached.push(aGrp);
@@ -3174,11 +3236,19 @@ window.GameModels = (function () {
     // 3) Form-fitting Cyberpunk Hex-Chevron Backpack attached to Pivot_Upper
     if (bCfg) {
       const cells = (bCfg.cols || 4) * (bCfg.rows || 4);
-      const bScale = (cells >= 30 ? 1.12 : (cells >= 20 ? 0.98 : (cells >= 12 ? 0.86 : 0.76))) * (isHeavy ? 1.06 : 1.0);
-      const bGrp = buildCyberBackpackGroup(bCfg, bScale);
-      const bagZ = tBackZ - (aCfg ? 0.024 : 0.008);
-      bGrp.position.set(tCenter.x, tCenter.y + 0.03, bagZ);
-      bGrp.rotation.x = 0.05;
+      const capScale = cells >= 30 ? 1.08 : (cells >= 20 ? 0.96 : (cells >= 12 ? 0.86 : 0.76));
+      let bGrp;
+      if (fit && fit.backpack) {
+        const bf = fit.backpack;
+        bGrp = buildCyberBackpackGroup(bCfg, capScale * (bf.scaleMult || 1.0));
+        bGrp.position.set(bf.x, bf.y, aCfg ? bf.zArmor : bf.zNoArmor);
+        bGrp.rotation.x = bf.rotX != null ? bf.rotX : 0.04;
+      } else {
+        bGrp = buildCyberBackpackGroup(bCfg, capScale * (isHeavy ? 1.02 : 0.86));
+        const bagZ = aCfg ? (tBackZ - 0.010) : (tBackZ + 0.004);
+        bGrp.position.set(tCenter.x, tBox ? (tBox.min.y + tSize.y * 0.58) : 0.26, bagZ);
+        bGrp.rotation.x = 0.04;
+      }
       bGrp.traverse(o => { if (o.isMesh) { o.userData.hitbox = 'upper'; o.userData.isEquippedGear = true; } });
       targetUpper.add(bGrp);
       attached.push(bGrp);
@@ -5350,5 +5420,5 @@ window.GameModels = (function () {
     return g;
   }
 
-  return { createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, updateCharacterSecondaryMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
+  return { WALKER_GEAR_FIT, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, updateCharacterSecondaryMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
 })();

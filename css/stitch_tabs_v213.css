@@ -1,0 +1,1550 @@
+/* === v214: AAA ORBITAL HOLO-DECK SCI-FI OVERHAUL === */
+/* Covers: Top Command Nav, COD Mode Backpacks, Stash, Collection, Leaderboard, Black Market, Exchange, Missions, Gunsmith/Skins, Supply Pass, 3D Range */
+/* Thermal Rule: ZERO backdrop-filter; infinite scan/pulse animations disabled on mobile/reduced-motion */
+
+/* 0. Per-Sector Sci-Fi Color Identity Tokens */
+#tab-cod-loadout,
+#tab-stash {
+  --sf-accent: #00f0ff;
+  --sf-accent2: #ffb800;
+  --sf-border: rgba(0, 240, 255, 0.34);
+  --sf-glow: rgba(0, 240, 255, 0.24);
+  --sf-soft: rgba(0, 240, 255, 0.12);
+  --sf-bg-tint: rgba(0, 240, 255, 0.055);
+}
+
+#tab-collection {
+  --sf-accent: #ff3b4e;
+  --sf-accent2: #ffd038;
+  --sf-border: rgba(255, 59, 78, 0.44);
+  --sf-glow: rgba(255, 59, 78, 0.28);
+  --sf-soft: rgba(255, 59, 78, 0.14);
+  --sf-bg-tint: rgba(255, 59, 78, 0.06);
+}
+
+#tab-leaderboard {
+  --sf-accent: #ffd038;
+  --sf-accent2: #00f0ff;
+  --sf-border: rgba(0, 240, 255, 0.32);
+  --sf-glow: rgba(255, 208, 56, 0.24);
+  --sf-soft: rgba(255, 208, 56, 0.12);
+  --sf-bg-tint: rgba(0, 240, 255, 0.05);
+}
+
+#tab-market {
+  --sf-accent: #ff2a6d;
+  --sf-accent2: #ff9d00;
+  --sf-border: rgba(255, 42, 109, 0.38);
+  --sf-glow: rgba(255, 42, 109, 0.26);
+  --sf-soft: rgba(255, 42, 109, 0.13);
+  --sf-bg-tint: rgba(255, 42, 109, 0.055);
+}
+
+#tab-exchange {
+  --sf-accent: #00ffa6;
+  --sf-accent2: #00f0ff;
+  --sf-border: rgba(0, 255, 166, 0.34);
+  --sf-glow: rgba(0, 255, 166, 0.22);
+  --sf-soft: rgba(0, 255, 166, 0.11);
+  --sf-bg-tint: rgba(0, 255, 166, 0.05);
+}
+
+#tab-missions {
+  --sf-accent: #ffb800;
+  --sf-accent2: #00e5ff;
+  --sf-border: rgba(255, 184, 0, 0.36);
+  --sf-glow: rgba(255, 184, 0, 0.24);
+  --sf-soft: rgba(255, 184, 0, 0.12);
+  --sf-bg-tint: rgba(255, 184, 0, 0.05);
+}
+
+#tab-skins {
+  --sf-accent: #b84dff;
+  --sf-accent2: #00f0ff;
+  --sf-border: rgba(184, 77, 255, 0.38);
+  --sf-glow: rgba(184, 77, 255, 0.26);
+  --sf-soft: rgba(184, 77, 255, 0.13);
+  --sf-bg-tint: rgba(184, 77, 255, 0.055);
+}
+
+#tab-topup {
+  --sf-accent: #ff3d9a;
+  --sf-accent2: #ffd038;
+  --sf-border: rgba(255, 61, 154, 0.38);
+  --sf-glow: rgba(255, 61, 154, 0.25);
+  --sf-soft: rgba(255, 61, 154, 0.13);
+  --sf-bg-tint: rgba(255, 61, 154, 0.055);
+}
+
+#tab-deploy {
+  --sf-accent: #00f0ff;
+  --sf-accent2: #38bdf8;
+  --sf-border: rgba(0, 240, 255, 0.36);
+  --sf-glow: rgba(0, 240, 255, 0.26);
+  --sf-soft: rgba(0, 240, 255, 0.13);
+  --sf-bg-tint: rgba(0, 240, 255, 0.055);
+}
+
+/* 1. Orbital Command Navigation Ribbon */
+body .lobby-nav {
+  background: linear-gradient(90deg, #060b16 0%, #0b1426 50%, #060b16 100%) !important;
+  border-bottom: 1px solid rgba(0, 240, 255, 0.26) !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(0, 240, 255, 0.18) !important;
+  gap: 8px !important;
+  padding: 5px 18px !important;
+  height: auto !important;
+  min-height: 44px !important;
+}
+
+body .lobby-nav .nav-btn:not(.hidden) {
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 6px 14px !important;
+  font-family: 'Space Grotesk', 'Outfit', sans-serif !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.08em !important;
+  color: #94a3b8 !important;
+  background: rgba(14, 24, 44, 0.72) !important;
+  border: 1px solid rgba(0, 240, 255, 0.16) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%) !important;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+body .lobby-nav .nav-btn:not(.hidden):hover {
+  color: #e0f7ff !important;
+  background: rgba(0, 240, 255, 0.12) !important;
+  border-color: rgba(0, 240, 255, 0.52) !important;
+}
+
+body .lobby-nav .nav-btn:not(.hidden).active {
+  color: #04101a !important;
+  background: linear-gradient(135deg, #00f0ff 0%, #38bdf8 55%, #ffd038 100%) !important;
+  border-color: #00f0ff !important;
+  box-shadow: 0 0 18px rgba(0, 240, 255, 0.42) !important;
+  text-shadow: none !important;
+}
+
+/* 2. Orbital Holographic Blueprint Grid Backdrop (All 10 Sub-Tabs) */
+#tab-deploy,
+#tab-cod-loadout,
+#tab-stash,
+#tab-collection,
+#tab-leaderboard,
+#tab-market,
+#tab-exchange,
+#tab-missions,
+#tab-skins,
+#tab-topup {
+  background-color: #050912;
+  background-image:
+    radial-gradient(ellipse 65% 42% at 14% 0%, var(--sf-soft) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 45% at 88% 100%, rgba(0, 240, 255, 0.07) 0%, transparent 65%),
+    linear-gradient(var(--sf-bg-tint) 1px, transparent 1px),
+    linear-gradient(90deg, var(--sf-bg-tint) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 38px 38px, 38px 38px;
+}
+
+/* 3. Chamfered Cyber-Armor Hero Headers & Live Telemetry Strip */
+#tab-deploy .ee-tab-hero-slim,
+#tab-cod-loadout .ee-tab-hero-slim,
+#tab-stash .ee-tab-hero-slim,
+#tab-collection .ee-tab-hero,
+#tab-leaderboard .ee-tab-hero-slim,
+#tab-market .ee-tab-hero-slim,
+#tab-exchange .ee-tab-hero-slim,
+#tab-missions .ee-tab-hero-slim,
+#tab-skins .ee-tab-hero-slim,
+#tab-topup .ee-tab-hero-slim {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(125deg, #081224 0%, #0d182f 55%, #070d19 100%);
+  border: 1px solid var(--sf-border);
+  border-left: 4px solid var(--sf-accent);
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  box-shadow: 0 0 24px var(--sf-glow), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+#tab-deploy .ee-tab-hero-slim::after,
+#tab-cod-loadout .ee-tab-hero-slim::after,
+#tab-stash .ee-tab-hero-slim::after,
+#tab-collection .ee-tab-hero::after,
+#tab-leaderboard .ee-tab-hero-slim::after,
+#tab-market .ee-tab-hero-slim::after,
+#tab-exchange .ee-tab-hero-slim::after,
+#tab-missions .ee-tab-hero-slim::after,
+#tab-skins .ee-tab-hero-slim::after,
+#tab-topup .ee-tab-hero-slim::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.08) 50%, transparent 65%);
+  transform: translateX(-110%);
+  animation: sfHeroSheen 7.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes sfHeroSheen {
+  0%, 72% { transform: translateX(-110%); }
+  100% { transform: translateX(120%); }
+}
+
+.sf-telemetry-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  margin-bottom: 4px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--sf-accent, #00f0ff);
+  background: rgba(4, 10, 20, 0.78);
+  border: 1px solid var(--sf-border, rgba(0, 240, 255, 0.34));
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  width: fit-content;
+}
+
+.sf-telemetry-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sf-accent, #00f0ff);
+  box-shadow: 0 0 8px var(--sf-accent, #00f0ff);
+  animation: sfPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes sfPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
+#tab-deploy .ee-tab-hero-kicker,
+#tab-cod-loadout .ee-tab-hero-kicker,
+#tab-stash .ee-tab-hero-kicker,
+#tab-collection .ee-tab-hero-kicker,
+#tab-leaderboard .ee-tab-hero-kicker,
+#tab-market .ee-tab-hero-kicker,
+#tab-exchange .ee-tab-hero-kicker,
+#tab-missions .ee-tab-hero-kicker,
+#tab-skins .ee-tab-hero-kicker,
+#tab-topup .ee-tab-hero-kicker {
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 0.14em;
+  color: var(--sf-accent2);
+  text-shadow: 0 0 10px var(--sf-glow);
+}
+
+#tab-deploy .ee-tab-hero-title,
+#tab-cod-loadout .ee-tab-hero-title,
+#tab-stash .ee-tab-hero-title,
+#tab-collection h2,
+#tab-leaderboard .ee-tab-hero-title,
+#tab-market .ee-tab-hero-title,
+#tab-exchange .ee-tab-hero-title,
+#tab-missions .ee-tab-hero-title,
+#tab-skins .ee-tab-hero-title,
+#tab-topup .ee-tab-hero-title {
+  font-family: 'Outfit', 'Space Grotesk', sans-serif;
+  letter-spacing: 0.03em;
+  color: #f8fafc;
+  text-shadow: 0 0 18px var(--sf-glow);
+}
+
+/* 4. Shared Holo-Titanium Panels, Subtabs & Controls */
+#tab-stash .equip-column,
+#tab-stash .warehouse-column,
+#tab-leaderboard .multi-panel,
+#tab-market .multi-panel,
+#tab-exchange .multi-panel,
+#tab-missions .multi-panel,
+#tab-topup .multi-panel,
+#tab-skins .skins-preview-panel,
+#tab-skins .skins-list-panel,
+#tab-deploy .loadout-summary-card {
+  position: relative;
+  background: linear-gradient(165deg, rgba(10, 19, 36, 0.94) 0%, rgba(5, 9, 18, 0.98) 100%) !important;
+  border: 1px solid var(--sf-border) !important;
+  border-top: 2px solid var(--sf-accent) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.09) !important;
+}
+
+#tab-deploy .ee-section-head,
+#tab-stash .ee-section-head,
+#tab-exchange .ee-section-head,
+#tab-missions .ee-section-head,
+#tab-topup .ee-section-head {
+  font-family: 'JetBrains Mono', 'Outfit', sans-serif;
+  letter-spacing: 0.08em;
+  color: var(--sf-accent);
+  border-left: 3px solid var(--sf-accent);
+  padding-left: 8px;
+  text-shadow: 0 0 10px var(--sf-glow);
+}
+
+/* Chamfered Cyber Sub-Tabs */
+#stash-scope-tabs .subtab-btn,
+#collection-filter-bar .col-filter-btn,
+#lb-subtabs .subtab-btn,
+#market-sell-tabs .subtab-btn,
+#exchange-cat-tabs .subtab-btn,
+#tab-exchange .ex-futures-box .subtab-btn,
+#tab-skins .workshop-subtabs .subtab-btn,
+#tab-skins #skin-tier-filters .tier-pill,
+#gunsmith-cat-bar .subtab-btn,
+#gunsmith-cat-bar button,
+.cod-cat-btn {
+  background: rgba(11, 20, 38, 0.88) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  color: #94a3b8;
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+#stash-scope-tabs .subtab-btn:hover,
+#collection-filter-bar .col-filter-btn:hover,
+#lb-subtabs .subtab-btn:hover,
+#market-sell-tabs .subtab-btn:hover,
+#exchange-cat-tabs .subtab-btn:hover,
+#tab-exchange .ex-futures-box .subtab-btn:hover,
+#tab-skins .workshop-subtabs .subtab-btn:hover,
+#tab-skins #skin-tier-filters .tier-pill:hover,
+#gunsmith-cat-bar button:hover,
+.cod-cat-btn:hover {
+  border-color: var(--sf-accent) !important;
+  color: #f8fafc !important;
+  background: var(--sf-soft) !important;
+}
+
+#stash-scope-tabs .subtab-btn.active,
+#collection-filter-bar .col-filter-btn.active,
+#lb-subtabs .subtab-btn.active,
+#market-sell-tabs .subtab-btn.active,
+#exchange-cat-tabs .subtab-btn.active,
+#tab-exchange .ex-futures-box .subtab-btn.active,
+#tab-skins .workshop-subtabs .subtab-btn.active,
+#tab-skins #skin-tier-filters .tier-pill.active,
+#gunsmith-cat-bar button.active,
+.cod-cat-btn.active {
+  background: var(--sf-soft) !important;
+  border-color: var(--sf-accent) !important;
+  border-bottom: 2px solid var(--sf-accent) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 14px var(--sf-glow) !important;
+}
+
+#tab-stash .cyber-select,
+#tab-stash .cyber-input,
+#tab-exchange .cyber-select,
+#tab-exchange .cyber-input,
+#tab-skins .cyber-select,
+#tab-topup .cyber-input,
+#tab-cod-loadout .cyber-select {
+  background: #060d1b !important;
+  border: 1px solid var(--sf-border) !important;
+  border-radius: 2px !important;
+  color: #e2e8f0 !important;
+  font-family: 'JetBrains Mono', 'Space Grotesk', sans-serif;
+}
+
+#tab-stash .cyber-select:focus,
+#tab-exchange .cyber-input:focus,
+#tab-exchange .cyber-select:focus,
+#tab-skins .cyber-select:focus,
+#tab-topup .cyber-input:focus,
+#tab-cod-loadout .cyber-select:focus {
+  border-color: var(--sf-accent) !important;
+  box-shadow: 0 0 12px var(--sf-glow) !important;
+}
+
+/* 5. Stash (#tab-stash): Cyber Bio-Scan Chamber & Matrix Inventory */
+#tab-stash #stash-paperdoll.paperdoll-stage {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(0, 240, 255, 0.14) 0%, rgba(0, 120, 215, 0.06) 40%, #040812 76%),
+    repeating-linear-gradient(0deg, rgba(0, 240, 255, 0.045) 0 1px, transparent 1px 18px) !important;
+  border: 1px solid rgba(0, 240, 255, 0.36) !important;
+  border-radius: 2px !important;
+  box-shadow: inset 0 0 38px rgba(0, 240, 255, 0.14), 0 0 22px rgba(0, 240, 255, 0.12) !important;
+  position: relative;
+  overflow: hidden;
+}
+
+.sf-scan-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  top: 0;
+  background: linear-gradient(90deg, transparent 5%, #00f0ff 50%, transparent 95%);
+  box-shadow: 0 0 14px #00f0ff, 0 0 28px rgba(0, 240, 255, 0.5);
+  opacity: 0.65;
+  pointer-events: none;
+  z-index: 2;
+  animation: sfScanY 4.6s linear infinite;
+}
+
+@keyframes sfScanY {
+  0% { top: 4%; opacity: 0.15; }
+  12% { opacity: 0.72; }
+  88% { opacity: 0.72; }
+  100% { top: 96%; opacity: 0.15; }
+}
+
+#tab-stash .pd-slot {
+  background: rgba(6, 14, 28, 0.92) !important;
+  border: 1px solid rgba(0, 240, 255, 0.34) !important;
+  border-top: 2px solid #00f0ff !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.12);
+}
+
+#tab-stash #stash-readiness-box,
+#tab-stash #stash-safebox-row,
+#tab-stash #stash-backpack-box,
+#tab-stash #stash-selected-bar,
+#tab-stash .equip-slot-card {
+  background: linear-gradient(180deg, rgba(8, 17, 34, 0.94), rgba(5, 10, 20, 0.98)) !important;
+  border: 1px solid rgba(0, 240, 255, 0.28) !important;
+  border-left: 3px solid #00f0ff !important;
+  border-radius: 2px !important;
+  box-shadow: inset 0 1px 0 rgba(0, 240, 255, 0.12);
+}
+
+#tab-stash .stash-grid-item {
+  border-radius: 2px;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+#tab-stash .stash-grid-item:hover {
+  transform: translateY(-2px);
+}
+
+/* 6. Red-Only Collection Hall (#tab-collection) */
+#tab-collection .collection-progress-bar {
+  background: #08040a;
+  border: 1px solid rgba(255, 59, 78, 0.44);
+  border-radius: 0;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+}
+
+#tab-collection .collection-progress-fill {
+  background: linear-gradient(90deg, #ff3b4e 0%, #ff7a45 55%, #ffd038 100%);
+  box-shadow: 0 0 16px rgba(255, 59, 78, 0.65);
+}
+
+#tab-collection .collection-section-title {
+  font-family: 'JetBrains Mono', 'Outfit', sans-serif;
+  letter-spacing: 0.08em;
+  color: #ff6b7d;
+  border-left: 3px solid #ff3b4e;
+  padding-left: 10px;
+  text-shadow: 0 0 14px rgba(255, 59, 78, 0.42);
+}
+
+#tab-collection .pedestal-card {
+  background:
+    radial-gradient(ellipse 65% 55% at 50% 95%, rgba(255, 59, 78, 0.22) 0%, transparent 72%),
+    radial-gradient(ellipse 75% 70% at 50% 0%, rgba(255, 208, 56, 0.14) 0%, transparent 75%),
+    linear-gradient(180deg, #1a0b14 0%, #07060b 100%) !important;
+  border: 1px solid rgba(255, 59, 78, 0.42) !important;
+  border-top: 2px solid #ff3b4e !important;
+  border-radius: 0 !important;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px);
+  box-shadow: 0 0 20px rgba(255, 59, 78, 0.14), inset 0 -18px 28px rgba(255, 59, 78, 0.08) !important;
+  cursor: pointer;
+}
+
+#tab-collection .pedestal-card.hall-lit {
+  border-color: rgba(255, 59, 78, 0.85) !important;
+  box-shadow: 0 0 26px rgba(255, 59, 78, 0.28), inset 0 -20px 30px rgba(255, 208, 56, 0.10) !important;
+}
+
+#tab-collection .pedestal-card.hall-locked {
+  opacity: 0.56;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  border-top-color: #475569 !important;
+}
+
+#tab-collection .pedestal-card.hall-focus,
+#tab-collection .col-item-card.hall-focus {
+  border-color: #ffd038 !important;
+  box-shadow: 0 0 24px rgba(255, 208, 56, 0.36), inset 0 0 16px rgba(255, 59, 78, 0.18) !important;
+}
+
+#tab-collection .col-item-card {
+  background: linear-gradient(170deg, #190a12 0%, #07060b 100%) !important;
+  border: 1px solid rgba(255, 59, 78, 0.34) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+  font-variant-numeric: tabular-nums;
+}
+
+#tab-collection .col-item-card:hover {
+  border-color: #ffd038 !important;
+  box-shadow: 0 0 18px rgba(255, 208, 56, 0.25) !important;
+}
+
+/* 7. Global Leaderboard (#tab-leaderboard): Apex Holo-Podium */
+#tab-leaderboard #my-ranks-overview > *,
+#tab-leaderboard #lb-podium-wrap > *,
+#tab-leaderboard #lb-my-rank-bar > * {
+  background: linear-gradient(165deg, #0c172c 0%, #060b16 100%) !important;
+  border: 1px solid rgba(0, 240, 255, 0.28) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  font-variant-numeric: tabular-nums;
+}
+
+#tab-leaderboard #lb-podium-wrap > :nth-child(1) {
+  border-top: 3px solid #ffd038 !important;
+  box-shadow: 0 0 26px rgba(255, 208, 56, 0.26) !important;
+}
+
+#tab-leaderboard #lb-podium-wrap > :nth-child(2) {
+  border-top: 3px solid #00f0ff !important;
+  box-shadow: 0 0 20px rgba(0, 240, 255, 0.22) !important;
+}
+
+#tab-leaderboard #lb-podium-wrap > :nth-child(3) {
+  border-top: 3px solid #ff7b00 !important;
+  box-shadow: 0 0 18px rgba(255, 123, 0, 0.20) !important;
+}
+
+#tab-leaderboard .lb-table-wrap {
+  border: 1px solid rgba(0, 240, 255, 0.30);
+  border-radius: 2px;
+  background: #060b15;
+  box-shadow: inset 0 0 24px rgba(0, 240, 255, 0.06);
+  overflow-x: auto;
+}
+
+#tab-leaderboard .lb-table th {
+  background: linear-gradient(90deg, #0b182e 0%, #10213d 100%);
+  color: #00f0ff;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  border-bottom: 1px solid rgba(0, 240, 255, 0.38);
+}
+
+#tab-leaderboard .lb-table td {
+  font-family: 'JetBrains Mono', 'Space Grotesk', monospace;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid rgba(0, 240, 255, 0.08);
+}
+
+#tab-leaderboard .lb-table tr:nth-child(even) td {
+  background: rgba(0, 240, 255, 0.025);
+}
+
+#tab-leaderboard .lb-table tr.lb-self {
+  background: linear-gradient(90deg, rgba(255, 208, 56, 0.20), rgba(0, 240, 255, 0.08)) !important;
+  border-left: 3px solid #ffd038;
+}
+
+/* 8. Black Market (#tab-market): Encrypted Crimson Blacknet */
+#tab-market #market-sell-tabs {
+  padding-bottom: 8px;
+  border-bottom: 2px solid transparent;
+  border-image: repeating-linear-gradient(-45deg, rgba(255, 42, 109, 0.55) 0 8px, transparent 8px 16px) 1;
+}
+
+#tab-market .market-card {
+  background: linear-gradient(165deg, #160c1a 0%, #090710 100%) !important;
+  border: 1px solid rgba(255, 42, 109, 0.34) !important;
+  border-top: 2px solid #ff2a6d !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 16px rgba(255, 42, 109, 0.08);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+#tab-market .market-card:hover {
+  transform: translateY(-2px);
+  border-color: #ff9d00 !important;
+  box-shadow: 0 0 20px rgba(255, 42, 109, 0.32) !important;
+}
+
+/* 9. Quantum Exchange (#tab-exchange): Neon CRT K-Line & Trading Deck */
+#tab-exchange #ex-news-ticker {
+  background: linear-gradient(90deg, rgba(0, 255, 166, 0.12) 0%, #06121b 60%) !important;
+  border: 1px solid rgba(0, 255, 166, 0.40) !important;
+  border-left: 4px solid #00ffa6 !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  font-family: 'JetBrains Mono', 'Space Grotesk', monospace;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 16px rgba(0, 255, 166, 0.14);
+}
+
+#tab-exchange .ex-kline-box,
+#tab-exchange .ex-futures-box {
+  background: radial-gradient(circle at 50% 25%, rgba(0, 255, 166, 0.09) 0%, #050b14 78%) !important;
+  border: 1px solid rgba(0, 255, 166, 0.34) !important;
+  border-radius: 2px !important;
+  box-shadow: inset 0 0 24px rgba(0, 255, 166, 0.09), 0 0 18px rgba(0, 240, 255, 0.10) !important;
+}
+
+#tab-exchange #ex-kline-canvas {
+  border: 1px solid rgba(0, 240, 255, 0.22);
+  background: #030710;
+}
+
+#tab-exchange #ex-kline-ohlc,
+#tab-exchange #ex-items-count {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  color: #00ffa6 !important;
+}
+
+#tab-exchange .ex-item-card,
+#tab-exchange #exchange-items-list > * {
+  background: linear-gradient(165deg, #091826 0%, #050a12 100%) !important;
+  border: 1px solid rgba(0, 255, 166, 0.26) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+  font-variant-numeric: tabular-nums;
+}
+
+#tab-exchange .ex-item-card:hover,
+#tab-exchange #exchange-items-list > *:hover {
+  border-color: #00ffa6 !important;
+  box-shadow: 0 0 18px rgba(0, 255, 166, 0.28) !important;
+}
+
+/* 10. Command Contracts (#tab-missions): Holographic Dossiers */
+#tab-missions .mission-card,
+#tab-missions #missions-list > * {
+  background: linear-gradient(135deg, #0d172a 0%, #070c17 100%) !important;
+  border: 1px solid rgba(255, 184, 0, 0.30) !important;
+  border-left: 4px solid #ffb800 !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  box-shadow: 0 4px 16px rgba(255, 184, 0, 0.08);
+  font-variant-numeric: tabular-nums;
+}
+
+#tab-missions .cyber-mega-panel {
+  border-top-color: #ff3d9a !important;
+  border-color: rgba(255, 61, 154, 0.36) !important;
+  box-shadow: 0 0 22px rgba(255, 61, 154, 0.14) !important;
+}
+
+/* 11. Nano-Forge Gunsmith & Skins (#tab-skins): 3D Holographic Bay */
+#tab-skins.tab-panel.active {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#tab-skins .skins-layout {
+  flex: 1;
+  min-height: 430px;
+  height: calc(100vh - 245px);
+  max-height: none;
+}
+
+#tab-skins #skin-preview-stage {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(184, 77, 255, 0.18) 0%, rgba(0, 240, 255, 0.08) 45%, #040711 82%),
+    linear-gradient(rgba(184, 77, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 240, 255, 0.06) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 28px 28px, 28px 28px !important;
+  border: 1px solid rgba(184, 77, 255, 0.42) !important;
+  border-radius: 2px !important;
+  box-shadow: inset 0 0 36px rgba(184, 77, 255, 0.18), 0 0 22px rgba(0, 240, 255, 0.12) !important;
+}
+
+.sf-holo-reticle {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(circle at 50% 50%, transparent 28%, rgba(0, 240, 255, 0.24) 28.4%, transparent 29%),
+    radial-gradient(circle at 50% 50%, transparent 45%, rgba(184, 77, 255, 0.22) 45.4%, transparent 46%),
+    linear-gradient(90deg, transparent calc(50% - 0.5px), rgba(0, 240, 255, 0.16) 50%, transparent calc(50% + 0.5px)),
+    linear-gradient(0deg, transparent calc(50% - 0.5px), rgba(0, 240, 255, 0.16) 50%, transparent calc(50% + 0.5px));
+}
+
+#tab-skins .gunsmith-live-stats,
+#tab-skins .weapon-radar-box,
+#tab-skins #skin-preview-info {
+  background: linear-gradient(165deg, #0b1326 0%, #060913 100%) !important;
+  border: 1px solid rgba(184, 77, 255, 0.34) !important;
+  border-radius: 2px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+#tab-skins .skin-card {
+  background: linear-gradient(165deg, #10162b 0%, #070a15 100%) !important;
+  border: 1px solid rgba(184, 77, 255, 0.28) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+
+#tab-skins .skin-card.equipped {
+  border-color: #00f0ff !important;
+  box-shadow: inset 0 0 16px rgba(0, 240, 255, 0.20), 0 0 18px rgba(184, 77, 255, 0.34) !important;
+}
+
+/* 12. Hyper-Supply & Season Pass (#tab-topup): Quantum Reactor Core */
+#tab-topup .topup-card {
+  background: linear-gradient(160deg, #1b0d24 0%, #080b16 100%) !important;
+  border: 1px solid rgba(255, 61, 154, 0.38) !important;
+  border-top: 2px solid #ff3d9a !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  box-shadow: 0 0 16px rgba(255, 61, 154, 0.14);
+}
+
+#tab-topup .topup-card:hover {
+  border-color: #ffd038 !important;
+  box-shadow: 0 0 22px rgba(255, 61, 154, 0.36) !important;
+}
+
+#tab-topup .bp-node {
+  background: linear-gradient(180deg, #10182b 0%, #060a14 100%) !important;
+  border: 1px solid rgba(255, 208, 56, 0.30) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  font-variant-numeric: tabular-nums;
+}
+
+#tab-topup .bp-node.mythic {
+  background: linear-gradient(160deg, rgba(120, 14, 58, 0.88), rgba(14, 18, 32, 0.96)) !important;
+  border-color: #ff3d9a !important;
+  box-shadow: 0 0 18px rgba(255, 61, 154, 0.35);
+}
+
+#tab-topup .custom-topup-box,
+#tab-topup .battlepass-preview {
+  background: linear-gradient(165deg, #0d1629 0%, #060913 100%) !important;
+  border: 1px solid rgba(255, 61, 154, 0.32) !important;
+  border-radius: 2px !important;
+}
+
+#tab-topup .quick-amt-btn {
+  background: #0a1426 !important;
+  border: 1px solid rgba(255, 208, 56, 0.34) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  color: #ffd038 !important;
+}
+
+/* 13. 3D Shooting Range & Simulation Deck (#tab-deploy + In-Game Range Bars) */
+#tab-deploy .mode-card {
+  border: 1px solid rgba(0, 240, 255, 0.28) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#tab-deploy .mode-card:hover {
+  border-color: #00f0ff !important;
+  box-shadow: 0 0 22px rgba(0, 240, 255, 0.28) !important;
+}
+
+#tab-deploy .mode-card.selected {
+  border: 2px solid #00f0ff !important;
+  box-shadow: 0 0 26px rgba(0, 240, 255, 0.42), inset 0 0 18px rgba(0, 240, 255, 0.16) !important;
+}
+
+#tab-deploy .key-grid kbd {
+  background: #071324 !important;
+  border: 1px solid rgba(0, 240, 255, 0.52) !important;
+  color: #00f0ff !important;
+  font-family: 'JetBrains Mono', monospace;
+  box-shadow: 0 2px 0 rgba(0, 240, 255, 0.30);
+}
+
+#range-challenge-bar,
+#range-quick-bar {
+  background: linear-gradient(165deg, rgba(6, 15, 30, 0.94) 0%, rgba(4, 9, 18, 0.96) 100%) !important;
+  border: 1px solid rgba(0, 240, 255, 0.48) !important;
+  border-left: 3px solid #00f0ff !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  box-shadow: 0 0 22px rgba(0, 240, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  font-family: 'JetBrains Mono', 'Space Grotesk', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+#range-challenge-bar button,
+#range-quick-bar button {
+  border-radius: 0 !important;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+  font-weight: 800;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+#range-challenge-bar button:hover,
+#range-quick-bar button:hover {
+  border-color: #00f0ff !important;
+  color: #00f0ff !important;
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.32);
+}
+
+/* 14. COD-Style Mode Loadout & 5-Slot Backpack Armory (#tab-cod-loadout) */
+#tab-cod-loadout .ee-tab-hero-sub {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.cod-slot-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.cod-slot-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  background: linear-gradient(160deg, #0c172b 0%, #060b16 100%);
+  border: 1px solid rgba(0, 240, 255, 0.24);
+  border-top: 2px solid transparent;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  color: #cbd5e1;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.cod-slot-btn:hover {
+  border-color: rgba(0, 240, 255, 0.60);
+  background: #10203a;
+}
+
+.cod-slot-btn.active {
+  background: linear-gradient(165deg, rgba(0, 240, 255, 0.18) 0%, #091426 100%);
+  border-color: #00f0ff;
+  border-top-color: #ffd038;
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(0, 240, 255, 0.28);
+}
+
+.cod-slot-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  font-weight: 800;
+  color: #00f0ff;
+  padding: 4px 6px;
+  border-radius: 2px;
+  background: rgba(0, 240, 255, 0.12);
+  border: 1px solid rgba(0, 240, 255, 0.36);
+  flex-shrink: 0;
+}
+
+.cod-slot-info { min-width: 0; flex: 1; }
+.cod-slot-name { font-size: 12.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cod-slot-weapon { font-size: 11px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.cod-armory-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.cod-panel {
+  background: linear-gradient(165deg, rgba(10, 19, 36, 0.94) 0%, rgba(5, 9, 18, 0.98) 100%);
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  border-top: 2px solid #00f0ff;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  padding: 12px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5);
+}
+
+.cod-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f1f5f9;
+}
+
+.cod-panel-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: #00f0ff;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.cod-cat-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+
+.cod-cat-btn {
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cod-weapon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cod-weapon-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  background: linear-gradient(165deg, #0d182d 0%, #070d19 100%);
+  border: 1px solid rgba(0, 240, 255, 0.20);
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.13s ease, background 0.13s ease, box-shadow 0.13s ease;
+}
+
+.cod-weapon-card:hover {
+  border-color: #00f0ff;
+  background: #122240;
+}
+
+.cod-weapon-card.active {
+  background: linear-gradient(165deg, rgba(0, 240, 255, 0.18) 0%, #091426 100%);
+  border-color: #00f0ff;
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.28);
+}
+
+.cod-wc-top { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 800; }
+.cod-wc-eq { color: #04101a; background: #00f0ff; padding: 1px 6px; font-family: 'JetBrains Mono', monospace; }
+.cod-wc-name { font-size: 12.5px; font-weight: 800; color: #f8fafc; }
+.cod-wc-stats { font-size: 10.5px; font-family: 'JetBrains Mono', monospace; color: #94a3b8; }
+
+.cod-mods-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+
+.cod-mods-grid label,
+.cod-gear-stack label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.cod-gear-stack { display: flex; flex-direction: column; gap: 8px; }
+.cod-skin-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.cod-skin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 0;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  background: #0c172b;
+  border: 1px solid rgba(0, 240, 255, 0.22);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cod-skin-chip.active {
+  border-color: #00f0ff;
+  background: rgba(0, 240, 255, 0.18);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.28);
+}
+
+.cod-skin-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); flex-shrink: 0; }
+.cod-specialty-grid { display: flex; flex-direction: column; gap: 7px; }
+
+.cod-spec-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: #0b1528;
+  border: 1px solid rgba(0, 240, 255, 0.20);
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  text-align: left;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.cod-spec-card.active {
+  border-color: #00f0ff;
+  border-left-color: #ffd038;
+  background: rgba(0, 240, 255, 0.14);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.22);
+}
+
+.cod-spec-name { font-size: 12px; font-weight: 800; }
+.cod-spec-desc { font-size: 11px; color: #94a3b8; }
+
+.cod-summary-box {
+  margin-top: 12px;
+  padding: 9px 10px;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  background: #050a14;
+  border: 1px solid rgba(0, 240, 255, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cod-sum-row { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #94a3b8; }
+.cod-sum-row b { color: #00f0ff; font-family: 'JetBrains Mono', monospace; }
+
+/* 15. Mobile Thermal & Responsive Guard */
+body.mobile-mode .sf-scan-beam,
+body.virtual-landscape .sf-scan-beam,
+body.mobile-mode .sf-telemetry-dot,
+body.virtual-landscape .sf-telemetry-dot,
+body.mobile-mode .ee-tab-hero::after,
+body.virtual-landscape .ee-tab-hero::after {
+  animation: none !important;
+}
+
+body.mobile-mode #range-challenge-bar,
+body.mobile-mode #range-quick-bar,
+body.virtual-landscape #range-challenge-bar,
+body.virtual-landscape #range-quick-bar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-scan-beam,
+  .sf-telemetry-dot,
+  .ee-tab-hero::after {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 960px) {
+  .cod-armory-layout { grid-template-columns: 1fr; }
+  .cod-slot-bar { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
+  .cod-mods-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #tab-skins .skins-layout { height: auto; }
+}
+
+@media (max-width: 900px) {
+  #tab-deploy .ee-tab-hero-slim,
+  #tab-cod-loadout .ee-tab-hero-slim,
+  #tab-stash .ee-tab-hero-slim,
+  #tab-collection .ee-tab-hero,
+  #tab-leaderboard .ee-tab-hero-slim,
+  #tab-market .ee-tab-hero-slim,
+  #tab-exchange .ee-tab-hero-slim,
+  #tab-missions .ee-tab-hero-slim,
+  #tab-skins .ee-tab-hero-slim,
+  #tab-topup .ee-tab-hero-slim {
+    padding: 10px 12px;
+  }
+  #tab-exchange .ex-kline-futures-bar { flex-direction: column; }
+}
+
+/* 16. Universal 6-Tier Rarity Color Identification System & Red Collection Hall */
+.stash-rarity-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  background: rgba(6, 12, 24, 0.88);
+  border: 1px solid rgba(0, 240, 255, 0.22);
+  border-radius: 2px;
+}
+
+.stash-rarity-legend .srl-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  margin-right: 4px;
+  font-family: 'JetBrains Mono', sans-serif;
+}
+
+.rarity-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
+  border-radius: 2px;
+  font-family: 'JetBrains Mono', 'Space Grotesk', sans-serif;
+  flex-shrink: 0;
+}
+
+.rarity-tag.r-red      { background: #ff3b4e; color: #ffffff; box-shadow: 0 0 8px rgba(255, 59, 78, 0.55); }
+.rarity-tag.r-gold     { background: #ffd038; color: #090d16; box-shadow: 0 0 8px rgba(255, 208, 56, 0.45); }
+.rarity-tag.r-epic     { background: #b86bff; color: #ffffff; }
+.rarity-tag.r-rare     { background: #38a8ff; color: #04101a; }
+.rarity-tag.r-uncommon { background: #38d986; color: #041a10; }
+.rarity-tag.r-common   { background: #cbd5e1; color: #0b1220; }
+
+.stash-grid-item.rarity-red,
+.grid-item.rarity-red {
+  background: radial-gradient(circle at 50% 20%, rgba(255, 59, 78, 0.24), #13070b 78%) !important;
+  border: 1.5px solid #ff3b4e !important;
+  box-shadow: inset 0 0 14px rgba(255, 59, 78, 0.24), 0 0 14px rgba(255, 59, 78, 0.22) !important;
+}
+.stash-grid-item.rarity-gold,
+.grid-item.rarity-gold {
+  background: radial-gradient(circle at 50% 20%, rgba(255, 208, 56, 0.20), #141006 78%) !important;
+  border: 1.5px solid #ffd038 !important;
+  box-shadow: inset 0 0 12px rgba(255, 208, 56, 0.18), 0 0 10px rgba(255, 208, 56, 0.16) !important;
+}
+.stash-grid-item.rarity-epic,
+.grid-item.rarity-epic {
+  background: radial-gradient(circle at 50% 20%, rgba(192, 112, 255, 0.20), #100918 78%) !important;
+  border: 1.5px solid #c070ff !important;
+  box-shadow: inset 0 0 10px rgba(192, 112, 255, 0.16) !important;
+}
+.stash-grid-item.rarity-rare,
+.grid-item.rarity-rare {
+  background: radial-gradient(circle at 50% 20%, rgba(56, 168, 255, 0.18), #071222 78%) !important;
+  border: 1.5px solid #38a8ff !important;
+}
+.stash-grid-item.rarity-uncommon,
+.grid-item.rarity-uncommon {
+  background: radial-gradient(circle at 50% 20%, rgba(56, 217, 134, 0.16), #071610 78%) !important;
+  border: 1.5px solid #38d986 !important;
+}
+.stash-grid-item.rarity-common,
+.grid-item.rarity-common {
+  background: linear-gradient(160deg, #111827 0%, #090e18 100%) !important;
+  border: 1px solid rgba(203, 213, 225, 0.34) !important;
+}
+
+#tab-stash .pd-slot[data-rarity="red"]      { border-top-color: #ff3b4e !important; border-color: rgba(255, 59, 78, 0.65) !important; }
+#tab-stash .pd-slot[data-rarity="gold"]     { border-top-color: #ffd038 !important; border-color: rgba(255, 208, 56, 0.60) !important; }
+#tab-stash .pd-slot[data-rarity="epic"]     { border-top-color: #c070ff !important; border-color: rgba(192, 112, 255, 0.55) !important; }
+#tab-stash .pd-slot[data-rarity="rare"]     { border-top-color: #38a8ff !important; border-color: rgba(56, 168, 255, 0.55) !important; }
+#tab-stash .pd-slot[data-rarity="uncommon"] { border-top-color: #38d986 !important; border-color: rgba(56, 217, 134, 0.50) !important; }
+#tab-stash .pd-slot[data-rarity="common"]   { border-top-color: #cbd5e1 !important; border-color: rgba(203, 213, 225, 0.35) !important; }
+
+/* Grand Red Collection Hall Spotlight */
+.col-hall-spotlight {
+  display: grid;
+  grid-template-columns: 165px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  background:
+    radial-gradient(ellipse 65% 80% at 15% 50%, rgba(255, 59, 78, 0.16) 0%, transparent 65%),
+    linear-gradient(135deg, #190911 0%, #090710 100%);
+  border: 1px solid rgba(255, 59, 78, 0.52);
+  border-left: 4px solid #ff3b4e;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  box-shadow: 0 0 26px rgba(255, 59, 78, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+.chs-stage {
+  position: relative;
+  height: 118px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 60%, rgba(255, 59, 78, 0.24) 0%, #09060b 76%);
+  border: 1px solid rgba(255, 59, 78, 0.36);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.chs-stage.locked {
+  filter: grayscale(0.7);
+  opacity: 0.72;
+}
+
+.chs-beam {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 59, 78, 0.22) 0%, transparent 45%, rgba(255, 208, 56, 0.18) 100%);
+  pointer-events: none;
+}
+
+.chs-icon {
+  position: relative;
+  z-index: 2;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chs-kicker {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #ff6b7d;
+  margin-bottom: 4px;
+}
+
+.chs-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 18px;
+  font-weight: 900;
+  color: #ffffff;
+  margin-bottom: 6px;
+}
+
+.chs-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-bottom: 10px;
+}
+
+.chs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#tab-collection #collection-pedestals-row {
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+}
+
+@media (max-width: 700px) {
+  .col-hall-spotlight {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==================== 3D RED HALL VISITOR BAR & FRIENDS MODAL (NO BLUR) ==================== */
+.col-visit-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  background: rgba(28, 10, 16, 0.94);
+  border: 1px solid rgba(255, 77, 102, 0.42);
+  border-radius: 6px;
+}
+
+.col-visit-lbl {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffb3be;
+  margin-right: auto;
+}
+
+.col-visit-strip .cyber-input.sm {
+  width: 170px;
+  padding: 5px 9px;
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.hall-hud-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  background: rgba(20, 7, 13, 0.94);
+  border: 1.5px solid rgba(255, 77, 102, 0.68);
+  border-radius: 6px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+}
+
+.hall-hud-title {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #ffccd5;
+}
+
+.hall-hud-code {
+  font-family: Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffd038;
+  padding: 2px 8px;
+  background: rgba(255, 208, 56, 0.12);
+  border: 1px solid rgba(255, 208, 56, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.hall-hud-visitors {
+  font-size: 11.5px;
+  color: #2cf4ff;
+  font-weight: 700;
+}
+
+.friends-modal-card {
+  max-width: 560px;
+  width: 94%;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #0b1424;
+  border: 1.5px solid rgba(44, 244, 255, 0.48);
+}
+
+.friends-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.friends-self-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: rgba(15, 29, 51, 0.92);
+  border: 1px solid rgba(255, 77, 102, 0.42);
+  border-radius: 6px;
+}
+
+.friend-uid-pill {
+  font-family: Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #2cf4ff;
+  background: rgba(44, 244, 255, 0.12);
+  border: 1px solid rgba(44, 244, 255, 0.42);
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.friends-search-bar {
+  display: flex;
+  gap: 8px;
+}
+
+.friends-search-bar .cyber-input {
+  flex: 1;
+}
+
+.friends-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 8px;
+  background: rgba(8, 15, 28, 0.96);
+  border: 1px solid rgba(44, 244, 255, 0.3);
+  border-radius: 6px;
+}
+
+.friends-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.friends-tabs .subtab-btn {
+  flex: 1;
+  font-size: 12px;
+  padding: 7px 6px;
+}
+
+.friends-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  max-height: 300px;
+  padding-right: 2px;
+}
+
+.friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  background: rgba(14, 25, 45, 0.94);
+  border: 1px solid rgba(100, 145, 210, 0.28);
+  border-radius: 6px;
+}
+
+.friend-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 150px;
+}
+
+.friend-row-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.friend-online-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748b;
+  display: inline-block;
+}
+
+.friend-online-dot.on {
+  background: #18ffa8;
+  box-shadow: 0 0 6px #18ffa8;
+}
+
+.friend-row-meta {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.friend-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hall-invite-toast {
+  position: fixed;
+  top: 64px;
+  right: 16px;
+  z-index: 9780;
+  max-width: 340px;
+  padding: 12px 14px;
+  background: rgba(24, 9, 16, 0.96);
+  border: 1.5px solid #ff4d66;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+}
+
+.hall-invite-toast .hit-text {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffe4e8;
+  margin-bottom: 8px;
+  line-height: 1.45;
+}
+
+.hall-invite-toast .hit-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.lobby-gear-toggle-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 8;
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #e2f3ff;
+  background: rgba(10, 18, 34, 0.90);
+  border: 1px solid rgba(44, 244, 255, 0.55);
+  border-radius: 5px;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.lobby-gear-toggle-btn:hover {
+  background: rgba(16, 30, 56, 0.96);
+  border-color: #2cf4ff;
+}
+
+.lobby-gear-toggle-btn.is-hidden-gear {
+  color: #ffd038;
+  border-color: rgba(255, 208, 56, 0.72);
+  background: rgba(34, 22, 8, 0.92);
+}
+
+.hall-cab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.hall-cab-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  background: rgba(14, 22, 38, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.30);
+  border-radius: 6px;
+}
+
+.hall-cab-slot.is-hero {
+  grid-column: 1 / -1;
+  background: rgba(36, 12, 20, 0.94);
+  border-color: rgba(255, 77, 102, 0.62);
+}
+
+.hall-cab-slot.is-focus {
+  border-color: #ffd038;
+  box-shadow: 0 0 12px rgba(255, 208, 56, 0.25);
+}
+
+.hall-cab-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+@media (max-width: 600px) {
+  .hall-cab-grid {
+    grid-template-columns: 1fr;
+  }
+}

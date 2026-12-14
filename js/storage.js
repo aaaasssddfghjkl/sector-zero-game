@@ -208,7 +208,6 @@ window.GameStorage = (function () {
     targetFps: 0,            // 0 (unlimited/native max) | 30 | 60 | 90 | 120
     showFps: true,
     language: 'zh-CN',
-    tutorialDone: false,
     mobileLayout: {
       scale: 1.0,
       opacity: 0.85,
@@ -220,125 +219,145 @@ window.GameStorage = (function () {
 
   let state = null;
 
+  function cloneDefaultSave() {
+    return JSON.parse(JSON.stringify(DEFAULT_SAVE));
+  }
+
+  function normalizeState(raw) {
+    const parsed = (raw && typeof raw === 'object') ? raw : {};
+    const next = Object.assign(cloneDefaultSave(), parsed);
+    next.weaponSkins = Object.assign(cloneDefaultSave().weaponSkins, parsed.weaponSkins || {});
+    next.weaponMods = Object.assign(cloneDefaultSave().weaponMods, parsed.weaponMods || {});
+    next.ownedAttachments = Object.assign(cloneDefaultSave().ownedAttachments, parsed.ownedAttachments || {});
+    next.supplies = Object.assign(cloneDefaultSave().supplies, parsed.supplies || {});
+    next.ammoStock = Object.assign(cloneDefaultSave().ammoStock, parsed.ammoStock || {});
+    next.operatorSkinsByWalker = Object.assign(cloneDefaultSave().operatorSkinsByWalker, parsed.operatorSkinsByWalker || {});
+    next.stats = Object.assign(cloneDefaultSave().stats, parsed.stats || {});
+    if (typeof next.stats.rankPoints !== 'number') next.stats.rankPoints = 100;
+    if (typeof next.stats.duelWins !== 'number') next.stats.duelWins = 0;
+    if (!Array.isArray(next.stash)) next.stash = [];
+    if (!Array.isArray(next.soloStash)) next.soloStash = [];
+    if (!next.lootCollection || typeof next.lootCollection !== 'object') next.lootCollection = {};
+    if (!Array.isArray(next.collectionMilestonesClaimed)) next.collectionMilestonesClaimed = [];
+    if (!Array.isArray(next.futuresPositions)) next.futuresPositions = [];
+    if (!Array.isArray(next.optionsPositions)) next.optionsPositions = [];
+    if (!next.stockHoldings || typeof next.stockHoldings !== 'object') next.stockHoldings = {};
+    if (!next.bankDeposits || typeof next.bankDeposits !== 'object') next.bankDeposits = {};
+    if (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(next.nickname)) {
+      next.nickname = '特工-001';
+    }
+    if (typeof next.stashRows !== 'number' || next.stashRows < 10) next.stashRows = 10;
+    if (!next.stats.rankByMode || typeof next.stats.rankByMode !== 'object') {
+      next.stats.rankByMode = { extraction: next.stats.rankPoints || 100, arena: 100, bomb: 100, br: 100 };
+    } else {
+      next.stats.rankByMode = Object.assign(
+        { extraction: next.stats.rankPoints || 100, arena: 100, bomb: 100, br: 100 },
+        next.stats.rankByMode
+      );
+      if (typeof next.stats.rankByMode.extraction !== 'number') next.stats.rankByMode.extraction = next.stats.rankPoints || 100;
+      if (typeof next.stats.rankByMode.arena !== 'number') next.stats.rankByMode.arena = 100;
+      if (typeof next.stats.rankByMode.bomb !== 'number') next.stats.rankByMode.bomb = 100;
+      if (typeof next.stats.rankByMode.br !== 'number') next.stats.rankByMode.br = 100;
+      delete next.stats.rankByMode.duel; // 1v1 Duel has NO ranked system
+    }
+    if (!next.stats.modeStats || typeof next.stats.modeStats !== 'object') {
+      next.stats.modeStats = {
+        extraction: { kills: next.stats.kills || 0, extractions: next.stats.extractions || 0, matches: next.stats.raids || 0 },
+        arena: { kills: 0, wins: next.stats.arenaWins || 0, matches: next.stats.arenaWins || 0 },
+        bomb: { kills: 0, wins: 0, matches: 0 },
+        br: { kills: 0, wins: 0, matches: 0 }
+      };
+    } else {
+      next.stats.modeStats = {
+        extraction: Object.assign({ kills: 0, extractions: 0, matches: 0 }, next.stats.modeStats.extraction || {}),
+        arena: Object.assign({ kills: 0, wins: 0, matches: 0 }, next.stats.modeStats.arena || {}),
+        bomb: Object.assign({ kills: 0, wins: 0, matches: 0 }, next.stats.modeStats.bomb || {}),
+        br: Object.assign({ kills: 0, wins: 0, matches: 0 }, next.stats.modeStats.br || {})
+      };
+    }
+    if (!next.competitiveLoadout || !next.competitiveLoadout.weaponId) {
+      next.competitiveLoadout = { weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' } };
+    }
+    if (!next.arenaLoadout || !next.arenaLoadout.weaponId) {
+      next.arenaLoadout = { weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', perk: 'vampire_ammo' };
+    }
+    if (!next.bombLoadout || !next.bombLoadout.weaponId) {
+      next.bombLoadout = { weaponId: 'ak47', mods: { optic: 'holo', muzzle: 'silencer', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'defuse_kit' };
+    }
+    if (!next.duelLoadout || !next.duelLoadout.preset) {
+      next.duelLoadout = { preset: 'evolution', weaponId: 'ak47', ammoId: 'ammo_lv2' };
+    }
+    if (typeof next.rankedEnabled !== 'boolean') next.rankedEnabled = true;
+    if (!Array.isArray(next.ownedWeapons)) next.ownedWeapons = [];
+    if (!Array.isArray(next.ownedHelmets)) next.ownedHelmets = [];
+    if (!Array.isArray(next.ownedArmors)) next.ownedArmors = [];
+    if (!Array.isArray(next.ownedBackpacks)) next.ownedBackpacks = [];
+    if (!Array.isArray(next.ownedSkins)) next.ownedSkins = ['default'];
+    if (!Array.isArray(next.ownedKnives)) next.ownedKnives = ['knife_default'];
+    if (!Array.isArray(next.ownedOperatorSkins)) next.ownedOperatorSkins = ['op_default'];
+    if (!Array.isArray(next.redeemedCodes)) next.redeemedCodes = [];
+    if (!Array.isArray(next.mailbox)) next.mailbox = [];
+    if (!next.missions || typeof next.missions !== 'object') next.missions = { progress: { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 }, claimed: [] };
+    if (!next.missions.progress) next.missions.progress = { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 };
+    if (!Array.isArray(next.missions.claimed)) next.missions.claimed = [];
+    if (typeof next.ownedMegaphone !== 'boolean') next.ownedMegaphone = false;
+    if (typeof next.diamonds !== 'number') next.diamonds = 300;
+    if (typeof next.renameCards !== 'number') next.renameCards = 0;
+    if (!next.battlePass || typeof next.battlePass !== 'object') next.battlePass = { xp: 0, premium: false, claimedFree: [], claimedPaid: [] };
+    if (!Array.isArray(next.battlePass.claimedFree)) next.battlePass.claimedFree = [];
+    if (!Array.isArray(next.battlePass.claimedPaid)) next.battlePass.claimedPaid = [];
+    if (!next.career || typeof next.career !== 'object') next.career = { kills: 0, deaths: 0, raids: 0, extractions: 0, bestLootValue: 0 };
+    if (!next.gearTickets || typeof next.gearTickets !== 'object') next.gearTickets = { basic: 1, elite: 1, legend: 1, lastBasicRefillAt: Date.now() };
+    if (typeof next.adsSensitivity !== 'number') next.adsSensitivity = 0.55;
+    if (typeof next.touchSensitivity !== 'number') next.touchSensitivity = 1.0;
+    if (typeof next.invertY !== 'boolean') next.invertY = false;
+    if (typeof next.mouseSmooth !== 'boolean') next.mouseSmooth = false;
+    if (typeof next.adsAimAssist !== 'boolean') next.adsAimAssist = true;
+    if (typeof next.codmProUnlocked !== 'boolean') next.codmProUnlocked = false;
+    if (typeof next.codmAutoAdsFire !== 'boolean') next.codmAutoAdsFire = false;
+    if (typeof next.codmNoSpread !== 'boolean') next.codmNoSpread = false;
+    if (typeof next.zeroTrackUnlocked !== 'boolean') next.zeroTrackUnlocked = false;
+    if (typeof next.zeroTrackEnabled !== 'boolean') next.zeroTrackEnabled = false;
+    next.keybinds = Object.assign({}, DEFAULT_KEYBINDS, parsed.keybinds || {});
+    next.crosshair = Object.assign({ color: '#2cf4ff', length: 12, thickness: 2, gap: 6, dot: true, outline: true, dynamic: true }, parsed.crosshair || {});
+    if (!next.graphicsQuality) {
+      const dev = (typeof window !== 'undefined' && window.SZ_DEVICE) || {};
+      next.graphicsQuality = dev.isLowEnd ? 'low' : (dev.isMobile ? 'medium' : 'high');
+    }
+    if (typeof next.targetFps !== 'number') next.targetFps = 0;
+    if (!next.fpsUnlockedV108) {
+      next.targetFps = 0;
+      next.fpsUnlockedV108 = true;
+    }
+    if (typeof next.showFps !== 'boolean') next.showFps = true;
+    if (!next.language) next.language = 'zh-CN';
+    if (typeof next.tutorialDone !== 'boolean') next.tutorialDone = false;
+    if (!next.mobileLayout || typeof next.mobileLayout !== 'object') next.mobileLayout = { scale: 1.0, opacity: 0.85, positions: {} };
+    if (!next.mobileLayout.positions || typeof next.mobileLayout.positions !== 'object') next.mobileLayout.positions = {};
+    if (window.GameData) {
+      if (!next.equippedOperatorSkin || !GameData.OPERATOR_SKINS[next.equippedOperatorSkin]) next.equippedOperatorSkin = 'op_default';
+      if (!next.equippedKnife || !GameData.KNIFE_SKINS[next.equippedKnife]) next.equippedKnife = 'knife_default';
+      if (next.equippedWeapon && !GameData.WEAPONS[next.equippedWeapon]) next.equippedWeapon = '';
+      if (next.equippedHelmet && !GameData.HELMETS[next.equippedHelmet]) next.equippedHelmet = '';
+      if (next.equippedArmor && !GameData.ARMORS[next.equippedArmor]) next.equippedArmor = '';
+      if (next.equippedBackpack && !GameData.BACKPACKS[next.equippedBackpack]) next.equippedBackpack = '';
+    }
+    return next;
+  }
+
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        state = Object.assign({}, DEFAULT_SAVE, parsed);
-        state.weaponSkins = Object.assign({}, DEFAULT_SAVE.weaponSkins, parsed.weaponSkins || {});
-        state.weaponMods = Object.assign({}, DEFAULT_SAVE.weaponMods, parsed.weaponMods || {});
-        state.ownedAttachments = Object.assign({}, DEFAULT_SAVE.ownedAttachments, parsed.ownedAttachments || {});
-        state.supplies = Object.assign({}, DEFAULT_SAVE.supplies, parsed.supplies || {});
-        state.ammoStock = Object.assign({}, DEFAULT_SAVE.ammoStock, parsed.ammoStock || {});
-        state.operatorSkinsByWalker = Object.assign({}, DEFAULT_SAVE.operatorSkinsByWalker, parsed.operatorSkinsByWalker || {});
-        state.stats = Object.assign({}, DEFAULT_SAVE.stats, parsed.stats || {});
-        if (typeof state.stats.rankPoints !== 'number') state.stats.rankPoints = 100;
-        if (typeof state.stats.duelWins !== 'number') state.stats.duelWins = 0;
-        if (!Array.isArray(state.stash)) state.stash = [];
-        if (!Array.isArray(state.soloStash)) state.soloStash = [];
-        if (!state.lootCollection || typeof state.lootCollection !== 'object') state.lootCollection = {};
-        if (!Array.isArray(state.collectionMilestonesClaimed)) state.collectionMilestonesClaimed = [];
-        if (!Array.isArray(state.futuresPositions)) state.futuresPositions = [];
-        if (!Array.isArray(state.optionsPositions)) state.optionsPositions = [];
-        if (!state.stockHoldings || typeof state.stockHoldings !== 'object') state.stockHoldings = {};
-        if (!state.bankDeposits || typeof state.bankDeposits !== 'object') state.bankDeposits = {};
-        if (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(state.nickname)) {
-          state.nickname = '特工-001';
-        }
-        if (typeof state.stashRows !== 'number' || state.stashRows < 10) state.stashRows = 10;
-        if (!state.stats) state.stats = { extractions: 0, kills: 0, arenaWins: 0, duelWins: 0, rankPoints: 100 };
-        if (!state.stats.rankByMode || typeof state.stats.rankByMode !== 'object') {
-          state.stats.rankByMode = { extraction: state.stats.rankPoints || 100, arena: 100, bomb: 100, br: 100 };
-        } else {
-          if (typeof state.stats.rankByMode.extraction !== 'number') state.stats.rankByMode.extraction = state.stats.rankPoints || 100;
-          if (typeof state.stats.rankByMode.arena !== 'number') state.stats.rankByMode.arena = 100;
-          if (typeof state.stats.rankByMode.bomb !== 'number') state.stats.rankByMode.bomb = 100;
-          if (typeof state.stats.rankByMode.br !== 'number') state.stats.rankByMode.br = 100;
-          delete state.stats.rankByMode.duel; // 1v1 Duel has NO ranked system
-        }
-        if (!state.stats.modeStats || typeof state.stats.modeStats !== 'object') {
-          state.stats.modeStats = {
-            extraction: { kills: state.stats.kills || 0, extractions: state.stats.extractions || 0, matches: state.stats.raids || 0 },
-            arena: { kills: 0, wins: state.stats.arenaWins || 0, matches: state.stats.arenaWins || 0 },
-            bomb: { kills: 0, wins: 0, matches: 0 },
-            br: { kills: 0, wins: 0, matches: 0 }
-          };
-        } else {
-          if (!state.stats.modeStats.extraction) state.stats.modeStats.extraction = { kills: 0, extractions: 0, matches: 0 };
-          if (!state.stats.modeStats.arena) state.stats.modeStats.arena = { kills: 0, wins: 0, matches: 0 };
-          if (!state.stats.modeStats.bomb) state.stats.modeStats.bomb = { kills: 0, wins: 0, matches: 0 };
-          if (!state.stats.modeStats.br) state.stats.modeStats.br = { kills: 0, wins: 0, matches: 0 };
-        }
-        if (!state.competitiveLoadout || !state.competitiveLoadout.weaponId) {
-          state.competitiveLoadout = { weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' } };
-        }
-        if (!state.arenaLoadout || !state.arenaLoadout.weaponId) {
-          state.arenaLoadout = { weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', perk: 'vampire_ammo' };
-        }
-        if (!state.bombLoadout || !state.bombLoadout.weaponId) {
-          state.bombLoadout = { weaponId: 'ak47', mods: { optic: 'holo', muzzle: 'silencer', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'defuse_kit' };
-        }
-        if (!state.duelLoadout || !state.duelLoadout.preset) {
-          state.duelLoadout = { preset: 'evolution', weaponId: 'ak47', ammoId: 'ammo_lv2' };
-        }
-        if (typeof state.rankedEnabled !== 'boolean') state.rankedEnabled = true;
-        if (!Array.isArray(state.ownedWeapons)) state.ownedWeapons = [];
-        if (!Array.isArray(state.ownedHelmets)) state.ownedHelmets = [];
-        if (!Array.isArray(state.ownedArmors)) state.ownedArmors = [];
-        if (!Array.isArray(state.ownedBackpacks)) state.ownedBackpacks = [];
-        if (!Array.isArray(state.ownedKnives)) state.ownedKnives = ['knife_default'];
-        if (!Array.isArray(state.ownedOperatorSkins)) state.ownedOperatorSkins = ['op_default'];
-        if (!Array.isArray(state.redeemedCodes)) state.redeemedCodes = [];
-        if (!Array.isArray(state.mailbox)) state.mailbox = [];
-        if (!state.missions || typeof state.missions !== 'object') state.missions = { progress: { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 }, claimed: [] };
-        if (!state.missions.progress) state.missions.progress = { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 };
-        if (!Array.isArray(state.missions.claimed)) state.missions.claimed = [];
-        if (typeof state.ownedMegaphone !== 'boolean') state.ownedMegaphone = false;
-        if (typeof state.diamonds !== 'number') state.diamonds = 300;
-        if (typeof state.renameCards !== 'number') state.renameCards = 0;
-        if (!state.battlePass) state.battlePass = { xp: 0, premium: false, claimedFree: [], claimedPaid: [] };
-        if (!Array.isArray(state.battlePass.claimedFree)) state.battlePass.claimedFree = [];
-        if (!Array.isArray(state.battlePass.claimedPaid)) state.battlePass.claimedPaid = [];
-        if (typeof state.adsSensitivity !== 'number') state.adsSensitivity = 0.55;
-        if (typeof state.touchSensitivity !== 'number') state.touchSensitivity = 1.0;
-        if (typeof state.invertY !== 'boolean') state.invertY = false;
-        if (typeof state.mouseSmooth !== 'boolean') state.mouseSmooth = false;
-        if (typeof state.adsAimAssist !== 'boolean') state.adsAimAssist = true;
-        if (typeof state.codmProUnlocked !== 'boolean') state.codmProUnlocked = false;
-        if (typeof state.codmAutoAdsFire !== 'boolean') state.codmAutoAdsFire = false;
-        if (typeof state.codmNoSpread !== 'boolean') state.codmNoSpread = false;
-        if (typeof state.zeroTrackUnlocked !== 'boolean') state.zeroTrackUnlocked = false;
-        if (typeof state.zeroTrackEnabled !== 'boolean') state.zeroTrackEnabled = false;
-        state.keybinds = Object.assign({}, DEFAULT_KEYBINDS, parsed.keybinds || {});
-        state.crosshair = Object.assign({ color: '#2cf4ff', length: 12, thickness: 2, gap: 6, dot: true, outline: true, dynamic: true }, parsed.crosshair || {});
-        if (!state.graphicsQuality) {
-          const dev = (typeof window !== 'undefined' && window.SZ_DEVICE) || {};
-          state.graphicsQuality = dev.isLowEnd ? 'low' : (dev.isMobile ? 'medium' : 'high');
-        }
-        if (typeof state.targetFps !== 'number') state.targetFps = 0;
-        if (!state.fpsUnlockedV108) {
-          state.targetFps = 0;
-          state.fpsUnlockedV108 = true;
-        }
-        if (typeof state.showFps !== 'boolean') state.showFps = true;
-        if (!state.language) state.language = 'zh-CN';
-        if (typeof state.tutorialDone !== 'boolean') state.tutorialDone = false;
-        if (!state.mobileLayout) state.mobileLayout = { scale: 1.0, opacity: 0.85, positions: {} };
-        if (!state.mobileLayout.positions) state.mobileLayout.positions = {};
-        if (!state.equippedOperatorSkin || !GameData.OPERATOR_SKINS[state.equippedOperatorSkin]) state.equippedOperatorSkin = 'op_default';
-        if (!state.equippedKnife || !GameData.KNIFE_SKINS[state.equippedKnife]) state.equippedKnife = 'knife_default';
-        if (state.equippedWeapon && !GameData.WEAPONS[state.equippedWeapon]) state.equippedWeapon = '';
-        if (state.equippedHelmet && !GameData.HELMETS[state.equippedHelmet]) state.equippedHelmet = '';
-        if (state.equippedArmor && !GameData.ARMORS[state.equippedArmor]) state.equippedArmor = '';
-        if (state.equippedBackpack && !GameData.BACKPACKS[state.equippedBackpack]) state.equippedBackpack = '';
+        state = normalizeState(parsed);
       } else {
-        state = JSON.parse(JSON.stringify(DEFAULT_SAVE));
+        state = cloneDefaultSave();
         const dev = (typeof window !== 'undefined' && window.SZ_DEVICE) || {};
         state.graphicsQuality = dev.isLowEnd ? 'low' : (dev.isMobile ? 'medium' : 'high');
       }
     } catch (e) {
-      state = JSON.parse(JSON.stringify(DEFAULT_SAVE));
+      state = cloneDefaultSave();
       const dev = (typeof window !== 'undefined' && window.SZ_DEVICE) || {};
       state.graphicsQuality = dev.isLowEnd ? 'low' : (dev.isMobile ? 'medium' : 'high');
     }
@@ -359,28 +378,8 @@ window.GameStorage = (function () {
 
   function applyCloudSave(cloudData) {
     if (!cloudData || typeof cloudData !== 'object') return;
-    state = Object.assign({}, DEFAULT_SAVE, cloudData);
-    state.weaponSkins = Object.assign({}, DEFAULT_SAVE.weaponSkins, cloudData.weaponSkins || {});
-    state.weaponMods = Object.assign({}, DEFAULT_SAVE.weaponMods, cloudData.weaponMods || {});
-    state.ownedAttachments = Object.assign({}, DEFAULT_SAVE.ownedAttachments, cloudData.ownedAttachments || {});
-    state.supplies = Object.assign({}, DEFAULT_SAVE.supplies, cloudData.supplies || {});
-    state.stats = Object.assign({}, DEFAULT_SAVE.stats, cloudData.stats || {});
-    state.keybinds = Object.assign({}, DEFAULT_KEYBINDS, cloudData.keybinds || {});
-    state.crosshair = Object.assign({ color: '#2cf4ff', length: 12, thickness: 2, gap: 6, dot: true, outline: true, dynamic: true }, cloudData.crosshair || {});
-    if (typeof state.invertY !== 'boolean') state.invertY = false;
-    if (typeof state.mouseSmooth !== 'boolean') state.mouseSmooth = false;
-    if (!Array.isArray(state.stash)) state.stash = [];
-    if (!state.lootCollection || typeof state.lootCollection !== 'object') state.lootCollection = {};
-    if (!Array.isArray(state.collectionMilestonesClaimed)) state.collectionMilestonesClaimed = [];
+    state = normalizeState(cloudData);
     syncExistingStashToCollection();
-    if (!Array.isArray(state.ownedKnives)) state.ownedKnives = ['knife_default'];
-    if (!Array.isArray(state.ownedOperatorSkins)) state.ownedOperatorSkins = ['op_default'];
-    if (!Array.isArray(state.redeemedCodes)) state.redeemedCodes = [];
-    if (!Array.isArray(state.mailbox)) state.mailbox = [];
-    if (!state.missions || typeof state.missions !== 'object') state.missions = { progress: { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 }, claimed: [] };
-    if (!state.missions.progress) state.missions.progress = { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 };
-    if (!Array.isArray(state.missions.claimed)) state.missions.claimed = [];
-    if (typeof state.ownedMegaphone !== 'boolean') state.ownedMegaphone = false;
     save(false);
   }
 

@@ -1,5 +1,11 @@
 // Lobby UI, Stash, Black Market, 3D Skin Workshop, and Tarkov-Style Grid Inventory
 window.GameUI = (function () {
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
   function showUiToast(msg, tone) {
     try {
       const text = String(msg == null ? '' : msg).trim();
@@ -153,7 +159,263 @@ window.GameUI = (function () {
 
   let selectedMode = 'extraction';
   let selectedMapId = 'cargo_bay';
+  let selectedExtractDiff = 'stable';
+  function ensureValidExtractDiff(mapId) {
+    const m = (GameData.MAPS && GameData.MAPS[mapId]) || (GameData.MAPS && GameData.MAPS.cargo_bay) || {};
+    const allowed = Array.isArray(m.difficulties) && m.difficulties.length ? m.difficulties : ['stable'];
+    if (!allowed.includes(selectedExtractDiff)) selectedExtractDiff = allowed[0];
+    return selectedExtractDiff;
+  }
+  function renderExtractDifficultyUI(mapId) {
+    const mId = mapId || ((document.getElementById('mp-create-map') && document.getElementById('mp-create-map').value) || selectedMapId || 'cargo_bay');
+    const m = (GameData.MAPS && GameData.MAPS[mId]) || (GameData.MAPS && GameData.MAPS.cargo_bay);
+    if (!m) return;
+    const diffId = ensureValidExtractDiff(m.id);
+    const pillsEl = document.getElementById('mp-diff-pills');
+    const intelEl = document.getElementById('mp-boss-intel');
+    const diffs = GameData.EXTRACTION_DIFFICULTIES || {};
+    const allowed = Array.isArray(m.difficulties) && m.difficulties.length ? m.difficulties : ['stable'];
+    if (pillsEl) {
+      pillsEl.innerHTML = allowed.map(dKey => {
+        const d = diffs[dKey] || { id: dKey, label: dKey, color: '#38d986' };
+        const act = dKey === diffId;
+        const st = act ? `border-color:${d.color};background:${d.color}28;color:${d.color};box-shadow:0 0 10px ${d.color}44;` : `border-color:${d.color}44;color:#cbd5e1;`;
+        return `<button type="button" class="sq-pill ${act ? 'active' : ''}" data-diff-id="${dKey}" style="${st}">${d.label}</button>`;
+      }).join('');
+      pillsEl.querySelectorAll('button[data-diff-id]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          GameAudio.uiClick();
+          selectedExtractDiff = btn.dataset.diffId || allowed[0];
+          renderExtractDifficultyUI(m.id);
+          renderMapSelector();
+          syncLobbyDeployCorner();
+        });
+      });
+    }
+    if (intelEl) {
+      const d = diffs[diffId] || {};
+      intelEl.innerHTML = `<span style="color:${m.bossAccent || '#ffd038'};font-weight:700;">${m.bossName || '首领'}</span> · 战技：<b style="color:#e2e8f0;">${m.bossSkillName || '首领技能'}</b><br><span style="color:${d.color || '#94a3b8'};">[${d.label || diffId}]</span> ${d.desc || ''} · 赏金×${d.rewardMult || 1} / 段位×${d.rankMult || 1}`;
+    }
+  }
   let selectedSquadSize = 4;
+  let lobbyAutoFill = true;
+  let lobbySquadMembers = [];
+  let hero3dTeammates = [];
+  let hero3dTeammateKey = '';
+  function getModeRankPolicy(qMode) {
+    const sv = GameStorage.get();
+    const rankedOn = sv.rankedEnabled !== false;
+    const rkKey = (qMode === 'arena' || qMode === 'bomb' || qMode === 'br')
+      ? qMode
+      : (qMode === 'duel' ? 'arena' : 'extraction');
+    const rp = (sv.stats && sv.stats.rankByMode && typeof sv.stats.rankByMode[rkKey] === 'number')
+      ? sv.stats.rankByMode[rkKey]
+      : ((sv.stats && typeof sv.stats.rankPoints === 'number') ? sv.stats.rankPoints : 100);
+    return GameData.getRankAiPolicy ? GameData.getRankAiPolicy(qMode, rp, rankedOn) : {
+      tierName: '微尘行者', tierIcon: '✦', rp, ranked: rankedOn, aiRatio: 1, queueWaitSec: qMode === 'duel' ? 6 : 8, allowAiMatch: true, allowAiTeammates: true
+    };
+  }
+  function tryPeakRankRealMatchLaunch(m) {
+    const policy = getModeRankPolicy(m);
+    if (!(policy.ranked && !policy.allowAiMatch)) return false;
+    const quickBtnMap = { extraction: 'btn-mp-quick-ext', arena: 'btn-mp-quick-arena', bomb: 'btn-mp-quick-bomb', br: 'btn-mp-quick-br' };
+    const qBtn = quickBtnMap[m] ? document.getElementById(quickBtnMap[m]) : null;
+    if (qBtn && window.GameNet && GameNet.isConnected && GameNet.isConnected()) {
+      showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位已自动转入纯净真人匹配（不匹人机）！`);
+      qBtn.click();
+    } else {
+      showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位不匹人机，请等待联机重连、进真人房或关闭排位开关！`);
+    }
+    return true;
+  }
+  function getLobbySquadOptions() {
+    const cap = Math.max(0, selectedSquadSize - 1);
+    return {
+      squadSize: selectedSquadSize,
+      autoFill: !!lobbyAutoFill,
+      squadMembers: lobbySquadMembers.slice(0, cap)
+    };
+  }
+  function setLobbySquadSize(sz) {
+    selectedSquadSize = Math.max(1, Math.min(4, parseInt(sz, 10) || 4));
+    const cap = Math.max(0, selectedSquadSize - 1);
+    if (lobbySquadMembers.length > cap) lobbySquadMembers = lobbySquadMembers.slice(0, cap);
+    document.querySelectorAll('#mp-squad-pills .sq-pill, #lobby-squad-size-pills .sq-pill').forEach(p => {
+      p.classList.toggle('active', parseInt(p.dataset.sq, 10) === selectedSquadSize);
+    });
+    renderLobbySquadDock();
+    renderLobbyTeammatesStage();
+    renderLobbyHeroShowcase();
+    if (typeof syncLobbyDeployCorner === 'function') syncLobbyDeployCorner();
+  }
+  function toggleLobbyTeammate(cand) {
+    if (!cand || !cand.id) return;
+    const idx = lobbySquadMembers.findIndex(m => m.id === cand.id);
+    if (idx >= 0) {
+      lobbySquadMembers.splice(idx, 1);
+    } else {
+      if (selectedSquadSize <= 1) {
+        setLobbySquadSize(2);
+      }
+      const cap = Math.max(0, selectedSquadSize - 1);
+      if (lobbySquadMembers.length >= cap) {
+        if (selectedSquadSize < 4) {
+          setLobbySquadSize(lobbySquadMembers.length + 2);
+        } else {
+          showToast(`⚠️ 当前四排小队已满（${selectedSquadSize}/${selectedSquadSize}）`);
+          return;
+        }
+      }
+      lobbySquadMembers.push({
+        id: cand.id,
+        uid: cand.uid || 0,
+        name: cand.name,
+        walkerId: cand.walkerId || 'phantom',
+        skinId: cand.skinId || 'op_default',
+        tag: cand.tag || ((GameData.OPERATORS && GameData.OPERATORS[cand.walkerId] && GameData.OPERATORS[cand.walkerId].role) || '战术队友')
+      });
+      showToast(`✅ 已邀请【${cand.name}】加入大厅小队！`);
+    }
+    renderLobbySquadDock();
+    renderLobbyTeammatesStage();
+    renderLobbyHeroShowcase();
+    if (typeof syncLobbyDeployCorner === 'function') syncLobbyDeployCorner();
+  }
+  function renderLobbyTeammatesStage() {
+    const stage = document.getElementById('lobby-teammates-stage');
+    if (!stage) return;
+    const cap = Math.max(0, selectedSquadSize - 1);
+    const list = lobbySquadMembers.slice(0, cap);
+    if (!list.length) {
+      stage.innerHTML = '';
+      return;
+    }
+    stage.innerHTML = list.map(tm => `
+      <div class="lobby-tm-slot">
+        <img src="icons/walker_${escHtml(tm.walkerId || 'phantom')}.png?v=161" alt="${escHtml(tm.name)}" style="width:26px;height:26px;border-radius:4px;object-fit:cover;flex-shrink:0;" />
+        <div class="lobby-tm-info">
+          <span class="lobby-tm-name">${escHtml(tm.name)}</span>
+          <span class="lobby-tm-role">${escHtml(tm.tag || '战友')} · 已准备</span>
+        </div>
+        <button type="button" class="lobby-tm-kick" data-kick-tm="${escHtml(tm.id)}" title="移出小队">✕</button>
+      </div>
+    `).join('');
+    stage.querySelectorAll('button[data-kick-tm]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        GameAudio.uiClick();
+        const tid = btn.dataset.kickTm;
+        lobbySquadMembers = lobbySquadMembers.filter(m => m.id !== tid);
+        renderLobbySquadDock();
+        renderLobbyTeammatesStage();
+        renderLobbyHeroShowcase();
+        if (typeof syncLobbyDeployCorner === 'function') syncLobbyDeployCorner();
+      });
+    });
+  }
+  function renderLobbySquadDock() {
+    const toggleBtn = document.getElementById('btn-lobby-squad-toggle');
+    const sumEl = document.getElementById('lobby-squad-summary');
+    const listEl = document.getElementById('lobby-friend-invite-list');
+    const cap = Math.max(0, selectedSquadSize - 1);
+    const curCnt = 1 + Math.min(cap, lobbySquadMembers.length);
+    const fillCnt = lobbyAutoFill ? Math.max(0, selectedSquadSize - curCnt) : 0;
+    const sqNames = { 1: '单排', 2: '双排', 3: '三排', 4: '四排' };
+    if (toggleBtn) toggleBtn.textContent = `👥 组队 ${curCnt}/${selectedSquadSize} · 好友`;
+    if (sumEl) {
+      sumEl.textContent = fillCnt > 0
+        ? `${sqNames[selectedSquadSize] || '组队'} · ${curCnt}/${selectedSquadSize} · 匹配补 ${fillCnt} 人`
+        : `${sqNames[selectedSquadSize] || '组队'} · ${curCnt}/${selectedSquadSize} · 仅好友`;
+    }
+    document.querySelectorAll('#lobby-squad-size-pills .sq-pill').forEach(p => {
+      p.classList.toggle('active', parseInt(p.dataset.sq, 10) === selectedSquadSize);
+    });
+    const chkFill = document.getElementById('chk-lobby-autofill');
+    if (chkFill && chkFill.checked !== !!lobbyAutoFill) chkFill.checked = !!lobbyAutoFill;
+    if (!listEl) return;
+    const realFriends = Array.isArray(_friendsCache && _friendsCache.friends) ? _friendsCache.friends.slice() : [];
+    realFriends.sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0));
+    const walkers = ['vanguard', 'phantom', 'aegis', 'bastion'];
+    const entries = realFriends.map((f, i) => ({
+      id: 'fr_' + (f.uid || i),
+      uid: f.uid || 0,
+      name: f.nickname || ('UID:' + f.uid),
+      walkerId: walkers[(f.uid || i) % walkers.length],
+      skinId: 'op_default',
+      tag: f.online ? '🟢 在线好友' : '⚪ 离线好友',
+      sub: `UID:${f.uid || '--'} · 排位 ${f.rankPoints || 100}`
+    }));
+    if (!entries.length) {
+      listEl.innerHTML = `<div style="font-size:11px;color:#94a3b8;padding:8px 4px;text-align:center;line-height:1.45;">暂无好友 · 点击右上「+ 管理好友」添加真实好友组队</div>`;
+      return;
+    }
+    listEl.innerHTML = entries.map(item => {
+      const joined = lobbySquadMembers.some(m => m.id === item.id);
+      return `
+        <div class="lobby-friend-item">
+          <div class="lobby-friend-info">
+            <span class="lobby-friend-name">${escHtml(item.name)}</span>
+            <span class="lobby-friend-sub">${escHtml(item.sub)}</span>
+          </div>
+          <button type="button" class="lobby-invite-btn ${joined ? 'joined' : ''}" data-inv-id="${escHtml(item.id)}">${joined ? '移出' : '+ 邀请'}</button>
+        </div>
+      `;
+    }).join('');
+    listEl.querySelectorAll('button[data-inv-id]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        GameAudio.uiClick();
+        const found = entries.find(x => x.id === btn.dataset.invId);
+        if (found) toggleLobbyTeammate(found);
+      });
+    });
+  }
+  function initLobbySquadDock() {
+    const dock = document.getElementById('lobby-squad-dock');
+    const toggleBtn = document.getElementById('btn-lobby-squad-toggle');
+    if (dock && !dock._inited) {
+      dock._inited = true;
+      if (window.innerWidth <= 900) dock.classList.add('is-collapsed');
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          GameAudio.uiClick();
+          dock.classList.toggle('is-collapsed');
+        });
+      }
+      document.querySelectorAll('#lobby-squad-size-pills .sq-pill').forEach(pill => {
+        pill.addEventListener('click', e => {
+          e.stopPropagation();
+          GameAudio.uiClick();
+          setLobbySquadSize(pill.dataset.sq);
+        });
+      });
+      const chkFill = document.getElementById('chk-lobby-autofill');
+      if (chkFill) {
+        chkFill.addEventListener('change', () => {
+          lobbyAutoFill = !!chkFill.checked;
+          renderLobbySquadDock();
+          if (typeof syncLobbyDeployCorner === 'function') syncLobbyDeployCorner();
+        });
+      }
+      const micB = document.getElementById('btn-lobby-mic');
+      const chB = document.getElementById('btn-lobby-voice-ch');
+      const spkB = document.getElementById('btn-lobby-speaker');
+      if (micB) micB.addEventListener('click', () => { GameAudio.uiClick(); if (window.GameVoice) GameVoice.toggleMic(); });
+      if (chB) chB.addEventListener('click', () => { GameAudio.uiClick(); if (window.GameVoice) GameVoice.toggleChannel(); });
+      if (spkB) spkB.addEventListener('click', () => { GameAudio.uiClick(); if (window.GameVoice) GameVoice.toggleSpeaker(); });
+      const mgrBtn = document.getElementById('btn-lobby-open-friends-inline');
+      if (mgrBtn) mgrBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const openFr = document.getElementById('btn-open-friends');
+        if (openFr) openFr.click();
+      });
+    }
+    renderLobbySquadDock();
+    renderLobbyTeammatesStage();
+    if (window.GameVoice && GameVoice.refreshVoiceUI) GameVoice.refreshVoiceUI();
+  }
   let currentMarketTab = 'all';
   let currentStashScope = 'multi'; // 'multi' | 'solo' (strictly isolated!)
   let activeHubZone = 'extraction'; // tracks which Mode Zone is selected for independent rank display
@@ -324,7 +586,9 @@ window.GameUI = (function () {
     // Deploy button & 3D Shooting Range buttons
     document.getElementById('btn-start-game').addEventListener('click', () => {
       GameAudio.uiClick();
-      GameEngine.start(selectedMode, null, selectedMapId);
+      if (tryPeakRankRealMatchLaunch(selectedMode)) return;
+      const sqOpts = getLobbySquadOptions();
+      GameEngine.start(selectedMode, null, selectedMapId, selectedMode === 'extraction' ? { difficulty: ensureValidExtractDiff(selectedMapId), ...sqOpts } : sqOpts);
     });
     const enterRange = () => {
       GameAudio.uiClick();
@@ -1086,7 +1350,15 @@ window.GameUI = (function () {
       if (qBtn && GameNet && GameNet.isConnected && GameNet.isConnected()) {
         qBtn.click();
       } else {
-        alert('正在重连云端匹配服务器，请在大厅点击「开始游戏」进行匹配！');
+        const policy = getModeRankPolicy(m);
+        if (!policy.allowAiMatch) {
+          showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
+          return;
+        }
+        const sqOpts = getLobbySquadOptions();
+        const mp = document.getElementById('mp-create-map') ? document.getElementById('mp-create-map').value : (selectedMapId || 'cargo_bay');
+        showToast('🤖 云端匹配暂未连通，已自动补齐 AI 再开一局！');
+        GameEngine.start(m, null, mp, { ...sqOpts, aiBackfill: true, ...(m === 'extraction' ? { difficulty: ensureValidExtractDiff(mp) } : {}) });
       }
     });
 
@@ -1660,9 +1932,9 @@ window.GameUI = (function () {
         const data = await resp.json();
         if (resp.ok && data.ok && data.user) {
           const u = data.user;
-          gmUserInfo.innerHTML = `✅ <b>${u.nickname}</b> (UID: <b style="color:var(--cyan);">${u.uid}</b> · 账号: ${u.username})<br>断层币: <b style="color:#ffd038;">✦${u.credits.toLocaleString()}</b> · 蚀晶: <b style="color:#ff80c8;">◈${u.diamonds.toLocaleString()}</b> · 经验卡: <b>${u.weaponXpCards}</b> · 武器: ${u.ownedWeaponsCount} 把 · 仓库: ${u.stashCount} 件`;
+          gmUserInfo.innerHTML = `✅ <b>${escHtml(u.nickname)}</b> (UID: <b style="color:var(--cyan);">${escHtml(u.uid)}</b> · 账号: ${escHtml(u.username)})<br>断层币: <b style="color:#ffd038;">✦${Number(u.credits || 0).toLocaleString()}</b> · 蚀晶: <b style="color:#ff80c8;">◈${Number(u.diamonds || 0).toLocaleString()}</b> · 经验卡: <b>${Number(u.weaponXpCards || 0)}</b> · 武器: ${Number(u.ownedWeaponsCount || 0)} 把 · 仓库: ${Number(u.stashCount || 0)} 件`;
         } else {
-          gmUserInfo.innerHTML = `<span style="color:#ff5b77;">❌ ${data.message || '查询失败'}</span>`;
+          gmUserInfo.innerHTML = `<span style="color:#ff5b77;">❌ ${escHtml(data.message || '查询失败')}</span>`;
         }
       } catch {
         if (gmUserInfo) gmUserInfo.innerHTML = `<span style="color:#ff5b77;">❌ 无法连接云端服务器</span>`;
@@ -1693,7 +1965,7 @@ window.GameUI = (function () {
         });
         const data = await resp.json();
         if (resp.ok && data.ok) {
-          gmResult.innerHTML = `<span style="color:#18ffa8;font-weight:800;">✅ ${data.message}</span>`;
+          gmResult.innerHTML = `<span style="color:#18ffa8;font-weight:800;">✅ ${escHtml(data.message)}</span>`;
           // If granting to self, pull updated cloud save immediately!
           const myUid = window.GameAuth && GameAuth.getUid && GameAuth.getUid();
           if (myUid && data.user && Number(data.user.uid) === Number(myUid) && GameAuth.getToken()) {
@@ -1703,7 +1975,7 @@ window.GameUI = (function () {
           }
           if (gmLookupBtn) gmLookupBtn.click();
         } else {
-          gmResult.innerHTML = `<span style="color:#ff5b77;">❌ ${data.message || '发放失败'}</span>`;
+          gmResult.innerHTML = `<span style="color:#ff5b77;">❌ ${escHtml(data.message || '发放失败')}</span>`;
         }
       } catch {
         if (gmResult) gmResult.innerHTML = '<span style="color:#ff5b77;">❌ 无法连接云端服务器</span>';
@@ -2233,14 +2505,11 @@ window.GameUI = (function () {
     document.querySelectorAll('#mp-squad-pills .sq-pill').forEach(pill => {
       pill.addEventListener('click', () => {
         GameAudio.uiClick();
-        document.querySelectorAll('#mp-squad-pills .sq-pill').forEach(p => p.classList.remove('active'));
-        pill.classList.add('active');
-        selectedSquadSize = parseInt(pill.dataset.sq, 10) || 4;
-        if (typeof syncLobbyDeployCorner === 'function') syncLobbyDeployCorner();
+        setLobbySquadSize(pill.dataset.sq);
       });
     });
 
-    // Matchmaking Queue UI State (No auto-filling bots!)
+    // Matchmaking Queue UI State (real players first -> auto AI backfill on timeout/shortage)
     let queueTimerId = null;
     let queueStartMs = 0;
     const queueOverlay = document.getElementById('queue-overlay');
@@ -2251,10 +2520,11 @@ window.GameUI = (function () {
     function openQueueOverlay(qMode, qMapId, qSquad) {
       if (!queueOverlay) return;
       const mInfo = (GameData.MAPS && GameData.MAPS[qMapId]) || GameData.MAPS.cargo_bay;
-      const modeName = qMode === 'bomb' ? '5v5 星核爆破' : (qMode === 'duel' ? '1v1 单挑' : (qMode === 'arena' ? '4v4 星穹演武' : '排位断层突袭'));
-      const needCount = qMode === 'bomb' ? 10 : (qMode === 'arena' ? 8 : (qMode === 'duel' ? 2 : ((mInfo.squadCount || 3) * (qSquad || 4))));
-      // Only show 单排/双排/三排/四排 for Extraction! 4v4 / 5v5 / 1v1 do NOT use squad size pills.
-      const suffix = qMode === 'extraction' ? ` · ${qSquad}排` : '';
+      const modeName = qMode === 'bomb' ? '5v5 星核爆破' : (qMode === 'duel' ? '1v1 单挑' : (qMode === 'arena' ? '4v4 星穹演武' : (qMode === 'br' ? '星蚀大逃杀' : '排位断层突袭')));
+      const needCount = qMode === 'bomb' ? 10 : (qMode === 'arena' ? 8 : (qMode === 'duel' ? 2 : (qMode === 'br' ? 16 : ((mInfo.squadCount || 3) * (qSquad || 4)))));
+      const suffix = (qMode === 'extraction' || qMode === 'br') ? ` · ${qSquad || 1}排` : '';
+      const policy = getModeRankPolicy(qMode);
+      const fallbackSec = policy.queueWaitSec || (qMode === 'duel' ? 6 : 8);
       if (queueModeLbl) queueModeLbl.textContent = `${modeName} · ${mInfo.name}${suffix}`;
       if (queueCountTxt) queueCountTxt.textContent = `正在匹配：1 / ${needCount} 玩家`;
       queueStartMs = Date.now();
@@ -2263,16 +2533,25 @@ window.GameUI = (function () {
         const sec = Math.floor((Date.now() - queueStartMs) / 1000);
         const mm = String(Math.floor(sec / 60)).padStart(2, '0');
         const ss = String(sec % 60).padStart(2, '0');
-        if (qMode === 'duel') {
-          const remain = Math.max(0, 6 - sec);
-          if (queueTimerTxt) queueTimerTxt.textContent = `已等待 ${mm}:${ss} · 正在匹配真人（${remain}秒后未匹配到将自动拉取 1v1 人机对手）`;
-          if (sec >= 6) {
-            GameNet.cancelQueue();
-            closeQueueOverlay();
-            GameEngine.start('duel', null, qMapId);
-          }
-        } else {
-          if (queueTimerTxt) queueTimerTxt.textContent = `已等待 ${mm}:${ss} · 正在寻找实力相近的对手…`;
+        if (!policy.allowAiMatch) {
+          if (queueTimerTxt) queueTimerTxt.textContent = `已等待 ${mm}:${ss} · ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位纯净真人匹配（不匹人机，等待真人加入…）`;
+          return;
+        }
+        const remain = Math.max(0, fallbackSec - sec);
+        const aiAdj = policy.aiRatio <= 0.25 ? '少量' : '';
+        if (queueTimerTxt) queueTimerTxt.textContent = `已等待 ${mm}:${ss} · ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 真人优先（${remain}秒后未匹满补${aiAdj}AI开局）`;
+        if (sec >= fallbackSec) {
+          GameNet.cancelQueue();
+          closeQueueOverlay();
+          showToast(`🤖 真人暂未匹满，按【${policy.tierName}】段位规则自动补${aiAdj}AI开局！`);
+          const sqOpts = getLobbySquadOptions();
+          const startOpts = {
+            ...sqOpts,
+            squadSize: qSquad || sqOpts.squadSize || 1,
+            aiBackfill: true,
+            ...(qMode === 'extraction' ? { difficulty: ensureValidExtractDiff(qMapId) } : {})
+          };
+          GameEngine.start(qMode, null, qMapId, startOpts);
         }
       }, 500);
       queueOverlay.classList.remove('hidden');
@@ -2294,13 +2573,22 @@ window.GameUI = (function () {
 
     document.getElementById('btn-mp-quick-ext').addEventListener('click', () => {
       GameAudio.uiClick();
-      if (!GameNet.isConnected()) return alert('正在连接云端服务器，请稍等 2 秒再试！');
       const mapEl = document.getElementById('mp-create-map');
       const mId = mapEl ? mapEl.value : selectedMapId;
+      const policy = getModeRankPolicy('extraction');
       const go = () => {
+        if (!GameNet.isConnected()) {
+          if (!policy.allowAiMatch) {
+            showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
+            return;
+          }
+          showToast('📡 云端匹配暂未连通，已自动补齐 AI 立即开局！');
+          GameEngine.start('extraction', null, mId, { ...getLobbySquadOptions(), aiBackfill: true, difficulty: ensureValidExtractDiff(mId) });
+          return;
+        }
         window.__requestedMatchMode = 'extraction';
         openQueueOverlay('extraction', mId, selectedSquadSize);
-        GameNet.startQueue('extraction', mId, selectedSquadSize);
+        GameNet.startQueue('extraction', mId, selectedSquadSize, { rankPoints: policy.rp, noAiBackfill: !policy.allowAiMatch });
       };
       if (window.__checkPreDeployAndLaunch) window.__checkPreDeployAndLaunch(mId, go);
       else go();
@@ -2308,11 +2596,20 @@ window.GameUI = (function () {
 
     document.getElementById('btn-mp-quick-arena').addEventListener('click', () => {
       GameAudio.uiClick();
-      if (!GameNet.isConnected()) return alert('正在连接云端服务器，请稍等 2 秒再试！');
       const mapEl = document.getElementById('mp-create-map');
       const mId = mapEl ? mapEl.value : selectedMapId;
+      const policy = getModeRankPolicy('arena');
+      if (!GameNet.isConnected()) {
+        if (!policy.allowAiMatch) {
+          showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
+          return;
+        }
+        showToast('📡 云端匹配暂未连通，已自动补齐 AI 立即开局！');
+        GameEngine.start('arena', null, mId, { ...getLobbySquadOptions(), aiBackfill: true });
+        return;
+      }
       openQueueOverlay('arena', mId, 4);
-      GameNet.startQueue('arena', mId, 4);
+      GameNet.startQueue('arena', mId, 4, { rankPoints: policy.rp, noAiBackfill: !policy.allowAiMatch });
     });
 
     const duelCreateBtn = document.getElementById('btn-duel-create-room');
@@ -2338,22 +2635,40 @@ window.GameUI = (function () {
     if (bombBtn) {
       bombBtn.addEventListener('click', () => {
         GameAudio.uiClick();
-        if (!GameNet.isConnected()) return alert('正在连接云端服务器，请稍等 2 秒再试！');
         const mapEl = document.getElementById('mp-create-map');
         const mId = mapEl ? mapEl.value : selectedMapId;
+        const policy = getModeRankPolicy('bomb');
+        if (!GameNet.isConnected()) {
+          if (!policy.allowAiMatch) {
+            showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
+            return;
+          }
+          showToast('📡 云端匹配暂未连通，已自动补齐 AI 立即开局！');
+          GameEngine.start('bomb', null, mId, { ...getLobbySquadOptions(), aiBackfill: true });
+          return;
+        }
         openQueueOverlay('bomb', mId, 5);
-        GameNet.startQueue('bomb', mId, 5);
+        GameNet.startQueue('bomb', mId, 5, { rankPoints: policy.rp, noAiBackfill: !policy.allowAiMatch });
       });
     }
     const brBtn = document.getElementById('btn-mp-quick-br');
     if (brBtn) {
       brBtn.addEventListener('click', () => {
         GameAudio.uiClick();
-        if (!GameNet.isConnected()) return alert('正在连接云端服务器，请稍等 2 秒再试！');
         const mapEl = document.getElementById('mp-create-map');
         const mId = mapEl ? mapEl.value : selectedMapId;
-        openQueueOverlay('br', mId, 1);
-        GameNet.startQueue('br', mId, 1);
+        const policy = getModeRankPolicy('br');
+        if (!GameNet.isConnected()) {
+          if (!policy.allowAiMatch) {
+            showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
+            return;
+          }
+          showToast('📡 云端匹配暂未连通，已自动补齐 AI 立即开局！');
+          GameEngine.start('br', null, mId, { ...getLobbySquadOptions(), squadSize: selectedSquadSize, aiBackfill: true });
+          return;
+        }
+        openQueueOverlay('br', mId, selectedSquadSize);
+        GameNet.startQueue('br', mId, selectedSquadSize, { rankPoints: policy.rp, noAiBackfill: !policy.allowAiMatch });
       });
     }
 
@@ -2413,46 +2728,47 @@ window.GameUI = (function () {
     });
 
     GameNet.on('rooms', rooms => {
-      if (!roomsList) return;
-      const publicRooms = (rooms || []).filter(r => r && r.mode !== 'hall');
-      if (publicRooms.length === 0) {
-        roomsList.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:12px 0;">当前暂无在线房间，点左侧「创建私人房间」或「快速匹配」即可秒开新房！</div>`;
-        return;
+      if (roomsList) {
+        const publicRooms = (rooms || []).filter(r => r && r.mode !== 'hall');
+        if (publicRooms.length === 0) {
+          roomsList.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:12px 0;">当前暂无在线房间，点左侧「创建私人房间」或「快速匹配」即可秒开新房！</div>`;
+        } else {
+          const modeLbl = { extraction: '断层突袭', arena: '4v4 演武', bomb: '5v5 爆破', br: '星蚀吃鸡', duel: '1v1 单挑' };
+          roomsList.innerHTML = publicRooms.map(r => {
+            const mInfo = (GameData.MAPS && GameData.MAPS[r.mapId]) || GameData.MAPS.cargo_bay;
+            const mTag = modeLbl[r.mode] || '联机';
+            const subMeta = r.mode === 'duel' ? '1v1 单挑决斗' : (r.mode === 'br' ? `${mInfo.name} · 16人吃鸡` : `${mInfo.name} · ${r.squadCount || 3}队/${r.squadSize || 4}排`);
+            return `
+            <div class="mp-room-item">
+              <div class="mp-room-meta">
+                <div><b>[${escHtml(r.id)}] [${mTag}] ${escHtml(r.name)}</b></div>
+                <div>${escHtml(subMeta)} · ${Number(r.players) || 0}/${Number(r.maxPlayers) || 0} 人</div>
+              </div>
+              <button class="btn-amber sm" data-join-room="${escHtml(r.id)}">加入</button>
+            </div>
+          `;
+          }).join('');
+          roomsList.querySelectorAll('button[data-join-room]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              GameAudio.uiClick();
+              GameNet.joinRoom(btn.dataset.joinRoom);
+            });
+          });
+        }
       }
-      const modeLbl = { extraction: '断层突袭', arena: '4v4 演武', bomb: '5v5 爆破', br: '星蚀吃鸡', duel: '1v1 单挑' };
-      roomsList.innerHTML = publicRooms.map(r => {
-        const mInfo = (GameData.MAPS && GameData.MAPS[r.mapId]) || GameData.MAPS.cargo_bay;
-        const mTag = modeLbl[r.mode] || '联机';
-        const subMeta = r.mode === 'duel' ? '1v1 单挑决斗' : (r.mode === 'br' ? `${mInfo.name} · 16人吃鸡` : `${mInfo.name} · ${r.squadCount || 3}队/${r.squadSize || 4}排`);
-        return `
-        <div class="mp-room-item">
-          <div class="mp-room-meta">
-            <div><b>[${r.id}] [${mTag}] ${r.name}</b></div>
-            <div>${subMeta} · ${r.players}/${r.maxPlayers} 人</div>
-          </div>
-          <button class="btn-amber sm" data-join-room="${r.id}">加入</button>
-        </div>
-      `;
-      }).join('');
-      roomsList.querySelectorAll('button[data-join-room]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          GameAudio.uiClick();
-          GameNet.joinRoom(btn.dataset.joinRoom);
-        });
-      });
 
       const duelListEl = document.getElementById('duel-rooms-list');
       if (duelListEl) {
-        const duelRooms = (rooms || []).filter(r => r.mode === 'duel');
+        const duelRooms = (rooms || []).filter(r => r && r.mode === 'duel');
         if (!duelRooms.length) {
           duelListEl.innerHTML = `<div style="font-size:11.5px;color:var(--muted);padding:4px 0;">暂无在线单挑房 · 点击「⚔️ 创建 1v1 单挑房」把房号发给好友即可！</div>`;
         } else {
           duelListEl.innerHTML = duelRooms.map(r => `
             <div class="mp-room-item" style="padding:5px 8px;">
               <div class="mp-room-meta" style="font-size:12px;">
-                <b>[${r.id}] ${r.name}</b> · <span style="color:var(--cyan);">${r.players}/${r.maxPlayers} 人</span>
+                <b>[${escHtml(r.id)}] ${escHtml(r.name)}</b> · <span style="color:var(--cyan);">${Number(r.players) || 0}/${Number(r.maxPlayers) || 0} 人</span>
               </div>
-              <button class="btn-amber sm" data-join-duel-room="${r.id}" ${r.players >= r.maxPlayers ? 'disabled' : ''}>${r.players >= r.maxPlayers ? '已满' : '加入单挑'}</button>
+              <button class="btn-amber sm" data-join-duel-room="${escHtml(r.id)}" ${r.players >= r.maxPlayers ? 'disabled' : ''}>${r.players >= r.maxPlayers ? '已满' : '加入单挑'}</button>
             </div>
           `).join('');
           duelListEl.querySelectorAll('button[data-join-duel-room]').forEach(btn => {
@@ -2481,11 +2797,15 @@ window.GameUI = (function () {
       const targetMode = isHallJoin ? 'hall' : ((data && data.room && data.room.mode) || window.__requestedMatchMode || activeHubZone || 'extraction');
       window.__requestedMatchMode = '';
       const targetMap = targetMode === 'hall' ? 'collection_hall' : ((data && data.room && data.room.mapId) || 'cargo_bay');
-      const hallOpts = targetMode === 'hall'
+      const startOpts = targetMode === 'hall'
         ? { hallData: (data && data.room && data.room.hallData) || window.__pendingHallData || buildMyHallData() }
-        : null;
+        : {
+            ...getLobbySquadOptions(),
+            ...(targetMode === 'extraction' ? { difficulty: ensureValidExtractDiff(targetMap) } : {}),
+            aiBackfill: !!(data && data.room && data.room.aiBackfill)
+          };
       window.__pendingHallData = null;
-      GameEngine.start(targetMode, data, targetMap, hallOpts);
+      GameEngine.start(targetMode, data, targetMap, startOpts);
       if (targetMode === 'hall' && window.__pendingHallInviteUid && data && data.room && data.room.id) {
         const invUid = window.__pendingHallInviteUid;
         window.__pendingHallInviteUid = 0;
@@ -2524,6 +2844,7 @@ window.GameUI = (function () {
     safeRun(renderAllModeRankCards);
     safeRun(renderCompetitiveLoadoutBars);
     safeRun(renderLobbyLeftRail);
+    safeRun(initLobbySquadDock);
     safeRun(syncCodRailCard);
     safeRun(renderDeploySummary);
     safeRun(renderStashTab);
@@ -3110,6 +3431,15 @@ window.GameUI = (function () {
         if (pu && pu.ring2 && pu.ring2.material) pu.ring2.material.opacity = 0.34 + Math.cos(t * 2.8) * 0.16;
       }
       const isStashActive = !!(stashTab && stashTab.classList.contains('active'));
+      if (hero3dTeammates.length) {
+        for (let ti = 0; ti < hero3dTeammates.length; ti++) {
+          const tmM = hero3dTeammates[ti];
+          tmM.visible = !isStashActive;
+          if (!isStashActive) {
+            tmM.scale.set(0.48, 0.48 * (1 + Math.sin(t * 2.0 + ti * 1.4) * 0.004), 0.48);
+          }
+        }
+      }
       if (hero3dEnvGroup) {
         hero3dEnvGroup.visible = !isStashActive;
         if (!isStashActive) {
@@ -3626,6 +3956,32 @@ window.GameUI = (function () {
         if (hero3dRimLight && sk.accent) hero3dRimLight.color.setHex(sk.accent);
         resizeHero3DStage();
       }
+      const capTm = Math.max(0, selectedSquadSize - 1);
+      const visTms = stashActive ? [] : lobbySquadMembers.slice(0, capTm);
+      const nextTmKey = visTms.map(m => `${m.id}:${m.walkerId}`).join('|');
+      const isLowTm = !!(window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd);
+      if (hero3dScene && nextTmKey !== hero3dTeammateKey) {
+        hero3dTeammateKey = nextTmKey;
+        hero3dTeammates.forEach(m => hero3dScene.remove(m));
+        hero3dTeammates = [];
+        if (!isLowTm) {
+          const slots = [
+            { x: -0.84, z: -0.55, yaw: 0.28 },
+            { x:  0.84, z: -0.55, yaw: -0.28 },
+            { x: -1.36, z: -0.98, yaw: 0.42 }
+          ];
+          visTms.forEach((tm, idx) => {
+            const sl = slots[idx] || slots[0];
+            const tmMesh = GameModels.createOperatorPreviewModel(tm.skinId || 'op_default', tm.walkerId || 'phantom', { weaponId: 'm4a1', hideGear: false });
+            tmMesh.scale.setScalar(0.48);
+            tmMesh.position.set(sl.x, -0.60, sl.z);
+            tmMesh.rotation.y = sl.yaw;
+            hero3dScene.add(tmMesh);
+            hero3dTeammates.push(tmMesh);
+          });
+        }
+      }
+      renderLobbyTeammatesStage();
     } else if (GameData.renderAnimeWalkerSVG) {
       mountHost.innerHTML = GameData.renderAnimeWalkerSVG(curOpId, sk, 'idle');
     }
@@ -3709,9 +4065,17 @@ window.GameUI = (function () {
   function renderMapSelector() {
     const row = document.getElementById('map-selector-row');
     if (!row || !GameData.MAPS) return;
+    const diffs = GameData.EXTRACTION_DIFFICULTIES || {};
+    const curDiff = ensureValidExtractDiff(selectedMapId);
     row.innerHTML = Object.values(GameData.MAPS).map(m => {
       const bArm = GameData.ARMORS[m.bossArmor];
       const bWpn = GameData.WEAPONS[m.bossWeapon];
+      const allowed = Array.isArray(m.difficulties) && m.difficulties.length ? m.difficulties : ['stable'];
+      const diffHtml = allowed.map(dKey => {
+        const d = diffs[dKey] || { short: dKey, color: '#38d986' };
+        const active = (m.id === selectedMapId && dKey === curDiff);
+        return `<span class="map-diff-btn" data-map-diff="${dKey}" style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700;cursor:pointer;border:1px solid ${active ? d.color : d.color + '55'};background:${active ? d.color + '30' : 'transparent'};color:${d.color};">${d.short}</span>`;
+      }).join('');
       return `
         <div class="map-card ${m.id === selectedMapId ? 'selected' : ''}" data-map-id="${m.id}">
           <div class="map-card-top">
@@ -3720,16 +4084,26 @@ window.GameUI = (function () {
           </div>
           <div class="map-gear-info" style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:4px;">
             ${m.shapeLabel ? `<span class="map-shape-pill">${m.shapeLabel}</span>` : ''}
-            <span><b style="color:#ffd038">${m.rankLabel || '×1.0'}</b> · Boss Lv${bArm.lv} ${bWpn.name.split(' ')[0]}</span>
+            ${diffHtml}
+            <span><b style="color:#ffd038">${m.rankLabel || '×1.0'}</b> · ${m.bossName ? m.bossName.replace(/^👑\s*首领\s*·\s*/, '') : ('Boss Lv' + bArm.lv)} (${m.bossSkillName || bWpn.name.split(' ')[0]})</span>
           </div>
         </div>
       `;
     }).join('');
     row.querySelectorAll('.map-card').forEach(card => {
-      card.addEventListener('click', () => {
+      card.addEventListener('click', e => {
         GameAudio.uiClick();
         selectedMapId = card.dataset.mapId;
+        const diffPill = e.target && e.target.closest && e.target.closest('.map-diff-btn');
+        if (diffPill && diffPill.dataset.mapDiff) {
+          selectedExtractDiff = diffPill.dataset.mapDiff;
+        }
+        ensureValidExtractDiff(selectedMapId);
+        const mapSelEl = document.getElementById('mp-create-map');
+        if (mapSelEl && mapSelEl.value !== selectedMapId) mapSelEl.value = selectedMapId;
+        renderExtractDifficultyUI(selectedMapId);
         renderMapSelector();
+        syncLobbyDeployCorner();
       });
     });
   }
@@ -5075,10 +5449,10 @@ window.GameUI = (function () {
         const medals = ['🥇', '🥈', '🥉'];
         podiumWrap.innerHTML = top3.length > 0 ? top3.map((e, i) => `
           <div style="padding:10px 12px;border-radius:10px;background:linear-gradient(135deg,rgba(20,32,56,0.92),rgba(10,16,30,0.95));border:1px solid ${e.isMe ? '#18ffa8' : 'rgba(255,208,56,0.4)'};">
-            <div style="font-size:13px;font-weight:900;color:#ffd038;">${medals[i]} #${i + 1} ${e.nick}${e.isMe ? ' (我)' : ''} ${e.uid ? `<span style="font-size:10px;color:var(--muted);">UID:${e.uid}</span>` : ''}</div>
-            <div style="font-size:12px;color:#2cf4ff;margin-top:3px;font-weight:800;">🔫 ${e.gunLabel}</div>
+            <div style="font-size:13px;font-weight:900;color:#ffd038;">${medals[i]} #${i + 1} ${escHtml(e.nick)}${e.isMe ? ' (我)' : ''} ${e.uid ? `<span style="font-size:10px;color:var(--muted);">UID:${escHtml(e.uid)}</span>` : ''}</div>
+            <div style="font-size:12px;color:#2cf4ff;margin-top:3px;font-weight:800;">🔫 ${escHtml(e.gunLabel)}</div>
             <div style="font-size:11.5px;color:#cfe4ff;margin-top:4px;">战力分 <b style="color:#ff5ca8;">${e.score}</b> · Lv.${e.lv} · 击杀 ${e.kills}</div>
-          </div>`).join('') : `<div style="grid-column:1/-1;text-align:center;padding:14px;color:var(--muted);font-size:12.5px;background:rgba(10,18,34,0.65);border-radius:10px;border:1px dashed rgba(44,244,255,0.28);">🏆 【${curGun.name}】专属榜虚位以待！携带该枪械进入对局拿下击杀，即可成为全服真实榜一！</div>`;
+          </div>`).join('') : `<div style="grid-column:1/-1;text-align:center;padding:14px;color:var(--muted);font-size:12.5px;background:rgba(10,18,34,0.65);border-radius:10px;border:1px dashed rgba(44,244,255,0.28);">🏆 【${escHtml(curGun.name)}】专属榜虚位以待！携带该枪械进入对局拿下击杀，即可成为全服真实榜一！</div>`;
       }
       wrap.innerHTML = entries.length > 0 ? `
         <table class="lb-table">
@@ -5088,13 +5462,13 @@ window.GameUI = (function () {
               const tCol = e.score >= 4500 ? '#ff3b4e' : (e.score >= 2600 ? '#ffd038' : (e.score >= 1400 ? '#c066ff' : '#2cf4ff'));
               return `<tr class="${e.isMe ? 'me-row' : ''}">
                 <td><b>#${i + 1}</b></td>
-                <td>${e.nick}${e.isMe ? ' <span style="color:#18ffa8;font-size:10px;">(我)</span>' : ''}${e.uid ? ` <span style="font-size:10px;color:var(--muted);">UID:${e.uid}</span>` : ''}</td>
-                <td style="color:#e6f4ff;font-weight:700;">🔫 ${e.gunLabel}</td>
+                <td>${escHtml(e.nick)}${e.isMe ? ' <span style="color:#18ffa8;font-size:10px;">(我)</span>' : ''}${e.uid ? ` <span style="font-size:10px;color:var(--muted);">UID:${escHtml(e.uid)}</span>` : ''}</td>
+                <td style="color:#e6f4ff;font-weight:700;">🔫 ${escHtml(e.gunLabel)}</td>
                 <td><b style="color:${tCol};font-size:13.5px;">${e.score} 分</b> · Lv.${e.lv} · 🎯 ${e.kills} 杀</td>
               </tr>`;
             }).join('')}
           </tbody>
-        </table>` : `<div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">暂无真实玩家使用「${curGun.name}」取得击杀记录。快去实战抢占该枪械专属榜一吧！</div>`;
+        </table>` : `<div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">暂无真实玩家使用「${escHtml(curGun.name)}」取得击杀记录。快去实战抢占该枪械专属榜一吧！</div>`;
       return;
     }
     const rbm = (save.stats && save.stats.rankByMode) || { extraction: save.stats.rankPoints || 100, arena: 100, bomb: 100 };
@@ -6769,12 +7143,18 @@ window.GameUI = (function () {
     if (qdMeta) {
       if (z === 'extraction') {
         const mapSel = document.getElementById('mp-create-map');
+        const mapIdNow = (mapSel && mapSel.value) || selectedMapId || 'cargo_bay';
         const mapOpt = mapSel && mapSel.options[mapSel.selectedIndex];
         const mapShort = mapOpt ? mapOpt.text.replace(/^\[.*?\]\s*/, '').split('·')[0].trim() : '浮空转运港';
+        const dId = ensureValidExtractDiff(mapIdNow);
+        const dShort = (GameData.EXTRACTION_DIFFICULTIES && GameData.EXTRACTION_DIFFICULTIES[dId] && GameData.EXTRACTION_DIFFICULTIES[dId].short) || '浅层';
         const sqBtn = document.querySelector('#mp-squad-pills .sq-pill.active');
-        const sqLbl = sqBtn ? sqBtn.textContent.trim() : '四排';
+        const sqLblBase = sqBtn ? sqBtn.textContent.trim() : '四排';
+        const capD = Math.max(0, selectedSquadSize - 1);
+        const curCntD = 1 + Math.min(capD, lobbySquadMembers.length);
+        const sqLbl = `${sqLblBase}(${curCntD}/${selectedSquadSize})`;
         const rkLbl = (save.rankedEnabled !== false) ? '排位' : '匹配';
-        qdMeta.textContent = `${mapShort} · ${sqLbl} · ${rkLbl}`;
+        qdMeta.textContent = `${mapShort} · ${dShort} · ${sqLbl} · ${rkLbl}`;
       } else if (z === 'duel') {
         qdMeta.textContent = '仅限开房 / 进房 · 零奖励切磋';
       } else if (z === 'bomb') {
@@ -6799,6 +7179,7 @@ window.GameUI = (function () {
     if (!ov) return;
     const createSel = document.getElementById('mp-create-mode');
     if (createSel && typeof activeHubZone === 'string' && createSel.value !== activeHubZone) createSel.value = activeHubZone;
+    renderExtractDifficultyUI(createSel ? createSel.value : selectedMapId);
     syncLobbyDeployCorner();
     renderAllModeRankCards();
     renderCompetitiveLoadoutBars();
@@ -6889,8 +7270,10 @@ window.GameUI = (function () {
       const b = document.getElementById(id);
       if (b) b.addEventListener('click', () => {
         GameAudio.uiClick();
+        if (tryPeakRankRealMatchLaunch(m)) return;
         const mp = getMap();
-        const go = () => GameEngine.start(m, null, mp);
+        const sqOpts = getLobbySquadOptions();
+        const go = () => GameEngine.start(m, null, mp, m === 'extraction' ? { difficulty: ensureValidExtractDiff(mp), ...sqOpts } : sqOpts);
         if (m === 'extraction' && window.__checkPreDeployAndLaunch) window.__checkPreDeployAndLaunch(mp, go);
         else go();
       });
@@ -6935,7 +7318,13 @@ window.GameUI = (function () {
         if (soloBtn) soloBtn.click();
       });
     }
-    if (mapSel) mapSel.addEventListener('change', () => syncLobbyDeployCorner());
+    if (mapSel) mapSel.addEventListener('change', () => {
+      selectedMapId = mapSel.value || selectedMapId;
+      renderExtractDifficultyUI(selectedMapId);
+      renderMapSelector();
+      syncLobbyDeployCorner();
+    });
+    renderExtractDifficultyUI(mapSel ? mapSel.value : selectedMapId);
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
         const ov = document.getElementById('deploy-prep-overlay');
@@ -7172,16 +7561,16 @@ window.GameUI = (function () {
       return `
         <div class="mail-item ${m.claimed ? 'claimed' : ''}">
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:800;font-size:13.5px;color:${m.claimed ? 'var(--muted)' : '#fff'};">${m.title}</div>
-            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${m.body}</div>
+            <div style="font-weight:800;font-size:13.5px;color:${m.claimed ? 'var(--muted)' : '#fff'};">${escHtml(m.title)}</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${escHtml(m.body)}</div>
             <div class="mail-attach">
-              ${m.credits ? `<span style="color:#ffd038;">✦ ${m.credits.toLocaleString()} 星尘币</span>` : ''}
-              ${m.diamonds ? `<span style="color:#ff5ca8;">◈ ${m.diamonds.toLocaleString()} 蚀晶</span>` : ''}
-              ${m.item ? `<span style="color:var(--cyan);">📦 ${m.item.name}</span>` : ''}
-              <span style="color:var(--muted);font-weight:400;margin-left:auto;">${m.from || '系统'} · ${timeStr}</span>
+              ${m.credits ? `<span style="color:#ffd038;">✦ ${Number(m.credits).toLocaleString()} 星尘币</span>` : ''}
+              ${m.diamonds ? `<span style="color:#ff5ca8;">◈ ${Number(m.diamonds).toLocaleString()} 蚀晶</span>` : ''}
+              ${m.item ? `<span style="color:var(--cyan);">📦 ${escHtml(m.item.name)}</span>` : ''}
+              <span style="color:var(--muted);font-weight:400;margin-left:auto;">${escHtml(m.from || '系统')} · ${timeStr}</span>
             </div>
           </div>
-          <button class="${m.claimed ? 'btn-outline' : 'btn-primary-glow sm-btn'}" data-claim-mail="${m.id}" ${m.claimed ? 'disabled' : ''}>
+          <button class="${m.claimed ? 'btn-outline' : 'btn-primary-glow sm-btn'}" data-claim-mail="${escHtml(m.id)}" ${m.claimed ? 'disabled' : ''}>
             ${m.claimed ? '已领取' : '领取'}
           </button>
         </div>
@@ -8536,9 +8925,9 @@ window.GameUI = (function () {
               const remH = l.expiresAt ? Math.max(1, Math.ceil((l.expiresAt - Date.now()) / 3600000)) : null;
               return `
               <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-                <span style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${l.sellerName || '匿名行者'}${remH ? ` <small style="color:rgba(44,244,255,0.75);">· ${remH}h</small>` : ''}</span>
-                <span style="color:#ffd038;font-weight:800;">✦${l.price.toLocaleString()}</span>
-                <button class="btn-outline" style="padding:1px 6px;font-size:10px;border-color:var(--cyan);color:var(--cyan);" data-ex-buy="${it.id}" data-ex-listing="${l.id}" data-ex-price="${l.price}">买</button>
+                <span style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(l.sellerName || '匿名行者')}${remH ? ` <small style="color:rgba(44,244,255,0.75);">· ${remH}h</small>` : ''}</span>
+                <span style="color:#ffd038;font-weight:800;">✦${Number(l.price || 0).toLocaleString()}</span>
+                <button class="btn-outline" style="padding:1px 6px;font-size:10px;border-color:var(--cyan);color:var(--cyan);" data-ex-buy="${escHtml(it.id)}" data-ex-listing="${escHtml(l.id)}" data-ex-price="${Number(l.price || 0)}">买</button>
               </div>
             `;
             }).join('')}
@@ -10514,6 +10903,7 @@ window.GameUI = (function () {
           badge.classList.toggle('hidden', totalAlerts <= 0);
         }
         if (renderNow) renderFriendsModalBody();
+        if (typeof renderLobbySquadDock === 'function') renderLobbySquadDock();
       }
     } catch { }
   }
@@ -10531,7 +10921,7 @@ window.GameUI = (function () {
     return `
       <div class="friend-row">
         <div class="friend-row-info">
-          <div class="friend-row-name">${onlineDot} <span>${u.nickname}</span> <span class="friend-uid-pill">UID:${u.uid}</span></div>
+          <div class="friend-row-name">${onlineDot} <span>${escHtml(u.nickname)}</span> <span class="friend-uid-pill">UID:${escHtml(u.uid)}</span></div>
           <div class="friend-row-meta">${u.online ? '🟢 在线' : '⚪ 离线'} · 大红馆藏 ${u.redCount || 0}/7 · 排位 ${u.rankPoints || 100}</div>
         </div>
         <div class="friend-row-actions">${actionBtn}</div>
@@ -10574,15 +10964,15 @@ window.GameUI = (function () {
           <div class="friend-row-info">
             <div class="friend-row-name">
               <span class="friend-online-dot ${f.online ? 'on' : ''}"></span>
-              <span>${f.nickname}</span>
-              <span class="friend-uid-pill">UID:${f.uid}</span>
+              <span>${escHtml(f.nickname)}</span>
+              <span class="friend-uid-pill">UID:${escHtml(f.uid)}</span>
             </div>
-            <div class="friend-row-meta">${f.inHallRoomId ? `🏛️ 正在收藏大厅 [${f.inHallRoomId}]` : (f.online ? '🟢 在线' : '⚪ 离线')} · 大红馆藏 ${f.redCount || 0}/7</div>
+            <div class="friend-row-meta">${f.inHallRoomId ? `🏛️ 正在收藏大厅 [${escHtml(f.inHallRoomId)}]` : (f.online ? '🟢 在线' : '⚪ 离线')} · 大红馆藏 ${f.redCount || 0}/7</div>
           </div>
           <div class="friend-row-actions">
-            ${f.inHallRoomId ? `<button class="btn-primary-glow sm-btn" data-visit-room="${f.inHallRoomId}">🚪 去参观</button>` : ''}
-            <button class="btn-amber sm" data-invite-hall-uid="${f.uid}">🏛️ 邀进大厅</button>
-            <button class="btn-outline sm" data-remove-uid="${f.uid}" style="color:#ff8a9b;border-color:rgba(255,77,102,0.4);">删除</button>
+            ${f.inHallRoomId ? `<button class="btn-primary-glow sm-btn" data-visit-room="${escHtml(f.inHallRoomId)}">🚪 去参观</button>` : ''}
+            <button class="btn-amber sm" data-invite-hall-uid="${escHtml(f.uid)}">🏛️ 邀进大厅</button>
+            <button class="btn-outline sm" data-remove-uid="${escHtml(f.uid)}" style="color:#ff8a9b;border-color:rgba(255,77,102,0.4);">删除</button>
           </div>
         </div>`).join('');
     } else if (_friendsActiveTab === 'requests') {
@@ -10595,17 +10985,17 @@ window.GameUI = (function () {
       cont.innerHTML = inList.map(u => `
         <div class="friend-row">
           <div class="friend-row-info">
-            <div class="friend-row-name"><span>${u.nickname}</span> <span class="friend-uid-pill">UID:${u.uid}</span></div>
+            <div class="friend-row-name"><span>${escHtml(u.nickname)}</span> <span class="friend-uid-pill">UID:${escHtml(u.uid)}</span></div>
             <div class="friend-row-meta">请求添加你为好友 · 大红 ${u.redCount || 0}/7</div>
           </div>
           <div class="friend-row-actions">
-            <button class="btn-amber sm" data-resp-uid="${u.uid}" data-resp-act="accept">✅ 同意</button>
-            <button class="btn-outline sm" data-resp-uid="${u.uid}" data-resp-act="reject">拒绝</button>
+            <button class="btn-amber sm" data-resp-uid="${escHtml(u.uid)}" data-resp-act="accept">✅ 同意</button>
+            <button class="btn-outline sm" data-resp-uid="${escHtml(u.uid)}" data-resp-act="reject">拒绝</button>
           </div>
         </div>`).join('') + outList.map(u => `
         <div class="friend-row" style="opacity:0.75;">
           <div class="friend-row-info">
-            <div class="friend-row-name"><span>${u.nickname}</span> <span class="friend-uid-pill">UID:${u.uid}</span></div>
+            <div class="friend-row-name"><span>${escHtml(u.nickname)}</span> <span class="friend-uid-pill">UID:${escHtml(u.uid)}</span></div>
             <div class="friend-row-meta">⏳ 已发出申请，等待对方通过</div>
           </div>
         </div>`).join('');
@@ -10618,11 +11008,11 @@ window.GameUI = (function () {
       cont.innerHTML = invs.map(inv => `
         <div class="friend-row">
           <div class="friend-row-info">
-            <div class="friend-row-name">🏛️ <span>${inv.hostName}</span> <span class="friend-uid-pill">UID:${inv.hostUid}</span></div>
-            <div class="friend-row-meta">邀请参观红色收藏大厅 [房号 ${inv.roomId}] · 大红 ${inv.redCount || 0}/${inv.totalRed || 7}</div>
+            <div class="friend-row-name">🏛️ <span>${escHtml(inv.hostName)}</span> <span class="friend-uid-pill">UID:${escHtml(inv.hostUid)}</span></div>
+            <div class="friend-row-meta">邀请参观红色收藏大厅 [房号 ${escHtml(inv.roomId)}] · 大红 ${inv.redCount || 0}/${inv.totalRed || 7}</div>
           </div>
           <div class="friend-row-actions">
-            <button class="btn-primary-glow sm-btn" data-visit-room="${inv.roomId}">🚪 立即参观</button>
+            <button class="btn-primary-glow sm-btn" data-visit-room="${escHtml(inv.roomId)}">🚪 立即参观</button>
           </div>
         </div>`).join('');
     }
@@ -10760,7 +11150,7 @@ window.GameUI = (function () {
         const resp = await fetch(_apiOrigin() + `/api/friends/search?token=${encodeURIComponent(tok)}&q=${encodeURIComponent(q)}`);
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.ok || !Array.isArray(data.results) || data.results.length === 0) {
-          searchRes.innerHTML = `<div style="font-size:12px;color:#94a3b8;">未找到匹配「${q}」的玩家，请核对 UID 或昵称。</div>`;
+          searchRes.innerHTML = `<div style="font-size:12px;color:#94a3b8;">未找到匹配「${escHtml(q)}」的玩家，请核对 UID 或昵称。</div>`;
           return;
         }
         searchRes.innerHTML = data.results.map(renderUserSearchCard).join('');

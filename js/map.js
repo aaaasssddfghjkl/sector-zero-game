@@ -238,6 +238,9 @@ window.GameMap = (function () {
       ? Math.min(renderer.capabilities.getMaxAnisotropy(), (window.innerWidth <= 900 ? 4 : 8))
       : 4;
     const mapCfg = (GameData.MAPS && GameData.MAPS[mapId]) || GameData.MAPS.cargo_bay;
+    const extDiffId = (mapOptions && mapOptions.difficulty) || (mapCfg.difficulties && mapCfg.difficulties[0]) || 'stable';
+    const extDiffCfg = (mode === 'extraction' && GameData.EXTRACTION_DIFFICULTIES && GameData.EXTRACTION_DIFFICULTIES[extDiffId]) || null;
+    const effTierBoost = (mapCfg.tierBoost || 0) + (extDiffCfg ? (extDiffCfg.tierBoostDelta || 0) : 0);
     const mapGroup = new THREE.Group();
     const colliders = [];
     const wallMeshes = [];
@@ -1481,7 +1484,7 @@ window.GameMap = (function () {
         addBox(d.x, 12.5, d.z - 15, 2.2, 10, 2.2, nMat, false);
 
         // 2 High-Value District Loot Crates (inside + exterior cover)
-        const dTier = Math.min(3, d.tier + (mapCfg.tierBoost || 0));
+        const dTier = Math.min(3, d.tier + effTierBoost);
         crateDefs.push(
           { x: d.x - 3.5, z: d.z, tier: dTier, name: `${d.name} · 核心保险箱` },
           { x: d.x + (isInsidePlayable(d.x + 18, d.z + 12, 4) ? 18 : 6), z: d.z + 10, tier: Math.max(0, dTier - 1), name: `${d.name} · 战术补给箱` }
@@ -1675,7 +1678,7 @@ window.GameMap = (function () {
         { x: 0, z: 72, tier: 2, name: '南区星港空投密箱' }
       ];
       crateDefs.concat(outerCrates).forEach((def, idx) => {
-        const effTier = Math.min(3, def.tier + (mapCfg.tierBoost || 0));
+        const effTier = Math.min(3, def.tier + effTierBoost);
         const mesh = GameModels.createCrateModel(effTier);
         mesh.position.set(def.x, 0, def.z);
         mapGroup.add(mesh);
@@ -1686,7 +1689,7 @@ window.GameMap = (function () {
           x: def.x,
           z: def.z,
           mesh,
-          items: generateCrateItems(effTier, [], mapCfg.tierBoost || 0),
+          items: generateCrateItems(effTier, [], effTierBoost),
           openedOnce: false
         });
       });
@@ -1705,7 +1708,7 @@ window.GameMap = (function () {
           const mesh = GameModels.createCrateModel(cd.tier, cd.name);
           mesh.position.set(cd.x, 0, cd.z);
           mapGroup.add(mesh);
-          const items = generateCrateItems(cd.tier, [], mapCfg.tierBoost || 0);
+          const items = generateCrateItems(Math.min(3, cd.tier + (extDiffCfg ? (extDiffCfg.tierBoostDelta || 0) : 0)), [], effTierBoost);
           crates.push({ ...cd, mesh, items, opened: false });
         });
       }

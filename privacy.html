@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>隐私政策 / Privacy Policy - 星蚀回响：断层协议 (Eclipse Echo)</title>
+  <style>
+    body {
+      margin: 0; padding: 28px 18px 60px;
+      background: linear-gradient(155deg, #0b162e 0%, #122447 100%);
+      color: #eaf4ff; font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      line-height: 1.75;
+    }
+    .wrap {
+      max-width: 820px; margin: 0 auto;
+      background: rgba(18, 32, 60, 0.72);
+      border: 1px solid rgba(120, 225, 255, 0.28);
+      border-radius: 16px; padding: 28px 26px;
+      backdrop-filter: blur(16px);
+    }
+    h1 { color: #2cf4ff; font-size: 24px; margin-top: 0; }
+    h2 { color: #ffc42e; font-size: 17px; margin-top: 22px; }
+    p, li { color: #cfe2f8; font-size: 14px; }
+    ul { padding-left: 20px; }
+    hr { border: none; border-top: 1px solid rgba(120, 225, 255, 0.22); margin: 28px 0; }
+    .back { display: inline-block; margin-top: 16px; color: #2cf4ff; text-decoration: none; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>《星蚀回响：断层协议》隐私政策</h1>
+    <p>生效日期：2026 年 12 月 4 日</p>
+    <p>欢迎游玩《星蚀回响：断层协议》（Eclipse Echo: Rift Protocol）。我们高度重视您的隐私与数据安全，本政策说明我们收集哪些信息、如何使用以及您如何删除账号与数据。</p>
+
+    <h2>1. 我们收集的信息</h2>
+    <ul>
+      <li><strong>账号信息</strong>：您主动注册的用户名、加密存储的密码哈希（采用 scrypt 加盐加密，不存储明文密码）以及自定义游戏昵称。</li>
+      <li><strong>游戏进度与战绩</strong>：您的云端存档（仓库、装备、涂装、排位积分、赛季手册等级）及全服排行榜展示数据。</li>
+      <li><strong>多人联机状态</strong>：联机对局中的实时位置、动作与局内聊天消息（仅在当前对局临时转发，不长期留存）。</li>
+      <li>我们<strong>不收集</strong>您的真实姓名、身份证号、手机号、精确 GPS 地理位置、通讯录或相册信息，也不接入任何第三方广告追踪 SDK。</li>
+    </ul>
+
+    <h2>2. 信息用途</h2>
+    <p>所收集信息仅用于提供跨设备云存档同步、真人联机匹配、排位积分结算与全服排行榜展示。</p>
+
+    <h2>3. 账号注销与数据删除（随时可删）</h2>
+    <p>您可以随时在游戏大厅点击顶部<strong>个人昵称 →「🗑️ 永久注销并删除账号」</strong>，系统将在您二次确认后立即从服务器永久删除您的账号凭证、云端存档与排行榜记录，且不可恢复。</p>
+
+    <h2>4. 联系我们</h2>
+    <p>如对本隐私政策有任何疑问或数据删除请求，请通过应用商店开发者联系方式联系我们。</p>
+
+    <hr />
+
+    <h1>Privacy Policy — Eclipse Echo: Rift Protocol</h1>
+    <p>Effective Date: December 4, 2026</p>
+    <p>Eclipse Echo: Rift Protocol respects your privacy. This policy describes what minimal data we collect, how it is used, and how you can permanently delete your account.</p>
+
+    <h2>1. Data We Collect</h2>
+    <ul>
+      <li><strong>Account Credentials</strong>: Username, salted cryptographic password hash (scrypt — plaintext passwords are never stored), and your chosen in-game callsign.</li>
+      <li><strong>Gameplay Progress</strong>: Cloud save profile (stash, loadout, skins, rank points, battle pass progress) and leaderboard statistics.</li>
+      <li><strong>Multiplayer Telemetry</strong>: Ephemeral in-match coordinates, actions, and chat messages relayed only during active sessions.</li>
+      <li>We do <strong>not</strong> collect real names, phone numbers, precise location, contacts, photos, or third-party advertising trackers.</li>
+    </ul>
+
+    <h2>2. Account &amp; Data Deletion</h2>
+    <p>You can permanently delete your account and all associated cloud save &amp; leaderboard data at any time inside the game via <strong>Top Profile Pill → "Delete Account Permanently"</strong>. Deletion is immediate and irreversible.</p>
+
+    <div style="margin-top:24px;padding:18px;border-radius:12px;background:rgba(10,20,40,0.72);border:1px solid rgba(44,244,255,0.4);">
+      <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:14px;color:#eaf4ff;font-weight:700;">
+        <input id="privacy-agree-check" type="checkbox" style="width:18px;height:18px;margin-top:2px;accent-color:#2cf4ff;cursor:pointer;" />
+        <span>我已阅读并同意《星蚀回响：断层协议》隐私政策 / I have read and agree to the Privacy Policy</span>
+      </label>
+      <div id="privacy-msg" style="font-size:13px;margin-top:10px;min-height:18px;color:#ff6b81;"></div>
+      <div style="display:flex;gap:12px;margin-top:12px;flex-wrap:wrap;">
+        <button id="btn-privacy-accept" style="flex:1;min-width:160px;padding:11px 16px;border-radius:10px;border:none;background:linear-gradient(135deg,#2cf4ff,#18ffa8);color:#041020;font-weight:900;font-size:14px;cursor:pointer;">✅ 同意并进入游戏 / Agree</button>
+        <button id="btn-privacy-decline" style="flex:1;min-width:140px;padding:11px 16px;border-radius:10px;border:1px solid rgba(255,77,102,0.7);background:rgba(255,77,102,0.16);color:#ff8599;font-weight:800;font-size:14px;cursor:pointer;">❌ 拒绝 / Decline</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const chk = document.getElementById('privacy-agree-check');
+      const msg = document.getElementById('privacy-msg');
+      const btnOk = document.getElementById('btn-privacy-accept');
+      const btnNo = document.getElementById('btn-privacy-decline');
+      if (localStorage.getItem('eclipse_privacy_accepted') === '1') chk.checked = true;
+
+      btnOk.addEventListener('click', () => {
+        if (!chk.checked) {
+          msg.style.color = '#ff6b81';
+          msg.textContent = '⚠️ 请先勾选上方的「我已阅读并同意隐私政策」复选框。';
+          return;
+        }
+        localStorage.setItem('eclipse_privacy_accepted', '1');
+        msg.style.color = '#18ffa8';
+        msg.textContent = '✅ 已同意隐私政策，正在返回游戏…';
+        setTimeout(() => {
+          if (window.opener && !window.opener.closed) window.close();
+          else window.location.href = 'index.html';
+        }, 350);
+      });
+
+      btnNo.addEventListener('click', () => {
+        chk.checked = false;
+        localStorage.removeItem('eclipse_privacy_accepted');
+        msg.style.color = '#ff6b81';
+        msg.textContent = '❌ 你已拒绝隐私政策，无法使用联机与云存档功能；如需继续游玩请勾选同意。';
+      });
+    })();
+  </script>
+</body>
+</html>

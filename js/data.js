@@ -1,7 +1,7 @@
-﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
+// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 219,
+  APP_BUILD: 225,
   CURRENT_SEASON: 'S1',
 
   isBlockedNickname(name) {
@@ -723,6 +723,64 @@ window.GameData = {
     return { cur, next, rp };
   },
 
+  // Unified Rank-Aware AI Policy across all competitive modes:
+  // Higher rank => fewer bots, longer human wait, and at Peak Ranks (>=3600 RP Ranked) NO AI matchmaking backfill!
+  RANK_AI_TIERS: [
+    { minRp: 0,    aiRatio: 1.00, queueWaitSec: 7,  allowAiMatch: true,  allowAiTeammates: true,  brPc: 36, brMobile: 22, brLow: 14, dmgMult: 0.78, armors: ['armor_lv1', 'armor_lv1', 'armor_lv2'] },
+    { minRp: 300,  aiRatio: 0.85, queueWaitSec: 8,  allowAiMatch: true,  allowAiTeammates: true,  brPc: 30, brMobile: 19, brLow: 12, dmgMult: 0.85, armors: ['armor_lv1', 'armor_lv2', 'armor_lv2'] },
+    { minRp: 700,  aiRatio: 0.68, queueWaitSec: 10, allowAiMatch: true,  allowAiTeammates: true,  brPc: 24, brMobile: 15, brLow: 10, dmgMult: 0.92, armors: ['armor_lv1', 'armor_lv2', 'armor_lv2', 'armor_lv3'] },
+    { minRp: 1200, aiRatio: 0.50, queueWaitSec: 12, allowAiMatch: true,  allowAiTeammates: true,  brPc: 18, brMobile: 12, brLow: 8,  dmgMult: 1.00, armors: ['armor_lv2', 'armor_lv2', 'armor_lv3'] },
+    { minRp: 1800, aiRatio: 0.32, queueWaitSec: 15, allowAiMatch: true,  allowAiTeammates: true,  brPc: 12, brMobile: 8,  brLow: 5,  dmgMult: 1.08, armors: ['armor_lv2', 'armor_lv3', 'armor_lv3'] },
+    { minRp: 2600, aiRatio: 0.16, queueWaitSec: 22, allowAiMatch: true,  allowAiTeammates: false, brPc: 6,  brMobile: 4,  brLow: 3,  dmgMult: 1.18, armors: ['armor_lv2', 'armor_lv3', 'armor_lv4'] },
+    { minRp: 3600, aiRatio: 0.06, queueWaitSec: 0,  allowAiMatch: false, allowAiTeammates: false, brPc: 2,  brMobile: 2,  brLow: 1,  dmgMult: 1.26, armors: ['armor_lv3', 'armor_lv3', 'armor_lv4'] },
+    { minRp: 5000, aiRatio: 0.00, queueWaitSec: 0,  allowAiMatch: false, allowAiTeammates: false, brPc: 0,  brMobile: 0,  brLow: 0,  dmgMult: 1.35, armors: ['armor_lv3', 'armor_lv4', 'armor_lv4'] }
+  ],
+
+  getRankAiPolicy(mode = 'br', rp = 100, rankedEnabled = true) {
+    const safeRp = Math.max(0, Number(rp) || 0);
+    let idx = 0;
+    for (let i = 0; i < this.RANK_AI_TIERS.length; i++) {
+      if (safeRp >= this.RANK_AI_TIERS[i].minRp) idx = i;
+    }
+    const t = this.RANK_AI_TIERS[idx];
+    const rankObj = this.RANKS[idx] || this.RANKS[0];
+    if (!rankedEnabled) {
+      return {
+        tierIndex: idx,
+        tierName: rankObj.name,
+        tierIcon: rankObj.icon,
+        rp: safeRp,
+        ranked: false,
+        aiRatio: Math.max(0.5, t.aiRatio),
+        queueWaitSec: mode === 'duel' ? 6 : 8,
+        allowAiMatch: true,
+        allowAiTeammates: true,
+        brPc: Math.max(18, t.brPc),
+        brMobile: Math.max(12, t.brMobile),
+        brLow: Math.max(8, t.brLow),
+        dmgMult: t.dmgMult,
+        armors: t.armors
+      };
+    }
+    const qWait = mode === 'duel' && t.allowAiMatch ? Math.min(t.queueWaitSec, 12) : t.queueWaitSec;
+    return {
+      tierIndex: idx,
+      tierName: rankObj.name,
+      tierIcon: rankObj.icon,
+      rp: safeRp,
+      ranked: true,
+      aiRatio: t.aiRatio,
+      queueWaitSec: qWait,
+      allowAiMatch: t.allowAiMatch,
+      allowAiTeammates: t.allowAiTeammates,
+      brPc: t.brPc,
+      brMobile: t.brMobile,
+      brLow: t.brLow,
+      dmgMult: t.dmgMult,
+      armors: t.armors
+    };
+  },
+
   // Progressive Hard Battle Pass XP Curve (50 Tiers! Lv.1->2 needs 350 XP, scaling +45 XP every tier -> ~71,000 XP to max Lv.50!)
   getBpXpForNext(lv) {
     return 350 + Math.max(0, lv - 1) * 45;
@@ -1149,6 +1207,34 @@ window.GameData = {
     { id: 'boss_hunt', title: '斩首协议：击败当前断层守望首领', type: 'boss', target: 1, reward: 32000 }
   ],
 
+  // Original 4-Tier Rift Protocol Difficulties (2-4 tiers per zone!)
+  EXTRACTION_DIFFICULTIES: {
+    stable: {
+      id: 'stable', label: 'Ⅰ 浅层巡逻', short: '浅层', color: '#38d986',
+      hpMult: 0.85, dmgMult: 0.82, armorDelta: 0, tierBoostDelta: 0,
+      rankMult: 0.80, rewardMult: 1.0, readinessMult: 0.65, bossSkillRate: 0.85,
+      desc: '断层外缘低危区 · 敌军火力温和 · 适合稳健摸金'
+    },
+    surge: {
+      id: 'surge', label: 'Ⅱ 潮汐突袭', short: '潮汐', color: '#38bdf8',
+      hpMult: 1.12, dmgMult: 1.08, armorDelta: 1, tierBoostDelta: 1,
+      rankMult: 1.20, rewardMult: 1.40, readinessMult: 1.15, bossSkillRate: 1.05,
+      desc: '能量潮汐活跃 · 敌军+1级甲 · 蓝/紫高产'
+    },
+    overdrive: {
+      id: 'overdrive', label: 'Ⅲ 过载强攻', short: '过载', color: '#f59e0b',
+      hpMult: 1.42, dmgMult: 1.32, armorDelta: 1, tierBoostDelta: 2,
+      rankMult: 1.65, rewardMult: 1.95, readinessMult: 1.65, bossSkillRate: 1.28,
+      desc: '高危过载战区 · 精锐护卫密集 · 金/红高爆率'
+    },
+    eclipse: {
+      id: 'eclipse', label: 'Ⅳ 终焉星蚀', short: '星蚀', color: '#ff2a55',
+      hpMult: 1.80, dmgMult: 1.60, armorDelta: 2, tierBoostDelta: 2,
+      rankMult: 2.35, rewardMult: 2.80, readinessMult: 2.30, bossSkillRate: 1.55,
+      desc: '终极星蚀异变 · 满甲死斗首领 · 传说大红狂飙'
+    }
+  },
+
   // 3 Original Floating Rift Zones
   MAPS: {
     cargo_bay: {
@@ -1158,6 +1244,7 @@ window.GameData = {
       shapeDims: '960×520m',
       diffLabel: '浅层断层 · 3支小队',
       diffColor: '#38d986',
+      difficulties: ['stable', 'surge'],
       minReadiness: 15000,
       readinessLv: 1,
       squadCount: 3,
@@ -1171,6 +1258,9 @@ window.GameData = {
       soldierSkins: ['default', 'green_jungle'],
       soldierMods: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' },
       bossName: '👑 首领 · 港湾守望者「铁穹」',
+      bossArchetype: 'iron_bastion',
+      bossSkillName: '量子铁幕护盾',
+      bossAccent: '#38d986',
       bossArmor: 'armor_lv4',
       bossWeapon: 'm4a1',
       bossSkin: 'purple_neon',
@@ -1184,6 +1274,7 @@ window.GameData = {
       shapeDims: '860×760m · L型',
       diffLabel: '中浅层 · 4支小队',
       diffColor: '#38bdf8',
+      difficulties: ['stable', 'surge', 'overdrive'],
       minReadiness: 30000,
       readinessLv: 1,
       squadCount: 4,
@@ -1197,6 +1288,9 @@ window.GameData = {
       soldierSkins: ['blue_cobalt', 'green_jungle'],
       soldierMods: { optic: 'red_dot', muzzle: 'none', grip: 'none', mag: 'none' },
       bossName: '👑 首领 · 极地破冰官「霜陨」',
+      bossArchetype: 'cryo_warden',
+      bossSkillName: '绝对零度寒霜场',
+      bossAccent: '#38bdf8',
       bossArmor: 'armor_lv4',
       bossWeapon: 'scar',
       bossSkin: 'blue_arc',
@@ -1210,6 +1304,7 @@ window.GameData = {
       shapeDims: '520×960m',
       diffLabel: '中层断层 · 4支小队',
       diffColor: '#ffb800',
+      difficulties: ['stable', 'surge', 'overdrive', 'eclipse'],
       minReadiness: 55000,
       readinessLv: 2,
       squadCount: 4,
@@ -1223,6 +1318,9 @@ window.GameData = {
       soldierSkins: ['blue_cobalt', 'blue_arc'],
       soldierMods: { optic: 'red_dot', muzzle: 'none', grip: 'vertical', mag: 'none' },
       bossName: '👑 首领 · 熔炉执行官「烬灭」',
+      bossArchetype: 'pyro_exec',
+      bossSkillName: '熔核三联轰炸',
+      bossAccent: '#ff6b2b',
       bossArmor: 'armor_lv5',
       bossWeapon: 'm4a1',
       bossSkin: 'gold_lava',
@@ -1236,6 +1334,7 @@ window.GameData = {
       shapeDims: '880×740m · T型',
       diffLabel: '中高层 · 5支小队',
       diffColor: '#f59e0b',
+      difficulties: ['surge', 'overdrive', 'eclipse'],
       minReadiness: 85000,
       readinessLv: 2,
       squadCount: 5,
@@ -1249,6 +1348,9 @@ window.GameData = {
       soldierSkins: ['gold_lava', 'purple_amethyst'],
       soldierMods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'none' },
       bossName: '👑 首领 · 沙海督军「赤隼」',
+      bossArchetype: 'sand_warlord',
+      bossSkillName: '沙暴烟幕急袭',
+      bossAccent: '#f59e0b',
       bossArmor: 'armor_lv5',
       bossWeapon: 'm249',
       bossSkin: 'gold_lava',
@@ -1262,6 +1364,7 @@ window.GameData = {
       shapeDims: '860×860m · 十字',
       diffLabel: '深层断层 · 5支小队',
       diffColor: '#ff3b4e',
+      difficulties: ['overdrive', 'eclipse'],
       minReadiness: 120000,
       readinessLv: 3,
       squadCount: 5,
@@ -1275,6 +1378,9 @@ window.GameData = {
       soldierSkins: ['purple_amethyst', 'purple_neon'],
       soldierMods: { optic: 'red_dot', muzzle: 'suppressor', grip: 'laser', mag: 'extended' },
       bossName: '👑 首领 · 断层主宰「终焉」',
+      bossArchetype: 'void_sovereign',
+      bossSkillName: '星蚀瞬移+虚空EMP',
+      bossAccent: '#c066ff',
       bossArmor: 'armor_lv5',
       bossWeapon: 'm24',
       bossSkin: 'red_dragon',

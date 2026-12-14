@@ -1,0 +1,27 @@
+# Large distributable files do not belong in the application image.
+game_bundle.zip
+星蚀回响.apk
+零号扇区.apk
+*.idsig
+*.bak*
+*.blend
+*.blend1
+
+# Local authoring tools and unrelated project exports.
+.git/
+.stitch/
+patchat_export/
+BigNaiWa/
+blender/*.png
+tools/
+
+# Runtime state and local-only tooling.
+server/users_db.json
+server/node_modules/
+node_modules/
+.wrangler/
+.cache/
+.tmp/
+screenshots/
+test-results/
+playwright-report/

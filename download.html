@@ -4,24 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#e8a838" />
-  <link rel="manifest" href="manifest.json?v=219" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=219" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=219" />
+  <link rel="manifest" href="manifest.json?v=225" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=225" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=225" />
   <title>星蚀回响：断层协议 · 官方客户端下载</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Outfit:wght@700;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #219b0e14;
-      --surface: #219;
-      --surface-2: #219;
+      --bg: #0b0e14;
+      --surface: #111620;
+      --surface-2: #182030;
       --border: rgba(255, 255, 255, 0.10);
       --amber: #e8a838;
-      --cyan: #219bdf8;
-      --green: #219d399;
+      --cyan: #38bdf8;
+      --green: #34d399;
       --text: #f1f5f9;
-      --muted: #219a3b8;
+      --muted: #94a3b8;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -57,7 +57,7 @@
     .hero {
       width: 100%;
       max-width: 560px;
-      background: linear-gradient(180deg, #219 0%, #219d121c 100%);
+      background: linear-gradient(180deg, #111620 0%, #0d121c 100%);
       border: 1px solid var(--border);
       border-top: 2px solid var(--amber);
       border-radius: 10px;
@@ -135,7 +135,7 @@
     .dl-btn:active { transform: scale(0.985); }
     .dl-btn.play {
       background: linear-gradient(135deg, #e8a838, #f5c35b);
-      color: #219b0e14;
+      color: #0b0e14;
       box-shadow: 0 8px 24px rgba(232, 168, 56, 0.28);
     }
     .dl-btn.android {
@@ -154,7 +154,7 @@
     .dl-btn .sub-t { font-size: 11.5px; opacity: 0.86; font-weight: 600; }
     .dl-btn .arrow { font-size: 18px; flex-shrink: 0; }
     .ios-box {
-      background: #219d121c;
+      background: #0d121c;
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 13px 14px;
@@ -171,7 +171,7 @@
       color: var(--muted);
     }
     .feat {
-      background: #219;
+      background: #182030;
       padding: 9px 11px;
       border-radius: 6px;
       border: 1px solid rgba(255, 255, 255, 0.08);
@@ -190,12 +190,12 @@
     <div>
       <div class="hero-kicker">ECLIPSE ECHO // CLIENT PORTAL</div>
       <div class="app-head" style="margin-top:8px;">
-        <img class="app-icon" src="icons/icon-192.png?v=219" alt="星蚀回响" />
+        <img class="app-icon" src="icons/icon-192.png?v=225" alt="星蚀回响" />
         <div class="app-title">
           <h1>星蚀回响 <span>断层协议</span></h1>
           <p>3D 科幻断层夺宝 FPS · 手机 &amp; PC 跨平台联机</p>
           <div class="badges">
-            <span id="dl-ver-badge" class="badge amber mono">v1.0.0 #219</span>
+            <span id="dl-ver-badge" class="badge amber mono">v1.0.0 #225</span>
             <span class="badge">Android / iOS / Windows</span>
             <span class="badge">多节点自动优选</span>
           </div>
@@ -249,7 +249,7 @@
       if (tip) tip.classList.add('show');
     }
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=219').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=225').catch(() => {});
     }
     fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
@@ -259,27 +259,6 @@
       })
       .catch(() => {});
 
-    let dlDeferredPrompt = null;
-    window.addEventListener('beforeinstallprompt', e => {
-      e.preventDefault();
-      dlDeferredPrompt = e;
-    });
-    const pcInstallBtn = document.getElementById('btn-pc-install');
-    if (pcInstallBtn) {
-      pcInstallBtn.addEventListener('click', async () => {
-        if (dlDeferredPrompt) {
-          dlDeferredPrompt.prompt();
-          const res = await dlDeferredPrompt.userChoice;
-          dlDeferredPrompt = null;
-          if (res && res.outcome === 'accepted') return;
-        }
-        if (/Windows/i.test(navigator.userAgent)) {
-          location.href = 'EclipseEcho_PC_Setup.zip';
-        } else {
-          location.href = 'index.html';
-        }
-      });
-    }
   </script>
 </body>
 </html>

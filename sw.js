@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'eclipse-echo-v219';
+﻿const CACHE_NAME = 'eclipse-echo-v225';
 const CORE_ASSETS = [
   './manifest.json',
   './icons/icon-192.png',
@@ -20,28 +20,26 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
-  const url = event.request.url || '';
-  if (event.request.method !== 'GET' || url.includes('/api/') || url.includes('version.json')) {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.endsWith('/version.json')) {
     event.respondWith(fetch(event.request, { cache: 'no-store' }));
     return;
   }
-  const isCodeOrDoc = event.request.mode === 'navigate' || /\.(html|js|css)(\?|$)/i.test(url);
-  if (event.request.mode === 'navigate') {
-    event.respondWith(
-      fetch(event.request.url, { cache: 'no-store', credentials: 'same-origin' })
-        .catch(() => fetch(event.request))
-        .catch(() => caches.match(event.request))
-    );
-    return;
-  }
-  const reqToFetch = isCodeOrDoc ? new Request(event.request, { cache: 'no-store' }) : event.request;
   event.respondWith(
-    fetch(reqToFetch).then(resp => {
-      if (resp && resp.status === 200 && !isCodeOrDoc && (url.startsWith('http://') || url.startsWith('https://'))) {
-        const clone = resp.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const response = await fetch(request, { cache: 'no-store' });
+        if (response.ok && !/\.(apk|zip|exe|glb|gltf|bin)$/i.test(url.pathname)) {
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch (error) {
+        const cached = await cache.match(request) || await cache.match(request, { ignoreSearch: true });
+        if (cached) return cached;
+        throw error;
       }
-      return resp;
-    }).catch(() => caches.match(event.request))
+    })()
   );
 });

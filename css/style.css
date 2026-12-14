@@ -12920,3 +12920,306 @@ body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-right {
 #hud-screen .kf-item {
   border-right: 2.5px solid #e8a838;
 }
+
+/* ==================== v221: RIFT 4-TIER DIFF + LOBBY SQUAD/VOICE DOCK + MOBILE SAFE-AREA ==================== */
+#mp-diff-pills {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+}
+#mp-diff-pills .sq-pill {
+  flex: 1 1 calc(50% - 6px);
+  min-width: 88px;
+  min-height: 36px;
+  padding: 7px 6px !important;
+  font-size: 11px !important;
+  line-height: 1.2;
+}
+#mp-boss-intel {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.lobby-teammates-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 12px 14px 72px;
+  gap: 8px;
+}
+.lobby-tm-slot {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(9, 14, 24, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  max-width: 146px;
+}
+.lobby-tm-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lobby-tm-name {
+  font-size: 11px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lobby-tm-role {
+  font-size: 9.5px;
+  color: #38bdf8;
+  font-weight: 700;
+}
+.lobby-tm-kick {
+  border: none;
+  background: rgba(255, 42, 85, 0.22);
+  color: #fda4af;
+  border-radius: 4px;
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.lobby-squad-dock {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 14;
+  width: 256px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.lobby-squad-toggle {
+  align-self: flex-end;
+  padding: 6px 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  background: rgba(10, 15, 26, 0.90);
+  color: #e0f2fe;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+}
+.lobby-squad-dock.is-collapsed .lobby-squad-panel {
+  display: none !important;
+}
+.lobby-squad-panel {
+  background: rgba(10, 15, 26, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-radius: 9px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+}
+.lobby-squad-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+}
+.lobby-squad-summary {
+  font-size: 10.5px;
+  color: #93c5fd;
+  font-weight: 700;
+}
+.lobby-autofill-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: #e2e8f0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lobby-autofill-chk input {
+  width: 13px;
+  height: 13px;
+  accent-color: #38bdf8;
+}
+.lobby-voice-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.lobby-voice-btn {
+  padding: 5px 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.86);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lobby-voice-btn.mic-live {
+  border-color: #38d986;
+  color: #38d986;
+  background: rgba(56, 217, 134, 0.14);
+}
+.lobby-voice-btn.mic-talking {
+  border-color: #2cf4ff;
+  color: #2cf4ff;
+  box-shadow: 0 0 8px rgba(44, 244, 255, 0.35);
+}
+.lobby-voice-btn.spk-muted {
+  border-color: #f43f5e;
+  color: #fda4af;
+}
+.lobby-friend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-weight: 800;
+}
+.lobby-friend-mgr-btn {
+  border: 1px solid rgba(232, 168, 56, 0.45);
+  background: rgba(232, 168, 56, 0.12);
+  color: #fbbf24;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lobby-friend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 138px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.lobby-friend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+.lobby-friend-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lobby-friend-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lobby-friend-sub {
+  font-size: 9.5px;
+  color: #94a3b8;
+}
+.lobby-invite-btn {
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(44, 244, 255, 0.45);
+  background: rgba(44, 244, 255, 0.14);
+  color: #67e8f9;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.lobby-invite-btn.joined {
+  border-color: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  #hud-screen,
+  #mobile-controls,
+  .m-btn,
+  .tac-btn,
+  .sq-pill,
+  .map-card,
+  .lobby-voice-btn,
+  .lobby-invite-btn {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  .m-btn:active,
+  .tac-btn:active {
+    transform: scale(0.92);
+    filter: brightness(1.15);
+  }
+  .hud-top-bar {
+    padding-top: max(6px, env(safe-area-inset-top)) !important;
+    padding-left: max(8px, env(safe-area-inset-left)) !important;
+    padding-right: max(8px, env(safe-area-inset-right)) !important;
+  }
+  #mobile-controls {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .deploy-prep-overlay {
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)) !important;
+  }
+  .deploy-prep-shell {
+    max-height: 92dvh !important;
+  }
+  .deploy-prep-content,
+  .modal-card {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  .map-diff-btn {
+    padding: 3px 8px !important;
+    font-size: 10.5px !important;
+  }
+  .lobby-squad-dock {
+    width: 218px;
+    top: 6px;
+    right: 8px;
+  }
+  .lobby-teammates-stage {
+    padding: 8px 6px 56px;
+  }
+  .lobby-tm-slot {
+    padding: 4px 6px;
+    max-width: 118px;
+  }
+}
+
+@media (max-height: 460px) and (max-width: 960px) {
+  #hud-vehicle-bar,
+  #hud-boss-bar {
+    max-width: 92vw;
+    font-size: 10.5px !important;
+    padding: 4px 10px !important;
+    gap: 6px !important;
+  }
+}
+
