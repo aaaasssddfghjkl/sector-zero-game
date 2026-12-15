@@ -92,6 +92,7 @@ window.GameCombatFX = (function () {
     if (bossEl) bossEl.classList.add('hidden');
     if (breathEl) breathEl.classList.add('hidden');
     if (reconnectEl) reconnectEl.classList.add('hidden');
+    poolIdx = 0;
     for (let i = 0; i < pool.length; i++) {
       pool[i].className = 'cfx-dmg';
       pool[i].textContent = '';
@@ -129,8 +130,9 @@ window.GameCombatFX = (function () {
     node.style.top = `${py.toFixed(1)}px`;
     node.textContent = text;
     node.className = 'cfx-dmg';
-    void node.offsetWidth;
-    node.className = cls + ' show';
+    requestAnimationFrame(() => {
+      if (node && node.isConnected) node.className = cls + ' show';
+    });
   }
 
   function showIncomingArc(relAngleRad, heavy = false) {
@@ -138,9 +140,11 @@ window.GameCombatFX = (function () {
     const deg = (relAngleRad * 180) / Math.PI;
     dirArcEl.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
     dirArcEl.classList.remove('active', 'heavy');
-    void dirArcEl.offsetWidth;
-    dirArcEl.classList.add('active');
-    if (heavy) dirArcEl.classList.add('heavy');
+    requestAnimationFrame(() => {
+      if (!dirArcEl || !dirArcEl.isConnected) return;
+      dirArcEl.classList.add('active');
+      if (heavy) dirArcEl.classList.add('heavy');
+    });
     if (arcTimer) clearTimeout(arcTimer);
     arcTimer = setTimeout(() => {
       if (dirArcEl) dirArcEl.classList.remove('active', 'heavy');

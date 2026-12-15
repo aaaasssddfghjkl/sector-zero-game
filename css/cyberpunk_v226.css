@@ -663,7 +663,103 @@ html body .mode-card:hover::after {
   html body #tab-multi.active .lobby-qd-card,
   html body #tab-multi.active .lobby-deploy-corner,
   html body #tab-multi.active #lobby-deploy-corner,
-  html body .aaa-hero-pedestal-box::before {
+  html body .aaa-hero-pedestal-box::before,
+  html body .result-card,
+  html body #hud-killfeed > div {
     animation: none !important;
   }
+}
+
+/* ============================================================
+   戰鬥結算面板、擊殺播報、換彈圓環與首領血條賽博強化（v234）
+   ============================================================ */
+@keyframes cp-result-pop {
+  0% { opacity: 0; transform: scale(0.94) translateY(14px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes cp-kf-slide {
+  0% { opacity: 0; transform: translateX(18px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+
+/* 結算彈窗賽博卡片 */
+html body #result-overlay .result-card {
+  background: linear-gradient(165deg, rgba(16, 10, 32, 0.96) 0%, rgba(8, 5, 18, 0.98) 100%) !important;
+  border: 1px solid rgba(0, 245, 255, 0.42) !important;
+  border-top: 3px solid #00f5ff !important;
+  box-shadow: 0 0 42px rgba(0, 245, 255, 0.18), 0 24px 60px rgba(0, 0, 0, 0.78) !important;
+  animation: cp-result-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+html body #result-overlay .result-badge.success {
+  background: linear-gradient(135deg, rgba(0, 245, 255, 0.22), rgba(24, 255, 168, 0.18)) !important;
+  border: 1px solid rgba(0, 245, 255, 0.72) !important;
+  color: #00f5ff !important;
+  text-shadow: 0 0 12px rgba(0, 245, 255, 0.55);
+}
+html body #result-overlay .result-badge.fail,
+html body #result-overlay .result-badge.defeat {
+  background: linear-gradient(135deg, rgba(255, 42, 133, 0.24), rgba(255, 77, 102, 0.18)) !important;
+  border: 1px solid rgba(255, 42, 133, 0.76) !important;
+  color: #ff5ca8 !important;
+  text-shadow: 0 0 12px rgba(255, 42, 133, 0.55);
+}
+html body #result-overlay .result-stats > div {
+  background: rgba(20, 14, 38, 0.82) !important;
+  border: 1px solid rgba(0, 245, 255, 0.20) !important;
+}
+
+/* 擊殺播報條（右上） */
+html body #hud-killfeed > div {
+  background: linear-gradient(90deg, rgba(12, 8, 26, 0.88), rgba(24, 12, 42, 0.82)) !important;
+  border: 1px solid rgba(0, 245, 255, 0.28) !important;
+  border-left: 3px solid #ff2a85 !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  animation: cp-kf-slide 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 換彈圓環發光強化 */
+html body #reload-ring-wrap .reload-ring-bg {
+  stroke: rgba(255, 42, 133, 0.22) !important;
+}
+html body #reload-ring-wrap .reload-ring-fg {
+  stroke: #00f5ff !important;
+  filter: drop-shadow(0 0 6px rgba(0, 245, 255, 0.75));
+}
+html body #reload-ring-wrap .reload-ring-text {
+  color: #fcee0a !important;
+  text-shadow: 0 0 8px rgba(252, 238, 10, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 首領血條賽博電漿強化 */
+html body #hud-boss-bar {
+  background: linear-gradient(135deg, rgba(18, 8, 30, 0.92), rgba(32, 10, 38, 0.88)) !important;
+  border: 1px solid rgba(255, 42, 133, 0.55) !important;
+  box-shadow: 0 0 24px rgba(255, 42, 133, 0.24) !important;
+}
+html body #hud-boss-bar .hbb-fill {
+  background: linear-gradient(90deg, #ff2a85 0%, #ff6b35 55%, #fcee0a 100%) !important;
+  box-shadow: 0 0 12px rgba(255, 42, 133, 0.65);
+}
+
+/* 傷害飄字與屏息條賽博配色 */
+html body #combat-fx-layer .cfx-dmg.head {
+  color: #ff2a85 !important;
+  text-shadow: 0 0 10px rgba(255, 42, 133, 0.85), 0 1px 2px #000 !important;
+}
+html body #combat-fx-layer .cfx-dmg.break {
+  color: #fcee0a !important;
+  text-shadow: 0 0 10px rgba(252, 238, 10, 0.85), 0 1px 2px #000 !important;
+}
+html body #combat-fx-layer .cfx-dmg.armor {
+  color: #00f5ff !important;
+  text-shadow: 0 0 10px rgba(0, 245, 255, 0.80), 0 1px 2px #000 !important;
+}
+html body #combat-breath-pill {
+  background: rgba(12, 8, 26, 0.86) !important;
+  border: 1px solid rgba(0, 245, 255, 0.48) !important;
+  box-shadow: 0 0 14px rgba(0, 245, 255, 0.24);
+}
+html body #combat-breath-pill .cfx-breath-fill {
+  background: linear-gradient(90deg, #00f5ff, #ff2a85) !important;
 }

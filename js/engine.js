@@ -118,6 +118,8 @@ window.GameEngine = (function () {
         disposeTexProp(mat, 'roughnessMap');
         disposeTexProp(mat, 'metalnessMap');
         disposeTexProp(mat, 'normalMap');
+        disposeTexProp(mat, 'bumpMap');
+        disposeTexProp(mat, 'alphaMap');
       }
       try { mat.dispose && mat.dispose(); } catch {}
     };
@@ -2180,8 +2182,25 @@ window.GameEngine = (function () {
     mouseDown = false;
     Object.keys(keys).forEach(k => keys[k] = false);
 
-    // Dispose previous scene GPU VRAM before building fresh scene
-    if (scene) disposeSceneResources(scene);
+    // Dispose previous transient VFX and scene GPU VRAM before building fresh scene
+    if (scene) {
+      tracers.forEach(t => { if (t && t.line) { scene.remove(t.line); disposeTransientObject(t.line); } });
+      droppedMags.forEach(m => { if (m && m.mesh) { scene.remove(m.mesh); disposeTransientObject(m.mesh); } });
+      throwables.forEach(th => { if (th && th.mesh) { scene.remove(th.mesh); disposeTransientObject(th.mesh); } });
+      activeExplosions.forEach(ex => { if (ex && ex.mesh) { scene.remove(ex.mesh); disposeTransientObject(ex.mesh); } });
+      activeFinishers.forEach(fin => {
+        if (fin && fin.grp) scene.remove(fin.grp);
+        if (fin && fin.mats) fin.mats.forEach(mt => { try { if (mt && mt.dispose) mt.dispose(); } catch {} });
+      });
+      smokeClouds.forEach(sm => { if (sm && sm.grp) { scene.remove(sm.grp); disposeTransientObject(sm.grp); } });
+      tracers = [];
+      droppedMags = [];
+      throwables = [];
+      activeExplosions = [];
+      activeFinishers = [];
+      smokeClouds = [];
+      disposeSceneResources(scene);
+    }
     scene = new THREE.Scene();
     if (GameModels.createStudioEnvMap) {
       scene.environment = GameModels.createStudioEnvMap(renderer);
@@ -5637,6 +5656,7 @@ window.GameEngine = (function () {
       fx.orbs.push({ mesh: singAura2, baseScale: 1.22 * scaleBoost, sx: 4.0, sy: -4.8, sz: -3.6 });
     }
 
+    grp.traverse(ch => { if (ch.isMesh) ch.userData.sharedGeo = true; });
     scene.add(grp);
     activeFinishers.push(fx);
     if (GameAudio.skinFinisher) GameAudio.skinFinisher(tier);
@@ -5657,6 +5677,7 @@ window.GameEngine = (function () {
   };
 
   function spawnTracer(from, to, colorHex, tier = 'green', weaponId = '', isPrimaryPellet = true) {
+    if (!scene || !from || !to) return;
     const vfx = getSharedVfx();
     const tracerCap = mobileMode ? 18 : 36;
     while (tracers.length >= tracerCap) {
@@ -5692,8 +5713,8 @@ window.GameEngine = (function () {
       scene.add(beam);
       tracers.push({ line: beam, life, maxLife: life });
 
-      // Hot white-cyan plasma core inner beam for primary shots (zero extra geometry alloc)
-      if (isPrimaryPellet && !mobileMode) {
+      // Hot white-cyan plasma core inner beam for primary shots (throttled under rapid fire to save DrawCalls)
+      if (isPrimaryPellet && !mobileMode && tracers.length < 16) {
         const coreMat = new THREE.MeshBasicMaterial({
           color: 0xf4ffff,
           transparent: true,

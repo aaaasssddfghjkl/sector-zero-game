@@ -2,6 +2,17 @@
 window.GameAudio = (function () {
   let ctx = null;
   let masterOut = null;
+  let sharedNoiseBuf = null;
+
+  function getNoiseBuffer(c) {
+    if (sharedNoiseBuf && sharedNoiseBuf.sampleRate === c.sampleRate) return sharedNoiseBuf;
+    const len = Math.max(1, Math.floor(c.sampleRate * 1.5));
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    sharedNoiseBuf = buf;
+    return buf;
+  }
 
   function ensure() {
     if (!ctx) {
@@ -37,15 +48,13 @@ window.GameAudio = (function () {
   function playNoise(duration, filterFreq, gainVal, type = 'bandpass', delay = 0, qVal = 0.9) {
     const c = ensure();
     if (!c || !masterOut) return;
+    const safeDur = Math.max(0.012, Math.min(1.45, duration));
     const t = c.currentTime + delay;
-    const bufferSize = Math.max(1, Math.floor(c.sampleRate * duration));
-    const buffer = c.createBuffer(1, bufferSize, c.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
-    }
+    const buf = getNoiseBuffer(c);
     const src = c.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = buf;
+    const maxOffset = Math.max(0, buf.duration - safeDur - 0.02);
+    const startOffset = maxOffset > 0 ? Math.random() * maxOffset : 0;
 
     const filter = c.createBiquadFilter();
     filter.type = type;
@@ -55,12 +64,15 @@ window.GameAudio = (function () {
     const gain = c.createGain();
     const safeGain = Math.min(0.65, Math.max(0.002, gainVal));
     gain.gain.setValueAtTime(safeGain, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + safeDur);
 
     src.connect(filter);
     filter.connect(gain);
     gain.connect(masterOut);
-    src.start(t);
+    src.onended = () => {
+      try { src.disconnect(); filter.disconnect(); gain.disconnect(); } catch {}
+    };
+    src.start(t, startOffset, safeDur + 0.015);
   }
 
   // Warm filtered tone (only smooth sine/triangle — ZERO harsh sawtooth/square synth buzz!)
@@ -86,6 +98,9 @@ window.GameAudio = (function () {
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(masterOut);
+    osc.onended = () => {
+      try { osc.disconnect(); filter.disconnect(); gain.disconnect(); } catch {}
+    };
     osc.start(t);
     osc.stop(t + duration + 0.01);
   }

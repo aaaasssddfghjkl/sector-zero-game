@@ -7038,11 +7038,11 @@ window.GameUI = (function () {
     const heroTitle = document.getElementById('zone-visual-title');
     const heroTutBtn = document.getElementById('btn-zone-visual-tut');
     const zoneVisualMeta = {
-      extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=232' },
-      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=232' },
-      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=232' },
-      br:         { tag: '大型战区 · 生存', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=232' },
-      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=232' }
+      extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
+      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=234' },
+      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=234' },
+      br:         { tag: '大型战区 · 生存', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=234' },
+      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=234' }
     }[z];
     if (zoneVisualMeta && heroBox) {
       heroBox.dataset.zone = z;
@@ -7114,11 +7114,11 @@ window.GameUI = (function () {
   function syncLobbyDeployCorner() {
     const z = activeHubZone || 'extraction';
     const metaMap = {
-      extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=232' },
-      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=232' },
-      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=232' },
-      br:         { tag: '大型战区 · 生存', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=232' },
-      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=232' }
+      extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
+      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=234' },
+      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=234' },
+      br:         { tag: '大型战区 · 生存', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=234' },
+      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=234' }
     };
     const m = metaMap[z] || metaMap.extraction;
     setLobbyBackdropImage(m.img);

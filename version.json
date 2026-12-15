@@ -1,8 +1,8 @@
 {
   "version": "1.0.0",
-  "build": 232,
+  "build": 234,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "专属赛博庞克八大卡片与模式原画、电浆曳光弹与像素消散特效、科幻枪声、手机横屏触控与大厅进场交互微调"
+  "notes": "纯场景星蚀观测塔大厅主视觉、四角色3D脸部五官精修、官网下载/隐私页赛博化、战斗结算/击杀播报/换弹圆环HUD视觉升级及性能优化"
 }

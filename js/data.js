@@ -1,7 +1,7 @@
 // Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 232,
+  APP_BUILD: 234,
   CURRENT_SEASON: 'S1',
 
   isBlockedNickname(name) {

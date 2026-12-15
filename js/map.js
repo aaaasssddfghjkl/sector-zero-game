@@ -22,6 +22,7 @@ window.GameMap = (function () {
       ctx.fillRect(x, y, 3, 2);
     }
     _surfaceBumpTex = new THREE.CanvasTexture(c);
+    _surfaceBumpTex.userData = { sharedTex: true };
     _surfaceBumpTex.wrapS = THREE.RepeatWrapping;
     _surfaceBumpTex.wrapT = THREE.RepeatWrapping;
     _surfaceBumpTex.repeat.set(2, 2);
