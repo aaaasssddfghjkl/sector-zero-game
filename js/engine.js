@@ -3802,8 +3802,9 @@ window.GameEngine = (function () {
   }
 
   function triggerKillBanner(streak, isHead, victimName) {
-    // Audio chime only — top-center #kill-banner-wrap handles all visual elimination crests cleanly without blocking center view!
+    // Audio chime + subtle edge neon pulse — top-center #kill-banner-wrap handles elimination crests without blocking center view!
     if (GameAudio.killChime) GameAudio.killChime(streak, isHead);
+    if (window.GameCombatFX && GameCombatFX.showKillPulse) GameCombatFX.showKillPulse(streak, isHead);
   }
 
   let dmgArcTimer = null;
@@ -4715,10 +4716,15 @@ window.GameEngine = (function () {
     }
     const activeDr = wasHead ? (player.headDr || 0) : (player.dr || 0);
     let dmg = Math.round(rawDmg * (1 - activeDr) * (tutorialActive ? 0.45 : 1));
-    if (player.armor > 0) {
+    const hadArmor = player.armor > 0;
+    if (hadArmor) {
       const absorbed = Math.min(player.armor, Math.ceil(dmg * 0.65));
       player.armor -= absorbed;
       dmg -= absorbed;
+      if (player.armor <= 0) {
+        if (GameAudio.armorHit) GameAudio.armorHit(true);
+        if (window.GameCombatFX && GameCombatFX.showPlayerArmorBreak) GameCombatFX.showPlayerArmorBreak();
+      }
     }
     player.hp = tutorialActive ? Math.max(15, player.hp - dmg) : Math.max(0, player.hp - dmg);
     GameAudio.damage();

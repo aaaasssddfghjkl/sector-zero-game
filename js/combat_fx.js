@@ -10,9 +10,13 @@ window.GameCombatFX = (function () {
   let breathEl = null;
   let breathFillEl = null;
   let reconnectEl = null;
+  let armorBreakEl = null;
+  let killPulseEl = null;
 
   let arcTimer = null;
   let bossTimer = null;
+  let armorBreakTimer = null;
+  let killPulseTimer = null;
   let lastLowHpState = false;
   let lastLowHpBucket = -1;
   let lastBreathActive = false;
@@ -54,12 +58,23 @@ window.GameCombatFX = (function () {
     reconnectEl.id = 'combat-reconnect-banner';
     reconnectEl.className = 'combat-reconnect-banner hidden';
 
+    armorBreakEl = document.createElement('div');
+    armorBreakEl.id = 'combat-armor-break';
+    armorBreakEl.className = 'combat-armor-break';
+    armorBreakEl.innerHTML = '<div class="cfx-armor-break-pill">🛡️ 护甲击碎 · 迅速掩蔽</div>';
+
+    killPulseEl = document.createElement('div');
+    killPulseEl.id = 'combat-kill-pulse';
+    killPulseEl.className = 'combat-kill-pulse';
+
     layer.innerHTML = '';
     layer.appendChild(lowHpEl);
     layer.appendChild(dirArcEl);
     layer.appendChild(bossEl);
     layer.appendChild(breathEl);
     layer.appendChild(reconnectEl);
+    layer.appendChild(armorBreakEl);
+    layer.appendChild(killPulseEl);
 
     pool = [];
     for (let i = 0; i < POOL_SIZE; i++) {
@@ -84,6 +99,8 @@ window.GameCombatFX = (function () {
     lastBreathPct = -1;
     if (arcTimer) { clearTimeout(arcTimer); arcTimer = null; }
     if (bossTimer) { clearTimeout(bossTimer); bossTimer = null; }
+    if (armorBreakTimer) { clearTimeout(armorBreakTimer); armorBreakTimer = null; }
+    if (killPulseTimer) { clearTimeout(killPulseTimer); killPulseTimer = null; }
     if (lowHpEl) {
       lowHpEl.classList.remove('low-hp');
       lowHpEl.style.removeProperty('--lowhp-alpha');
@@ -92,6 +109,8 @@ window.GameCombatFX = (function () {
     if (bossEl) bossEl.classList.add('hidden');
     if (breathEl) breathEl.classList.add('hidden');
     if (reconnectEl) reconnectEl.classList.add('hidden');
+    if (armorBreakEl) armorBreakEl.classList.remove('active');
+    if (killPulseEl) killPulseEl.className = 'combat-kill-pulse';
     poolIdx = 0;
     for (let i = 0; i < pool.length; i++) {
       pool[i].className = 'cfx-dmg';
@@ -205,6 +224,31 @@ window.GameCombatFX = (function () {
     reconnectEl.classList.toggle('hidden', !visible);
   }
 
+  function showPlayerArmorBreak() {
+    if (!ensureLayer() || !armorBreakEl) return;
+    armorBreakEl.classList.remove('active');
+    requestAnimationFrame(() => {
+      if (armorBreakEl && armorBreakEl.isConnected) armorBreakEl.classList.add('active');
+    });
+    if (armorBreakTimer) clearTimeout(armorBreakTimer);
+    armorBreakTimer = setTimeout(() => {
+      if (armorBreakEl) armorBreakEl.classList.remove('active');
+    }, 1150);
+  }
+
+  function showKillPulse(streak = 1, isHead = false) {
+    if (!ensureLayer() || !killPulseEl) return;
+    const cls = streak >= 3 ? 'combat-kill-pulse mega' : (isHead ? 'combat-kill-pulse head' : 'combat-kill-pulse norm');
+    killPulseEl.className = 'combat-kill-pulse';
+    requestAnimationFrame(() => {
+      if (killPulseEl && killPulseEl.isConnected) killPulseEl.className = cls + ' active';
+    });
+    if (killPulseTimer) clearTimeout(killPulseTimer);
+    killPulseTimer = setTimeout(() => {
+      if (killPulseEl) killPulseEl.className = 'combat-kill-pulse';
+    }, 440);
+  }
+
   return {
     init,
     reset,
@@ -213,6 +257,8 @@ window.GameCombatFX = (function () {
     updateVitals,
     showBossTelegraph,
     setHoldBreath,
-    setReconnectState
+    setReconnectState,
+    showPlayerArmorBreak,
+    showKillPulse
   };
 })();

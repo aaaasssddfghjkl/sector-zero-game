@@ -3235,6 +3235,7 @@ window.GameUI = (function () {
   let hero3dRenderer = null, hero3dScene = null, hero3dCamera = null;
   let hero3dModel = null, hero3dPedestal = null, hero3dRimLight = null;
   let hero3dEnvGroup = null, hero3dHaloOuter = null, hero3dHaloInner = null, hero3dParticles = null, hero3dBeams = [];
+  let hero3dScanRing = null, hero3dScanT = 0;
   let hero3dLastKey = '', hero3dYaw = -0.26, hero3dYawVel = 0, hero3dPrevYaw = -0.26, hero3dLastTickT = 0, hero3dDragging = false, hero3dLastX = 0, hero3dUserRotated = false;
 
   function resizeHero3DStage() {
@@ -3324,6 +3325,14 @@ window.GameUI = (function () {
     );
     ring2.rotation.x = Math.PI / 2;
     ring2.position.y = -0.678;
+    hero3dScanRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.49, 0.008, 8, 48),
+      new THREE.MeshBasicMaterial({ color: 0x00f6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    hero3dScanRing.rotation.x = Math.PI / 2;
+    hero3dScanRing.position.y = -0.68;
+    hero3dScanRing.visible = false;
+    hero3dScene.add(hero3dScanRing);
     hero3dPedestal.add(baseHex, topDeck, ring1, ring2);
     hero3dPedestal.userData = { ring1, ring2 };
     hero3dPedestal.scale.setScalar(0.86);
@@ -3338,13 +3347,14 @@ window.GameUI = (function () {
     const pCount = 65;
     const pPos = new Float32Array(pCount * 3);
     const pCol = new Float32Array(pCount * 3);
-    const cCyan = new THREE.Color(0x7dd3fc);
-    const cAmber = new THREE.Color(0xf6c253);
+    const cCyan = new THREE.Color(0x00f6ff);
+    const cMagenta = new THREE.Color(0xff2bd6);
+    const cYellow = new THREE.Color(0xfcee0a);
     for (let i = 0; i < pCount; i++) {
       pPos[i * 3] = (Math.random() - 0.5) * 4.4;
       pPos[i * 3 + 1] = -0.75 + Math.random() * 2.2;
       pPos[i * 3 + 2] = -2.2 + Math.random() * 1.9;
-      const c = i % 2 === 0 ? cCyan : cAmber;
+      const c = i % 5 === 0 ? cYellow : (i % 2 === 0 ? cCyan : cMagenta);
       pCol[i * 3] = c.r;
       pCol[i * 3 + 1] = c.g;
       pCol[i * 3 + 2] = c.b;
@@ -3429,6 +3439,22 @@ window.GameUI = (function () {
         const pu = hero3dPedestal.userData;
         if (pu && pu.ring1 && pu.ring1.material) pu.ring1.material.opacity = 0.58 + Math.sin(t * 2.2) * 0.22;
         if (pu && pu.ring2 && pu.ring2.material) pu.ring2.material.opacity = 0.34 + Math.cos(t * 2.8) * 0.16;
+      }
+      if (hero3dScanRing && hero3dScanT > 0) {
+        hero3dScanT += dt * 1.55;
+        if (hero3dScanT >= 1) {
+          hero3dScanT = 0;
+          hero3dScanRing.visible = false;
+        } else {
+          const ease = 1 - Math.pow(1 - hero3dScanT, 3);
+          hero3dScanRing.visible = true;
+          hero3dScanRing.position.y = -0.66 + ease * 1.38;
+          const sc = 0.88 + Math.sin(hero3dScanT * Math.PI) * 0.22;
+          hero3dScanRing.scale.set(sc, sc, 1);
+          if (hero3dScanRing.material) {
+            hero3dScanRing.material.opacity = Math.sin(hero3dScanT * Math.PI) * 0.78;
+          }
+        }
       }
       const isStashActive = !!(stashTab && stashTab.classList.contains('active'));
       if (hero3dTeammates.length) {
@@ -3953,6 +3979,7 @@ window.GameUI = (function () {
         hero3dModel.scale.setScalar(0.56);
         hero3dModel.position.set(0, -0.60, 0);
         hero3dScene.add(hero3dModel);
+        if (hero3dScanRing) hero3dScanT = 0.001;
         if (hero3dRimLight && sk.accent) hero3dRimLight.color.setHex(sk.accent);
         resizeHero3DStage();
       }
