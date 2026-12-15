@@ -1,4 +1,4 @@
-// 3 Distinct 3D Maps Builder: Cargo Bay (Normal), Red Reactor (Hard), Void Citadel (Extreme)
+// 星蝕回響：斷層協議 · 五區城市、靶場與收藏室
 window.GameMap = (function () {
   let _surfaceBumpTex = null;
   function getSurfaceBumpTexture() {
@@ -74,6 +74,33 @@ window.GameMap = (function () {
         '}'
       ].join('\n')
     });
+    if (th.district) {
+      // 低畫質縮短遠裁面後，天幕仍需覆蓋視野。
+      mat.vertexShader=mat.vertexShader.replace('vec4(position, 1.0);','vec4(position, 1.0); gl_Position.z=gl_Position.w*.999999;');
+      mat.uniforms.uDistrict={value:new THREE.Color(th.accentA)};
+      mat.uniforms.uSignal={value:new THREE.Color(th.accentB)};
+      mat.fragmentShader='uniform vec3 uDistrict, uSignal;\n'+mat.fragmentShader.replace('gl_FragColor = vec4(sky, 1.0);',`
+        float az=atan(d.z,d.x);
+        float ribbon=sin(az*5.0+.7)+sin(az*9.)*.25;
+        vec3 arc=mix(uSignal,uDistrict,.5+.5*sin(az*3.));
+        sky=mix(uTopColor*.4,uHorizonColor*.68,exp(-h*4.));
+        sky+=arc*.28*exp(-abs(h-.19-.07*ribbon)*9.);
+        sky+=arc*.13*exp(-abs(h-.29-.07*ribbon)*38.);
+        vec2 stars=floor(vec2(az,h)*430.);
+        sky+=vec3(.46)*step(.9993,fract(sin(dot(stars,vec2(73.,97.)))*2354.2))*smoothstep(.1,.6,h);
+        for(int i=0;i<2;i++){
+          float x=az*(75.+float(i)*40.)+float(i)*8.;
+          float seed=fract(sin(floor(x)*74.8)*476.1);
+          float roof=.05+.19*seed*seed+float(i)*.04;
+          float lit=step(.74,fract(sin(floor(x*8.)+floor(h*260.)*54.)*638.));
+          float windowBand=step(.45,fract(h*260.))*step(.25,fract(x*8.));
+          vec3 city=uHorizonColor*(.22+.1*float(i))+arc*lit*windowBand*.16;
+          sky=mix(sky,city,(1.-smoothstep(roof,roof+.002,h))*.64);
+        }
+        sky+=uSunColor*(mieGlow*.22+sunDisc);
+        gl_FragColor=vec4(sky,1.);
+      `);
+    }
     const dome = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 16), mat);
     dome.renderOrder = -10;
     dome.frustumCulled = false;
@@ -121,7 +148,7 @@ window.GameMap = (function () {
     return tex;
   }
 
-  function createWallTexture(baseHex, stripeHex, maxAniso = 4) {
+  function createWallTexture(baseHex, stripeHex, maxAniso = 4, district = null) {
     const c = document.createElement('canvas');
     c.width = 256;
     c.height = 256;
@@ -151,6 +178,28 @@ window.GameMap = (function () {
     ctx.fillRect(0, 214, 256, 8);
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.fillRect(0, 222, 256, 3);
+    if(district) {
+      ctx.fillStyle='#07071b99';
+      ctx.fillRect(0,238,256,18);
+      ctx.fillRect(10,16,34,183);
+      ctx.fillRect(46,16,73,32);
+      ctx.fillRect(129,112,125,4);
+      for(let j=0;j<16;j++){
+        ctx.fillStyle='#8697bc67';
+        ctx.fillRect(14,21+j*11,26,3);
+        ctx.fillStyle=j%6===0?stripeHex:'#afabb82f';
+        ctx.fillRect(136+j*7,187,4,13);
+      }
+      ctx.fillStyle=stripeHex;
+      ctx.font='bold 30px monospace';
+      ctx.fillText(district.number,157,69);
+      ctx.fillRect(48,20,6,24);
+      ctx.fillRect(137,84,68,2);
+      ctx.fillRect(137,88,26,2);
+      ctx.fillStyle='#eeeeff8c';
+      ctx.fillRect(148,121,5,48);
+      for(let j=0;j<7;j++)ctx.fillRect(60+8*j,24,5,16);
+    }
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -233,6 +282,352 @@ window.GameMap = (function () {
     return items;
   }
 
+  // 共享圖集。上半為站牌與廣告，下半為燈條、金屬、幕牆和光暈。
+  function makeCityKit(th, district, compact, buckets) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
+    const css = n => '#' + n.toString(16).padStart(6,'0');
+    const A = css(th.accentA), B = css(th.accentB);
+    const palette = [A,B,'#ffce34','#0c0a1e','#29253e','#bbc6ef','#f9f6ff','#ff2b95'];
+    const labels = [district.sign,district.advert,'星蝕快線','斷層通訊'];
+    labels.forEach((label,i)=>{
+      ctx.save();
+      ctx.translate((i%2)*512,Math.floor(i/2)*256);
+      ctx.beginPath(); ctx.rect(0,0,512,256); ctx.clip();
+      const ink = i%2 ? B : A;
+      const grad = ctx.createLinearGradient(0,0,512,200);
+      grad.addColorStop(0,'#090722'); grad.addColorStop(.6,'#201137'); grad.addColorStop(1,ink);
+      ctx.fillStyle = grad; ctx.fillRect(0,0,512,256);
+      ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.strokeRect(8,8,496,240);
+      ctx.fillStyle=ink;
+      for(let k=0;k<8;k++) ctx.fillRect(33+k*15,29,9,13);
+      ctx.font='bold 26px sans-serif';
+      ctx.fillText('第 '+district.number+' 區',164,46);
+      ctx.font='900 76px "Microsoft JhengHei",sans-serif';
+      ctx.shadowColor=ink; ctx.shadowBlur=12;
+      ctx.fillStyle='#ffffff'; ctx.fillText(label,26,142,310);
+      ctx.shadowBlur=0; ctx.lineWidth=12;
+      ctx.beginPath(); ctx.arc(421,114,53,.6,5.8); ctx.stroke();
+      ctx.fillStyle='#0e0921';ctx.beginPath();ctx.arc(421,114,43,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#fff';ctx.font='bold 50px sans-serif';ctx.fillText(district.number,393,132);
+      ctx.fillStyle=ink;ctx.fillRect(31,170,297,5);
+      ctx.font='bold 27px "Microsoft JhengHei",sans-serif';
+      ctx.fillText(['中央站  ▸  轉乘月台','新世代能源計畫','環城線  ▸  全日運行','連接城市每個角落'][i],30,221);
+      ctx.fillStyle='#ffffff';
+      for(let k=0;k<18;k++)ctx.fillRect(353+k*7,194,1+(k*7)%5,28);
+      ctx.fillStyle='rgba(4,3,26,.23)';
+      for(let y=0;y<256;y+=5)ctx.fillRect(0,y,512,2);
+      ctx.restore();
+    });
+    palette.forEach((color,i)=>{ctx.fillStyle=color;ctx.fillRect(i*128,512,128,128);});
+    ctx.fillStyle='#100e23';ctx.fillRect(0,640,512,384);
+    for(let y=0;y<16;y++)for(let x=0;x<12;x++){
+      const q=(x*37+y*73+x*y*11)%17;
+      ctx.fillStyle=q<5?'#221938':q<9?'#322a50':q<13?'#403867':q<15?A:B;
+      ctx.fillRect(x*43,644+y*24,36,9);
+    }
+    const glow=ctx.createRadialGradient(768,832,0,768,832,185);
+    for(const [t,alpha] of [[0,1],[.12,.66],[.37,.26],[.72,.07],[1,0]])
+      glow.addColorStop(t,'rgba(255,255,255,'+alpha+')');
+    ctx.fillStyle=glow;ctx.fillRect(560,640,420,384);
+    const tex = new THREE.CanvasTexture(canvas);
+    const surfaces = new THREE.MeshBasicMaterial({map:tex,toneMapped:false});
+    // 合批後保留方向明暗，避免金屬側面和正面一樣亮。
+    surfaces.onBeforeCompile=shader=>{
+      shader.vertexShader='varying float facing;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n facing=.7+.3*dot(normal,normalize(vec3(.46,.8,.65)));');
+      shader.fragmentShader='varying float facing;\n'+shader.fragmentShader.replace('#include <map_fragment>',
+        '#include <map_fragment>\n diffuseColor.rgb*=facing;');
+    };
+    const haze = new THREE.MeshBasicMaterial({map:tex,color:th.accentA,transparent:true,opacity:.42,
+      blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,side:THREE.DoubleSide});
+    const holo = new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:.89,
+      depthWrite:false,toneMapped:false});
+    const tiles = [[8,8,496,240],[520,8,496,240],[8,264,496,240],[520,264,496,240],
+      [4,644,504,376],[585,649,366,366]];
+    function put(g,x,y,z,t,mat=surfaces) {
+      const uv=g.attributes.uv;
+      const [left,top,w,h] = t<8 ? [64+t*128,576,0,0] : tiles[t-8];
+      for(let i=0;i<uv.count;i++) uv.setXY(i,(left+w*uv.getX(i))/1024,1-(top+h*(1-uv.getY(i)))/1024);
+      g.translate(x,y,z);
+      // 裝飾不參與碰撞，依空間分區與材質加入既有靜態合批。
+      const key='district_'+mat.id+'_'+Math.round(x/160)+'_'+Math.round(z/160);
+      if(!buckets.has(key)) buckets.set(key,{material:mat,solid:false,casts:false,geoms:[]});
+      buckets.get(key).geoms.push(g);
+    }
+    function box(x,y,z,w,h,d,t,angle=0) {
+      put(new THREE.BoxGeometry(w,h,d).rotateZ(angle),x,y,z,t);
+    }
+    function pipe(a,b,r,t) {
+      const v=new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
+      const geo=new THREE.CylinderGeometry(r,r,v.length(),compact?6:10);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());
+      geo.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q));
+      put(geo,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,t);
+    }
+    function ring(x,y,z,r,thickness,t,tilt=0,yaw=0,arc=Math.PI*2,start=0) {
+      put(new THREE.TorusGeometry(r,thickness,compact?5:7,compact?28:48,arc)
+        .rotateZ(start).rotateX(tilt).rotateY(yaw),x,y,z,t);
+    }
+    function sign(x,y,z,w,h,t,angle=0,floating=false) {
+      put(new THREE.PlaneGeometry(w,h).rotateY(angle),x,y,z,8+t,floating?holo:surfaces);
+    }
+    function mist(x,y,z,w,h,angle=0) {
+      put(new THREE.PlaneGeometry(w,h).rotateY(angle),x,y,z,13,haze);
+    }
+    function shaft(x,z,top) {
+      const g=new THREE.PlaneGeometry(1,top*1.6);
+      const p=g.attributes.position;
+      for(let i=0;i<p.count;i++)p.setX(i,p.getX(i)*(p.getY(i)>0?1.8:14));
+      put(g,x,top*.32,z,13,haze);
+    }
+    function tower(x,z,w,d,base,height) {
+      box(x,base+height/2,z,w,height,d,12);
+      box(x,base+height,z,w+.3,.6,d+.3,3);
+      box(x,base+height+.5,z,w,.24,d,0);
+      box(x-w*.16,base+height+2,z,w*.55,3,d*.8,4);
+      for(const s of [-1,1]) {
+        box(x+s*w*.48,base+height*.5,z,.62,height,d+.3,3);
+        box(x+s*w*.48,base+height*.62,z,.17,height*.67,d+.35,s<0?0:1);
+        sign(x,base+height*.62,z+s*(d*.5+.05),w*.82,w*.41,s<0?1:2,s<0?Math.PI:0);
+      }
+      pipe([x,base+height,z],[x,base+height+9,z],.13,4);
+      box(x,base+height+9,z,.38,.64,.38,7);
+    }
+    function station(x,z,w,d,h) {
+      const high=Math.abs(x)>150||Math.abs(z)>150;
+      const orientation=(x+z)>0?1:-1;
+      if(high||w>=16) tower(x,z,w*.68,d*.62,h+.8,high?27:25+Math.abs(x+z)%24);
+      for(const s of [-1,1]) {
+        const face=z+s*(d*.5+.19);
+        box(x,h-.58,face,6.8,1.14,.26,3);
+        sign(x,h-.58,face+s*.14,4.5,1.12,s===orientation?0:2,s===1?0:Math.PI);
+        for(const f of [-1,1]) {
+          box(x+f*2.16,(h-1.24)/2,face,.19,h-1.24,.25,f===1?0:1);
+          if(!compact)pipe([x+f*(w*.5-.48),.1,face],[x+f*(w*.5-.48),h,face],.2,4);
+        }
+        if(!compact || high)sign(x+s*w*.51,h+3,z,10,4.8,high?0:3,s*Math.PI/2,true);
+      }
+    }
+    function railway(z) {
+      for(const s of [-1,1]){
+        box(0,14,z+s*1.65,122,1.2,.85,3);
+        box(0,14.12,z+s*2.1,122,.19,.08,s===1?0:1);
+        pipe([-58,13.25,z+s*1.4],[58,13.25,z+s*1.4],.22,4);
+      }
+      for(let x=-55;x<=55;x+=compact?10:5) box(x,13.55,z,.38,.4,4.8,4);
+      for(let i=0;i<3;i++){
+        const x=(z<0?-1:1)*(13+i*14);
+        box(x,16.35,z,13.65,3.2,3.65,4);
+        box(x,16.67,z,13,1.36,3.76,3);
+        for(let k=-2;k<=2;k++)box(x+2.45*k,16.7,z,1.92,.8,3.84,k===0?1:0);
+        box(x,15.33,z,13.55,.14,3.82,2);
+      }
+    }
+    return {atlas:tex,box,pipe,ring,sign,mist,shaft,put,tower,station,railway};
+  }
+
+  function buildDistrict(id, kit, compact) {
+    const {box,pipe,ring,sign,mist,put,railway} = kit;
+    const pi=Math.PI;
+    for(const s of [-1,1]) {
+      railway(s*42);
+      // 行車道、反光路釘與停靠線。地貼只在現有地面上方。
+      for(const edge of [-1,1]){
+        box(edge*8,.018,s*58,.09,.012,86,5);
+        box(s*58,.018,edge*8,86,.012,.09,5);
+        for(let i=20;i<103;i+=compact?12:6){
+          box(edge*7.6,.024,s*i,.24,.018,2.1,edge===1?0:2);
+          box(s*i,.024,edge*7.6,2.1,.018,.24,edge===1?0:2);
+        }
+        mist(edge*14,4,s*60,5,12);
+        mist(edge*14,.2,s*60,13,1.3);
+      }
+      // 高架旁的城區索引，雙面獨立排字避免反向。
+      for(const dir of [-1,1]){
+        sign(s*19,10,dir*19,10,4.9,s===dir?0:1,dir>0?0:pi,true);
+        mist(s*19,10,dir*19-dir*.12,19,13);
+        kit.shaft(s*19,dir*19,8);
+        if(!compact) {
+          sign(s*24,10,dir*14,10,4.9,s===dir?1:0,s*pi/2,true);
+          mist(s*24,9,dir*14,19,13,pi/2);
+        }
+      }
+    }
+    if(id==='cargo_bay') {
+      // 門式雙吊機，鋸齒桁架和吊運中的貨櫃。
+      for(const s of [-1,1]){
+        const z=s*11;
+        for(const f of [-1,1]){
+          box(f*11,14,z,2,6,2,4);
+          box(f*11,11,z+1.06,.27,12,.25,0);
+          pipe([f*11,17,z],[f*21,12,z],.27,2);
+          pipe([f*11,17,z],[0,12,z],.16,3);
+        }
+        box(0,12,z,47,1,2.8,3);
+        box(0,14.6,z,47,.36,2.8,4);
+        for(let j=-7;j<=7;j++)box(j*3,13.4,z,3.68,.28,1.4,2,(j%2?1:-1)*.62);
+        box(0,11.56,z,47,.17,2.5,4);
+        box(0,11.85,z,47,.13,2.85,0);
+        const x=s*5;
+        for(const dx of [-3,3])pipe([x+dx,11.6,z],[x+dx,9.7,z],.1,5);
+        box(x,8.3,z,8,3,3,4);
+        for(let i=-4;i<=4;i++)box(x+i*.86,8.3,z,.13,2.83,3.15,3);
+        sign(x,8.3,z+s*1.6,6,2.82,0,s===1?0:pi);
+        sign(-x,13.38,z+s*1.48,7,2.2,2,s===1?0:pi);
+        mist(x,7.5,z,16,10);
+      }
+    } else if(id==='frost_harbor'){
+      // 低溫共振器與向外綻開的晶簇。
+      for(let i=0;i<9;i++){
+        const a=i*2*pi/9, r=i?5:0, h=i?9+i%3*2:19;
+        const x=r*Math.cos(a),z=r*Math.sin(a);
+        const crystal=new THREE.OctahedronGeometry(1).scale(i?2:3,h*.7,2).rotateZ(i?-.36:0).rotateY(-a);
+        put(crystal,x,10+h*.48,z,i%3===0?6:1);
+        pipe([x,11,z],[x*1.68,10+h,z*1.68],.19,0);
+      }
+      for(const y of [2,6,10.8,13.4])ring(0,y,0,9.6-y*.11,.19,0,pi/2);
+      ring(0,17,0,12,.24,0,.37,.25);
+      ring(0,17,0,12.6,.09,6,.37,.25);
+      mist(0,16,4,38,37);
+      for(const s of [-1,1])for(const f of [-1,1]){
+        ring(s*24,12,f*18,3.55,.32,6,pi/2);
+        pipe([s*24,12,f*18],[s*24,23,f*18],.28,0);
+        mist(s*24,16,f*18,6,34);
+      }
+    } else if(id==='red_reactor'){
+      // 螺旋磁環，熱管從冷卻塔匯入核心。
+      for(let i=0;i<6;i++){
+        ring(0,3+i*3,0,4.25+i*.41,.55,3,pi/2);
+        ring(0,3.32+i*3,0,4.55+i*.41,.18,i%2?2:0,pi/2);
+      }
+      for(const s of [-1,1])for(const f of [-1,1]){
+        for(const y of [3.6,10.5,14])ring(s*24,y,f*24,5.32,.22,0,pi/2);
+        for(const offset of [-1,1]) {
+          const p=[s*24+offset,16,f*24], q=[s*8+offset,16,f*8];
+          pipe([p[0],13,p[2]],p,.65,4);pipe(p,q,.65,4);
+          pipe(q,[s*4+offset,10,f*4],.65,4);
+          pipe([p[0],15.5,p[2]],[q[0],15.5,q[2]],.26,0);
+        }
+        mist(s*24,17,f*24,12,33);
+      }
+      put(new THREE.CylinderGeometry(.33,2.3,31,12),0,30,0,2);
+      ring(0,19,0,10,.44,0,1.06,.25,pi*1.74,.55);
+      mist(0,15,4,26,47);
+    } else if(id==='sand_citadel'){
+      // 日冕刻度環與四座階梯集光台。
+      ring(0,20,0,10.1,.46,2);
+      ring(0,20,0,11.8,.13,1);
+      for(let k=0;k<32;k++){
+        const a=k*pi/16;
+        box(Math.cos(a)*11.3,20+Math.sin(a)*11.3,0,k%4?1.3:4.5,.28,.42,2,a);
+      }
+      for(const s of [-1,1]) {
+        pipe([s*3.85,0,0],[0,26,0],.18,0);
+        pipe([0,0,s*3.85],[0,26,0],.18,0);
+        for(const f of [-1,1]){
+          for(let j=0;j<4;j++){
+            const w=7.6-j*1.5;
+            box(s*18,8+j*1.35,f*18,w,1.32,w,4);
+            box(s*18,8.6+j*1.35,f*18,w+.12,.13,w+.12,2);
+          }
+          put(new THREE.ConeGeometry(1.7,6,4),s*18,16,f*18,2);
+        }
+      }
+      mist(0,20,1,41,43);
+    } else if(id==='void_citadel'){
+      // 交錯軌道包圍懸空黑晶，四翼門楣構成菱形。
+      put(new THREE.OctahedronGeometry(1).scale(5,10,5),0,20,0,3);
+      for(const s of [-1,1]){
+        ring(0,20,0,9.5,.23,s===1?1:0,.67,s*.66);
+        for(const f of [-1,1]){
+          pipe([0,20+s*10,0],[f*5,20,0],.14,0);
+          pipe([0,20+s*10,0],[0,20,f*5],.14,1);
+          pipe([f*6,8,s*18],[0,14,s*18],.46,3);
+          pipe([f*6,8,s*18+s*.44],[0,14,s*18+s*.44],.11,1);
+          box(f*8,8,s*8,.34,12,3.4,0);
+          put(new THREE.OctahedronGeometry(1).scale(1.4,3,1.4),f*8,18,s*8,1);
+          mist(f*8,12,s*8,7,31);
+        }
+        box(0,13,s*18,2.8,2.8,.94,0,pi/4);
+        box(0,13,s*18,2.3,2.3,1,3,pi/4);
+      }
+      mist(0,20,0,45,42);
+    }
+  }
+
+  // 用碰撞輪廓烘焙地面接觸陰影，低畫質關閉即時陰影時仍有落地感。
+  function groundOcclusion(colliders,halfX,halfZ,compact) {
+    const c=document.createElement('canvas');
+    c.width=c.height=compact?512:1024;
+    const ctx=c.getContext('2d');
+    ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
+    ctx.translate(c.width/2,c.height/2);
+    ctx.scale(c.width/(2*halfX),c.height/(2*halfZ));
+    for(const b of colliders){
+      if(b.isCutout)continue;
+      const w=b.maxX-b.minX, d=b.maxZ-b.minZ;
+      for(const pad of [3,1.6,.8,.38]) {
+        ctx.fillStyle=pad>1?'rgba(0,0,0,.16)':'rgba(0,0,0,.38)';
+        ctx.fillRect(b.minX-pad,b.minZ-pad,w+2*pad,d+2*pad);
+      }
+    }
+    const tex=new THREE.CanvasTexture(c);
+    tex.flipY=false;
+    return tex;
+  }
+
+  // 反射射線與兩側招牌平面相交。只取樣同一圖集，不建立第二台鏡頭或額外渲染目標。
+  function wetPavement(material, th, atlas, compact, colliders, halfX, halfZ) {
+    const occlusion=groundOcclusion(colliders,halfX,halfZ,compact);
+    material.addEventListener('dispose',()=>occlusion.dispose());
+    material.roughness=.48;
+    material.metalness=.28;
+    material.customProgramCacheKey=()=>compact?'districtWetLow':'districtWet';
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.districtAtlas={value:atlas};
+      shader.uniforms.contactMap={value:occlusion};
+      shader.uniforms.worldSize={value:new THREE.Vector2(halfX*2,halfZ*2)};
+      shader.uniforms.neonA={value:new THREE.Color(th.accentA)};
+      shader.uniforms.neonB={value:new THREE.Color(th.accentB)};
+      shader.vertexShader='varying vec3 floorWorld;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n floorWorld=(modelMatrix*vec4(position,1.)).xyz;');
+      shader.fragmentShader=`
+        varying vec3 floorWorld;
+        uniform sampler2D districtAtlas;
+        uniform sampler2D contactMap;
+        uniform vec2 worldSize;
+        uniform vec3 neonA, neonB;
+        vec3 wetSign(vec3 p, vec3 ray, float side) {
+          vec3 hit=p+ray*((19.*side-p.z)/(abs(ray.z)+.001))*sign(ray.z);
+          vec2 q=vec2(abs(hit.x)-19.,hit.y-10.)/vec2(11.,7.);
+          float mask=(1.-smoothstep(.39,.57,max(abs(q.x),abs(q.y))))*step(.01,hit.y);
+          vec2 uv=clamp(q,vec2(-.47),vec2(.47))*vec2(.48,.23)+vec2(.25,.874);
+          if(hit.x*side<0.) uv.x+=.5;
+          return texture2D(districtAtlas,uv).rgb*mask;
+        }
+      `+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+        #include <emissivemap_fragment>
+        vec3 ray=normalize(floorWorld-cameraPosition);
+        ray.y=abs(ray.y);
+        float ripples=texture2D(map,floorWorld.xz*vec2(.16,1.6)).r;
+        float grain=fract(52.982*fract(dot(floor(floorWorld.xz*vec2(20.,62.)),vec2(.06711,.00584))))-.5;
+        ray.y+=grain*.074;
+        ray.x+=grain*.024;
+        vec2 line=abs(floorWorld.xz)-vec2(8.);
+        vec3 lanes=neonA*exp(-abs(line.x)*1.2)+neonB*exp(-abs(line.y)*1.2);
+        vec3 reflected=${compact?'wetSign(floorWorld,ray,sign(ray.z))':'wetSign(floorWorld,ray,1.)+wetSign(floorWorld,ray,-1.)'};
+        float pool=exp(-abs(length(floorWorld.xz)-12.)*.075);
+        vec3 central=neonA*pow(max(0.,dot(normalize(-floorWorld.xz+vec2(.001)),ray.xz)),22.)*pool;
+        totalEmissiveRadiance+=(reflected*.66+central*.34+lanes*.22)*(.53+grain*.6+ripples);
+      `).replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );',`
+        float contact=texture2D(contactMap,.5+floorWorld.xz/worldSize).r;
+        gl_FragColor=vec4(outgoingLight*mix(.15,1.,contact),diffuseColor.a);
+      `);
+    };
+  }
+
   function build(scene, mode, mapId = 'cargo_bay', renderer = null, mapOptions = null) {
     const maxAniso = (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
       ? Math.min(renderer.capabilities.getMaxAnisotropy(), (window.innerWidth <= 900 ? 4 : 8))
@@ -253,34 +648,29 @@ window.GameMap = (function () {
     // Per-Map Theme Palette (Expanded 320x320 Sci-Fi City with Clear Horizon Visibility)
     const themes = {
       cargo_bay: {
-        sky: 0x132645, fog: 0.0032, hemiTop: 0xd4f0ff, hemiBot: 0x2c456b,
-        floorBg: '#162640', floorLine: 'rgba(0, 240, 255, 0.22)',
-        wallBase: '#213352', wallStripe: '#00f0ff',
-        accentA: 0x00f0ff, accentB: 0xffc838
-      },
-      red_reactor: {
-        sky: 0x261513, fog: 0.0034, hemiTop: 0xffd5b5, hemiBot: 0x45231e,
-        floorBg: '#261816', floorLine: 'rgba(255, 145, 55, 0.24)',
-        wallBase: '#3b231e', wallStripe: '#ff7a18',
-        accentA: 0xff7a18, accentB: 0xffd84d
-      },
-      void_citadel: {
-        sky: 0x181030, fog: 0.0033, hemiTop: 0xe6c4ff, hemiBot: 0x301e52,
-        floorBg: '#1a1333', floorLine: 'rgba(205, 95, 255, 0.24)',
-        wallBase: '#2c1e4d', wallStripe: '#ff4287',
-        accentA: 0xc855ff, accentB: 0xff4287
+        sky: 0x14122d, fog: 0.0058, hemiTop: 0x9081ba, hemiBot: 0x311c57,
+        floorBg: '#12203c', floorLine: '#00ecff28', wallBase: '#1b2243', wallStripe: '#00ecff',
+        accentA: 0x00ecff, accentB: 0xff237b
       },
       frost_harbor: {
-        sky: 0x132a42, fog: 0.0029, hemiTop: 0xe6f7ff, hemiBot: 0x2c4c6b,
-        floorBg: '#1b314a', floorLine: 'rgba(56, 232, 255, 0.24)',
-        wallBase: '#2f4863', wallStripe: '#38e8ff',
-        accentA: 0x38e8ff, accentB: 0xe0f7ff
+        sky: 0x0e2446, fog: 0.0058, hemiTop: 0xaee6ff, hemiBot: 0x193575,
+        floorBg: '#102337', floorLine: '#57faff28', wallBase: '#173454', wallStripe: '#57faff',
+        accentA: 0x57faff, accentB: 0x859aff
+      },
+      red_reactor: {
+        sky: 0x300e25, fog: 0.0058, hemiTop: 0xfa9b98, hemiBot: 0x562433,
+        floorBg: '#240e21', floorLine: '#ff305d28', wallBase: '#38162a', wallStripe: '#ff305d',
+        accentA: 0xff305d, accentB: 0xffac18
       },
       sand_citadel: {
-        sky: 0x332116, fog: 0.0029, hemiTop: 0xffe4bd, hemiBot: 0x523724,
-        floorBg: '#36261a', floorLine: 'rgba(255, 184, 56, 0.24)',
-        wallBase: '#543c29', wallStripe: '#ffb838',
-        accentA: 0xffb838, accentB: 0xff6238
+        sky: 0x321832, fog: 0.0058, hemiTop: 0xffc383, hemiBot: 0x593152,
+        floorBg: '#231328', floorLine: '#ffc42828', wallBase: '#422133', wallStripe: '#ffc428',
+        accentA: 0xffc428, accentB: 0xff5686
+      },
+      void_citadel: {
+        sky: 0x180932, fog: 0.0058, hemiTop: 0xaf85ff, hemiBot: 0x351859,
+        floorBg: '#180e30', floorLine: '#fa1cce28', wallBase: '#29134d', wallStripe: '#fa1cce',
+        accentA: 0xfa1cce, accentB: 0x4beaff
       },
       shooting_range: {
         sky: 0x0b1322, fog: 0.0055, hemiTop: 0x8eb8e5, hemiBot: 0x162030,
@@ -296,6 +686,8 @@ window.GameMap = (function () {
       }
     };
     const th = themes[mapId] || themes.cargo_bay;
+    const district = GameData.MAPS?.[mapId]?.district;
+    th.district = district;
     const isMegaExtract = (mode === 'extraction' && mapId !== 'shooting_range' && mapId !== 'collection_hall');
     const isMegaBr = (mode === 'br');
 
@@ -325,6 +717,7 @@ window.GameMap = (function () {
     fillDir.position.set(-55, 52, -45);
     mapGroup.add(fillDir);
     const isMobSky = (window.innerWidth <= 1024 && (navigator.maxTouchPoints > 0 || window.innerWidth <= 900));
+    const compact = isMobSky || !!window.SZ_DEVICE?.isLowEnd || !!window.SZ_DEVICE?.isMobile;
     const skyDomeRadius = isMegaBr ? (isMobSky ? 360 : 820) : (isMobSky ? 260 : 500);
     const skyDome = createAtmosphericSkyDome(th, dir.position.clone().normalize(), skyDomeRadius);
     mapGroup.add(skyDome);
@@ -336,7 +729,7 @@ window.GameMap = (function () {
       { pos: [34, 7, -22], color: th.accentB, intensity: isRangeLight ? 0.65 : 1.3, dist: 34 },
       { pos: [0, 7, -58], color: 0x00ff9d, intensity: isRangeLight ? 0.85 : 1.4, dist: 28 },
       { pos: [0, 7, 58], color: 0x00ff9d, intensity: isRangeLight ? 0.7 : 1.4, dist: 28 }
-    ].forEach(l => {
+    ].slice(0,district && compact ? 2 : 5).forEach(l => {
       const pl = new THREE.PointLight(l.color, l.intensity, l.dist);
       pl.position.set(...l.pos);
       mapGroup.add(pl);
@@ -584,8 +977,8 @@ window.GameMap = (function () {
 
     // Keep architectural metalness low (0.12~0.22) so faces away from the sun NEVER turn pitch-black!
     const facadeTexA = createFacadeTexture(th.wallBase, th.wallStripe, th.wallStripe, maxAniso);
-    const facadeTexB = createFacadeTexture('#233652', '#44e5ff', '#ffc838', maxAniso);
-    const matWall = new THREE.MeshStandardMaterial({ map: createWallTexture(th.wallBase, th.wallStripe, maxAniso), bumpMap: surfBump, bumpScale: 0.025, roughness: 0.62, metalness: 0.16, envMapIntensity: 0.55 });
+    const facadeTexB = createFacadeTexture(district ? th.wallBase : '#233652', district ? '#'+th.accentB.toString(16).padStart(6,'0') : '#44e5ff', '#ffc838', maxAniso);
+    const matWall = new THREE.MeshStandardMaterial({ map: createWallTexture(th.wallBase, th.wallStripe, maxAniso, district), bumpMap: surfBump, bumpScale: 0.025, roughness: 0.62, metalness: 0.16, envMapIntensity: 0.55 });
     const matFacadeA = new THREE.MeshStandardMaterial({ map: facadeTexA, emissive: new THREE.Color(th.accentA), emissiveMap: facadeTexA, emissiveIntensity: 0.28, roughness: 0.54, metalness: 0.18, envMapIntensity: 0.60 });
     const matFacadeB = new THREE.MeshStandardMaterial({ map: facadeTexB, emissive: new THREE.Color(0x2cf4ff), emissiveMap: facadeTexB, emissiveIntensity: 0.26, roughness: 0.54, metalness: 0.18, envMapIntensity: 0.60 });
     const matRoof = new THREE.MeshStandardMaterial({ color: 0x263854, bumpMap: surfBump, bumpScale: 0.020, roughness: 0.60, metalness: 0.18, envMapIntensity: 0.55 });
@@ -593,6 +986,16 @@ window.GameMap = (function () {
     const matSubB = new THREE.MeshStandardMaterial({ map: createWallTexture('#3a1e2e', '#ff2a75', maxAniso), bumpMap: surfBump, bumpScale: 0.024, roughness: 0.60, metalness: 0.18, envMapIntensity: 0.55 });
     const matVault = new THREE.MeshStandardMaterial({ map: createWallTexture('#382f1e', '#ffb800', maxAniso), bumpMap: surfBump, bumpScale: 0.024, roughness: 0.52, metalness: 0.22, envMapIntensity: 0.62 });
     const matCover = new THREE.MeshStandardMaterial({ color: 0x30425e, bumpMap: surfBump, bumpScale: 0.022, roughness: 0.58, metalness: 0.18, envMapIntensity: 0.55 });
+    if(district) {
+      matRoof.color.setHex(0x161427);
+      matCover.map=matWall.map;
+      matCover.color.setHex(0xbcb2d9);
+      matVault.map=createWallTexture('#292037','#ffbe27',maxAniso,district);
+      matFacadeB.emissive.setHex(th.accentB);
+      matWall.emissive.setHex(th.accentA);
+      matWall.emissiveMap=matWall.map;
+      matWall.emissiveIntensity=.14;
+    }
     const matNeonA = new THREE.MeshBasicMaterial({ color: th.accentA });
     const matNeonB = new THREE.MeshBasicMaterial({ color: th.accentB });
 
@@ -666,11 +1069,15 @@ window.GameMap = (function () {
     const staticBuckets = new Map();
     let _batchMatSeq = 1;
     let batchedChunkCount = 0;
+    const city = district && makeCityKit(th,district,compact,staticBuckets);
+    if(city) {
+      buildDistrict(mapId,city,compact);
+    }
 
     function addBox(x, y, z, w, h, d, material, solid = true) {
       const geo = new THREE.BoxGeometry(w, h, d);
       if (material && material.map) {
-        applyWorldBoxUV(geo, w, h, d, (material === matFacadeA || material === matFacadeB) ? 8 : 6);
+        applyWorldBoxUV(geo, w, h, d, (material === matFacadeA || material === matFacadeB) ? 8 : (material===matCover?2.6:6));
       }
       geo.translate(x, y, z);
       const casts = !!(solid && h >= 0.8 && h <= 24);
@@ -738,6 +1145,7 @@ window.GameMap = (function () {
     // ==================== SCI-FI ARCHITECTURAL BUILDING & CITY DISTRICT BUILDERS ====================
     // Enterable Multi-Room Sci-Fi House / Research / Command Building (zero corner Z-fighting + crisp world-scaled facade UVs!)
     function addSciFiHouse(cx, cz, w, d, h, wallMat, trimMat, hasPartition = true) {
+      if(city) city.station(cx,cz,w,d,h);
       const wallT = 1.0;
       const doorW = 4.0;
       const sideW = Math.max(2.2, (w - doorW) / 2);
@@ -787,6 +1195,7 @@ window.GameMap = (function () {
 
     // Towering Stepped Cyberpunk Skyscraper (clean non-overlapping stacked tiers!)
     function addSciFiSkyscraper(cx, cz, w, d, h, facadeMat, trimMat) {
+      if(city) city.tower(cx,cz,w*.68,d*.68,h+.4,24+Math.abs(cx)%23);
       const h1 = h * 0.66;
       const hTrim = 0.42;
       const h2 = h - h1 - hTrim;
@@ -800,6 +1209,12 @@ window.GameMap = (function () {
 
     // Elevated Sci-Fi Sky-Bridge Spanning Over Main Avenues (non-blocking underneath!)
     function addSkyBridge(cx, cz, spanW, spanD, y, trimMat) {
+      if(city){
+        for(const s of [-1,1]) {
+          if(spanW>spanD) city.pipe([cx-spanW/2,y-.34,cz+s*2.4],[cx+spanW/2,y-.34,cz+s*2.4],.24,1);
+          else city.pipe([cx+s*2.4,y-.34,cz-spanD/2],[cx+s*2.4,y-.34,cz+spanD/2],.24,1);
+        }
+      }
       addBox(cx, y, cz, spanW, 1.2, spanD, matRoof, false);
       addBox(cx, y + 0.70, cz, spanW + 0.24, 0.16, spanD + 0.24, trimMat, false);
       addBox(cx, y - 0.68, cz, spanW + 0.24, 0.14, spanD + 0.24, trimMat, false);
@@ -807,6 +1222,11 @@ window.GameMap = (function () {
 
     // Sleek Sci-Fi Cyber Streetlamp (solid pole so player cannot walk through it!)
     function addCyberStreetLamp(x, z, trimMat) {
+      if(city) {
+        city.box(x,4.55,z,.44,2.6,.44,0);
+        city.box(x,6.76,z,2.4,.21,.65,4);
+        city.mist(x,6.3,z,5.2,3.2);
+      }
       addBox(x, 3.2, z, 0.36, 6.4, 0.36, matCover, true);
       addBox(x, 6.52, z, 1.4, 0.20, 0.45, trimMat, false);
     }
@@ -1377,8 +1797,8 @@ window.GameMap = (function () {
       zoneFn = () => '☀️ 太阳方尖圣殿';
     } else {
       // ==================== MAP 1: CARGO BAY (NORMAL) ====================
-      const matCargoBlue = new THREE.MeshStandardMaterial({ color: 0x1a3456, roughness: 0.65, metalness: 0.3 });
-      const matCargoOrange = new THREE.MeshStandardMaterial({ color: 0x5c2e16, roughness: 0.65, metalness: 0.3 });
+      const matCargoBlue = new THREE.MeshStandardMaterial({ color: 0x14385b, map: matWall.map, roughness: 0.52, metalness: 0.3 });
+      const matCargoOrange = new THREE.MeshStandardMaterial({ color: 0xac1c60, map: matSubB.map, roughness: 0.52, metalness: 0.3 });
 
       [[-11, -11], [11, -11], [-11, 11], [11, 11]].forEach(([px, pz]) => {
         addBox(px, 5.5, pz, 3.2, 11, 3.2, matVault);
@@ -1621,8 +2041,9 @@ window.GameMap = (function () {
         const rx = (isRange ? 112 : (mapHalfX + (isMegaBr ? 95 : 68))) + (i % 3) * 26;
         const rz = (isRange ? 112 : (mapHalfZ + (isMegaBr ? 95 : 68))) + ((i + 1) % 3) * 26;
         const h = ((isMegaExtract || isMegaBr) ? 72 : 38) + (i % 5) * 18;
-        const tx = Math.cos(ang) * rx;
-        const tz = Math.sin(ang) * rz;
+        const scale = district ? 1 / Math.max(Math.abs(Math.cos(ang)),Math.abs(Math.sin(ang))) : 1;
+        const tx = Math.cos(ang) * rx * scale;
+        const tz = Math.sin(ang) * rz * scale;
         const tGeo = new THREE.BoxGeometry(16, h, 16);
         applyWorldBoxUV(tGeo, 16, h, 16, 8);
         tGeo.translate(tx, h / 2, tz);
@@ -1950,6 +2371,7 @@ window.GameMap = (function () {
       });
     }
 
+    if(city) wetPavement(floorMat,th,city.atlas,compact,colliders,mapHalfX,mapHalfZ);
     flushStaticBatches();
     scene.add(mapGroup);
 

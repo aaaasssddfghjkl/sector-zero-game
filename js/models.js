@@ -803,17 +803,9 @@ window.GameModels = (function () {
       const cAcc = new THREE.Color(skin.accent);
       const cGlow = new THREE.Color(skin.emissive || 0x2cf4ff);
       blenderGun.traverse(o => {
-        if (!o.isMesh) return;
-        // Hide original factory iron sights when an optic is mounted so they never block or double the sight picture!
-        if (/^Sight_/i.test(o.name || '')) {
-          if (mOptic !== 'none' && weaponId !== 'm24') {
-            o.visible = false;
-            return;
-          }
-          if (weaponId === 'm4a1') o.position.y -= 0.0025;
-          else if (weaponId === 'scar') o.position.y -= 0.0015;
-        }
-        if (!o.material) return;
+        // GLB 載入器把名稱放在群組上，子網格本身可能沒有名稱。
+        if (mOptic !== 'none' && weaponId !== 'm24' && /^Sight_/i.test(o.name)) o.visible = false;
+        if (!o.isMesh || !o.material) return;
         const mn = o.material.name || '';
         if (mn.includes('Mat_Wep_Body')) {
           if (!isDefaultSk) {
@@ -827,17 +819,14 @@ window.GameModels = (function () {
         } else if (!isDefaultSk && mn.includes('Mat_Wep_Accent')) {
           o.material.color.lerp(cAcc, 0.88);
         } else if (mn.includes('Mat_Wep_Wood')) {
-          // Strip brown wood grain texture completely -> Full Sci-Fi Forged Carbon-Titanium + Cyber Circuitry!
-          o.material.map = null;
-          o.material.color.copy(isDefaultSk ? new THREE.Color(0x182232) : cAcc.clone().lerp(cBody, 0.35));
-          o.material.metalness = isHighTier ? 0.86 : 0.74;
-          o.material.roughness = isHighTier ? 0.20 : 0.28;
-          o.material.bumpMap = getBrushedGunTex();
-          o.material.bumpScale = 0.008;
-          o.material.emissive = cGlow.clone();
-          o.material.emissiveMap = cyberEmMap;
-          o.material.emissiveIntensity = isDefaultSk ? 0.55 : (tier === 'red' ? 1.25 : (tier === 'gold' ? 0.95 : 0.72));
-          o.material.needsUpdate = true;
+          // 保留碳纖維織紋，沿用舊材質識別字讓造型繼續生效。
+          if (!isDefaultSk) o.material.color.copy(cAcc).lerp(cBody, 0.35);
+        } else if (mn === 'Mat_Wep_Prism') {
+          // 遊戲的精簡載入器未處理 GLB 透明混合，只套用於頂置能量窗。
+          o.material.transparent = true;
+          o.material.opacity = 0.27;
+          o.material.depthWrite = false;
+          o.material.side = THREE.FrontSide;
         } else if (mn.includes('Mat_Wep_Glow')) {
           if (!isDefaultSk) o.material.color.copy(cGlow);
           if (o.material.emissive) {
@@ -847,33 +836,7 @@ window.GameModels = (function () {
         }
       });
       g.add(blenderGun);
-      const _mRail = (mods && mods.rail) || 'none';
-      const _mStock = (mods && mods.stock) || 'none';
-      if (weaponId === 'ak47') {
-        if (mOptic === 'none') {
-          g.add(cyl(0.0155, 0.0155, 0.028, 12, darkM, 0, 0.022, -0.542, Math.PI / 2));
-          g.add(bevelBox(0.016, 0.036, 0.020, darkM, 0, 0.039, -0.542, 0.002));
-          g.add(bevelBox(0.020, 0.010, 0.024, steelM, 0, 0.024, -0.542, 0.0015));
-        }
-        if (_mStock === 'none') {
-          g.add(bevelBox(0.041, 0.007, 0.17, glowM, 0, -0.005, 0.22, 0.001));
-          g.add(bevelBox(0.042, 0.044, 0.016, steelM, 0, -0.004, 0.11, 0.002));
-        }
-        if (_mRail === 'none') {
-          g.add(bevelBox(0.048, 0.006, 0.15, glowM, 0, 0.004, -0.31, 0.001));
-        }
-      } else if (weaponId === 'm4a1' && mOptic === 'none') {
-        g.add(bevelBox(0.022, 0.006, 0.022, darkM, 0, 0.061, -0.422, 0.001));
-      } else if (weaponId === 'scar' && mOptic === 'none') {
-        g.add(bevelBox(0.022, 0.006, 0.022, darkM, 0, 0.068, -0.402, 0.001));
-      } else if (weaponId === 'm870') {
-        if (_mStock === 'none') {
-          g.add(bevelBox(0.041, 0.007, 0.15, glowM, 0, -0.012, 0.21, 0.001));
-        }
-        g.add(bevelBox(0.052, 0.006, 0.14, glowM, 0, -0.002, -0.335, 0.001));
-      } else if (weaponId === 'revolver357') {
-        g.add(bevelBox(0.034, 0.055, 0.008, glowM, 0, -0.055, 0.055, 0.001));
-      }
+      // 新外殼已內建準星座、發光條和側面讀數，不再疊加固定座標的舊裝飾。
       const bEndMap = { ak47: -0.68, m4a1: -0.70, scar: -0.72, mp5: -0.47, vector: -0.40, p90: -0.34, m249: -0.80, m870: -0.71, m24: -0.96, revolver357: -0.31 };
       barrelEndZ = bEndMap[weaponId] || -0.70;
       g.userData.isBlenderWeapon = true;
@@ -1759,7 +1722,9 @@ window.GameModels = (function () {
     // True open hollow muzzle bore on EVERY firearm
     const muzzleY = mount.barrelY;
     const muzzleOuterR = (mMuzzle === 'suppressor' || mMuzzle === 'quantum_sil' || mMuzzle === 'void_suppressor') ? 0.024 : (weaponId === 'm870' ? 0.018 : 0.014);
-    addHollowMuzzleBore(muzzleY, barrelEndZ, muzzleOuterR);
+    if (!isBlender || mMuzzle !== 'none' || mBarrel !== 'none') {
+      addHollowMuzzleBore(muzzleY, barrelEndZ, muzzleOuterR);
+    }
 
     // Muzzle flash anchor
     const flash = new THREE.Mesh(
@@ -1799,25 +1764,27 @@ window.GameModels = (function () {
     const priMat = new THREE.MeshBasicMaterial({ color: priHex, transparent: true, opacity: 0.88 });
     const secMat = new THREE.MeshBasicMaterial({ color: secHex, transparent: true, opacity: 0.84 });
 
-    // 1. Base Tactical Accent (ALL tiers, including Green — 3 distinct subtle styles!)
-    const stripLen = weaponId === 'revolver357' ? 0.14 : 0.24;
-    if (motif % 3 === 0) {
-      g.add(bevelBox(0.0028, 0.0055, stripLen, glowM, 0.023, 0.024, -0.10, 0.0006));
-      g.add(bevelBox(0.0028, 0.0055, stripLen, glowM, -0.023, 0.024, -0.10, 0.0006));
-    } else if (motif % 3 === 1) {
-      for (let d = 0; d < 4; d++) {
-        const dz = -0.04 - d * 0.055;
-        g.add(bevelBox(0.003, 0.007, 0.018, glowM, 0.023, 0.022, dz, 0.0006));
-        g.add(bevelBox(0.003, 0.007, 0.018, glowM, -0.023, 0.022, dz, 0.0006));
+    // 只有備用程式模型需要另外加上讀數面板與基礎光條。
+    if (!isBlender) {
+      const stripLen = weaponId === 'revolver357' ? 0.14 : 0.24;
+      if (motif % 3 === 0) {
+        g.add(bevelBox(0.0028, 0.0055, stripLen, glowM, 0.023, 0.024, -0.10, 0.0006));
+        g.add(bevelBox(0.0028, 0.0055, stripLen, glowM, -0.023, 0.024, -0.10, 0.0006));
+      } else if (motif % 3 === 1) {
+        for (let d = 0; d < 4; d++) {
+          const dz = -0.04 - d * 0.055;
+          g.add(bevelBox(0.003, 0.007, 0.018, glowM, 0.023, 0.022, dz, 0.0006));
+          g.add(bevelBox(0.003, 0.007, 0.018, glowM, -0.023, 0.022, dz, 0.0006));
+        }
+      } else {
+        const miniRing = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0018, 8, 20), priMat);
+        miniRing.position.set(0, 0.016, barrelEndZ + 0.06);
+        g.add(miniRing);
       }
-    } else {
-      const miniRing = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0018, 8, 20), priMat);
-      miniRing.position.set(0, 0.016, barrelEndZ + 0.06);
-      g.add(miniRing);
+      // Compact flush left-side holographic ammo bar
+      g.add(bevelBox(0.004, 0.015, 0.042, darkM, -0.024, 0.004, -0.04, 0.001));
+      g.add(bevelBox(0.002, 0.009, 0.034, glowM, -0.026, 0.004, -0.04, 0.0005));
     }
-    // Compact flush left-side holographic ammo bar
-    g.add(bevelBox(0.004, 0.015, 0.042, darkM, -0.024, 0.004, -0.04, 0.001));
-    g.add(bevelBox(0.002, 0.009, 0.034, glowM, -0.026, 0.004, -0.04, 0.0005));
 
     // 2. Blue+ (精良级): Distinct Neon Hardware Motifs (Pulse Collar / Aero Coolant Fins / Twin Micro-Coils)
     if (tier === 'blue' || tier === 'purple' || tier === 'gold' || tier === 'red') {

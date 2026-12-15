@@ -1,0 +1,443 @@
+/* ============================================================
+   星蝕回響 · 賽博龐克視覺系統 v226（原創）
+   霓虹洋紅 × 電光青 × 警示黃，斜切邊框、掃描線、故障字
+   ============================================================ */
+:root {
+  --cp-bg: #07040f;
+  --cp-bg2: #120824;
+  --cp-magenta: #ff2bd6;
+  --cp-cyan: #00f6ff;
+  --cp-yellow: #fcee0a;
+  --cp-red: #ff3355;
+  --cp-violet: #7a2bff;
+  --cp-text: #f4eaff;
+  --cp-muted: #a995c9;
+  --cp-cut: 14px;
+  --cyan: var(--cp-cyan);
+  --amber: var(--cp-yellow);
+  --pink: var(--cp-magenta);
+  --border-strong: rgba(255, 43, 214, 0.7);
+}
+
+html body {
+  background:
+    radial-gradient(ellipse 80% 50% at 80% 0%, rgba(255, 43, 214, 0.22), transparent 70%),
+    radial-gradient(ellipse 70% 50% at 10% 100%, rgba(0, 246, 255, 0.16), transparent 70%),
+    linear-gradient(180deg, #0d0618 0%, #07040f 100%) !important;
+  color: var(--cp-text) !important;
+  font-family: 'Rajdhani', 'Space Grotesk', 'Microsoft YaHei UI', 'PingFang SC', sans-serif !important;
+}
+
+/* CRT 掃描線＋暗角（全站覆蓋，不擋操作） */
+html body::after {
+  content: "";
+  position: fixed; inset: 0; z-index: 9990; pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0,0,0,0.0) 0, rgba(0,0,0,0.0) 2px, rgba(0,0,0,0.16) 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.5) 100%);
+  mix-blend-mode: multiply;
+}
+body.in-battle::after, body.is-ingame::after { display: none; }
+
+/* 背景網格：透視霓虹地面 */
+html body .lobby-bg-grid {
+  background:
+    linear-gradient(transparent 0%, rgba(255,43,214,0.10) 100%),
+    repeating-linear-gradient(90deg, rgba(255,43,214,0.22) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(0deg, rgba(0,246,255,0.18) 0 1px, transparent 1px 64px) !important;
+  -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 70%);
+  mask-image: linear-gradient(to top, #000 0%, transparent 70%);
+  opacity: 0.8 !important;
+}
+
+/* 頂欄 */
+html body .lobby-header {
+  background: linear-gradient(90deg, rgba(18,8,36,0.96), rgba(40,8,52,0.92) 60%, rgba(18,8,36,0.96)) !important;
+  border-bottom: 2px solid var(--cp-magenta) !important;
+  box-shadow: 0 0 24px rgba(255,43,214,0.45), 0 2px 0 rgba(0,246,255,0.5) !important;
+}
+html body .brand-badge {
+  background: var(--cp-yellow) !important;
+  color: #0a0510 !important;
+  font-family: 'Orbitron', 'Rajdhani', sans-serif !important;
+  font-weight: 900 !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, 100% 0, 100% 70%, 82% 100%, 0 100%);
+  box-shadow: 0 0 14px rgba(252,238,10,0.6);
+}
+html body .brand h1 {
+  font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
+  font-weight: 900 !important;
+  color: #fff !important;
+  text-transform: uppercase;
+  text-shadow: 2px 0 var(--cp-magenta), -2px 0 var(--cp-cyan), 0 0 18px rgba(255,43,214,0.7);
+  animation: cp-glitch 5s infinite steps(1);
+}
+html body .brand h1 .accent {
+  color: var(--cp-yellow) !important;
+  -webkit-text-fill-color: var(--cp-yellow) !important;
+  background: none !important;
+  text-shadow: 0 0 14px rgba(252,238,10,0.8);
+}
+@keyframes cp-glitch {
+  0%, 92%, 100% { transform: none; }
+  93% { transform: translate(-2px, 0) skewX(-6deg); }
+  95% { transform: translate(3px, 1px); }
+  97% { transform: translate(-1px, -1px) skewX(4deg); }
+}
+html body .subtitle { color: var(--cp-muted) !important; letter-spacing: 0.18em; }
+
+/* 導航列 */
+html body .lobby-nav {
+  background: rgba(10, 4, 20, 0.92) !important;
+  border-bottom: 1px solid rgba(255,43,214,0.5) !important;
+  box-shadow: 0 4px 22px rgba(0,0,0,0.6) !important;
+}
+html body .lobby-nav .nav-btn:not(.hidden) {
+  font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
+  font-size: 12px !important;
+  letter-spacing: 0.12em !important;
+  color: var(--cp-muted) !important;
+  background: rgba(30, 10, 50, 0.7) !important;
+  border: 1px solid rgba(255,43,214,0.28) !important;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px) !important;
+}
+html body .lobby-nav .nav-btn:not(.hidden):hover {
+  color: #fff !important;
+  background: rgba(255,43,214,0.2) !important;
+  border-color: var(--cp-magenta) !important;
+  box-shadow: 0 0 14px rgba(255,43,214,0.5) !important;
+}
+html body .lobby-nav .nav-btn:not(.hidden).active {
+  color: #0a0510 !important;
+  background: linear-gradient(100deg, var(--cp-yellow), #ffb800) !important;
+  border-color: var(--cp-yellow) !important;
+  box-shadow: 0 0 20px rgba(252,238,10,0.6) !important;
+  font-weight: 900 !important;
+}
+
+/* 卡片與面板：斜切角＋霓虹邊 */
+html body .aaa-rail-card,
+html body .lobby-qd-card,
+html body .lobby-squad-panel,
+html body .aaa-hero-pedestal-box {
+  background: linear-gradient(160deg, rgba(34,10,58,0.82), rgba(10,4,22,0.9)) !important;
+  border: 1px solid rgba(255,43,214,0.55) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - var(--cp-cut)) 0, 100% var(--cp-cut), 100% 100%, var(--cp-cut) 100%, 0 calc(100% - var(--cp-cut)));
+  box-shadow: inset 0 0 28px rgba(255,43,214,0.12), 0 0 18px rgba(122,43,255,0.3) !important;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+html body .aaa-rail-card:hover,
+html body .lobby-qd-card:hover {
+  border-color: var(--cp-cyan) !important;
+  transform: translateX(4px);
+  box-shadow: inset 0 0 28px rgba(0,246,255,0.18), 0 0 26px rgba(0,246,255,0.5) !important;
+}
+html body .aaa-card-tag,
+html body .lobby-qd-tag {
+  color: var(--cp-cyan) !important;
+  font-family: 'Orbitron', sans-serif !important;
+  letter-spacing: 0.2em;
+  text-shadow: 0 0 8px rgba(0,246,255,0.8);
+}
+html body .aaa-card-title,
+html body .lobby-qd-title {
+  color: #fff !important;
+  font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
+  text-shadow: 0 0 10px rgba(255,43,214,0.6);
+}
+html body .aaa-card-sub { color: var(--cp-muted) !important; }
+
+/* 英雄展台 */
+html body .aaa-hero-pedestal-box {
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 100%, rgba(255,43,214,0.4), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 50% 30%, rgba(0,246,255,0.18), transparent 70%),
+    linear-gradient(180deg, rgba(14,4,30,0.35), rgba(7,4,15,0.7)) !important;
+}
+html body .hero-role-pill {
+  background: var(--cp-magenta) !important;
+  color: #fff !important;
+  border-radius: 0 !important;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  letter-spacing: 0.15em;
+  text-shadow: none;
+}
+html body #lobby-hero-name {
+  font-family: 'Orbitron', 'Microsoft YaHei UI', sans-serif !important;
+  font-weight: 900 !important;
+  font-size: clamp(34px, 4.6vw, 64px) !important;
+  color: #fff !important;
+  text-shadow: 3px 0 var(--cp-magenta), -3px 0 var(--cp-cyan), 0 0 26px rgba(255,43,214,0.8);
+  font-style: italic;
+}
+html body .hero-quote { color: var(--cp-yellow) !important; text-shadow: 0 0 10px rgba(252,238,10,0.5); }
+
+/* 主按鈕：警示黃斜切＋流光 */
+html body .btn-primary-glow {
+  position: relative; overflow: hidden;
+  background: linear-gradient(100deg, var(--cp-yellow), #ffb800) !important;
+  color: #0a0510 !important;
+  font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.14em;
+  border: 0 !important;
+  border-radius: 0 !important;
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  box-shadow: 0 0 22px rgba(252,238,10,0.55) !important;
+  text-shadow: none !important;
+}
+html body .btn-primary-glow::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,0.65), transparent);
+  animation: cp-sweep 3.2s infinite;
+}
+@keyframes cp-sweep { 0%{left:-60%} 55%,100%{left:130%} }
+html body .btn-primary-glow:hover { filter: brightness(1.12) saturate(1.2); transform: translateY(-1px); }
+
+/* 通用輸入／次要按鈕 */
+html body button.btn-secondary, html body .btn-secondary, html body .btn-ghost {
+  background: rgba(255,43,214,0.1) !important;
+  border: 1px solid var(--cp-magenta) !important;
+  color: var(--cp-text) !important;
+  border-radius: 0 !important;
+}
+html body input, html body select, html body textarea {
+  background: rgba(10,4,22,0.85) !important;
+  border: 1px solid rgba(0,246,255,0.45) !important;
+  color: var(--cp-text) !important;
+  border-radius: 0 !important;
+}
+html body input:focus, html body select:focus, html body textarea:focus {
+  outline: none !important;
+  border-color: var(--cp-yellow) !important;
+  box-shadow: 0 0 12px rgba(252,238,10,0.5) !important;
+}
+
+/* 資源徽章 */
+html body .stat-pill { background: rgba(30,10,50,0.8) !important; border: 1px solid rgba(0,246,255,0.4) !important; border-radius: 0 !important; }
+html body .stat-pill .val { color: var(--cp-yellow) !important; text-shadow: 0 0 8px rgba(252,238,10,0.6); }
+html body .stat-pill .label { color: var(--cp-cyan) !important; }
+
+/* 霓虹捲軸 */
+html body ::-webkit-scrollbar { width: 8px; height: 8px; }
+html body ::-webkit-scrollbar-track { background: #0a0510; }
+html body ::-webkit-scrollbar-thumb { background: linear-gradient(var(--cp-magenta), var(--cp-violet)); }
+
+/* 背景光掃與暗角改為洋紅 */
+html body .ldb-vignette { background: radial-gradient(ellipse at center, transparent 40%, rgba(7,4,15,0.85) 100%) !important; }
+html body .ldb-art-layer { filter: hue-rotate(45deg) saturate(1.4) contrast(1.1); }
+
+/* 其他分頁標題 */
+html body h2, html body h3, html body .mz-title {
+  font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
+  text-shadow: 0 0 10px rgba(255,43,214,0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body .brand h1, html body .btn-primary-glow::after { animation: none !important; }
+}
+
+/* 登入卡 */
+html body .auth-card {
+  background: linear-gradient(160deg, rgba(40,10,64,0.94), rgba(8,3,18,0.96)) !important;
+  border: 1px solid var(--cp-magenta) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px));
+  box-shadow: 0 0 40px rgba(255,43,214,0.5) !important;
+}
+html body .auth-crest-top { color: var(--cp-cyan) !important; text-shadow: 0 0 10px rgba(0,246,255,0.8); }
+html body .auth-card h2, html body .auth-card h1 { color: #fff !important; text-shadow: 2px 0 var(--cp-magenta), -2px 0 var(--cp-cyan); }
+html body .subtab-btn { border-radius: 0 !important; border-color: rgba(255,43,214,0.4) !important; color: var(--cp-muted) !important; background: rgba(30,10,50,0.7) !important; }
+html body .subtab-btn.active { color: #0a0510 !important; background: var(--cp-yellow) !important; border-color: var(--cp-yellow) !important; box-shadow: 0 0 14px rgba(252,238,10,0.5); }
+html body .cyber-input { border-radius: 0 !important; }
+html body .auth-guest-link { color: var(--cp-cyan) !important; }
+
+/* 展台背後：全息雙環＋深紫洋紅柔和背光＋細密霓虹地平線（不遮擋人物輪廓） */
+html body .aaa-hero-pedestal-box::before {
+  content: ""; position: absolute; left: 50%; top: 44%; width: min(52vh, 420px); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(circle, rgba(255,43,214,0.16) 0%, rgba(122,43,255,0.12) 42%, transparent 70%);
+  border: 1.5px solid rgba(0,246,255,0.28);
+  box-shadow: 0 0 42px rgba(255,43,214,0.28), inset 0 0 36px rgba(0,246,255,0.16);
+  opacity: 0.9;
+}
+html body .aaa-hero-pedestal-box::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 18%; pointer-events: none; z-index: 0;
+  background:
+    linear-gradient(0deg, rgba(0,246,255,0.45) 0, transparent 2px),
+    repeating-linear-gradient(90deg, rgba(255,43,214,0.14) 0 1px, transparent 1px 48px);
+  -webkit-mask-image: linear-gradient(to top, #000, transparent);
+  mask-image: linear-gradient(to top, #000, transparent);
+  opacity: 0.75;
+}
+
+/* 左側與模式卡片貼圖：統一賽博龐克紫青霓虹調色，消除舊琥珀棕割裂感 */
+html body .aaa-card-art,
+html body .lobby-qd-img,
+html body .ee-tab-hero-art,
+html body .ee-mc-art {
+  filter: hue-rotate(25deg) saturate(1.28) contrast(1.12) brightness(0.92) !important;
+  transition: transform .28s ease, filter .28s ease !important;
+}
+html body .aaa-rail-card:hover .aaa-card-art,
+html body .lobby-qd-card:hover .lobby-qd-img,
+html body .mode-card:hover .ee-mc-art {
+  filter: hue-rotate(18deg) saturate(1.42) contrast(1.16) brightness(1.06) !important;
+  transform: scale(1.05);
+}
+html body .aaa-card-scrim,
+html body .lobby-qd-scrim {
+  background: linear-gradient(180deg, rgba(16,6,34,0.22) 0%, rgba(18,6,38,0.68) 58%, rgba(8,3,18,0.94) 100%) !important;
+}
+html body .aaa-rail-card::before,
+html body .lobby-qd-card::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 4; pointer-events: none;
+  background: linear-gradient(90deg, var(--cp-magenta), var(--cp-cyan));
+  opacity: 0.85;
+}
+
+/* 開始匹配大按鈕（.btn-deploy-hero + .btn-primary-glow）高亮警示黃霓虹斜切＋流光 */
+html body .btn-deploy-hero,
+html body #btn-open-deploy-hub,
+html body .lobby-deploy-corner .btn-primary-glow,
+html body #lobby-deploy-corner .btn-primary-glow {
+  position: relative; overflow: hidden;
+  background: linear-gradient(100deg, #fff04d 0%, var(--cp-yellow) 45%, #ffbe00 100%) !important;
+  color: #090412 !important;
+  font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
+  font-weight: 900 !important;
+  font-size: 20px !important;
+  letter-spacing: 0.16em !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px) !important;
+  box-shadow: 0 0 28px rgba(252,238,10,0.65), 0 0 12px rgba(255,43,214,0.35), inset 0 1px 0 rgba(255,255,255,0.7) !important;
+  text-shadow: none !important;
+  opacity: 1 !important;
+  filter: none !important;
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease !important;
+}
+html body .btn-deploy-hero::after,
+html body #btn-open-deploy-hub::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 38%; left: -60%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,0.75), transparent);
+  animation: cp-sweep 2.8s infinite;
+  pointer-events: none;
+}
+html body .btn-deploy-hero:hover,
+html body #btn-open-deploy-hub:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 36px rgba(252,238,10,0.88), 0 0 18px rgba(0,246,255,0.45) !important;
+  filter: brightness(1.08) !important;
+}
+
+/* 次要快捷按鈕（單人秒開 / 切換模式 / 新手教程 / 戰績生涯） */
+html body .lobby-qd-ghost,
+html body .aaa-dock-btn {
+  background: linear-gradient(135deg, rgba(32,10,58,0.88), rgba(12,5,26,0.94)) !important;
+  border: 1px solid rgba(0,246,255,0.48) !important;
+  color: #f4eaff !important;
+  border-radius: 0 !important;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px) !important;
+  box-shadow: inset 0 0 12px rgba(0,246,255,0.12) !important;
+  font-weight: 700 !important;
+  transition: border-color .16s ease, box-shadow .16s ease, color .16s ease !important;
+}
+html body .lobby-qd-ghost:hover,
+html body .aaa-dock-btn:hover {
+  border-color: var(--cp-yellow) !important;
+  color: var(--cp-yellow) !important;
+  box-shadow: 0 0 16px rgba(252,238,10,0.38), inset 0 0 14px rgba(252,238,10,0.14) !important;
+}
+
+/* 底部角色切換卡 + 組隊面板 */
+html body .op-card,
+html body .op-tile-clean {
+  background: linear-gradient(155deg, rgba(28,10,50,0.88), rgba(10,4,22,0.94)) !important;
+  border: 1px solid rgba(255,43,214,0.38) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px) !important;
+}
+html body .op-card.selected,
+html body .op-tile-clean.selected {
+  border-color: var(--cp-cyan) !important;
+  box-shadow: 0 0 18px rgba(0,246,255,0.52), inset 0 0 18px rgba(255,43,214,0.22) !important;
+  background: linear-gradient(155deg, rgba(44,14,76,0.95), rgba(14,8,34,0.96)) !important;
+}
+html body .lobby-squad-toggle {
+  background: linear-gradient(90deg, rgba(36,10,64,0.92), rgba(16,8,34,0.92)) !important;
+  border: 1px solid rgba(0,246,255,0.55) !important;
+  color: var(--cp-cyan) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%) !important;
+}
+html body .sq-pill.active {
+  background: var(--cp-yellow) !important;
+  color: #090412 !important;
+  border-color: var(--cp-yellow) !important;
+  font-weight: 900 !important;
+}
+
+/* 全站分頁面板與卡片（倉庫 / 收藏 / 黑市 / 交易行 / 改槍 / 手冊 / 彈窗） */
+html body .stash-panel,
+html body .market-card,
+html body .skin-card,
+html body .col-item-card,
+html body .pedestal-card,
+html body .topup-pack-card,
+html body .mode-card,
+html body .modal-card,
+html body .loadout-summary-card,
+html body .deploy-card,
+html body .equip-column,
+html body .stash-column {
+  background: linear-gradient(160deg, rgba(28,9,50,0.88), rgba(9,4,20,0.94)) !important;
+  border: 1px solid rgba(255,43,214,0.42) !important;
+  border-radius: 0 !important;
+  box-shadow: inset 0 0 22px rgba(122,43,255,0.14), 0 4px 18px rgba(0,0,0,0.45) !important;
+}
+html body .market-card:hover,
+html body .skin-card:hover,
+html body .col-item-card:hover,
+html body .topup-pack-card:hover,
+html body .mode-card:hover {
+  border-color: var(--cp-cyan) !important;
+  box-shadow: 0 0 20px rgba(0,246,255,0.38), inset 0 0 20px rgba(0,246,255,0.12) !important;
+}
+
+/* 戰鬥 HUD 賽博龐克升級（高對比、不遮擋視野） */
+html body .hud-banner,
+html body .hud-minimap-wrap,
+html body .bars-box,
+html body .hud-walker-box,
+html body .extract-progress-box,
+html body .interact-prompt {
+  background: linear-gradient(155deg, rgba(16,6,32,0.84), rgba(7,3,16,0.9)) !important;
+  border: 1px solid rgba(0,246,255,0.52) !important;
+  border-radius: 0 !important;
+  box-shadow: 0 0 16px rgba(0,246,255,0.22), inset 0 0 12px rgba(255,43,214,0.12) !important;
+}
+html body #hud-hp-bar {
+  background: linear-gradient(90deg, #00d2ff, var(--cp-cyan)) !important;
+  box-shadow: 0 0 10px rgba(0,246,255,0.65) !important;
+}
+html body #hud-hp-bar.hp-critical {
+  background: linear-gradient(90deg, #ff1744, var(--cp-magenta)) !important;
+  box-shadow: 0 0 14px rgba(255,23,68,0.85) !important;
+}
+html body #hud-armor-bar {
+  background: linear-gradient(90deg, #7a2bff, var(--cp-magenta)) !important;
+  box-shadow: 0 0 10px rgba(255,43,214,0.55) !important;
+}
+html body .skill-chip {
+  background: rgba(18,6,36,0.86) !important;
+  border: 1px solid rgba(255,43,214,0.45) !important;
+  border-radius: 0 !important;
+}
+html body .skill-chip.ready {
+  border-color: var(--cp-cyan) !important;
+  box-shadow: 0 0 12px rgba(0,246,255,0.35) !important;
+}

@@ -1,8 +1,8 @@
 {
   "version": "1.0.0",
-  "build": 225,
+  "build": 230,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "安全与稳定性修复，需重新登录"
+  "notes": "全面赛博庞克视觉升级、角色头型与肤色优化、五张地图与十把科幻枪械重做"
 }

@@ -165,6 +165,12 @@ window.GameGLB = (function () {
       }
       const matObj = new THREE.MeshStandardMaterial(opts);
       matObj.name = m.name || '';
+      if (/skin|face/i.test(matObj.name)) {
+        matObj.metalness = 0.0;
+        matObj.roughness = Math.max(matObj.roughness || 0.62, 0.62);
+        matObj.envMapIntensity = 0.38;
+        if (matObj.color) matObj.color.multiply(new THREE.Color(0xfff0e4));
+      }
       return matObj;
     });
 

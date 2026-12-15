@@ -3263,7 +3263,7 @@ window.GameUI = (function () {
     if (typeof ResizeObserver === 'function') {
       try { new ResizeObserver(() => resizeHero3DStage()).observe(container); } catch { }
     }
-    container.innerHTML = `<div style="position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:9px;font-family:'JetBrains Mono',monospace;color:rgba(161,161,170,0.45);pointer-events:none;z-index:2;letter-spacing:1.2px;">DRAG 360° TO ROTATE</div>`;
+    container.innerHTML = `<div style="position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:10px;font-family:'Microsoft YaHei UI',sans-serif;color:rgba(0,246,255,0.62);pointer-events:none;z-index:2;letter-spacing:1.6px;">拖动 360° 旋转检视</div>`;
     hero3dRenderer = heroR;
     hero3dRenderer.setClearColor(0x000000, 0);
     const heroDpr = dev.isLowEnd ? 1.0 : (dev.isMobile ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 2));
@@ -3282,45 +3282,45 @@ window.GameUI = (function () {
       hero3dScene.environment = GameModels.createStudioEnvMap(hero3dRenderer);
     }
     hero3dCamera = new THREE.PerspectiveCamera(32, W / H, 0.1, 40);
-    hero3dCamera.position.set(0, 0.08, 3.55);
+    hero3dCamera.position.set(0, 0.08, 2.95);
     hero3dCamera.lookAt(0, -0.09, 0);
 
-    // Calibrated 4-Point Cinema Studio Lighting (balanced matte key + crisp amber & cyan edge rims)
-    hero3dScene.add(new THREE.HemisphereLight(0xe2e8f0, 0x0f121a, 0.72));
-    const keyLight = new THREE.DirectionalLight(0xfff2e0, 0.98);
+    // Calibrated 4-Point Cyberpunk Studio Lighting (warm natural face key + crisp neon rims)
+    hero3dScene.add(new THREE.HemisphereLight(0xe8d8ff, 0x1a0630, 0.65));
+    const keyLight = new THREE.DirectionalLight(0xfff3e6, 1.12);
     keyLight.position.set(1.8, 2.8, 3.2);
     hero3dScene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
+    const fillLight = new THREE.DirectionalLight(0x00e5ff, 0.48);
     fillLight.position.set(-2.8, 1.5, 1.4);
     hero3dScene.add(fillLight);
-    hero3dRimLight = new THREE.PointLight(0xe8a838, 2.15, 9);
+    hero3dRimLight = new THREE.PointLight(0xff2bd6, 2.5, 9);
     hero3dRimLight.position.set(-1.6, 2.2, -1.8);
     hero3dScene.add(hero3dRimLight);
-    const rimCyan = new THREE.PointLight(0x2cf4ff, 1.35, 8);
+    const rimCyan = new THREE.PointLight(0x00f6ff, 1.55, 8);
     rimCyan.position.set(1.8, 1.6, -2.0);
     hero3dScene.add(rimCyan);
 
-    // Grounded Matte Obsidian & Signal Amber Tactical Pedestal
+    // Grounded Matte Obsidian & Cyberpunk Neon Pedestal
     hero3dPedestal = new THREE.Group();
     const baseHex = new THREE.Mesh(
       new THREE.CylinderGeometry(0.56, 0.64, 0.09, 8),
-      new THREE.MeshStandardMaterial({ color: 0x111217, roughness: 0.42, metalness: 0.72 })
+      new THREE.MeshStandardMaterial({ color: 0x110c1c, roughness: 0.38, metalness: 0.78 })
     );
     baseHex.position.y = -0.735;
     const topDeck = new THREE.Mesh(
       new THREE.CylinderGeometry(0.50, 0.52, 0.015, 24),
-      new THREE.MeshStandardMaterial({ color: 0x181920, roughness: 0.45, metalness: 0.55 })
+      new THREE.MeshStandardMaterial({ color: 0x1a1228, roughness: 0.42, metalness: 0.62 })
     );
     topDeck.position.y = -0.688;
     const ring1 = new THREE.Mesh(
-      new THREE.TorusGeometry(0.54, 0.008, 8, 48),
-      new THREE.MeshBasicMaterial({ color: 0xe8a838, transparent: true, opacity: 0.72 })
+      new THREE.TorusGeometry(0.54, 0.009, 8, 48),
+      new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.85 })
     );
     ring1.rotation.x = Math.PI / 2;
     ring1.position.y = -0.686;
     const ring2 = new THREE.Mesh(
-      new THREE.TorusGeometry(0.42, 0.005, 8, 40),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+      new THREE.TorusGeometry(0.42, 0.006, 8, 40),
+      new THREE.MeshBasicMaterial({ color: 0x00f6ff, transparent: true, opacity: 0.72 })
     );
     ring2.rotation.x = Math.PI / 2;
     ring2.position.y = -0.678;
@@ -3470,7 +3470,7 @@ window.GameUI = (function () {
         }
       }
       if (isStashActive) {
-        hero3dCamera.position.set(0, 0.08, 3.55);
+        hero3dCamera.position.set(0, 0.08, 2.95);
         hero3dCamera.lookAt(0, -0.09, 0);
       }
       hero3dRenderer.render(hero3dScene, hero3dCamera);
@@ -7038,11 +7038,11 @@ window.GameUI = (function () {
     const heroTitle = document.getElementById('zone-visual-title');
     const heroTutBtn = document.getElementById('btn-zone-visual-tut');
     const zoneVisualMeta = {
-      extraction: { tag: 'RIFT EXTRACTION', title: '断层突袭', img: 'icons/art_extraction.jpg?v=213' },
-      arena:      { tag: '4V4 OVERCLOCK',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=213' },
-      bomb:       { tag: '5V5 DEMOLITION',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=213' },
-      br:         { tag: '1800m² BR · 3P', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=216' },
-      duel:       { tag: '1V1 DUEL BRIDGE', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=213' }
+      extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=230' },
+      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=230' },
+      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=230' },
+      br:         { tag: '大型战区 · 生存', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=230' },
+      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=230' }
     }[z];
     if (zoneVisualMeta && heroBox) {
       heroBox.dataset.zone = z;
@@ -7114,11 +7114,11 @@ window.GameUI = (function () {
   function syncLobbyDeployCorner() {
     const z = activeHubZone || 'extraction';
     const metaMap = {
-      extraction: { tag: 'RIFT EXTRACTION', title: '断层突袭', img: 'icons/art_extraction.jpg?v=213' },
-      arena:      { tag: '4V4 OVERCLOCK',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=213' },
-      bomb:       { tag: '5V5 DEMOLITION',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=213' },
-      br:         { tag: '1800m² BR · 3P', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=216' },
-      duel:       { tag: '1V1 DUEL BRIDGE', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=213' }
+      extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=230' },
+      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=230' },
+      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=230' },
+      br:         { tag: '大型战区 · 生存', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=230' },
+      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=230' }
     };
     const m = metaMap[z] || metaMap.extraction;
     setLobbyBackdropImage(m.img);
