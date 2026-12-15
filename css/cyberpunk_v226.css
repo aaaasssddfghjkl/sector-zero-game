@@ -225,9 +225,9 @@ html body ::-webkit-scrollbar { width: 8px; height: 8px; }
 html body ::-webkit-scrollbar-track { background: #0a0510; }
 html body ::-webkit-scrollbar-thumb { background: linear-gradient(var(--cp-magenta), var(--cp-violet)); }
 
-/* 背景光掃與暗角改為洋紅 */
+/* 背景光掃與暗角改為洋紅，專屬賽博底圖維持原色高對比 */
 html body .ldb-vignette { background: radial-gradient(ellipse at center, transparent 40%, rgba(7,4,15,0.85) 100%) !important; }
-html body .ldb-art-layer { filter: hue-rotate(45deg) saturate(1.4) contrast(1.1); }
+html body .ldb-art-layer { filter: saturate(1.12) contrast(1.06) brightness(0.92); }
 
 /* 其他分頁標題 */
 html body h2, html body h3, html body .mz-title {
@@ -274,19 +274,21 @@ html body .aaa-hero-pedestal-box::after {
   opacity: 0.75;
 }
 
-/* 左側與模式卡片貼圖：統一賽博龐克紫青霓虹調色，消除舊琥珀棕割裂感 */
+/* 左側活動原畫與四張賽博模式原畫皆維持原色高對比，移除舊濾鏡色偏 */
 html body .aaa-card-art,
 html body .lobby-qd-img,
 html body .ee-tab-hero-art,
-html body .ee-mc-art {
-  filter: hue-rotate(25deg) saturate(1.28) contrast(1.12) brightness(0.92) !important;
-  transition: transform .28s ease, filter .28s ease !important;
+html body .ee-mc-art,
+html body .gw-card-bg {
+  filter: saturate(1.10) contrast(1.06) brightness(0.98) !important;
+  transition: transform .32s cubic-bezier(0.22, 1, 0.36, 1), filter .28s ease !important;
 }
 html body .aaa-rail-card:hover .aaa-card-art,
 html body .lobby-qd-card:hover .lobby-qd-img,
-html body .mode-card:hover .ee-mc-art {
-  filter: hue-rotate(18deg) saturate(1.42) contrast(1.16) brightness(1.06) !important;
-  transform: scale(1.05);
+html body .mode-card:hover .ee-mc-art,
+html body .gw-card:hover .gw-card-bg {
+  filter: saturate(1.22) contrast(1.10) brightness(1.08) !important;
+  transform: scale(1.06);
 }
 html body .aaa-card-scrim,
 html body .lobby-qd-scrim {
@@ -440,4 +442,228 @@ html body .skill-chip {
 html body .skill-chip.ready {
   border-color: var(--cp-cyan) !important;
   box-shadow: 0 0 12px rgba(0,246,255,0.35) !important;
+}
+
+/* 動態準星與命中回饋（賽博光暈＋鎖定黃脈衝＋爆頭洋紅閃光） */
+html body #crosshair {
+  transition: transform 0.08s cubic-bezier(0.22, 1, 0.36, 1), filter 0.08s ease;
+  filter: drop-shadow(0 0 4px rgba(0, 246, 255, 0.65));
+}
+html body #crosshair.ch-locked {
+  filter: drop-shadow(0 0 8px rgba(252, 238, 10, 0.92));
+}
+html body #crosshair.ch-locked > div {
+  background: var(--cp-yellow) !important;
+}
+html body #crosshair.ch-hit {
+  transform: translate(-50%, -50%) scale(1.18);
+  filter: drop-shadow(0 0 9px rgba(0, 246, 255, 0.95));
+}
+html body #crosshair.ch-headshot {
+  transform: translate(-50%, -50%) scale(1.28);
+  filter: drop-shadow(0 0 12px rgba(255, 43, 214, 0.98));
+}
+html body #crosshair.ch-headshot > div {
+  background: var(--cp-magenta) !important;
+}
+html body #hitmarker.show {
+  filter: drop-shadow(0 0 8px rgba(0, 246, 255, 0.92));
+}
+html body #hitmarker.headshot.show {
+  filter: drop-shadow(0 0 12px rgba(255, 43, 214, 0.98));
+}
+
+/* 手機橫屏觸控按鈕賽博龐克風格與真機比例微調 */
+html body.mobile-mode .m-btn,
+html body.virtual-landscape .m-btn {
+  background: linear-gradient(155deg, rgba(20, 7, 38, 0.78), rgba(8, 3, 18, 0.86)) !important;
+  border: 1.5px solid rgba(0, 246, 255, 0.58) !important;
+  color: #e9f9ff !important;
+  box-shadow: 0 0 12px rgba(0, 246, 255, 0.22), inset 0 0 10px rgba(255, 43, 214, 0.14) !important;
+  backdrop-filter: blur(4px);
+}
+html body.mobile-mode .m-btn:active,
+html body.virtual-landscape .m-btn:active {
+  border-color: var(--cp-yellow) !important;
+  box-shadow: 0 0 16px rgba(252, 238, 10, 0.55) !important;
+}
+html body.mobile-mode .m-btn.fire,
+html body.virtual-landscape .m-btn.fire {
+  background: radial-gradient(circle at 45% 40%, rgba(255, 43, 214, 0.72), rgba(140, 12, 68, 0.86)) !important;
+  border: 2px solid var(--cp-yellow) !important;
+  box-shadow: 0 0 22px rgba(255, 43, 214, 0.62), inset 0 0 14px rgba(252, 238, 10, 0.32) !important;
+}
+html body.mobile-mode .m-btn.round.ads,
+html body.virtual-landscape .m-btn.round.ads {
+  border-color: rgba(252, 238, 10, 0.78) !important;
+  color: var(--cp-yellow) !important;
+}
+html body.mobile-mode .joy-base,
+html body.virtual-landscape .joy-base {
+  border: 1.5px solid rgba(0, 246, 255, 0.45) !important;
+  background: radial-gradient(circle, rgba(20, 8, 40, 0.45), rgba(8, 3, 18, 0.72)) !important;
+  box-shadow: 0 0 18px rgba(0, 246, 255, 0.18) !important;
+}
+html body.mobile-mode .joy-knob,
+html body.virtual-landscape .joy-knob {
+  background: radial-gradient(circle, #00f6ff, #ff2bd6) !important;
+  box-shadow: 0 0 14px rgba(0, 246, 255, 0.75) !important;
+}
+
+@media (max-width: 960px) and (orientation: landscape) {
+  body.mobile-mode .mobile-top-actions {
+    top: max(8px, env(safe-area-inset-top));
+    right: calc(122px + env(safe-area-inset-right));
+    gap: 5px;
+  }
+  body.mobile-mode .m-btn.sm {
+    padding: 5px 8px;
+    font-size: 10.5px;
+  }
+  body.mobile-mode .mobile-consumables {
+    left: calc(168px + env(safe-area-inset-left));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    gap: 5px;
+  }
+  body.mobile-mode .m-btn.mini {
+    width: 40px;
+    height: 40px;
+  }
+  body.mobile-mode .mobile-combat-cluster {
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: 210px;
+    height: 186px;
+  }
+  body.mobile-mode .m-btn.fire {
+    width: 76px;
+    height: 76px;
+    right: 6px;
+    bottom: 8px;
+  }
+  body.mobile-mode .m-btn.round {
+    width: 48px;
+    height: 48px;
+  }
+  body.mobile-mode .m-btn.round.ads { right: 98px; bottom: 52px; }
+  body.mobile-mode .m-btn.round.reload { right: 94px; bottom: 112px; }
+  body.mobile-mode .m-btn.round.swap { right: 32px; bottom: 108px; }
+  body.mobile-mode .m-btn.round.jump { right: 152px; bottom: 8px; }
+  body.mobile-mode .m-btn.round.slide { right: 152px; bottom: 68px; }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  body.mobile-mode .mobile-combat-cluster {
+    transform: scale(0.88);
+    transform-origin: bottom right;
+  }
+  body.mobile-mode .mobile-consumables {
+    transform: scale(0.9);
+    transform-origin: bottom left;
+  }
+}
+
+/* ============================================================
+   大廳進場動畫、分頁過渡與互動微回饋（v232）
+   ============================================================ */
+@keyframes cp-enter-left {
+  0% { opacity: 0; transform: translateX(-20px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes cp-enter-right {
+  0% { opacity: 0; transform: translateX(20px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes cp-enter-up {
+  0% { opacity: 0; transform: translateY(14px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes cp-ring-pulse {
+  0%, 100% {
+    opacity: 0.82;
+    transform: translate(-50%, -50%) scale(1);
+    box-shadow: 0 0 38px rgba(255,43,214,0.26), inset 0 0 32px rgba(0,246,255,0.16);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.035);
+    box-shadow: 0 0 54px rgba(255,43,214,0.40), inset 0 0 42px rgba(0,246,255,0.28);
+  }
+}
+
+/* 分頁切換平滑進場 */
+html body .tab-panel.active {
+  animation: cp-enter-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 大廳左側活動卡片交錯滑入 */
+html body #tab-multi.active .aaa-rail-card {
+  animation: cp-enter-left 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+html body #tab-multi.active .aaa-rail-card:nth-child(1) { animation-delay: 0.04s; }
+html body #tab-multi.active .aaa-rail-card:nth-child(2) { animation-delay: 0.09s; }
+html body #tab-multi.active .aaa-rail-card:nth-child(3) { animation-delay: 0.14s; }
+html body #tab-multi.active .aaa-rail-card:nth-child(4) { animation-delay: 0.19s; }
+
+/* 大廳右側模式卡與開始匹配區交錯滑入 */
+html body #tab-multi.active .lobby-qd-card {
+  animation: cp-enter-right 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+html body #tab-multi.active .lobby-deploy-corner,
+html body #tab-multi.active #lobby-deploy-corner {
+  animation: cp-enter-right 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+/* 英雄展台全息雙環呼吸脈衝 */
+html body .aaa-hero-pedestal-box::before {
+  animation: cp-ring-pulse 5.6s ease-in-out infinite;
+}
+
+/* 底部角色切換卡互動微浮起與按壓回饋 */
+html body .op-card,
+html body .op-tile-clean {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.18s ease !important;
+}
+html body .op-card:hover,
+html body .op-tile-clean:hover {
+  transform: translateY(-3px);
+  border-color: rgba(0,246,255,0.72) !important;
+  box-shadow: 0 6px 18px rgba(0,246,255,0.28) !important;
+}
+html body .op-card:active,
+html body .op-tile-clean:active,
+html body .btn-deploy-hero:active,
+html body .lobby-qd-ghost:active {
+  transform: scale(0.97);
+}
+
+/* 模式卡片懸停全息掃光 */
+html body .mode-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease !important;
+}
+html body .mode-card:hover {
+  transform: translateY(-4px);
+}
+html body .mode-card::after {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0; left: -75%; width: 45%;
+  background: linear-gradient(105deg, transparent, rgba(0,246,255,0.18), transparent);
+  pointer-events: none;
+  transition: left 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html body .mode-card:hover::after {
+  left: 135%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body .tab-panel.active,
+  html body #tab-multi.active .aaa-rail-card,
+  html body #tab-multi.active .lobby-qd-card,
+  html body #tab-multi.active .lobby-deploy-corner,
+  html body #tab-multi.active #lobby-deploy-corner,
+  html body .aaa-hero-pedestal-box::before {
+    animation: none !important;
+  }
 }

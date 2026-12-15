@@ -95,6 +95,11 @@ window.GameAudio = (function () {
     playTone(startHz, endHz, duration, 'sine', gainVal, delay, 650);
   }
 
+  // Smooth sci-fi plasma/railgun harmonic tail (zero harsh buzz)
+  function playPlasmaLayer(startHz, endHz, duration, gainVal = 0.085, delay = 0.004) {
+    playTone(startHz, endHz, duration, 'triangle', gainVal, delay, 2800);
+  }
+
   return {
     killChime(streak = 1, isHeadshot = false) {
       // Tactile low-end kill thump + warm resonant confirmation chime (strong feedback, zero harsh buzz!)
@@ -126,64 +131,74 @@ window.GameAudio = (function () {
       // 10 Distinct Warm, Punchy Tactile Weapon Signatures (Zero harsh electronic buzz, zero muddy cinematic boom!)
       switch (id) {
         case 'ak47':
-          // Heavy 7.62mm metallic bolt clack + deep chest punch + gritty mid-low bark
+          // Heavy 7.62mm metallic bolt clack + deep chest punch + coil discharge tail
           playPunch(168, 42, 0.125, 0.42, 0);
           playNoise(0.105, 1020, 0.32, 'bandpass', 0, 0.85);
           playNoise(0.036, 2050, 0.17, 'bandpass', 0.008, 1.5);
+          playPlasmaLayer(680, 220, 0.075, 0.075, 0.005);
           return;
         case 'm4a1':
-          // Crisp tight 5.56mm tactical rifle crack + clean buffer-spring snap
+          // Crisp tight 5.56mm tactical rifle crack + clean plasma-pulse harmonic
           playPunch(208, 56, 0.088, 0.35, 0);
           playNoise(0.078, 1560, 0.28, 'bandpass', 0, 1.0);
           playNoise(0.028, 2350, 0.14, 'bandpass', 0.003, 1.4);
+          playPlasmaLayer(920, 340, 0.062, 0.07, 0.004);
           return;
         case 'scar':
-          // Commanding heavy battle-rifle thump + dense low-mid percussion + heavy bolt lock
+          // Commanding heavy battle-rifle thump + heavy rail-coil impulse
           playPunch(148, 36, 0.15, 0.46, 0);
           playNoise(0.125, 840, 0.36, 'lowpass', 0, 0.75);
           playNoise(0.042, 1850, 0.19, 'bandpass', 0.012, 1.35);
+          playPlasmaLayer(540, 165, 0.10, 0.09, 0.006);
           return;
         case 'mp5':
-          // Tight roller-delayed submachine mechanical pop + dry CQB snap
+          // Tight roller-delayed submachine pop + cyber energy tick
           playPunch(236, 74, 0.056, 0.28, 0);
           playNoise(0.048, 1700, 0.22, 'bandpass', 0, 1.15);
+          playPlasmaLayer(1140, 480, 0.045, 0.06, 0.003);
           return;
         case 'vector':
-          // Ultra-fast damped KRISS-style mechanical thwack + crisp high-ROF bolt tick
+          // Ultra-fast damped KRISS mechanical thwack + high-ROF plasma chirp
           playPunch(268, 88, 0.044, 0.26, 0);
           playNoise(0.036, 2120, 0.20, 'bandpass', 0, 1.45);
           playTone(320, 145, 0.035, 'triangle', 0.12, 0, 1400);
+          playPlasmaLayer(1420, 620, 0.038, 0.065, 0.002);
           return;
         case 'p90':
-          // Polymer-frame high-velocity 5.7mm punch + tight hollow chamber snap
+          // Polymer-frame high-velocity 5.7mm punch + bright pulse ribbon
           playPunch(218, 64, 0.064, 0.30, 0);
           playNoise(0.055, 1380, 0.24, 'bandpass', 0, 1.25);
           playNoise(0.026, 2480, 0.13, 'bandpass', 0.004, 1.6);
+          playPlasmaLayer(1260, 460, 0.052, 0.072, 0.003);
           return;
         case 'm249':
-          // Heavy belt-fed open-bolt sustained chest thud + metallic belt-link clink
+          // Heavy belt-fed open-bolt sustained chest thud + metallic belt-link & plasma vent
           playPunch(160, 40, 0.118, 0.42, 0);
           playNoise(0.098, 1120, 0.32, 'bandpass', 0, 0.8);
           playTone(880, 520, 0.032, 'triangle', 0.11, 0.018, 1900);
+          playPlasmaLayer(620, 210, 0.075, 0.075, 0.006);
           return;
         case 'm870':
-          // Authoritative 12-gauge close-quarters punch + broad tactile blast (tight, non-muddy)
+          // Authoritative 12-gauge close-quarters punch + arc-plasma blast scatter
           playPunch(146, 30, 0.21, 0.52, 0);
           playNoise(0.18, 640, 0.42, 'lowpass', 0, 0.65);
           playNoise(0.065, 1420, 0.26, 'bandpass', 0.005, 1.0);
+          playPlasmaLayer(460, 120, 0.14, 0.10, 0.008);
           return;
         case 'm24':
-          // Precision heavy high-caliber bolt-rifle crack + tight supersonic snap + crisp bolt click
+          // Precision heavy rail-sniper crack + resonant magnetic discharge tail
           playPunch(176, 34, 0.24, 0.50, 0);
           playNoise(0.19, 820, 0.38, 'lowpass', 0, 0.72);
           playNoise(0.085, 1880, 0.28, 'bandpass', 0.004, 1.15);
+          playPlasmaLayer(1680, 260, 0.18, 0.115, 0.005);
           playNoise(0.032, 1650, 0.12, 'bandpass', 0.145, 2.0);
           return;
         case 'revolver357':
-          // Massive .357 magnum hand-cannon bark + resonant warm steel cylinder transient
+          // Massive .357 magnum hand-cannon bark + particle core resonance
           playPunch(202, 46, 0.165, 0.45, 0);
           playNoise(0.13, 1180, 0.35, 'bandpass', 0, 0.88);
           playTone(690, 280, 0.065, 'triangle', 0.16, 0.004, 1800);
+          playPlasmaLayer(1180, 320, 0.11, 0.095, 0.006);
           return;
       }
       // Fallback by weapon type
@@ -355,9 +370,16 @@ window.GameAudio = (function () {
       playTone(587, 784, 0.36, 'sine', 0.20, 0.28, 2000);
     },
     uiClick() {
-      // Crisp tactile switch click
-      playNoise(0.022, 2200, 0.12, 'bandpass', 0, 2.0);
-      playTone(520, 380, 0.032, 'sine', 0.08, 0, 1500);
+      // Crisp cyber tactile switch click + subtle neon harmonic pip
+      playNoise(0.018, 2400, 0.11, 'bandpass', 0, 2.1);
+      playTone(640, 440, 0.028, 'triangle', 0.075, 0, 1900);
+      playTone(980, 1240, 0.024, 'sine', 0.045, 0.012, 2200);
+    },
+    uiTabSwitch() {
+      // Sleek holographic tab sweep chime
+      playNoise(0.022, 2100, 0.09, 'bandpass', 0, 1.8);
+      playTone(460, 740, 0.055, 'triangle', 0.08, 0, 2100);
+      playTone(740, 1110, 0.07, 'sine', 0.065, 0.028, 2400);
     },
     cyberMegaphone() {
       playNoise(0.16, 1450, 0.16, 'bandpass', 0, 1.5);

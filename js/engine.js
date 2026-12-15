@@ -5548,6 +5548,28 @@ window.GameEngine = (function () {
       });
     }
 
+    // 2.5. Universal Cyber Pixel Dissolve (guarantees crisp cyberpunk voxel disintegration on every kill)
+    const cyberMatA = new THREE.MeshBasicMaterial({ color: 0x00f6ff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
+    const cyberMatB = new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false });
+    mats.push(cyberMatA, cyberMatB);
+    const voxelCount = mobileMode ? 6 : 10;
+    for (let v = 0; v < voxelCount; v++) {
+      const vMesh = new THREE.Mesh(vfx.boxGeo, v % 2 === 0 ? cyberMatA : cyberMatB);
+      const vSz = (0.09 + Math.random() * 0.08) * scaleBoost;
+      vMesh.scale.setScalar(vSz);
+      vMesh.position.set((Math.random() - 0.5) * 0.75, 0.25 + Math.random() * 1.35, (Math.random() - 0.5) * 0.75);
+      grp.add(vMesh);
+      const vAng = Math.random() * Math.PI * 2;
+      const vSpd = 0.7 + Math.random() * 1.8;
+      fx.shards.push({
+        mesh: vMesh,
+        vx: Math.cos(vAng) * vSpd,
+        vy: 2.6 + Math.random() * 3.4,
+        vz: Math.sin(vAng) * vSpd,
+        swirl: v % 2 === 0 ? 4.2 : -4.2
+      });
+    }
+
     // 3. Purple+: Vertical plasma energy pillar + rising holographic ring
     if (tier === 'purple' || tier === 'gold' || tier === 'red') {
       const h = tier === 'red' ? 28 : (tier === 'gold' ? 20 : 12);
@@ -5655,7 +5677,13 @@ window.GameEngine = (function () {
       const baseR = prof ? prof.r : 0.011;
       const radius = Math.min(0.024, baseR * tierMult);
       const life = (prof ? prof.life : 0.12) * (tier === 'red' ? 1.25 : 1.0);
-      const mat = new THREE.MeshBasicMaterial({ color: vfxColor, transparent: true, opacity: isHigh ? 0.82 : 0.68 });
+      const mat = new THREE.MeshBasicMaterial({
+        color: vfxColor,
+        transparent: true,
+        opacity: isHigh ? 0.86 : 0.74,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
       const beam = new THREE.Mesh(vfx.tracerCylGeo, mat);
       beam.userData.sharedGeo = true;
       beam.scale.set(radius, radius, len);
@@ -5663,6 +5691,25 @@ window.GameEngine = (function () {
       beam.lookAt(to);
       scene.add(beam);
       tracers.push({ line: beam, life, maxLife: life });
+
+      // Hot white-cyan plasma core inner beam for primary shots (zero extra geometry alloc)
+      if (isPrimaryPellet && !mobileMode) {
+        const coreMat = new THREE.MeshBasicMaterial({
+          color: 0xf4ffff,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const coreBeam = new THREE.Mesh(vfx.tracerCylGeo, coreMat);
+        coreBeam.userData.sharedGeo = true;
+        const coreR = Math.max(0.0028, radius * 0.36);
+        coreBeam.scale.set(coreR, coreR, len);
+        coreBeam.position.copy(beam.position);
+        coreBeam.quaternion.copy(beam.quaternion);
+        scene.add(coreBeam);
+        tracers.push({ line: coreBeam, life: life * 0.72, maxLife: life * 0.72 });
+      }
 
       if (isPrimaryPellet && prof) {
         const expCap = mobileMode ? 16 : 32;
@@ -5720,14 +5767,20 @@ window.GameEngine = (function () {
         if (impGeo) {
           const spark = new THREE.Mesh(
             impGeo,
-            new THREE.MeshBasicMaterial({ color: tier === 'red' ? 0xffd038 : vfxColor, transparent: true, opacity: 0.78 })
+            new THREE.MeshBasicMaterial({
+              color: tier === 'red' ? 0xffd038 : vfxColor,
+              transparent: true,
+              opacity: 0.84,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false
+            })
           );
           spark.userData.sharedGeo = true;
           spark.scale.setScalar(impSize);
           spark.position.copy(to);
           if (prof.impact === 'ring' || prof.impact === 'blast') spark.lookAt(from);
           scene.add(spark);
-          activeExplosions.push({ mesh: spark, life: 0.16, maxLife: 0.16, baseScale: impSize, maxScale: 1.45 });
+          activeExplosions.push({ mesh: spark, life: 0.16, maxLife: 0.16, baseScale: impSize, maxScale: 1.55 });
         }
       }
       return;
@@ -5949,7 +6002,16 @@ window.GameEngine = (function () {
     hm.classList.toggle('headshot', !!headshot);
     hm.classList.add('show');
     clearTimeout(hm._t);
-    hm._t = setTimeout(() => hm.classList.remove('show'), 110);
+    hm._t = setTimeout(() => hm.classList.remove('show'), 120);
+    const ch = document.getElementById('crosshair');
+    if (ch) {
+      ch.classList.remove('ch-hit', 'ch-headshot');
+      void ch.offsetWidth;
+      ch.classList.add('ch-hit');
+      if (headshot) ch.classList.add('ch-headshot');
+      clearTimeout(ch._hitT);
+      ch._hitT = setTimeout(() => ch.classList.remove('ch-hit', 'ch-headshot'), 95);
+    }
   }
 
   function showDamagePopup(dmg, zone, distM) {
