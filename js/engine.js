@@ -5627,23 +5627,109 @@ window.GameEngine = (function () {
     m.position.set(d.x0, d.y0, d.z0);
   }
 
-  // ==================== 擊殺終結特效 v2：加法發光、分層時間軸（閃光 → 衝擊環 → 方向性火花 → 全息解體粒子） ====================
-  // 只建立 3~4 個材質／次，幾何全部共用（userData.sharedGeo = true，不會被誤釋放）
+  // ==================== 擊殺終結特效 v3：羽化柔光紋理＋星芒瞬爆＋流光衝擊環＋方向性曳光火花＋數位解體 ====================
+  // 幾何與柔光紋理皆全程單例共用（sharedGeo / sharedTex），不留硬邊柱體、不遮擋準星與頂部 HUD
   let _finGeo = null;
+  let _finTex = null;
+  function getFinisherTextures() {
+    if (_finTex) return _finTex;
+    const mkTex = (w, h, draw) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      draw(c.getContext('2d'), w, h);
+      const t = new THREE.CanvasTexture(c);
+      t.userData = { sharedTex: true };
+      return t;
+    };
+    const glow = mkTex(128, 128, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      g.addColorStop(0.0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.18, 'rgba(255,255,255,0.82)');
+      g.addColorStop(0.45, 'rgba(255,255,255,0.24)');
+      g.addColorStop(0.78, 'rgba(255,255,255,0.04)');
+      g.addColorStop(1.0, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    });
+    const ring = mkTex(256, 256, (ctx, w, h) => {
+      const r = w / 2;
+      const g = ctx.createRadialGradient(r, r, r * 0.42, r, r, r);
+      g.addColorStop(0.0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.55, 'rgba(255,255,255,0.06)');
+      g.addColorStop(0.80, 'rgba(255,255,255,0.48)');
+      g.addColorStop(0.89, 'rgba(255,255,255,1.0)');
+      g.addColorStop(0.95, 'rgba(255,255,255,0.35)');
+      g.addColorStop(1.0, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 4; i++) {
+        const a0 = i * Math.PI / 2 + 0.18;
+        ctx.beginPath();
+        ctx.arc(r, r, r * 0.89, a0, a0 + 0.36);
+        ctx.stroke();
+      }
+    });
+    const veil = mkTex(128, 256, (ctx, w, h) => {
+      const gx = ctx.createLinearGradient(0, 0, w, 0);
+      gx.addColorStop(0.0, 'rgba(255,255,255,0)');
+      gx.addColorStop(0.32, 'rgba(255,255,255,0.22)');
+      gx.addColorStop(0.50, 'rgba(255,255,255,0.92)');
+      gx.addColorStop(0.68, 'rgba(255,255,255,0.22)');
+      gx.addColorStop(1.0, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gx;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'destination-in';
+      const gy = ctx.createLinearGradient(0, h, 0, 0);
+      gy.addColorStop(0.0, 'rgba(255,255,255,0)');
+      gy.addColorStop(0.14, 'rgba(255,255,255,0.85)');
+      gy.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+      gy.addColorStop(0.82, 'rgba(255,255,255,0.12)');
+      gy.addColorStop(1.0, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gy;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+    });
+    const star = mkTex(128, 128, (ctx, w, h) => {
+      const c = w / 2;
+      const g = ctx.createRadialGradient(c, c, 0, c, c, c * 0.42);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      for (const ang of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+        ctx.save();
+        ctx.translate(c, c);
+        ctx.rotate(ang);
+        const len = (ang === 0 || ang === Math.PI / 2) ? c * 0.96 : c * 0.56;
+        const thick = (ang === 0 || ang === Math.PI / 2) ? 3.2 : 1.8;
+        const lg = ctx.createLinearGradient(-len, 0, len, 0);
+        lg.addColorStop(0, 'rgba(255,255,255,0)');
+        lg.addColorStop(0.5, 'rgba(255,255,255,0.95)');
+        lg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(-len, -thick / 2, len * 2, thick);
+        ctx.restore();
+      }
+    });
+    _finTex = { glow, ring, veil, star };
+    return _finTex;
+  }
+
   function getFinisherGeo() {
     if (_finGeo) return _finGeo;
-    const thinRing = new THREE.RingGeometry(0.9, 1.0, 48);
-    thinRing.rotateX(-Math.PI / 2);
-    const scanRing = new THREE.TorusGeometry(1, 0.018, 4, 40);
-    scanRing.rotateX(Math.PI / 2);
+    const flatRing = new THREE.PlaneGeometry(2, 2);
+    flatRing.rotateX(-Math.PI / 2);
+    const veilQuad = new THREE.PlaneGeometry(1, 1);
+    veilQuad.translate(0, 0.5, 0);
     const spark = new THREE.BoxGeometry(1, 1, 1);
-    spark.translate(0, 0, -0.5); // 尾端在原點、往 -Z 拖尾，lookAt 速度方向即可形成拉長火花
+    spark.translate(0, 0, -0.5); // 尾端在原點、往 -Z 拖尾，lookAt 速度方向即可形成細長曳光火花
     _finGeo = {
-      thinRing,
-      scanRing,
+      flatRing,
+      veilQuad,
       spark,
-      beam: new THREE.CylinderGeometry(0.18, 1, 1, 12, 1, true).translate(0, 0.5, 0),
-      flash: new THREE.SphereGeometry(1, 12, 8),
       bit: new THREE.BoxGeometry(1, 1, 1),
       prism: new THREE.OctahedronGeometry(1, 0)
     };
@@ -5661,6 +5747,7 @@ window.GameEngine = (function () {
       }
     }
     const G = getFinisherGeo();
+    const T = getFinisherTextures();
     const wepSk = skin || { tier: 'green', emissive: 0x38d986, accent: 0x2cf4ff };
     const opSk = getEquippedWalkerSkin();
     const wepRank = SKIN_TIER_RANK[wepSk.tier] || 1;
@@ -5673,135 +5760,144 @@ window.GameEngine = (function () {
       ? gunStyle.col
       : (useWalkerVisual ? (opSk.accent || wepSk.emissive || 0x2cf4ff) : (wepSk.emissive || (gunStyle ? gunStyle.col : 0x2cf4ff)));
     let col2 = gunStyle ? gunStyle.col2 : (tier === 'red' ? 0xffd038 : (tier === 'gold' ? 0xfff3c4 : 0xe8fdff));
-    if (isHead) col2 = 0xffd23a; // 爆頭：火花一律金色，辨識度最高
-    const boost = 1 + Math.min(0.4, (rStage || 0) * 0.1) + (opRank >= 4 ? 0.1 : 0);
+    if (isHead) col2 = 0xffd84a; // 爆頭：金白高光火花與星芒
+    const boost = 1 + Math.min(0.32, (rStage || 0) * 0.08) + (opRank >= 4 ? 0.08 : 0);
     const lite = !!mobileMode;
 
-    const mkMat = (color, peak) => {
-      const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: peak, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const mkMeshMat = (color, peak, map = null) => {
+      const m = new THREE.MeshBasicMaterial({
+        color, map, transparent: true, opacity: peak,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false
+      });
       m.userData.peak = peak;
       return m;
     };
-    const matFlash = mkMat(0xffffff, 1.0);   // 0~0.2s 核心瞬爆
-    const matRing = mkMat(col1, 0.85);       // 衝擊環／掃描環
-    const matSpark = mkMat(col2, 1.0);       // 火花與解體粒子
-    const mats = [matFlash, matRing, matSpark];
-    let matBeam = null;
+    const mkSpriteMat = (color, peak, map) => {
+      const m = new THREE.SpriteMaterial({
+        color, map, transparent: true, opacity: peak,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+      });
+      m.userData.peak = peak;
+      return m;
+    };
+
+    const matCore = mkSpriteMat(isHead ? 0xfff5c8 : 0xffffff, 0.95, T.glow);
+    const matStar = mkSpriteMat(isHead ? 0xffdf66 : col2, isHead ? 1.0 : 0.78, T.star);
+    const matRing = mkMeshMat(col1, 0.85, T.ring);
+    const matSpark = mkMeshMat(col2, 0.95);
+    const mats = [matCore, matStar, matRing, matSpark];
+
+    let matVeil = null;
     if (rank >= 3 || (gunStyle && /orbital_ray|fire_pillar/.test(gunStyle.shape))) {
-      matBeam = mkMat(col1, 0.54);
-      mats.push(matBeam);
+      // 柔和四邊羽化能量流光幕（絕不疊成實心刺眼大圓柱）
+      matVeil = mkMeshMat(col1, rank >= 5 ? 0.42 : (rank >= 4 ? 0.34 : 0.24), T.veil);
+      mats.push(matVeil);
     }
 
-    const life = [0, 0.8, 0.9, 1.05, 1.25, 1.5][rank] || 0.8;
+    const life = [0, 0.78, 0.88, 1.02, 1.18, 1.38][rank] || 0.8;
     const grp = new THREE.Group();
     const baseY = Math.max(0.02, pos.y || 0);
     grp.position.set(pos.x, baseY, pos.z);
-    // 擊殺方向：從玩家指向目標（火花往目標後方噴）
     let dx = pos.x - player.pos.x, dz = pos.z - player.pos.z;
     const dl = Math.hypot(dx, dz);
     if (dl < 0.01) { dx = 0; dz = 1; } else { dx /= dl; dz /= dl; }
-    const hitY = isHead ? 1.68 : 1.15;
+    const hitY = isHead ? 1.62 : 1.12;
 
     const fx = { grp, mats, tier, life, maxLife: life, t: 0, parts: [], matCurves: [] };
     const add = (mesh, part) => { grp.add(mesh); part.mesh = mesh; fx.parts.push(part); return mesh; };
 
-    // 材質淡出曲線（材質層級統一控制，避免逐網格改材質）
-    fx.matCurves.push({ mat: matFlash, start: 0, dur: 0.22, pow: 1.6 });
-    fx.matCurves.push({ mat: matRing, start: 0.05, dur: life * 0.85, pow: 1.3 });
-    fx.matCurves.push({ mat: matSpark, start: life * 0.35, dur: life * 0.65, pow: 1 });
-    if (matBeam) fx.matCurves.push({ mat: matBeam, start: 0.12, dur: Math.min(0.75, life * 0.6), pow: 1.2 });
+    fx.matCurves.push({ mat: matCore, start: 0.02, dur: 0.24, pow: 1.8 });
+    fx.matCurves.push({ mat: matStar, start: 0.04, dur: isHead ? 0.34 : 0.22, pow: 1.5 });
+    fx.matCurves.push({ mat: matRing, start: 0.06, dur: life * 0.82, pow: 1.4 });
+    fx.matCurves.push({ mat: matSpark, start: life * 0.32, dur: life * 0.68, pow: 1.15 });
+    if (matVeil) fx.matCurves.push({ mat: matVeil, start: 0.10, dur: Math.min(0.68, life * 0.58), pow: 1.35 });
 
-    // 1. 核心瞬爆閃光（命中點，快速放大後消失）
-    const flash = new THREE.Mesh(G.flash, matFlash);
-    flash.position.set(0, hitY, 0);
-    add(flash, { kind: 'grow', s0: 0.12 * boost, s1: (isHead ? 0.75 : 0.6) * boost * (gunStyle && /gold_core|supernova/.test(gunStyle.shape) ? 1.5 : 1), dur: 0.18 });
+    // 1. 柔光核心瞬爆＋銳利星芒閃裂（無硬邊球殼、不擋準星）
+    const core = new THREE.Sprite(matCore);
+    core.position.set(0, hitY, 0);
+    add(core, { kind: 'grow', s0: 0.22 * boost, s1: (isHead ? 1.55 : 1.15) * boost, dur: 0.22 });
 
-    // 2. 地面細衝擊環（快速外擴，ease-out）
-    const ring = new THREE.Mesh(G.thinRing, matRing);
-    ring.position.y = 0.05;
-    add(ring, { kind: 'grow', s0: 0.3, s1: (1.6 + rank * 0.55) * boost, dur: life * 0.7 });
-    if (rank >= 3 || (gunStyle && /blast_rings|volt_helix|lava_x|ice_prism/.test(gunStyle.shape))) {
-      const ring2 = new THREE.Mesh(G.thinRing, matRing);
-      ring2.position.y = 0.06;
-      add(ring2, { kind: 'grow', s0: 0.2, s1: (1.1 + rank * 0.4) * boost, dur: life * 0.8, delay: 0.1 });
+    const star = new THREE.Sprite(matStar);
+    star.position.set(0, hitY, 0);
+    add(star, { kind: 'grow', s0: 0.18 * boost, s1: (isHead ? 1.85 : 1.1) * boost, dur: isHead ? 0.30 : 0.20 });
+
+    // 2. 地面賽博衝擊波光環（羽化科技光環＋慢旋刻度）
+    const ring = new THREE.Mesh(G.flatRing, matRing);
+    ring.position.y = 0.06;
+    add(ring, { kind: 'grow', s0: 0.28, s1: (1.55 + rank * 0.42) * boost, dur: life * 0.72, spinY: 1.2 });
+    if (rank >= 3 || isHead || (gunStyle && /blast_rings|volt_helix|lava_x|ice_prism/.test(gunStyle.shape))) {
+      const ring2 = new THREE.Mesh(G.flatRing, matRing);
+      ring2.position.y = 0.08;
+      ring2.rotation.y = Math.PI / 4;
+      add(ring2, { kind: 'grow', s0: 0.18, s1: (1.1 + rank * 0.32) * boost, dur: life * 0.78, delay: 0.09, spinY: -1.6 });
     }
 
-    // 3. 全息掃描環：沿身體由下往上掃過（配合倒地解體）
-    const scanCount = rank >= 4 ? 2 : 1;
-    for (let s = 0; s < scanCount; s++) {
-      const scan = new THREE.Mesh(G.scanRing, matRing);
-      scan.position.y = 0.1;
-      if (gunStyle && gunStyle.shape === 'volt_helix') scan.rotation.z = 0.35 * (s ? -1 : 1);
-      add(scan, { kind: 'scan', y0: 0.1, y1: 2.1 + s * 0.5, r0: 0.6, r1: 0.25, dur: 0.55 + s * 0.15, delay: 0.06 + s * 0.12 });
-    }
+    // 3. 貼身全息掃描解體環（由腳底輕掃而上，收束於胸口高度）
+    const scan = new THREE.Mesh(G.flatRing, matRing);
+    scan.position.y = 0.12;
+    add(scan, { kind: 'scan', y0: 0.12, y1: 1.95, r0: 0.72, r1: 0.28, dur: 0.52, delay: 0.05 });
 
-    // 4. 爆頭：頭部垂直十字光環（面向玩家）
-    if (isHead) {
-      const halo = new THREE.Mesh(G.scanRing, matSpark);
-      halo.position.set(0, hitY, 0);
-      halo.lookAt(_finTmpV.set(player.pos.x - pos.x, hitY, player.pos.z - pos.z)); // 局部座標，大致朝向玩家
-      halo.rotateX(Math.PI / 2);
-      add(halo, { kind: 'grow', s0: 0.15, s1: 0.85, dur: 0.32 });
-    }
-
-    // 5. 方向性火花（往目標後方錐形噴射，拉長條狀，受重力與阻力）
-    const sparkN = Math.round(([0, 7, 9, 11, 13, 16][rank] || 7) * (isHead ? 1.25 : 1) * (lite ? 0.55 : 1));
+    // 4. 方向性高速曳光火花（沿射擊動量噴射＋地面輕微彈跳）
+    const sparkN = Math.round(([0, 9, 11, 13, 15, 18][rank] || 9) * (isHead ? 1.3 : 1) * (lite ? 0.55 : 1));
     const voxelStyle = gunStyle && gunStyle.shape === 'voxel_diss';
     const prismStyle = gunStyle && gunStyle.shape === 'ice_prism';
     for (let i = 0; i < sparkN; i++) {
       const geo = voxelStyle ? G.bit : (prismStyle ? G.prism : G.spark);
       const sp = new THREE.Mesh(geo, matSpark);
       sp.position.set(0, hitY, 0);
-      const spread = 1.1;
+      const spread = 1.05;
       const a = Math.atan2(dz, dx) + (Math.random() - 0.5) * spread * 2;
-      const spd = (3.5 + Math.random() * 5.5) * boost;
-      const up = (isHead ? 2.5 : 1.2) + Math.random() * 3.2;
+      const spd = (3.8 + Math.random() * 5.8) * boost;
+      const up = (isHead ? 2.6 : 1.3) + Math.random() * 3.4;
       add(sp, {
         kind: voxelStyle || prismStyle ? 'chunk' : 'spark',
         vx: Math.cos(a) * spd, vy: up, vz: Math.sin(a) * spd,
-        w: (voxelStyle ? 0.09 : (prismStyle ? 0.07 : 0.022)) * boost,
-        len: 0.32 * boost,
-        g: voxelStyle ? 2.5 : 11,
-        drag: 2.4
+        w: (voxelStyle ? 0.085 : (prismStyle ? 0.068 : 0.018)) * boost,
+        len: 0.38 * boost,
+        g: voxelStyle ? 2.6 : 11.5,
+        drag: 2.3
       });
     }
 
-    // 6. 數位解體粒子：身體周圍的小方塊緩慢上飄（全階皆有，高階更多）
-    const bitN = Math.round(([0, 6, 8, 10, 12, 16][rank] || 6) * (lite ? 0.5 : 1));
+    // 5. 全息數位解體方塊粒子（隨倒地身軀飄散升空）
+    const bitN = Math.round(([0, 7, 9, 11, 14, 18][rank] || 7) * (lite ? 0.5 : 1));
     for (let i = 0; i < bitN; i++) {
       const b = new THREE.Mesh(G.bit, i % 3 === 0 ? matRing : matSpark);
-      const ang = Math.random() * Math.PI * 2, rr = 0.15 + Math.random() * 0.4;
-      b.position.set(Math.cos(ang) * rr, 0.2 + Math.random() * 1.6, Math.sin(ang) * rr);
-      const s = (0.035 + Math.random() * 0.045) * boost;
+      const ang = Math.random() * Math.PI * 2, rr = 0.14 + Math.random() * 0.48;
+      b.position.set(Math.cos(ang) * rr, 0.18 + Math.random() * 1.5, Math.sin(ang) * rr);
+      const s = (0.032 + Math.random() * 0.044) * boost;
       b.scale.setScalar(s);
-      add(b, { kind: 'bit', vy: 0.9 + Math.random() * 1.4, drift: (Math.random() - 0.5) * 0.6, s, delay: 0.08 + Math.random() * 0.35, spin: 4 + Math.random() * 4 });
+      add(b, { kind: 'bit', vy: 0.85 + Math.random() * 1.35, drift: (Math.random() - 0.5) * 0.65, s, delay: 0.06 + Math.random() * 0.34, spin: 4 + Math.random() * 4.5 });
     }
 
-    // 7. 紫階以上 / 光束系槍：細能量光柱（瞬間竄升、收細淡出）
-    if (matBeam) {
-      const isOrbital = gunStyle && gunStyle.shape === 'orbital_ray';
-      const h = isOrbital ? 16 : ([0, 5, 5, 6, 9, 13][rank] || 6);
-      const r = (isOrbital ? 0.22 : (gunStyle && gunStyle.shape === 'fire_pillar' ? 0.3 : 0.12 + rank * 0.03)) * boost;
-      const beam = new THREE.Mesh(G.beam, matBeam);
-      beam.scale.set(r, 0.01, r);
-      add(beam, { kind: 'beam', h, r, rise: 0.12 });
+    // 6. 紫階以上 / 光束系槍：交叉柔光能量羽幕（限高 2.4~4.6m、上下左右全羽化，絕不捅穿頂部 HUD）
+    if (matVeil) {
+      const veilH = ([0, 2.4, 2.6, 3.0, 3.8, 4.6][rank] || 2.8) * boost;
+      const veilW = ([0, 0.9, 1.0, 1.25, 1.5, 1.85][rank] || 1.1) * boost;
+      const planes = lite ? 2 : 3;
+      for (let p = 0; p < planes; p++) {
+        const vMesh = new THREE.Mesh(G.veilQuad, matVeil);
+        vMesh.rotation.y = (p / planes) * Math.PI;
+        vMesh.scale.set(veilW, 0.01, 1);
+        add(vMesh, { kind: 'veil', h: veilH, w: veilW, rise: 0.14, spinY: (p % 2 ? -0.9 : 0.9) });
+      }
     }
 
-    // 8. 金階以上：環繞上升的光點螺旋；紅階再加雙層傾斜軌道環
+    // 7. 金階以上：螺旋上升菱晶星點；紅階加雙層傾斜反旋科技星環
     if (rank >= 4) {
       const orbN = lite ? 4 : (rank >= 5 ? 8 : 6);
       for (let i = 0; i < orbN; i++) {
         const o = new THREE.Mesh(G.prism, i % 2 ? matRing : matSpark);
-        o.scale.setScalar(0.06 * boost);
-        add(o, { kind: 'orbit', a0: (i / orbN) * Math.PI * 2, r0: 0.9 * boost, r1: 0.15, y0: 0.2, y1: 2.6 + (rank - 4) * 0.8, spin: 5.5, dur: life * 0.9 });
+        o.scale.setScalar(0.055 * boost);
+        add(o, { kind: 'orbit', a0: (i / orbN) * Math.PI * 2, r0: 0.95 * boost, r1: 0.18, y0: 0.2, y1: 2.5 + (rank - 4) * 0.6, spin: 5.2, dur: life * 0.88 });
       }
     }
     if (rank >= 5) {
       for (let k = 0; k < 2; k++) {
-        const orb = new THREE.Mesh(G.scanRing, k ? matSpark : matRing);
-        orb.position.y = 1.5;
-        orb.rotation.set(k ? -0.6 : 0.6, 0, k ? 0.4 : -0.4);
-        add(orb, { kind: 'grow', s0: 0.4, s1: 1.4 * boost, dur: life * 0.8, spinY: k ? -3.2 : 3.2 });
+        const orb = new THREE.Mesh(G.flatRing, matRing);
+        orb.position.y = 1.35;
+        orb.rotation.set(k ? -0.58 : 0.58, 0, k ? 0.36 : -0.36);
+        add(orb, { kind: 'grow', s0: 0.38, s1: 1.28 * boost, dur: life * 0.78, spinY: k ? -2.8 : 2.8 });
       }
     }
 
@@ -5867,10 +5963,11 @@ window.GameEngine = (function () {
               m.scale.setScalar(pt.s * Math.max(0.1, 1 - lt / Math.max(0.2, fin.maxLife - pt.delay)));
               break;
             }
-            case 'beam': {
+            case 'veil': {
               const up = Math.min(1, lt / pt.rise);
-              const thin = Math.max(0.08, 1 - Math.max(0, lt - pt.rise) / 0.6);
-              m.scale.set(pt.r * thin, pt.h * (1 - Math.pow(1 - up, 3)), pt.r * thin);
+              const shrink = Math.max(0.18, 1 - Math.max(0, lt - pt.rise) / 0.58);
+              m.scale.set(pt.w * shrink, pt.h * (1 - Math.pow(1 - up, 3)), 1);
+              if (pt.spinY) m.rotation.y += dt * pt.spinY;
               break;
             }
             case 'orbit': {

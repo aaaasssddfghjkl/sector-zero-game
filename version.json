@@ -1,8 +1,8 @@
 {
   "version": "1.0.0",
-  "build": 236,
+  "build": 237,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "地圖靜態合批(單圖274->118)、修復建築門洞隔間/空氣牆與嵌牆箱位、翻新3D倒地與擊殺特效HUD、更新安卓APK"
+  "notes": "地圖靜態合批、透明房子與門洞空氣牆修復、3D與HUD擊殺動畫全面重製"
 }

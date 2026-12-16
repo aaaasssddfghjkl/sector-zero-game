@@ -1234,7 +1234,18 @@ window.GameMap = (function () {
         addFixedMesh(pillar);
         wallMeshes.push(pillar);
       }
-      colliders.push({ minX: x - radius, maxX: x + radius, minZ: z - radius, maxZ: z + radius, maxY: height });
+      if (radius >= 2.2) {
+        const a = +(radius * 1.02).toFixed(2);
+        const b = +(radius * 0.44).toFixed(2);
+        const d = +(radius * 0.76).toFixed(2);
+        colliders.push(
+          { minX: x - a, maxX: x + a, minZ: z - b, maxZ: z + b, maxY: height },
+          { minX: x - b, maxX: x + b, minZ: z - a, maxZ: z + a, maxY: height },
+          { minX: x - d, maxX: x + d, minZ: z - d, maxZ: z + d, maxY: height }
+        );
+      } else {
+        colliders.push({ minX: x - radius, maxX: x + radius, minZ: z - radius, maxZ: z + radius, maxY: height });
+      }
     }
 
     // Perimeter Boundary Walls Tracing Exact Rectangular / L / T / Cross Outline Polygon!
@@ -1785,12 +1796,20 @@ window.GameMap = (function () {
     } else if (mapId === 'red_reactor') {
       // ==================== MAP 2: RED REACTOR (HARD) ====================
       // Giant Glowing Central Reactor Core + 4 Cooling Towers
+      // 實體內核＋半透明能量罩，避免中央反應爐看起來像可穿過的空心透明柱
+      const coreInner = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.2, 2.35, 16, 16),
+        new THREE.MeshStandardMaterial({ color: 0x3b1208, emissive: 0xff4500, emissiveIntensity: 0.85, roughness: 0.35, metalness: 0.45 })
+      );
+      coreInner.position.set(0, 8, 0);
+      addFixedMesh(coreInner);
+      wallMeshes.push(coreInner);
       const coreMesh = new THREE.Mesh(
         new THREE.CylinderGeometry(3.2, 3.2, 16, 16),
-        new THREE.MeshBasicMaterial({ color: 0xff5500, transparent: true, opacity: 0.78 })
+        new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide })
       );
       coreMesh.position.set(0, 8, 0);
-      mapGroup.add(coreMesh);
+      addFixedMesh(coreMesh);
       // 3-box octagonal fit for circular reactor core (eliminates invisible air-wall corners!)
       colliders.push(
         { minX: -3.0, maxX: 3.0, minZ: -1.4, maxZ: 1.4, maxY: 16 },
@@ -1902,15 +1921,16 @@ window.GameMap = (function () {
       // ==================== MAP: FROST HARBOR (ARCTIC RESEARCH PORT) ====================
       const iceDome = new THREE.Mesh(
         new THREE.CylinderGeometry(7.5, 9.5, 11, 12),
-        new THREE.MeshStandardMaterial({ color: 0x3b6c94, emissive: 0x0e2a44, roughness: 0.25, metalness: 0.45 })
+        new THREE.MeshStandardMaterial({ color: 0x3b6c94, emissive: 0x0e2a44, roughness: 0.25, metalness: 0.45, side: THREE.DoubleSide })
       );
       iceDome.position.set(0, 5.5, 0);
-      mapGroup.add(iceDome);
-      // 3-box octagonal fit for cylindrical ice dome (eliminates 2.5m invisible air-wall corners!)
+      addFixedMesh(iceDome);
+      wallMeshes.push(iceDome);
+      // 3-box octagonal fit matching eye-level outer shell (~9.2m), prevents clipping inside & eliminates corner air walls
       colliders.push(
-        { minX: -8.6, maxX: 8.6, minZ: -3.9, maxZ: 3.9, maxY: 11 },
-        { minX: -3.9, maxX: 3.9, minZ: -8.6, maxZ: 8.6, maxY: 11 },
-        { minX: -6.6, maxX: 6.6, minZ: -6.6, maxZ: 6.6, maxY: 11 }
+        { minX: -9.0, maxX: 9.0, minZ: -4.1, maxZ: 4.1, maxY: 11 },
+        { minX: -4.1, maxX: 4.1, minZ: -9.0, maxZ: 9.0, maxY: 11 },
+        { minX: -6.9, maxX: 6.9, minZ: -6.9, maxZ: 6.9, maxY: 11 }
       );
       [[-24, -18], [24, -18], [-24, 18], [24, 18]].forEach(([sx, sz]) => {
         addCylinderPillar(sx, sz, 3.6, 12, matSubA);
@@ -1931,11 +1951,12 @@ window.GameMap = (function () {
       // ==================== MAP: SAND CITADEL (CYBER DESERT FORTRESS) ====================
       const obelisk = new THREE.Mesh(
         new THREE.ConeGeometry(5.5, 26, 4),
-        new THREE.MeshStandardMaterial({ color: 0x7c5832, emissive: 0x3b2208, roughness: 0.42, metalness: 0.48 })
+        new THREE.MeshStandardMaterial({ color: 0x7c5832, emissive: 0x3b2208, roughness: 0.42, metalness: 0.48, side: THREE.DoubleSide })
       );
       obelisk.position.set(0, 13, 0);
       obelisk.rotation.y = Math.PI / 4;
-      mapGroup.add(obelisk);
+      addFixedMesh(obelisk);
+      wallMeshes.push(obelisk);
       colliders.push({ minX: -3.85, maxX: 3.85, minZ: -3.85, maxZ: 3.85, maxY: 26 });
       [[-18, -18], [18, -18], [-18, 18], [18, 18]].forEach(([bx, bz]) => {
         addBox(bx, 3.5, bz, 8, 7, 8, matVault);
