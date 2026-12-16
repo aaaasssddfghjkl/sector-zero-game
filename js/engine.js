@@ -4512,7 +4512,7 @@ window.GameEngine = (function () {
 
     if (bot.hp <= 0 && bot.alive) {
       bot.alive = false;
-      bot.mesh.visible = false;
+      startBotDeathAnim(bot, isHead, attackerName.startsWith('你') || mode === 'range');
 
       if (mode === 'range') {
         bot.respawnTimer = rangeChallenge.active ? 0.35 : 1.5;
@@ -5574,6 +5574,83 @@ window.GameEngine = (function () {
     revolver357: { col: 0xff2a55, col2: 0xffd038, shape: 'supernova' }    // 裁决红金超新星星爆
   };
 
+  // ==================== 機器人死亡演出：受擊後仰倒地 → 沉入地面消散（只動整體變換，不改材質、不釋放共用幾何） ====================
+  const _deathQ = new THREE.Quaternion();
+  function startBotDeathAnim(bot, isHead, byPlayer) {
+    if (!bot || !bot.mesh) return;
+    if (bot.deathAnim) finishBotDeathAnim(bot);
+    const m = bot.mesh;
+    let dx = bot.pos.x - player.pos.x, dz = bot.pos.z - player.pos.z;
+    if (!byPlayer || (dx * dx + dz * dz) < 0.01) { const a = Math.random() * Math.PI * 2; dx = Math.cos(a); dz = Math.sin(a); }
+    const len = Math.hypot(dx, dz) || 1;
+    dx /= len; dz /= len;
+    const quick = !!bot.isTargetDummy;
+    bot.deathAnim = {
+      t: 0,
+      fall: quick ? 0.24 : 0.36,
+      dur: quick ? 0.52 : 0.90,
+      axis: new THREE.Vector3(dz, 0, -dx), // 繞此軸轉正角度 → 身體朝「遠離擊殺者」方向倒下
+      dirX: dx, dirZ: dz,
+      tilt: (isHead ? 1.45 : 1.34) + Math.random() * 0.1,
+      slide: isHead ? 0.75 : 0.5,
+      baseQ: m.quaternion.clone(),
+      baseScale: m.scale.clone(),
+      x0: m.position.x, y0: m.position.y, z0: m.position.z
+    };
+    const bg = bot.hpBgMesh || m.getObjectByName('hpBarBg');
+    if (bg) bg.visible = false;
+    m.visible = true;
+  }
+  function updateBotDeathAnim(bot, dt) {
+    const d = bot.deathAnim, m = bot.mesh;
+    if (!m) { bot.deathAnim = null; return; }
+    d.t += dt;
+    const f = Math.min(1, d.t / d.fall);
+    const e = 1 - Math.pow(1 - f, 3);
+    const settle = f >= 1 ? Math.sin(Math.min(1, (d.t - d.fall) / 0.16) * Math.PI) * 0.07 : 0;
+    _deathQ.setFromAxisAngle(d.axis, d.tilt * e - settle);
+    m.quaternion.copy(_deathQ).multiply(d.baseQ);
+    const sinkStart = d.fall + 0.16;
+    const s = d.t <= sinkStart ? 0 : Math.min(1, (d.t - sinkStart) / Math.max(0.05, d.dur - sinkStart));
+    m.position.set(d.x0 + d.dirX * d.slide * e, d.y0 - s * s * 0.95, d.z0 + d.dirZ * d.slide * e);
+    const k = 1 - s * 0.3;
+    m.scale.set(d.baseScale.x * k, d.baseScale.y * k, d.baseScale.z * k);
+    if (d.t >= d.dur) finishBotDeathAnim(bot);
+  }
+  function finishBotDeathAnim(bot) {
+    const d = bot.deathAnim, m = bot.mesh;
+    bot.deathAnim = null;
+    if (!d || !m) return;
+    m.visible = false;
+    m.quaternion.copy(d.baseQ);
+    m.scale.copy(d.baseScale);
+    m.position.set(d.x0, d.y0, d.z0);
+  }
+
+  // ==================== 擊殺終結特效 v2：加法發光、分層時間軸（閃光 → 衝擊環 → 方向性火花 → 全息解體粒子） ====================
+  // 只建立 3~4 個材質／次，幾何全部共用（userData.sharedGeo = true，不會被誤釋放）
+  let _finGeo = null;
+  function getFinisherGeo() {
+    if (_finGeo) return _finGeo;
+    const thinRing = new THREE.RingGeometry(0.9, 1.0, 48);
+    thinRing.rotateX(-Math.PI / 2);
+    const scanRing = new THREE.TorusGeometry(1, 0.018, 4, 40);
+    scanRing.rotateX(Math.PI / 2);
+    const spark = new THREE.BoxGeometry(1, 1, 1);
+    spark.translate(0, 0, -0.5); // 尾端在原點、往 -Z 拖尾，lookAt 速度方向即可形成拉長火花
+    _finGeo = {
+      thinRing,
+      scanRing,
+      spark,
+      beam: new THREE.CylinderGeometry(0.18, 1, 1, 12, 1, true).translate(0, 0.5, 0),
+      flash: new THREE.SphereGeometry(1, 12, 8),
+      bit: new THREE.BoxGeometry(1, 1, 1),
+      prism: new THREE.OctahedronGeometry(1, 0)
+    };
+    return _finGeo;
+  }
+  const _finTmpV = new THREE.Vector3();
+
   function spawnSkinKillFinisher(pos, skin, isHead, rStage = 0, weaponId = '') {
     if (!scene || !pos) return;
     if (activeFinishers.length >= 6) {
@@ -5583,7 +5660,7 @@ window.GameEngine = (function () {
         if (oldest.mats) oldest.mats.forEach(m => m && m.dispose && m.dispose());
       }
     }
-    const vfx = getSharedVfx();
+    const G = getFinisherGeo();
     const wepSk = skin || { tier: 'green', emissive: 0x38d986, accent: 0x2cf4ff };
     const opSk = getEquippedWalkerSkin();
     const wepRank = SKIN_TIER_RANK[wepSk.tier] || 1;
@@ -5591,190 +5668,234 @@ window.GameEngine = (function () {
     const gunStyle = GUN_KILL_STYLES[weaponId || player.weaponId] || null;
     const useWalkerVisual = opRank >= wepRank && opRank >= 3;
     const tier = useWalkerVisual ? (opSk.tier || 'green') : (wepSk.tier || 'green');
+    const rank = SKIN_TIER_RANK[tier] || 1;
     const col1 = (gunStyle && tier === 'green')
       ? gunStyle.col
       : (useWalkerVisual ? (opSk.accent || wepSk.emissive || 0x2cf4ff) : (wepSk.emissive || (gunStyle ? gunStyle.col : 0x2cf4ff)));
-    const col2 = gunStyle ? gunStyle.col2 : (tier === 'red' ? 0xffd038 : (tier === 'gold' ? 0xffffff : col1));
-    const scaleBoost = 1 + Math.min(0.45, (rStage || 0) * 0.11) + (opRank >= 4 ? 0.12 : 0);
+    let col2 = gunStyle ? gunStyle.col2 : (tier === 'red' ? 0xffd038 : (tier === 'gold' ? 0xfff3c4 : 0xe8fdff));
+    if (isHead) col2 = 0xffd23a; // 爆頭：火花一律金色，辨識度最高
+    const boost = 1 + Math.min(0.4, (rStage || 0) * 0.1) + (opRank >= 4 ? 0.1 : 0);
+    const lite = !!mobileMode;
 
-    // Pooled materials (only 2-3 per finisher, zero per-shard geometry allocations!)
-    const mat1 = new THREE.MeshBasicMaterial({ color: col1, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
-    const mat2 = new THREE.MeshBasicMaterial({ color: col2, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
-    const mats = [mat1, mat2];
-
-    const grp = new THREE.Group();
-    grp.position.set(pos.x, Math.max(0.05, pos.y || 0.05), pos.z);
-    const fx = {
-      grp,
-      mats,
-      tier,
-      life: Math.max(0.95, tier === 'red' ? 2.1 : (tier === 'gold' ? 1.6 : (tier === 'purple' ? 1.2 : 0.95))),
-      maxLife: Math.max(0.95, tier === 'red' ? 2.1 : (tier === 'gold' ? 1.6 : (tier === 'purple' ? 1.2 : 0.95))),
-      rings: [],
-      pillars: [],
-      shards: [],
-      orbs: []
+    const mkMat = (color, peak) => {
+      const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: peak, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      m.userData.peak = peak;
+      return m;
     };
+    const matFlash = mkMat(0xffffff, 1.0);   // 0~0.2s 核心瞬爆
+    const matRing = mkMat(col1, 0.85);       // 衝擊環／掃描環
+    const matSpark = mkMat(col2, 1.0);       // 火花與解體粒子
+    const mats = [matFlash, matRing, matSpark];
+    let matBeam = null;
+    if (rank >= 3 || (gunStyle && /orbital_ray|fire_pillar/.test(gunStyle.shape))) {
+      matBeam = mkMat(col1, 0.54);
+      mats.push(matBeam);
+    }
 
-    // 0. Per-Weapon Signature 3D Kill Finisher Geometry (reusing shared geometries!)
-    if (gunStyle) {
-      if (gunStyle.shape === 'orbital_ray' || gunStyle.shape === 'pulse_beam' || gunStyle.shape === 'fire_pillar') {
-        const pH = gunStyle.shape === 'orbital_ray' ? 14 : (gunStyle.shape === 'fire_pillar' ? 8 : 6);
-        const pR = gunStyle.shape === 'fire_pillar' ? 0.42 : 0.24;
-        const beam = new THREE.Mesh(vfx.pillarGeo, mat1);
-        beam.scale.set(pR, pH, pR);
-        beam.position.y = pH * 0.5;
-        grp.add(beam);
-        fx.pillars.push({ mesh: beam, baseOp: 0.72, baseSX: pR, baseSY: pH });
-      } else if (gunStyle.shape === 'voxel_diss') {
-        for (let k = 0; k < 8; k++) {
-          const vox = new THREE.Mesh(vfx.boxGeo, k % 2 === 0 ? mat1 : mat2);
-          vox.scale.setScalar(0.18);
-          vox.position.set((Math.random() - 0.5) * 0.9, 0.4 + Math.random() * 1.2, (Math.random() - 0.5) * 0.9);
-          grp.add(vox);
-          fx.shards.push({ mesh: vox, vx: (Math.random() - 0.5) * 1.8, vy: 2.8 + Math.random() * 3.0, vz: (Math.random() - 0.5) * 1.8, swirl: 2.2 });
-        }
-      } else if (gunStyle.shape === 'gold_core' || gunStyle.shape === 'supernova') {
-        const core = new THREE.Mesh(vfx.octaGeo, mat1);
-        const bs = gunStyle.shape === 'supernova' ? 0.48 : 0.38;
-        core.scale.setScalar(bs);
-        core.position.y = 1.15;
-        grp.add(core);
-        fx.orbs.push({ mesh: core, grow: 2.2, sx: 1.5, sy: 2.4, sz: 1.2 });
-      } else if (gunStyle.shape === 'blast_rings' || gunStyle.shape === 'volt_helix' || gunStyle.shape === 'lava_x' || gunStyle.shape === 'ice_prism') {
-        for (let r = 0; r < 2; r++) {
-          const halo = new THREE.Mesh(vfx.ringGeo, r === 0 ? mat1 : mat2);
-          const bs = 0.38 + r * 0.18;
-          halo.scale.setScalar(bs);
-          halo.position.y = 0.85 + r * 0.45;
-          halo.rotation.x = r === 0 ? Math.PI / 2 : (gunStyle.shape === 'volt_helix' ? 0.65 : Math.PI / 2);
-          grp.add(halo);
-          fx.rings.push({ mesh: halo, baseScale: bs, expand: (3.2 + r * 1.2) * scaleBoost, spin: r === 0 ? 3.0 : -3.0 });
-        }
+    const life = [0, 0.8, 0.9, 1.05, 1.25, 1.5][rank] || 0.8;
+    const grp = new THREE.Group();
+    const baseY = Math.max(0.02, pos.y || 0);
+    grp.position.set(pos.x, baseY, pos.z);
+    // 擊殺方向：從玩家指向目標（火花往目標後方噴）
+    let dx = pos.x - player.pos.x, dz = pos.z - player.pos.z;
+    const dl = Math.hypot(dx, dz);
+    if (dl < 0.01) { dx = 0; dz = 1; } else { dx /= dl; dz /= dl; }
+    const hitY = isHead ? 1.68 : 1.15;
+
+    const fx = { grp, mats, tier, life, maxLife: life, t: 0, parts: [], matCurves: [] };
+    const add = (mesh, part) => { grp.add(mesh); part.mesh = mesh; fx.parts.push(part); return mesh; };
+
+    // 材質淡出曲線（材質層級統一控制，避免逐網格改材質）
+    fx.matCurves.push({ mat: matFlash, start: 0, dur: 0.22, pow: 1.6 });
+    fx.matCurves.push({ mat: matRing, start: 0.05, dur: life * 0.85, pow: 1.3 });
+    fx.matCurves.push({ mat: matSpark, start: life * 0.35, dur: life * 0.65, pow: 1 });
+    if (matBeam) fx.matCurves.push({ mat: matBeam, start: 0.12, dur: Math.min(0.75, life * 0.6), pow: 1.2 });
+
+    // 1. 核心瞬爆閃光（命中點，快速放大後消失）
+    const flash = new THREE.Mesh(G.flash, matFlash);
+    flash.position.set(0, hitY, 0);
+    add(flash, { kind: 'grow', s0: 0.12 * boost, s1: (isHead ? 0.75 : 0.6) * boost * (gunStyle && /gold_core|supernova/.test(gunStyle.shape) ? 1.5 : 1), dur: 0.18 });
+
+    // 2. 地面細衝擊環（快速外擴，ease-out）
+    const ring = new THREE.Mesh(G.thinRing, matRing);
+    ring.position.y = 0.05;
+    add(ring, { kind: 'grow', s0: 0.3, s1: (1.6 + rank * 0.55) * boost, dur: life * 0.7 });
+    if (rank >= 3 || (gunStyle && /blast_rings|volt_helix|lava_x|ice_prism/.test(gunStyle.shape))) {
+      const ring2 = new THREE.Mesh(G.thinRing, matRing);
+      ring2.position.y = 0.06;
+      add(ring2, { kind: 'grow', s0: 0.2, s1: (1.1 + rank * 0.4) * boost, dur: life * 0.8, delay: 0.1 });
+    }
+
+    // 3. 全息掃描環：沿身體由下往上掃過（配合倒地解體）
+    const scanCount = rank >= 4 ? 2 : 1;
+    for (let s = 0; s < scanCount; s++) {
+      const scan = new THREE.Mesh(G.scanRing, matRing);
+      scan.position.y = 0.1;
+      if (gunStyle && gunStyle.shape === 'volt_helix') scan.rotation.z = 0.35 * (s ? -1 : 1);
+      add(scan, { kind: 'scan', y0: 0.1, y1: 2.1 + s * 0.5, r0: 0.6, r1: 0.25, dur: 0.55 + s * 0.15, delay: 0.06 + s * 0.12 });
+    }
+
+    // 4. 爆頭：頭部垂直十字光環（面向玩家）
+    if (isHead) {
+      const halo = new THREE.Mesh(G.scanRing, matSpark);
+      halo.position.set(0, hitY, 0);
+      halo.lookAt(_finTmpV.set(player.pos.x - pos.x, hitY, player.pos.z - pos.z)); // 局部座標，大致朝向玩家
+      halo.rotateX(Math.PI / 2);
+      add(halo, { kind: 'grow', s0: 0.15, s1: 0.85, dur: 0.32 });
+    }
+
+    // 5. 方向性火花（往目標後方錐形噴射，拉長條狀，受重力與阻力）
+    const sparkN = Math.round(([0, 7, 9, 11, 13, 16][rank] || 7) * (isHead ? 1.25 : 1) * (lite ? 0.55 : 1));
+    const voxelStyle = gunStyle && gunStyle.shape === 'voxel_diss';
+    const prismStyle = gunStyle && gunStyle.shape === 'ice_prism';
+    for (let i = 0; i < sparkN; i++) {
+      const geo = voxelStyle ? G.bit : (prismStyle ? G.prism : G.spark);
+      const sp = new THREE.Mesh(geo, matSpark);
+      sp.position.set(0, hitY, 0);
+      const spread = 1.1;
+      const a = Math.atan2(dz, dx) + (Math.random() - 0.5) * spread * 2;
+      const spd = (3.5 + Math.random() * 5.5) * boost;
+      const up = (isHead ? 2.5 : 1.2) + Math.random() * 3.2;
+      add(sp, {
+        kind: voxelStyle || prismStyle ? 'chunk' : 'spark',
+        vx: Math.cos(a) * spd, vy: up, vz: Math.sin(a) * spd,
+        w: (voxelStyle ? 0.09 : (prismStyle ? 0.07 : 0.022)) * boost,
+        len: 0.32 * boost,
+        g: voxelStyle ? 2.5 : 11,
+        drag: 2.4
+      });
+    }
+
+    // 6. 數位解體粒子：身體周圍的小方塊緩慢上飄（全階皆有，高階更多）
+    const bitN = Math.round(([0, 6, 8, 10, 12, 16][rank] || 6) * (lite ? 0.5 : 1));
+    for (let i = 0; i < bitN; i++) {
+      const b = new THREE.Mesh(G.bit, i % 3 === 0 ? matRing : matSpark);
+      const ang = Math.random() * Math.PI * 2, rr = 0.15 + Math.random() * 0.4;
+      b.position.set(Math.cos(ang) * rr, 0.2 + Math.random() * 1.6, Math.sin(ang) * rr);
+      const s = (0.035 + Math.random() * 0.045) * boost;
+      b.scale.setScalar(s);
+      add(b, { kind: 'bit', vy: 0.9 + Math.random() * 1.4, drift: (Math.random() - 0.5) * 0.6, s, delay: 0.08 + Math.random() * 0.35, spin: 4 + Math.random() * 4 });
+    }
+
+    // 7. 紫階以上 / 光束系槍：細能量光柱（瞬間竄升、收細淡出）
+    if (matBeam) {
+      const isOrbital = gunStyle && gunStyle.shape === 'orbital_ray';
+      const h = isOrbital ? 16 : ([0, 5, 5, 6, 9, 13][rank] || 6);
+      const r = (isOrbital ? 0.22 : (gunStyle && gunStyle.shape === 'fire_pillar' ? 0.3 : 0.12 + rank * 0.03)) * boost;
+      const beam = new THREE.Mesh(G.beam, matBeam);
+      beam.scale.set(r, 0.01, r);
+      add(beam, { kind: 'beam', h, r, rise: 0.12 });
+    }
+
+    // 8. 金階以上：環繞上升的光點螺旋；紅階再加雙層傾斜軌道環
+    if (rank >= 4) {
+      const orbN = lite ? 4 : (rank >= 5 ? 8 : 6);
+      for (let i = 0; i < orbN; i++) {
+        const o = new THREE.Mesh(G.prism, i % 2 ? matRing : matSpark);
+        o.scale.setScalar(0.06 * boost);
+        add(o, { kind: 'orbit', a0: (i / orbN) * Math.PI * 2, r0: 0.9 * boost, r1: 0.15, y0: 0.2, y1: 2.6 + (rank - 4) * 0.8, spin: 5.5, dur: life * 0.9 });
+      }
+    }
+    if (rank >= 5) {
+      for (let k = 0; k < 2; k++) {
+        const orb = new THREE.Mesh(G.scanRing, k ? matSpark : matRing);
+        orb.position.y = 1.5;
+        orb.rotation.set(k ? -0.6 : 0.6, 0, k ? 0.4 : -0.4);
+        add(orb, { kind: 'grow', s0: 0.4, s1: 1.4 * boost, dur: life * 0.8, spinY: k ? -3.2 : 3.2 });
       }
     }
 
-    // 1. Ground shockwave ring
-    const gBaseScale = tier === 'red' ? 0.85 : (tier === 'gold' ? 0.68 : 0.48);
-    const groundRing = new THREE.Mesh(vfx.groundRingGeo, mat1);
-    groundRing.scale.setScalar(gBaseScale);
-    groundRing.rotation.x = -Math.PI / 2;
-    groundRing.position.y = 0.08;
-    grp.add(groundRing);
-    fx.rings.push({ mesh: groundRing, baseScale: gBaseScale, expand: (tier === 'red' ? 5.6 : (tier === 'gold' ? 4.4 : (tier === 'purple' ? 3.3 : 2.3))) * scaleBoost, spin: tier === 'red' ? 2.6 : 1.0 });
-
-    // 2. Bursting geometric shards (reusing shared octaGeo, zero Geometry alloc!)
-    const shardCount = tier === 'red' ? 16 : (tier === 'gold' ? 12 : (tier === 'purple' ? 9 : (tier === 'blue' ? 7 : 5)));
-    for (let i = 0; i < shardCount; i++) {
-      const sz = (tier === 'red' ? 0.22 : (tier === 'gold' ? 0.17 : 0.12)) * scaleBoost;
-      const sh = new THREE.Mesh(vfx.octaGeo, (i % 3 === 0) ? mat2 : mat1);
-      sh.scale.setScalar(sz);
-      sh.position.set(0, 1.05, 0);
-      grp.add(sh);
-      const ang = (i / shardCount) * Math.PI * 2 + Math.random() * 0.4;
-      const spd = (2.2 + Math.random() * (tier === 'red' ? 5.5 : 3.2)) * scaleBoost;
-      fx.shards.push({
-        mesh: sh,
-        vx: Math.cos(ang) * spd,
-        vy: 2.2 + Math.random() * (tier === 'red' ? 6.5 : 3.6),
-        vz: Math.sin(ang) * spd,
-        swirl: (tier === 'purple' || tier === 'gold' || tier === 'red') ? (i % 2 === 0 ? 3.5 : -3.5) : 0
-      });
-    }
-
-    // 2.5. Universal Cyber Pixel Dissolve (guarantees crisp cyberpunk voxel disintegration on every kill)
-    const cyberMatA = new THREE.MeshBasicMaterial({ color: 0x00f6ff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
-    const cyberMatB = new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false });
-    mats.push(cyberMatA, cyberMatB);
-    const voxelCount = mobileMode ? 6 : 10;
-    for (let v = 0; v < voxelCount; v++) {
-      const vMesh = new THREE.Mesh(vfx.boxGeo, v % 2 === 0 ? cyberMatA : cyberMatB);
-      const vSz = (0.09 + Math.random() * 0.08) * scaleBoost;
-      vMesh.scale.setScalar(vSz);
-      vMesh.position.set((Math.random() - 0.5) * 0.75, 0.25 + Math.random() * 1.35, (Math.random() - 0.5) * 0.75);
-      grp.add(vMesh);
-      const vAng = Math.random() * Math.PI * 2;
-      const vSpd = 0.7 + Math.random() * 1.8;
-      fx.shards.push({
-        mesh: vMesh,
-        vx: Math.cos(vAng) * vSpd,
-        vy: 2.6 + Math.random() * 3.4,
-        vz: Math.sin(vAng) * vSpd,
-        swirl: v % 2 === 0 ? 4.2 : -4.2
-      });
-    }
-
-    // 3. Purple+: Vertical plasma energy pillar + rising holographic ring
-    if (tier === 'purple' || tier === 'gold' || tier === 'red') {
-      const h = tier === 'red' ? 28 : (tier === 'gold' ? 20 : 12);
-      const rBot = (tier === 'red' ? 1.6 : (tier === 'gold' ? 1.25 : 0.85)) * scaleBoost;
-      const pillar = new THREE.Mesh(vfx.pillarGeo, mat1);
-      pillar.scale.set(rBot, h, rBot);
-      pillar.position.y = h * 0.5;
-      grp.add(pillar);
-      fx.pillars.push({ mesh: pillar, baseOp: 0.72, baseSX: rBot, baseSY: h });
-
-      const halo1 = new THREE.Mesh(vfx.ringGeo, mat2);
-      halo1.scale.setScalar(1.05 * scaleBoost);
-      halo1.position.y = 1.3;
-      halo1.rotation.x = Math.PI / 2;
-      grp.add(halo1);
-      fx.rings.push({ mesh: halo1, baseScale: 1.05 * scaleBoost, expand: 2.4 * scaleBoost, spin: 5.0, rise: 3.5 });
-    }
-
-    // 4. Gold+: Expanding energy shockwave dome + floating crown halo
-    if (tier === 'gold' || tier === 'red') {
-      const dome = new THREE.Mesh(vfx.sphereGeo, mat1);
-      dome.scale.setScalar(0.65 * scaleBoost);
-      dome.position.y = 1.1;
-      grp.add(dome);
-      fx.rings.push({ mesh: dome, baseScale: 0.65 * scaleBoost, expand: (tier === 'red' ? 5.2 : 3.8) * scaleBoost, spin: 2.4 });
-
-      const crown = new THREE.Mesh(vfx.ringGeo, mat2);
-      crown.scale.setScalar(0.85 * scaleBoost);
-      crown.position.y = 2.4;
-      crown.rotation.set(0.35, 0, 0.25);
-      grp.add(crown);
-      fx.orbs.push({ mesh: crown, baseScale: 0.85 * scaleBoost, sx: 1.5, sy: 4.5, sz: 2.2 });
-    }
-
-    // 5. Red: Inner white-hot core pillar + Floating Eclipse Singularity Orb + orbital rune rings
-    if (tier === 'red') {
-      const matW = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-      const matD = new THREE.MeshBasicMaterial({ color: 0x0b0512, transparent: true, opacity: 0.96 });
-      mats.push(matW, matD);
-
-      const innerBeam = new THREE.Mesh(vfx.pillarGeo, matW);
-      innerBeam.scale.set(0.45 * scaleBoost, 32, 0.45 * scaleBoost);
-      innerBeam.position.y = 16;
-      grp.add(innerBeam);
-      fx.pillars.push({ mesh: innerBeam, baseOp: 0.85, baseSX: 0.45 * scaleBoost, baseSY: 32 });
-
-      const singOrb = new THREE.Mesh(vfx.octaGeo, matD);
-      singOrb.scale.setScalar(0.58 * scaleBoost);
-      singOrb.position.y = 1.8;
-      grp.add(singOrb);
-      fx.orbs.push({ mesh: singOrb, baseScale: 0.58 * scaleBoost, sx: 2.2, sy: 3.4, sz: 1.8, pulse: true });
-
-      const singAura = new THREE.Mesh(vfx.ringGeo, mat1);
-      singAura.scale.setScalar(0.95 * scaleBoost);
-      singAura.position.y = 1.8;
-      singAura.rotation.set(0.65, 0.3, 0);
-      grp.add(singAura);
-      fx.orbs.push({ mesh: singAura, baseScale: 0.95 * scaleBoost, sx: -3.2, sy: 5.5, sz: 4.0 });
-
-      const singAura2 = new THREE.Mesh(vfx.ringGeo, mat2);
-      singAura2.scale.setScalar(1.22 * scaleBoost);
-      singAura2.position.y = 1.8;
-      singAura2.rotation.set(-0.55, -0.4, 0);
-      grp.add(singAura2);
-      fx.orbs.push({ mesh: singAura2, baseScale: 1.22 * scaleBoost, sx: 4.0, sy: -4.8, sz: -3.6 });
-    }
-
     grp.traverse(ch => { if (ch.isMesh) ch.userData.sharedGeo = true; });
+    for (let i = 0; i < fx.parts.length; i++) {
+      const pt = fx.parts[i];
+      if (pt.delay) pt.mesh.visible = false;
+      if (pt.kind === 'grow') pt.mesh.scale.setScalar(pt.s0);
+    }
     scene.add(grp);
     activeFinishers.push(fx);
     if (GameAudio.skinFinisher) GameAudio.skinFinisher(tier);
+  }
+
+  function updateKillFinishers(dt) {
+    for (let i = activeFinishers.length - 1; i >= 0; i--) {
+      const fin = activeFinishers[i];
+      fin.life -= dt;
+      fin.t = (fin.t || 0) + dt;
+      const t = fin.t;
+      if (fin.parts) {
+        for (let j = 0; j < fin.parts.length; j++) {
+          const pt = fin.parts[j], m = pt.mesh;
+          const lt = t - (pt.delay || 0);
+          if (lt < 0) continue;
+          if (!m.visible) m.visible = true;
+          switch (pt.kind) {
+            case 'grow': {
+              const f = Math.min(1, lt / pt.dur), e = 1 - Math.pow(1 - f, 3);
+              m.scale.setScalar(pt.s0 + (pt.s1 - pt.s0) * e);
+              if (pt.spinY) m.rotation.y += dt * pt.spinY;
+              break;
+            }
+            case 'scan': {
+              const f = Math.min(1, lt / pt.dur), e = 1 - Math.pow(1 - f, 2);
+              m.position.y = pt.y0 + (pt.y1 - pt.y0) * e;
+              const r = pt.r0 + (pt.r1 - pt.r0) * e;
+              m.scale.set(r, 1, r);
+              if (f >= 1) m.visible = false;
+              break;
+            }
+            case 'spark':
+            case 'chunk': {
+              const k = Math.max(0, 1 - pt.drag * dt);
+              pt.vx *= k; pt.vz *= k; pt.vy = pt.vy * k - pt.g * dt;
+              m.position.x += pt.vx * dt; m.position.y += pt.vy * dt; m.position.z += pt.vz * dt;
+              if (m.position.y < 0.03) { m.position.y = 0.03; pt.vy = Math.abs(pt.vy) * 0.25; pt.vx *= 0.5; pt.vz *= 0.5; }
+              if (pt.kind === 'spark') {
+                const sp = Math.hypot(pt.vx, pt.vy, pt.vz);
+                _finTmpV.set(m.position.x + pt.vx, m.position.y + pt.vy, m.position.z + pt.vz);
+                m.lookAt(_finTmpV.add(fin.grp.position));
+                m.scale.set(pt.w, pt.w, Math.max(0.04, pt.len * Math.min(1.4, sp / 6)));
+              } else {
+                m.scale.setScalar(pt.w * Math.max(0.2, 1 - lt / fin.maxLife));
+                m.rotation.x += dt * 6; m.rotation.y += dt * 7;
+              }
+              break;
+            }
+            case 'bit': {
+              m.position.y += pt.vy * dt;
+              m.position.x += pt.drift * dt;
+              m.rotation.y += dt * pt.spin;
+              m.scale.setScalar(pt.s * Math.max(0.1, 1 - lt / Math.max(0.2, fin.maxLife - pt.delay)));
+              break;
+            }
+            case 'beam': {
+              const up = Math.min(1, lt / pt.rise);
+              const thin = Math.max(0.08, 1 - Math.max(0, lt - pt.rise) / 0.6);
+              m.scale.set(pt.r * thin, pt.h * (1 - Math.pow(1 - up, 3)), pt.r * thin);
+              break;
+            }
+            case 'orbit': {
+              const f = Math.min(1, lt / pt.dur), e = 1 - Math.pow(1 - f, 2);
+              const a = pt.a0 + lt * pt.spin, r = pt.r0 + (pt.r1 - pt.r0) * e;
+              m.position.set(Math.cos(a) * r, pt.y0 + (pt.y1 - pt.y0) * e, Math.sin(a) * r);
+              m.rotation.y += dt * 6;
+              break;
+            }
+          }
+        }
+      }
+      if (fin.matCurves) {
+        for (let j = 0; j < fin.matCurves.length; j++) {
+          const c = fin.matCurves[j];
+          const f = t <= c.start ? 0 : Math.min(1, (t - c.start) / Math.max(0.01, c.dur));
+          c.mat.opacity = (c.mat.userData.peak || 1) * Math.pow(1 - f, c.pow);
+        }
+      }
+      if (fin.life <= 0) {
+        scene.remove(fin.grp);
+        if (fin.mats) fin.mats.forEach(m => m && m.dispose && m.dispose());
+        activeFinishers.splice(i, 1);
+      }
+    }
   }
 
   // ==================== 10 DISTINCT PER-GUN TRACER & MUZZLE/IMPACT VFX ====================
@@ -6193,26 +6314,27 @@ window.GameEngine = (function () {
     const mob = isMobileTouchUI();
     const tierLabels = {
       green: '',
-      blue: `🔹 精良行者 · ${opSk.name}`,
-      purple: `🟣 史诗终结 · ${opSk.name}`,
-      gold: `🌟 传说处决 · ${opSk.name}`,
-      red: `👑 星蚀神话 · ${opSk.name}`
+      blue: `精良 · ${opSk.name}`,
+      purple: `史诗 · ${opSk.name}`,
+      gold: `传说 · ${opSk.name}`,
+      red: `神话 · ${opSk.name}`
     };
 
+    // 簡潔字樣：一眼可讀，不再堆 emoji 與長句
     const streakLabels = mob ? [
       '',
-      isComeback ? '反杀' : (isHeadshot ? '爆头' : '击破'),
+      isComeback ? '反杀' : (isHeadshot ? '爆头' : '击杀'),
       isComeback ? '绝境双杀' : '双杀',
       '三杀',
       '四杀',
       '五杀'
     ] : [
       '',
-      isComeback ? '🩸 绝境反杀 · 丝血逆转！' : (isHeadshot ? '🎯 精准爆头 · 一击破防！' : (opTier === 'red' ? '👑 终焉抹杀' : (opTier === 'gold' ? '✨ 荣耀击破' : '⚔️ 目标击破'))),
-      isComeback ? '🩸⚡ 绝境双杀 · 逆天改命！' : '⚡ 双杀 · 势不可挡！',
-      '🔥 三杀 · 战局主宰！',
-      '💥 四杀 · 无人能挡！',
-      '👑 五杀 · 星蚀超神！'
+      isComeback ? '绝境反杀' : (isHeadshot ? '爆头击杀' : '击杀'),
+      isComeback ? '绝境双杀' : '双杀',
+      '三杀',
+      '四杀',
+      '五杀 · 超神'
     ];
 
     if (tierTagEl) {
@@ -6221,7 +6343,7 @@ window.GameEngine = (function () {
       tierTagEl.classList.toggle('visible', !!tLabel);
     }
     streakEl.textContent = streakLabels[player.killStreak] || streakLabels[1];
-    victimEl.textContent = victimName ? (mob ? String(victimName).slice(0, 12) : `已击败：${victimName}`) : '';
+    victimEl.textContent = victimName ? String(victimName).slice(0, mob ? 12 : 20) : '';
 
     wrap.classList.remove('show', 'headshot', 'multi', 'comeback', 'tier-green', 'tier-blue', 'tier-purple', 'tier-gold', 'tier-red');
     wrap.classList.add('tier-' + opTier);
@@ -8525,9 +8647,11 @@ window.GameEngine = (function () {
     for (let bi = 0; bi < bots.length; bi++) {
       const bot = bots[bi];
       if (!bot.alive) {
+        if (bot.deathAnim) updateBotDeathAnim(bot, dt);
         if (mode === 'arena' || mode === 'duel' || bot.isTargetDummy) {
           bot.respawnTimer -= dt;
           if (bot.respawnTimer <= 0) {
+            if (bot.deathAnim) finishBotDeathAnim(bot);
             bot.alive = true;
             bot.hp = bot.maxHp;
             if (bot.isTargetDummy) {
@@ -9257,57 +9381,7 @@ window.GameEngine = (function () {
     }
 
     // Update Tiered Skin Kill Finisher VFX
-    for (let i = activeFinishers.length - 1; i >= 0; i--) {
-      const fin = activeFinishers[i];
-      fin.life -= dt;
-      const p = 1 - Math.max(0, fin.life / fin.maxLife);
-      const fade = p < 0.7 ? 1 : Math.max(0, 1 - (p - 0.7) / 0.3);
-      fin.rings.forEach(r => {
-        const bs = r.baseScale || 1;
-        r.mesh.scale.setScalar(bs * (1 + p * r.expand));
-        r.mesh.rotation.z += dt * (r.spin || 1.2);
-        if (r.rise) r.mesh.position.y += dt * r.rise;
-      });
-      fin.pillars.forEach(pl => {
-        if (pl.baseSX != null && pl.baseSY != null) {
-          const shrink = Math.max(0.05, 1 - p * 0.72);
-          pl.mesh.scale.set(pl.baseSX * shrink, pl.baseSY * (1 + p * 0.25), pl.baseSX * shrink);
-        } else {
-          const shrink = Math.max(0.05, 1 - p * 0.72);
-          pl.mesh.scale.set(shrink, 1 + p * 0.25, shrink);
-        }
-      });
-      fin.shards.forEach(sh => {
-        sh.mesh.position.x += sh.vx * dt;
-        sh.mesh.position.y += sh.vy * dt;
-        sh.mesh.position.z += sh.vz * dt;
-        if (sh.swirl) {
-          const cx = sh.mesh.position.x, cz = sh.mesh.position.z;
-          const a = sh.swirl * dt;
-          sh.mesh.position.x = cx * Math.cos(a) - cz * Math.sin(a);
-          sh.mesh.position.z = cx * Math.sin(a) + cz * Math.cos(a);
-        }
-        sh.vy -= 4.2 * dt;
-        sh.mesh.rotation.x += dt * 5.2;
-        sh.mesh.rotation.y += dt * 6.4;
-      });
-      fin.orbs.forEach(ob => {
-        ob.mesh.rotation.x += dt * (ob.sx || 0);
-        ob.mesh.rotation.y += dt * (ob.sy || 0);
-        ob.mesh.rotation.z += dt * (ob.sz || 0);
-        if (ob.pulse) ob.mesh.scale.setScalar((ob.baseScale || 1) * (1 + Math.sin(p * Math.PI * 6) * 0.16));
-      });
-      if (fin.mats) {
-        for (let mi = 0; mi < fin.mats.length; mi++) {
-          if (fin.mats[mi]) fin.mats[mi].opacity = fade * 0.9;
-        }
-      }
-      if (fin.life <= 0) {
-        scene.remove(fin.grp);
-        if (fin.mats) fin.mats.forEach(m => m && m.dispose && m.dispose());
-        activeFinishers.splice(i, 1);
-      }
-    }
+    updateKillFinishers(dt);
 
     // Update tactical smoke clouds
     for (let i = smokeClouds.length - 1; i >= 0; i--) {
@@ -9611,7 +9685,7 @@ window.GameEngine = (function () {
                 b.hp -= (br.dpsPerTick || 6) + 3;
                 if (b.hp <= 0) {
                   b.alive = false;
-                  if (b.mesh) b.mesh.visible = false;
+                  startBotDeathAnim(b, false, false);
                   anyBotKilledByStorm = true;
                 }
               }

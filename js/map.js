@@ -354,7 +354,7 @@ window.GameMap = (function () {
       g.translate(x,y,z);
       // 裝飾不參與碰撞，依空間分區與材質加入既有靜態合批。
       const key='district_'+mat.id+'_'+Math.round(x/160)+'_'+Math.round(z/160);
-      if(!buckets.has(key)) buckets.set(key,{material:mat,solid:false,casts:false,geoms:[]});
+      if(!buckets.has(key)) buckets.set(key,{material:mat,solid:false,casts:false,geoms:[],fixed:mat===surfaces});
       buckets.get(key).geoms.push(g);
     }
     function box(x,y,z,w,h,d,t,angle=0) {
@@ -629,6 +629,82 @@ window.GameMap = (function () {
     };
   }
 
+  // 只在同一實心長方體能覆蓋整個目標時剔除。沿視線將包圍盒從眼點放大，
+  // 到最後一個軸進入牆內時，另外兩軸也必須完全在牆內。門洞、牆角留縫都保留繪製。
+  function wallOccludes(eye, bounds, wall, nearRadius) {
+    const a = wall.min, b = wall.max, lo = bounds.min, hi = bounds.max;
+    let t = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      const p = eye.getComponent(axis), l = a.getComponent(axis), h = b.getComponent(axis);
+      if (p < l) {
+        if (lo.getComponent(axis) <= l) return false;
+        t = Math.max(t, (l - p) / (lo.getComponent(axis) - p));
+      } else if (p > h) {
+        if (hi.getComponent(axis) >= h) return false;
+        t = Math.max(t, (h - p) / (hi.getComponent(axis) - p));
+      }
+    }
+    // 牆面可能被近裁切面切開，或相機位於牆內。
+    if (!t || wall.distanceToPoint(eye) <= nearRadius) return false;
+    const u = 1 - t, eps = 1e-6;
+    return u*eye.x + t*lo.x >= a.x-eps && u*eye.x + t*hi.x <= b.x+eps &&
+           u*eye.z + t*lo.z >= a.z-eps && u*eye.z + t*hi.z <= b.z+eps &&
+           u*eye.y + t*lo.y >= a.y-eps && u*eye.y + t*hi.y <= b.y+eps;
+  }
+
+  function installWallCulling(scene, group, walls, objects) {
+    // 互動物件保持原階層、碰撞與動畫。只在這次主相機繪製期間略過不投影的外殼。
+    const targets = objects.map(({mesh}) => mesh.children.filter(o => o.isMesh && !o.name &&
+      !o.children.length && !o.castShadow && !o.material.transparent && !Object.keys(o.userData).length));
+    const hidden = [], bounds = new THREE.Box3(), partBox = new THREE.Box3(), eye = new THREE.Vector3();
+    const projection = new THREE.Matrix4(), frustum = new THREE.Frustum(), corner = new THREE.Vector3();
+    const identity = new THREE.Matrix4();
+    const before = scene.onBeforeRender, after = scene.onAfterRender;
+    function restore() {
+      for (const part of hidden) part.visible = true;
+      hidden.length = 0;
+    }
+    function cull(renderer, world, camera, target) {
+      restore();
+      before.call(this, renderer, world, camera, target);
+      if (!camera.isPerspectiveCamera || !group.visible || !group.matrixWorld.equals(identity) ||
+          scene.overrideMaterial || renderer.clippingPlanes.length || camera.view?.enabled ||
+          camera.filmOffset || !(camera.layers.mask & 1)) return;
+      eye.setFromMatrixPosition(camera.matrixWorld);
+      const nearRadius = corner.set(1, 1, -1).unproject(camera).distanceTo(eye) + .05;
+      frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      for (const parts of targets) {
+        bounds.makeEmpty();
+        for (const part of parts) {
+          if (!part.visible || !part.parent?.visible) continue;
+          if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+          bounds.union(partBox.copy(part.geometry.boundingBox).applyMatrix4(part.matrixWorld));
+        }
+        if (bounds.isEmpty() || !frustum.intersectsBox(bounds)) continue;
+        for (const wall of walls) {
+          if (!wallOccludes(eye, bounds, wall, nearRadius)) continue;
+          for (const part of parts) {
+            if (!part.visible || part.castShadow || part.material.transparent || !part.material.depthTest) continue;
+            hidden.push(part);
+            part.visible = false;
+          }
+          break;
+        }
+      }
+    }
+    function finish(renderer, world, camera) {
+      restore();
+      after.call(this, renderer, world, camera);
+    }
+    scene.onBeforeRender = cull;
+    scene.onAfterRender = finish;
+    group.addEventListener('removed', () => {
+      restore();
+      if (scene.onBeforeRender === cull) scene.onBeforeRender = before;
+      if (scene.onAfterRender === finish) scene.onAfterRender = after;
+    });
+  }
+
   function build(scene, mode, mapId = 'cargo_bay', renderer = null, mapOptions = null) {
     const maxAniso = (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
       ? Math.min(renderer.capabilities.getMaxAnisotropy(), (window.innerWidth <= 900 ? 4 : 8))
@@ -640,6 +716,12 @@ window.GameMap = (function () {
     const mapGroup = new THREE.Group();
     const colliders = [];
     const wallMeshes = [];
+    // 只由固定地面、建築及掩體的建立路徑呼叫，不遍歷場景猜測物件用途。
+    function addFixedMesh(mesh) {
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
+      mapGroup.add(mesh);
+    }
     const crates = [];
     const terminals = [];
     const extractPoints = [];
@@ -952,7 +1034,7 @@ window.GameMap = (function () {
       const floor = new THREE.Mesh(sGeo, floorMat);
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
-      mapGroup.add(floor);
+      addFixedMesh(floor);
 
       // Deep dark void / ocean floor strictly below the playable cliff platform!
       const voidFloor = new THREE.Mesh(
@@ -961,7 +1043,7 @@ window.GameMap = (function () {
       );
       voidFloor.rotation.x = -Math.PI / 2;
       voidFloor.position.y = -3.8;
-      mapGroup.add(voidFloor);
+      addFixedMesh(voidFloor);
     } else {
       const fW = isRange ? 144 : mapHalfX * 2;
       const fD = isRange ? 144 : mapHalfZ * 2;
@@ -973,7 +1055,7 @@ window.GameMap = (function () {
       const floor = new THREE.Mesh(new THREE.PlaneGeometry(fW, fD), floorMat);
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
-      mapGroup.add(floor);
+      addFixedMesh(floor);
     }
 
     // Keep architectural metalness low (0.12~0.22) so faces away from the sun NEVER turn pitch-black!
@@ -1023,7 +1105,8 @@ window.GameMap = (function () {
       uv.needsUpdate = true;
     }
 
-    function mergeChunkGeometries(geoms) {
+    // 只接收建圖期間新建、可釋放的幾何，不能傳入模型快取或既有網格。
+    function mergeChunkGeometries(geoms, colors) {
       let totalVerts = 0;
       let totalIdx = 0;
       for (let i = 0; i < geoms.length; i++) {
@@ -1034,6 +1117,7 @@ window.GameMap = (function () {
       const posArr = new Float32Array(totalVerts * 3);
       const normArr = new Float32Array(totalVerts * 3);
       const uvArr = new Float32Array(totalVerts * 2);
+      const colorArr = colors && new Float32Array(totalVerts * 3);
       const idxArr = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
 
       let vOff = 0;
@@ -1046,6 +1130,9 @@ window.GameMap = (function () {
         posArr.set(p.array, vOff * 3);
         if (n) normArr.set(n.array, vOff * 3);
         if (u) uvArr.set(u.array, vOff * 2);
+        if (colorArr) {
+          for (let j = vOff; j < vOff + p.count; j++) colors[i].toArray(colorArr, j * 3);
+        }
         if (g.index) {
           const srcIdx = g.index.array;
           for (let k = 0; k < srcIdx.length; k++) idxArr[iOff + k] = srcIdx[k] + vOff;
@@ -1061,6 +1148,7 @@ window.GameMap = (function () {
       merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
       merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
       merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+      if (colorArr) merged.setAttribute('color', new THREE.BufferAttribute(colorArr, 3));
       merged.setIndex(new THREE.BufferAttribute(idxArr, 1));
       merged.computeBoundingBox();
       merged.computeBoundingSphere();
@@ -1068,7 +1156,28 @@ window.GameMap = (function () {
     }
 
     const staticBuckets = new Map();
-    let _batchMatSeq = 1;
+    const opaqueWalls = [];
+    // 每張地圖獨立持有材質。只有兩款純色燈帶可共用頂點色材質，貼圖與著色器按實例隔離。
+    const staticMaterialPool = new Map();
+    function queueStructure(geo, material, x, z, solid, casts) {
+      const trim = material === matNeonA || material === matNeonB;
+      const style = trim ? 'trim' : material;
+      let pooled = staticMaterialPool.get(style);
+      if (!pooled) {
+        pooled = trim ? new THREE.MeshBasicMaterial({ vertexColors: true }) : material;
+        staticMaterialPool.set(style, pooled);
+      }
+      // 中央街區跨越原點。大型戰區保留空間剔除，投影與射線檢測使用不同的批次。
+      const span = isMegaBr ? 320 : 1024;
+      const key = `${pooled.id}_${+solid}_${+casts}_${Math.round(x / span)}_${Math.round(z / span)}`;
+      let bucket = staticBuckets.get(key);
+      if (!bucket) {
+        bucket = { material: pooled, solid, casts, fixed: true, geoms: [], colors: trim ? [] : null };
+        staticBuckets.set(key, bucket);
+      }
+      bucket.geoms.push(geo);
+      if (trim) bucket.colors.push(material.color);
+    }
     let batchedChunkCount = 0;
     const city = district && makeCityKit(th,district,compact,staticBuckets);
     if(city) {
@@ -1082,16 +1191,15 @@ window.GameMap = (function () {
       }
       geo.translate(x, y, z);
       const casts = !!(solid && h >= 0.8 && h <= 24);
-      if (material && !material._batchMatId) material._batchMatId = _batchMatSeq++;
-      const mId = material ? material._batchMatId : 0;
-      const key = `${mId}_${solid ? 1 : 0}_${casts ? 1 : 0}_${Math.floor(x / 80)}_${Math.floor(z / 80)}`;
-      let bucket = staticBuckets.get(key);
-      if (!bucket) {
-        bucket = { material, solid: !!solid, casts, geoms: [] };
-        staticBuckets.set(key, bucket);
-      }
-      bucket.geoms.push(geo);
+      queueStructure(geo, material, x, z, !!solid, casts);
       if (solid) {
+        if (mode === 'extraction' && h >= 1 && !material.transparent && material.depthWrite) {
+          // 僅使用確實有幾何的實心牆內部，不能拿碰撞代理、圓柱或互動物件當遮擋體。
+          opaqueWalls.push(new THREE.Box3(
+            new THREE.Vector3(x-w/2, y-h/2, z-d/2),
+            new THREE.Vector3(x+w/2, y+h/2, z+d/2)
+          ).expandByScalar(-.01));
+        }
         colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, maxY: y + h / 2 });
       }
       return null;
@@ -1100,26 +1208,33 @@ window.GameMap = (function () {
     function flushStaticBatches() {
       staticBuckets.forEach(bucket => {
         if (!bucket.geoms.length) return;
-        const mergedGeo = mergeChunkGeometries(bucket.geoms);
+        const mergedGeo = mergeChunkGeometries(bucket.geoms, bucket.colors);
         const mesh = new THREE.Mesh(mergedGeo, bucket.material);
         mesh.castShadow = bucket.casts;
         mesh.receiveShadow = bucket.casts;
-        mapGroup.add(mesh);
+        if (bucket.fixed) addFixedMesh(mesh);
+        else mapGroup.add(mesh);
         if (bucket.solid) wallMeshes.push(mesh);
         batchedChunkCount++;
       });
       staticBuckets.clear();
+      staticMaterialPool.clear();
     }
 
-    function addCylinderPillar(x, z, radius, height, material) {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.08, height, 14), material);
-      mesh.position.set(x, height / 2, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mapGroup.add(mesh);
-      wallMeshes.push(mesh);
+    function addCylinderPillar(x, z, radius, height, material, batch = false) {
+      const geo = new THREE.CylinderGeometry(radius, radius * 1.08, height, 14);
+      if (batch) {
+        geo.translate(x, height / 2, z);
+        queueStructure(geo, material, x, z, true, true);
+      } else {
+        // 地標圓柱保留局部座標，避免烘焙後與裝飾交界處產生深度誤差。
+        const pillar = new THREE.Mesh(geo, material);
+        pillar.position.set(x, height / 2, z);
+        pillar.castShadow = pillar.receiveShadow = true;
+        addFixedMesh(pillar);
+        wallMeshes.push(pillar);
+      }
       colliders.push({ minX: x - radius, maxX: x + radius, minZ: z - radius, maxZ: z + radius, maxY: height });
-      return mesh;
     }
 
     // Perimeter Boundary Walls Tracing Exact Rectangular / L / T / Cross Outline Polygon!
@@ -1174,15 +1289,13 @@ window.GameMap = (function () {
       addBox(cx + w / 2 - wallT / 2, h / 2, cz + (doorW + sideD) / 2, wallT, h, sideD, wallMat);
       addBox(cx + w / 2 - wallT / 2, h - 0.55, cz, wallT + 0.14, 1.1, doorW - 0.04, matRoof, false);
 
-      // Multi-room interior dividing wall (inset from outer walls to prevent overlap)
+      // Multi-room interior tactical cover (leaves ALL 4 doorways, center crates & indoor terminals 100% unobstructed!)
       if (hasPartition && w >= 14) {
-        const partArm = Math.max(1.8, (innerD - 4.6) / 2);
-        addBox(cx, (h - 0.8) / 2, cz - (4.6 + partArm) / 2, 1.1, h - 0.8, partArm, matCover);
-        addBox(cx, (h - 0.8) / 2, cz + (4.6 + partArm) / 2, 1.1, h - 0.8, partArm, matCover);
-        addBox(cx - w * 0.25, 0.9, cz + d * 0.14, 2.8, 1.8, 1.0, matCover);
-        addBox(cx + w * 0.25, 0.9, cz - d * 0.14, 2.8, 1.8, 1.0, matCover);
+        addBox(cx - w * 0.24, 0.95, cz - d * 0.20, 2.8, 1.9, 1.0, matCover);
+        addBox(cx + w * 0.24, 0.95, cz + d * 0.20, 2.8, 1.9, 1.0, matCover);
       } else {
-        addBox(cx, h * 0.35, cz, 2.2, h * 0.7, 2.2, matCover);
+        addBox(cx - 3.4, 0.85, cz - 2.4, 1.6, 1.7, 1.0, matCover);
+        addBox(cx + 3.4, 0.85, cz + 2.4, 1.6, 1.7, 1.0, matCover);
       }
 
       // Stepped Sci-Fi Rooftop Overhang (stacked cleanly above y = h with zero coplanar overlap!)
@@ -1323,8 +1436,8 @@ window.GameMap = (function () {
       });
       // 7. Boulevard Barricades + 16 Glowing Cyber Streetlamps
       [[0, -78], [0, 78], [-78, 0], [78, 0]].forEach(([bx, bz]) => {
-        addCylinderPillar(bx - 13, bz, 2.4, 8.2, matWall);
-        addCylinderPillar(bx + 13, bz, 2.4, 8.2, matWall);
+        addCylinderPillar(bx - 13, bz, 2.4, 8.2, matWall, true);
+        addCylinderPillar(bx + 13, bz, 2.4, 8.2, matWall, true);
         addBox(bx, 1.2, bz, 10, 2.4, 1.6, matCover);
         addBox(bx, 2.45, bz, 10, 0.12, 1.6, matNeonB, false);
       });
@@ -1678,7 +1791,12 @@ window.GameMap = (function () {
       );
       coreMesh.position.set(0, 8, 0);
       mapGroup.add(coreMesh);
-      colliders.push({ minX: -3.4, maxX: 3.4, minZ: -3.4, maxZ: 3.4, maxY: 16 });
+      // 3-box octagonal fit for circular reactor core (eliminates invisible air-wall corners!)
+      colliders.push(
+        { minX: -3.0, maxX: 3.0, minZ: -1.4, maxZ: 1.4, maxY: 16 },
+        { minX: -1.4, maxX: 1.4, minZ: -3.0, maxZ: 3.0, maxY: 16 },
+        { minX: -2.3, maxX: 2.3, minZ: -2.3, maxZ: 2.3, maxY: 16 }
+      );
 
       [[-24, -24], [24, -24], [-24, 24], [24, 24]].forEach(([tx, tz]) => {
         addCylinderPillar(tx, tz, 5.2, 14, matWall);
@@ -1767,8 +1885,8 @@ window.GameMap = (function () {
         { x: 38, z: -20, tier: 2, name: '东北黑塔军械箱' },
         { x: -38, z: 20, tier: 2, name: '西南黑塔加密箱' },
         { x: 38, z: 20, tier: 2, name: '东南黑塔加密箱' },
-        { x: -46, z: 0, tier: 1, name: '西堡垒补给箱' },
-        { x: 46, z: 0, tier: 1, name: '东堡垒补给箱' },
+        { x: -46, z: 3.2, tier: 1, name: '西堡垒补给箱' },
+        { x: 46, z: 3.2, tier: 1, name: '东堡垒补给箱' },
         { x: -24, z: -24, tier: 2, name: '西北虚空棱镜箱' },
         { x: 24, z: 24, tier: 2, name: '东南虚空棱镜箱' },
         { x: 0, z: -26, tier: 2, name: '北翼星蚀秘匣' }
@@ -1788,7 +1906,12 @@ window.GameMap = (function () {
       );
       iceDome.position.set(0, 5.5, 0);
       mapGroup.add(iceDome);
-      colliders.push({ minX: -8.2, maxX: 8.2, minZ: -8.2, maxZ: 8.2, maxY: 11 });
+      // 3-box octagonal fit for cylindrical ice dome (eliminates 2.5m invisible air-wall corners!)
+      colliders.push(
+        { minX: -8.6, maxX: 8.6, minZ: -3.9, maxZ: 3.9, maxY: 11 },
+        { minX: -3.9, maxX: 3.9, minZ: -8.6, maxZ: 8.6, maxY: 11 },
+        { minX: -6.6, maxX: 6.6, minZ: -6.6, maxZ: 6.6, maxY: 11 }
+      );
       [[-24, -18], [24, -18], [-24, 18], [24, 18]].forEach(([sx, sz]) => {
         addCylinderPillar(sx, sz, 3.6, 12, matSubA);
       });
@@ -1811,8 +1934,9 @@ window.GameMap = (function () {
         new THREE.MeshStandardMaterial({ color: 0x7c5832, emissive: 0x3b2208, roughness: 0.42, metalness: 0.48 })
       );
       obelisk.position.set(0, 13, 0);
+      obelisk.rotation.y = Math.PI / 4;
       mapGroup.add(obelisk);
-      colliders.push({ minX: -4.6, maxX: 4.6, minZ: -4.6, maxZ: 4.6, maxY: 26 });
+      colliders.push({ minX: -3.85, maxX: 3.85, minZ: -3.85, maxZ: 3.85, maxY: 26 });
       [[-18, -18], [18, -18], [-18, 18], [18, 18]].forEach(([bx, bz]) => {
         addBox(bx, 3.5, bz, 8, 7, 8, matVault);
         addBox(bx, 7.2, bz, 8.3, 0.3, 8.3, matNeonA, false);
@@ -1913,7 +2037,7 @@ window.GameMap = (function () {
         // Main enterable landmark building for the district
         addSciFiHouse(d.x, d.z, 28, 22, 6.8 + (idx % 3) * 1.4, fMat, nMat, true);
         // Landmark pylon & flanking cover bunkers (skip any wing touching a cliff edge)
-        if (isInsidePlayable(d.x - 24, d.z - 16, 5)) addCylinderPillar(d.x - 24, d.z - 16, 2.6, 16, matWall);
+        if (isInsidePlayable(d.x - 24, d.z - 16, 5)) addCylinderPillar(d.x - 24, d.z - 16, 2.6, 16, matWall, true);
         if (isInsidePlayable(d.x + 24, d.z - 14, 7)) {
           addBox(d.x + 24, 1.4, d.z - 14, 10, 2.8, 2.0, matCover);
           addBox(d.x + 24, 2.9, d.z - 14, 10, 0.14, 2.0, nMat, false);
@@ -2065,11 +2189,10 @@ window.GameMap = (function () {
       };
     }
 
-    // Distant skyline towers strictly OUTSIDE the playable perimeter (batched into <=4 draw calls; skip inside 3D Collection Hall)
+    // 遠景大樓沿用無碰撞、不投影的外牆及燈帶材質。
     if (!isHall) {
       const isLowSky = !!(typeof window !== 'undefined' && window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd);
       const skyCount = isLowSky ? 12 : 24;
-      const skyFacA = [], skyFacB = [], skyNeonA = [], skyNeonB = [];
       for (let i = 0; i < skyCount; i++) {
         const ang = (i / skyCount) * Math.PI * 2;
         const rx = (isRange ? 112 : (mapHalfX + (isMegaBr ? 95 : 68))) + (i % 3) * 26;
@@ -2081,22 +2204,11 @@ window.GameMap = (function () {
         const tGeo = new THREE.BoxGeometry(16, h, 16);
         applyWorldBoxUV(tGeo, 16, h, 16, 8);
         tGeo.translate(tx, h / 2, tz);
-        (i % 2 === 0 ? skyFacA : skyFacB).push(tGeo);
+        queueStructure(tGeo, i % 2 === 0 ? matFacadeA : matFacadeB, 0, 0, false, false);
         const sGeo = new THREE.BoxGeometry(16.3, 1.0, 16.3);
         sGeo.translate(tx, h - 3, tz);
-        (i % 2 === 0 ? skyNeonA : skyNeonB).push(sGeo);
+        queueStructure(sGeo, i % 2 === 0 ? matNeonA : matNeonB, 0, 0, false, false);
       }
-      const addSkyBucket = (geoms, mat) => {
-        if (!geoms.length) return;
-        const m = new THREE.Mesh(mergeChunkGeometries(geoms), mat);
-        m.castShadow = false;
-        m.receiveShadow = false;
-        mapGroup.add(m);
-      };
-      addSkyBucket(skyFacA, matFacadeA);
-      addSkyBucket(skyFacB, matFacadeB);
-      addSkyBucket(skyNeonA, matNeonA);
-      addSkyBucket(skyNeonB, matNeonB);
     }
 
     function spawnVehicleAt(type, x, z, yaw = 0) {
@@ -2127,8 +2239,8 @@ window.GameMap = (function () {
         { x: 76, z: -72, tier: 2, name: '东北星哨加密箱' },
         { x: -76, z: 72, tier: 1, name: '西南星哨补给箱' },
         { x: 76, z: 72, tier: 1, name: '东南星哨补给箱' },
-        { x: -76, z: 0, tier: 1, name: '西翼前沿空投箱' },
-        { x: 76, z: 0, tier: 1, name: '东翼前沿空投箱' },
+        { x: -76, z: 3.2, tier: 1, name: '西翼前沿空投箱' },
+        { x: 76, z: 3.2, tier: 1, name: '东翼前沿空投箱' },
         { x: 0, z: -72, tier: 2, name: '北区星港空投密箱' },
         { x: 0, z: 72, tier: 2, name: '南区星港空投密箱' }
       ];
@@ -2276,9 +2388,25 @@ window.GameMap = (function () {
         { x: -42, z: -18, site: 'α', color: 0xff6b35 },
         { x: 42,  z: -18, site: 'β', color: 0xffc42e }
       ].forEach(sh => {
+        const sc = document.createElement('canvas');
+        sc.width = 256; sc.height = 128;
+        const sctx = sc.getContext('2d');
+        const hex = '#' + sh.color.toString(16).padStart(6, '0');
+        sctx.fillStyle = hex + '55';
+        sctx.fillRect(0, 0, 256, 128);
+        sctx.strokeStyle = hex;
+        sctx.lineWidth = 4;
+        sctx.strokeRect(3, 3, 250, 122);
+        sctx.lineWidth = 2;
+        for (let gx = 24; gx < 256; gx += 24) { sctx.beginPath(); sctx.moveTo(gx, 0); sctx.lineTo(gx, 128); sctx.stroke(); }
+        for (let gy = 24; gy < 128; gy += 24) { sctx.beginPath(); sctx.moveTo(0, gy); sctx.lineTo(256, gy); sctx.stroke(); }
+        sctx.fillStyle = '#ffffff';
+        sctx.font = 'bold 20px sans-serif';
+        sctx.textAlign = 'center';
+        sctx.fillText('⚡ 能量护盾 · 射击顶部核心击碎', 128, 70);
         const wall = new THREE.Mesh(
           new THREE.BoxGeometry(11, 4.2, 0.35),
-          new THREE.MeshBasicMaterial({ color: sh.color, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+          new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, opacity: 0.78, side: THREE.DoubleSide })
         );
         wall.position.set(sh.x, 2.1, sh.z);
         mapGroup.add(wall);
@@ -2358,7 +2486,7 @@ window.GameMap = (function () {
       const isMobVeh = !!(typeof window !== 'undefined' && window.SZ_DEVICE && window.SZ_DEVICE.isMobile);
       const vehTypes = ['moto', 'atv', 'lunar', 'truck', 'heli', 'jet'];
       const vehSpots = [
-        [24, 24], [-24, -24], [32, -28], [-32, 28],
+        [24, 24], [-20, -24], [32, -28], [-32, 24],
         [-360, -326], [0, -335], [360, -326], [-335, 0],
         [335, 0], [-360, 326], [0, 335], [360, 326],
         [-645, -645], [0, -685], [645, -645], [-685, 0],
@@ -2371,20 +2499,20 @@ window.GameMap = (function () {
       });
 
       const brCrateDefs = [
-        { x: -12, z: -12, tier: 3, name: '👑 中央星穹空投箱' },
-        { x: 12,  z: 12,  tier: 3, name: '🔫 核心区军火箱' },
+        { x: -15, z: -15, tier: 3, name: '👑 中央星穹空投箱' },
+        { x: 15,  z: 15,  tier: 3, name: '🔫 核心区军火箱' },
         { x: -76, z: -72, tier: 2, name: '📦 西北高阶补给箱' },
         { x: 76,  z: -72, tier: 2, name: '📦 东北高阶补给箱' },
         { x: -76, z: 72,  tier: 2, name: '📦 西南高阶补给箱' },
         { x: 76,  z: 72,  tier: 2, name: '📦 东南高阶补给箱' },
-        { x: -76, z: 0,   tier: 1, name: '🧰 西翼战术补给箱' },
-        { x: 76,  z: 0,   tier: 1, name: '🧰 东翼战术补给箱' },
+        { x: -76, z: 3.2, tier: 1, name: '🧰 西翼战术补给箱' },
+        { x: 76,  z: 3.2, tier: 1, name: '🧰 东翼战术补给箱' },
         { x: 0,   z: -72, tier: 1, name: '🧰 北翼战术补给箱' },
         { x: 0,   z: 72,  tier: 1, name: '🧰 南翼战术补给箱' },
         { x: -38, z: -38, tier: 2, name: '🛡️ 内环重甲补给箱' },
         { x: 38,  z: -38, tier: 2, name: '🛡️ 内环重甲补给箱' },
-        { x: -38, z: 38,  tier: 1, name: '🧰 内环战术补给箱' },
-        { x: 38,  z: 38,  tier: 1, name: '🧰 内环战术补给箱' }
+        { x: -38, z: 40.5, tier: 1, name: '🧰 内环战术补给箱' },
+        { x: 38,  z: 40.5, tier: 1, name: '🧰 内环战术补给箱' }
       ].concat(brExtraCrates);
       brCrateDefs.forEach((def, idx) => {
         const mesh = GameModels.createCrateModel(def.tier, def.name);
@@ -2408,6 +2536,7 @@ window.GameMap = (function () {
     if(city) wetPavement(floorMat,th,city.atlas,compact,colliders,mapHalfX,mapHalfZ);
     flushStaticBatches();
     scene.add(mapGroup);
+    if (opaqueWalls.length) installWallCulling(scene, mapGroup, opaqueWalls, crates.concat(terminals));
 
     // 2D Spatial Hash Grid for O(1) local collider lookup (turns 1800m full-array scans into ~2-6 box checks!)
     const COL_CELL = 24;

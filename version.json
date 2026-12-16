@@ -1,8 +1,8 @@
 {
   "version": "1.0.0",
-  "build": 235,
+  "build": 236,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "收藏室34x28m挑高穹顶展馆扩建、四阶枪械皮肤3D流光特效、装备与物资箱细节强化、四角色按关节合批与远距LOD/动态解析度防抖帧率深度优化"
+  "notes": "地圖靜態合批(單圖274->118)、修復建築門洞隔間/空氣牆與嵌牆箱位、翻新3D倒地與擊殺特效HUD、更新安卓APK"
 }
