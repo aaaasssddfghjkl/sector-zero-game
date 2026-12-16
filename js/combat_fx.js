@@ -238,7 +238,7 @@ window.GameCombatFX = (function () {
 
   function showKillPulse(streak = 1, isHead = false) {
     if (!ensureLayer() || !killPulseEl) return;
-    const cls = streak >= 3 ? 'combat-kill-pulse mega' : (isHead ? 'combat-kill-pulse head' : 'combat-kill-pulse norm');
+    const cls = streak >= 2 ? 'combat-kill-pulse mega' : (isHead ? 'combat-kill-pulse head' : 'combat-kill-pulse norm');
     killPulseEl.className = 'combat-kill-pulse';
     requestAnimationFrame(() => {
       if (killPulseEl && killPulseEl.isConnected) killPulseEl.className = cls + ' active';

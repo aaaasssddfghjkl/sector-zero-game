@@ -1926,6 +1926,7 @@ window.GameEngine = (function () {
       const nextSlot = p.slot != null ? p.slot : (rp.slot || 1);
       const nextEff = nextSlot === 2 ? 'melee_katana' : nextWeapon;
       if (nextWalker !== rp.walkerId || nextOpSkin !== rp.opSkinId || nextEff !== rp.effWeapon || nextSkin !== rp.skinId || nextKnife !== rp.knifeId || nextHelmet !== rp.helmetId || nextArmor !== rp.armorId || nextBag !== rp.backpackId) {
+        if (rp.deathAnim) finishBotDeathAnim(rp);
         rp.walkerId = nextWalker;
         rp.opSkinId = nextOpSkin;
         rp.weaponId = nextWeapon;
@@ -1939,11 +1940,13 @@ window.GameEngine = (function () {
         rp.mesh = GameModels.createRemotePlayerModel(rp.tagName || rp.name, rp.friendly ? 'blue' : 'rival', rp.walkerId, rp.opSkinId, rp.effWeapon, rp.skinId, rp.knifeId, { helmetId: rp.helmetId, armorId: rp.armorId, backpackId: rp.backpackId });
         rp.mesh.position.copy(rp.pos);
         rp.hitMeshes = attachHitboxProxies(rp.mesh, { remoteId: rp.id });
+        rp._hpBarBg = undefined;
         scene.add(rp.mesh);
       }
       rp.targetPos.set(p.x || 0, Math.max(0, (p.y || 1.7) - 1.7), p.z || 0);
       rp.targetYaw = p.yaw || 0;
       rp.hp = p.hp != null ? p.hp : rp.hp;
+      const wasAlive = rp.alive;
       rp.alive = p.alive !== false;
       rp.netSpeed = p.spd != null ? Number(p.spd) : rp.netSpeed;
       rp.crouching = p.crouching != null ? !!p.crouching : rp.crouching;
@@ -1955,7 +1958,20 @@ window.GameEngine = (function () {
       rp.slot = p.slot != null ? p.slot : rp.slot;
       rp.slash = p.slash != null ? Number(p.slash) : rp.slash;
       rp.velY = p.velY != null ? Number(p.velY) : rp.velY;
-      rp.mesh.visible = rp.alive;
+      if (rp.alive) {
+        if (rp.deathAnim) finishBotDeathAnim(rp);
+        if (!wasAlive) {
+          rp.pos.copy(rp.targetPos);
+          rp.mesh.position.copy(rp.pos);
+          rp.mesh.rotation.set(0, rp.targetYaw + Math.PI, 0);
+        }
+        const bg = rp._hpBarBg || (rp._hpBarBg = rp.mesh.getObjectByName('hpBarBg'));
+        if (bg) bg.visible = true;
+        rp.mesh.visible = true;
+      } else {
+        if (wasAlive && !rp.deathAnim) startBotDeathAnim(rp, false, false);
+        if (!rp.deathAnim) rp.mesh.visible = false;
+      }
       const fill = rp.mesh.getObjectByName('hpBarFill');
       if (fill) {
         const ratio = Math.max(0, Math.min(1, rp.hp / 100));
@@ -1967,6 +1983,7 @@ window.GameEngine = (function () {
 
   function removeRemotePlayer(id) {
     const rp = remotePlayers[id];
+    if (rp) rp.deathAnim = null;
     if (rp && scene) scene.remove(rp.mesh);
     delete remotePlayers[id];
   }
@@ -2043,8 +2060,22 @@ window.GameEngine = (function () {
     GameNet.on('kill_event', msg => {
       if (!running || !isMultiplayer) return;
       addKillFeed(`${msg.killerName} ${msg.headshot ? '🎯爆头击败' : '击败了'} ${msg.victimName}`);
-      if (msg.killerId === GameNet.getSelfId()) {
+      const killedByMe = msg.killerId === GameNet.getSelfId();
+      const victimRp = msg.victimId ? remotePlayers[msg.victimId] : null;
+      if (victimRp && victimRp.mesh) {
+        victimRp.alive = false;
+        if (!victimRp.deathAnim || (victimRp.deathAnim.t < 0.14 && (killedByMe || msg.headshot))) {
+          startBotDeathAnim(victimRp, !!msg.headshot, killedByMe);
+        }
+      }
+      if (killedByMe) {
         player.kills++;
+        const eqSkin = player.slot === 2
+          ? (player.knifeCfg || GameData.KNIFE_SKINS.knife_default)
+          : (player.weaponId ? GameData.SKINS[player.activeSkinId || GameStorage.get().weaponSkins[player.weaponId] || 'default'] : null);
+        syncGunReactiveStage(true);
+        const finPos = victimRp ? victimRp.pos : ((msg.x != null && msg.z != null) ? new THREE.Vector3(msg.x, 0, msg.z) : null);
+        if (finPos) spawnSkinKillFinisher(finPos, eqSkin, !!msg.headshot, reactiveKillStage, player.weaponId);
         GameAudio.kill();
         showKillIcon(msg.victimName, msg.headshot);
         if (mode === 'arena') {
@@ -5597,7 +5628,7 @@ window.GameEngine = (function () {
       baseScale: m.scale.clone(),
       x0: m.position.x, y0: m.position.y, z0: m.position.z
     };
-    const bg = bot.hpBgMesh || m.getObjectByName('hpBarBg');
+    const bg = bot.hpBgMesh || bot._hpBarBg || m.getObjectByName('hpBarBg');
     if (bg) bg.visible = false;
     m.visible = true;
   }
@@ -9224,7 +9255,11 @@ window.GameEngine = (function () {
 
     const list = Object.values(remotePlayers);
     for (const rp of list) {
-      if (!rp.alive) continue;
+      if (!rp.alive) {
+        if (rp.deathAnim) updateBotDeathAnim(rp, dt);
+        continue;
+      }
+      if (rp.deathAnim) finishBotDeathAnim(rp);
       const moveDelta = rp.pos.distanceTo(rp.targetPos);
       rp.pos.lerp(rp.targetPos, Math.min(1, dt * 14));
       rp.mesh.position.copy(rp.pos);

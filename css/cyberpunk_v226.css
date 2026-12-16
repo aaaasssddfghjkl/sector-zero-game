@@ -868,6 +868,10 @@ html body #kill-banner-wrap {
   --kill-accent: #2cf4ff;
   --kill-x: #ffffff;
 }
+/* 桌機版戰局提示條下移，與擊殺橫幅（含被擊殺者名字）分層零重疊 */
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-toast {
+  top: 214px !important;
+}
 html body #kill-banner-wrap.tier-green { --kill-accent: #38e89e; }
 html body #kill-banner-wrap.tier-blue { --kill-accent: #2cf4ff; }
 html body #kill-banner-wrap.tier-purple { --kill-accent: #c85cff; }
@@ -1020,7 +1024,7 @@ html body #kill-banner-wrap .kill-victim-label {
 /* 手機／虛擬橫屏：更小、更快，不擋視野 */
 html body.mobile-mode #kill-banner-wrap,
 html body.virtual-landscape #kill-banner-wrap {
-  top: 54px !important; /* 讓出手機頂部提示條 */
+  top: 66px !important; /* 讓出手機頂部提示條與入場／淡出位移緩衝 */
   gap: 1px;
   transform: translateX(-50%);
 }
