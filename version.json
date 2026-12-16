@@ -1,8 +1,8 @@
 {
   "version": "1.0.0",
-  "build": 234,
+  "build": 235,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "纯场景星蚀观测塔大厅主视觉、四角色3D脸部五官精修、战斗护甲击碎与连杀边缘脉冲反馈、大厅3D全息扫描与赛博微粒及全站性能优化"
+  "notes": "收藏室34x28m挑高穹顶展馆扩建、四阶枪械皮肤3D流光特效、装备与物资箱细节强化、四角色按关节合批与远距LOD/动态解析度防抖帧率深度优化"
 }

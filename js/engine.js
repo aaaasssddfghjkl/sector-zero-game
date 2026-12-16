@@ -344,6 +344,10 @@ window.GameEngine = (function () {
   let gunMesh = null;
   let katanaMesh = null;
   let muzzleTimer = 0;
+  // 槍械皮膚實戰特效脈衝（開火／換彈完成／擊殺進化），驅動 gunMesh.userData.skinFxNodes
+  let gunSkinFirePulse = 0;
+  let gunSkinEvolvePulse = 0;
+  let gunSkinWasReloading = false;
   let slashAnim = 0;
   let meleeComboStep = 0;
   let meleeComboTimer = 0;
@@ -405,6 +409,9 @@ window.GameEngine = (function () {
   let lowFpsStreak = 0;
   let thermalTier = 0;
   let goodFpsStreak = 0;
+  // 防畫質來回抽動：升檔後短時間內又掉幀，下次升檔所需穩定時間加倍（4s→8s→…→32s）。
+  let upgradeStreakNeed = 10;
+  let lastQualityUpgradeAt = -Infinity;
   let vmMuzzleLight = null;
   let holdBreathTimer = 0;
   let breathCooldown = 0;
@@ -2209,6 +2216,8 @@ window.GameEngine = (function () {
     lowFpsStreak = 0;
     thermalTier = 0;
     goodFpsStreak = 0;
+    upgradeStreakNeed = 10;
+    lastQualityUpgradeAt = -Infinity;
     holdBreathTimer = 0;
     breathCooldown = 0;
     breathPhase = 0;
@@ -2506,7 +2515,7 @@ window.GameEngine = (function () {
 
     // Spawn Position (Expanded 220x220 map corners + 1v1 Duel + Collection Hall!)
     if (mode === 'hall') {
-      player.pos.set(0, 1.7, 4.6);
+      player.pos.set(0, 1.7, 11.5);
       player.yaw = 0;
     } else if (mode === 'range') {
       player.pos.set(0, 1.7, 16);
@@ -2804,6 +2813,9 @@ window.GameEngine = (function () {
     const sr = document.getElementById('hud-sound-radar');
     if (sr) sr.innerHTML = '';
     if (animId) cancelAnimationFrame(animId);
+    lastRenderTime = -Infinity;
+    fpsFrameCount = 0;
+    fpsLastSample = lastTime;
     loop(lastTime);
     hideDeployLoader(false);
   }
@@ -4045,11 +4057,15 @@ window.GameEngine = (function () {
     if (flash && !w.silenced) {
       flash.visible = true;
       flash.rotation.z = Math.random() * Math.PI;
-      const wFlashColor = {
+      let wFlashColor = {
         ak47: 0xff8c24, m4a1: 0x38e8ff, scar: 0xffd038, mp5: 0xa864ff,
         vector: 0x18ffa8, p90: 0x48d6ff, m249: 0xff6b2b, m870: 0xff521b,
         m24: 0x70e8ff, revolver357: 0xffc436
       }[w.id];
+      const fSkin = GameData.SKINS[player.activeSkinId || (GameStorage.get().weaponSkins || {})[w.id] || 'default'];
+      const fSkinCol = (fSkin && fSkin.tier && fSkin.tier !== 'green' && fSkin.emissive != null) ? fSkin.emissive : null;
+      if (fSkinCol != null) wFlashColor = fSkinCol;
+      gunSkinFirePulse = 1;
       if (wFlashColor && flash.traverse) {
         flash.traverse(o => { if (o.isMesh && o.material && o.material.color) o.material.color.setHex(wFlashColor); });
       }
@@ -5424,6 +5440,98 @@ window.GameEngine = (function () {
     return 0;
   }
 
+  // ==================== 槍械皮膚實戰特效驅動（零 GC：純 for 迴圈、不建立新物件） ====================
+  // 約定結構：{ rings, orbiters, emissiveMaps, chargeMats, auraMeshes }（各欄位皆可缺省）
+  function animateGunSkinFx(fx, dt, tNow, rStage) {
+    // 脈衝衰減與換彈完成偵測放在最前，即使當前皮膚無特效節點也要正確歸零
+    const reloading = !!player.reloading;
+    if (gunSkinWasReloading && !reloading && player.mag > 0) gunSkinFirePulse = Math.max(gunSkinFirePulse, 1.25);
+    gunSkinWasReloading = reloading;
+    const fire = gunSkinFirePulse;
+    const evolve = gunSkinEvolvePulse;
+    gunSkinFirePulse = Math.max(0, gunSkinFirePulse - dt * 7.5);
+    gunSkinEvolvePulse = Math.max(0, gunSkinEvolvePulse - dt * 0.9);
+    if (!fx) return;
+    const charge = reloading
+      ? Math.max(0, Math.min(1, 1 - player.reloadTimer / Math.max(0.1, player.reloadTotal || 0.1)))
+      : 0;
+    const boost = 1 + rStage * 0.3 + fire * 1.6 + charge * 1.2 + evolve * 2.2;
+
+    const maps = fx.emissiveMaps;
+    if (maps && maps.length) {
+      const sp = (0.35 + rStage * 0.15) * (1 + fire * 2 + charge * 3);
+      for (let i = 0; i < maps.length; i++) {
+        const t = maps[i];
+        if (t && t.offset) t.offset.x = (t.offset.x + dt * sp) % 1;
+      }
+    }
+    const rings = fx.rings;
+    if (rings && rings.length) {
+      for (let i = 0; i < rings.length; i++) {
+        const r = rings[i];
+        if (!r) continue;
+        const m = r.isObject3D ? r : r.mesh;
+        if (!m) continue;
+        const spd = (r.isObject3D ? 1.6 : (r.speed || 1.6)) * boost;
+        const ax = r.isObject3D ? 'z' : (r.axis || 'z');
+        m.rotation[ax] += dt * spd * (i % 2 ? -1 : 1);
+      }
+    }
+    const orb = fx.orbiters;
+    if (orb && orb.length) {
+      for (let i = 0; i < orb.length; i++) {
+        const o = orb[i];
+        if (!o) continue;
+        const m = o.isObject3D ? o : o.mesh;
+        if (!m) continue;
+        if (o.isObject3D) {
+          // 單純網格：以原位做呼吸式上下浮動與自轉
+          if (m.userData._baseY === undefined) m.userData._baseY = m.position.y;
+          m.position.y = m.userData._baseY + Math.sin(tNow * 3 + i) * 0.006 * boost;
+          m.rotation.y += dt * 2.4 * boost;
+        } else {
+          const a = (o.phase || i * 1.3) + tNow * (o.spd || 2.2) * (1 + rStage * 0.25 + fire * 1.5);
+          const rad = (o.rad || 0.04) * (1 + fire * 0.25 + evolve * 0.4);
+          m.position.x = Math.cos(a) * rad;
+          m.position.y = (o.baseY || 0.02) + Math.sin(a) * rad * 0.8;
+          if (o.baseZ !== undefined) m.position.z = o.baseZ + Math.sin(a * 0.7) * 0.025;
+          if (m.userData._bs === undefined) m.userData._bs = m.scale.x || 1;
+          const s = m.userData._bs * (1 + Math.sin(tNow * 6 + i) * 0.18 + fire * 0.4);
+          m.scale.set(s, s, s);
+        }
+      }
+    }
+    const mats = fx.chargeMats;
+    if (mats && mats.length) {
+      const glow = 0.85 + 0.15 * Math.sin(tNow * (4 + rStage)) + fire * 1.4 + charge * 1.8 + evolve * 2.5;
+      for (let i = 0; i < mats.length; i++) {
+        const mt = mats[i];
+        if (!mt) continue;
+        const ud = mt.userData || (mt.userData = {});
+        if (mt.emissiveIntensity !== undefined && mt.emissive) {
+          if (ud._baseEI === undefined) ud._baseEI = mt.emissiveIntensity || 1;
+          mt.emissiveIntensity = ud._baseEI * glow;
+        } else if (mt.transparent) {
+          if (ud._baseOp === undefined) ud._baseOp = mt.opacity;
+          mt.opacity = Math.min(1, ud._baseOp * glow);
+        }
+      }
+    }
+    const aura = fx.auraMeshes;
+    if (aura && aura.length) {
+      for (let i = 0; i < aura.length; i++) {
+        const m = aura[i];
+        if (!m || !m.material) continue;
+        const ud = m.userData;
+        if (ud._baseOp === undefined) ud._baseOp = m.material.opacity != null ? m.material.opacity : 0.4;
+        m.material.opacity = Math.min(0.95, ud._baseOp * (0.7 + 0.3 * Math.sin(tNow * 3.2 + i) + fire * 0.9 + charge * 1.1 + evolve * 1.5));
+        if (ud._bs === undefined) ud._bs = m.scale.x || 1;
+        const s = ud._bs * (1 + 0.04 * Math.sin(tNow * 2.4 + i) + evolve * 0.25 + charge * 0.12);
+        m.scale.set(s, s, s);
+      }
+    }
+  }
+
   function syncGunReactiveStage(announce = false) {
     const newStage = getReactiveStage(player.kills || 0);
     const prevStage = reactiveKillStage;
@@ -5434,6 +5542,7 @@ window.GameEngine = (function () {
     if (gunMesh && GameModels.applyWeaponReactiveStage) {
       GameModels.applyWeaponReactiveStage(gunMesh, newStage, eqSkin);
     }
+    if (newStage > prevStage) gunSkinEvolvePulse = 1;
     if (announce && newStage > prevStage) {
       const meta = REACTIVE_STAGE_META[newStage] || REACTIVE_STAGE_META[1];
       if (GameAudio.weaponEvolve) GameAudio.weaponEvolve(newStage);
@@ -6974,7 +7083,10 @@ window.GameEngine = (function () {
     if (renderer) {
       const vpGfx = window.getGameViewportSize ? window.getGameViewportSize() : { width: window.innerWidth, height: window.innerHeight };
       renderer.shadowMap.enabled = enableShadows;
-      renderer.setPixelRatio(Math.max(0.85, baseRatio * dynamicPixelScale));
+      // 陰影維持每幀自動更新：機器人／車輛／全息投影會動，節流會讓陰影滯後。
+      renderer.shadowMap.autoUpdate = true;
+      // 手機允許動態解析度降到 0.70，桌機維持 0.85 保遠景辨識度。
+      renderer.setPixelRatio(Math.max(isMobGfx ? 0.70 : 0.85, baseRatio * dynamicPixelScale));
       renderer.setSize(vpGfx.width, vpGfx.height);
     }
     if (camera) {
@@ -7013,7 +7125,7 @@ window.GameEngine = (function () {
   // ==================== MAIN UPDATE LOOP ====================
   let fpsFrameCount = 0;
   let fpsLastSample = 0;
-  let lastRenderTime = 0;
+  let lastRenderTime = -Infinity;
 
   function loop(now) {
     if (!running) return;
@@ -7024,8 +7136,10 @@ window.GameEngine = (function () {
     if (cap > 0) {
       const minInterval = 1000 / cap;
       const elapsed = now - lastRenderTime;
-      if (elapsed < minInterval - 0.8) return;
-      lastRenderTime = now - (elapsed % minInterval);
+      // 容許瀏覽器時間戳微小誤差，提早到達的幀也必須推進排程。
+      const steps = Math.floor((elapsed + 0.8) / minInterval);
+      if (steps < 1) return;
+      lastRenderTime = elapsed > 250 ? now : lastRenderTime + steps * minInterval;
     } else {
       lastRenderTime = now;
     }
@@ -7037,8 +7151,9 @@ window.GameEngine = (function () {
       const fps = Math.round((fpsFrameCount * 1000) / (now - fpsLastSample));
       fpsFrameCount = 0;
       fpsLastSample = now;
-      const lowThreshold = mobileMode ? 28 : 34;
-      const goodThreshold = mobileMode ? 48 : 55;
+      // 主動鎖幀時，以設定上限為準，避免穩定的 30 幀觸發降畫質。
+      const lowThreshold = Math.min(mobileMode ? 28 : 34, cap > 0 ? cap * 0.85 : Infinity);
+      const goodThreshold = Math.min(mobileMode ? 48 : 55, cap > 0 ? cap * 0.92 : Infinity);
       if (fps > 0 && fps < lowThreshold) {
         goodFpsStreak = 0;
         lowFpsStreak++;
@@ -7047,31 +7162,27 @@ window.GameEngine = (function () {
           let changed = false;
           if (thermalTier < 2) {
             thermalTier++;
-            if (camera) {
-              const isBrFar = (mode === 'br');
-              camera.far = isBrFar ? (mobileMode ? [420, 320, 240][thermalTier] : [950, 720, 520][thermalTier]) : (mobileMode ? [320, 235, 180][thermalTier] : [620, 460, 340][thermalTier]);
-              camera.updateProjectionMatrix();
-            }
             changed = true;
           }
-          if (dynamicPixelScale > 0.85) {
-            dynamicPixelScale = Math.max(0.85, +(dynamicPixelScale - 0.08).toFixed(2));
+          const dpsFloor = mobileMode ? 0.76 : 0.85;
+          if (dynamicPixelScale > dpsFloor) {
+            dynamicPixelScale = Math.max(dpsFloor, +(dynamicPixelScale - 0.08).toFixed(2));
             changed = true;
           }
-          if (changed) applyGraphicsSettings();
+          if (changed) {
+            if (now - lastQualityUpgradeAt < 8000) upgradeStreakNeed = Math.min(80, upgradeStreakNeed * 2);
+            applyGraphicsSettings();
+          }
         }
       } else {
         lowFpsStreak = 0;
-        if (fps >= goodThreshold && thermalTier > 0) {
+        if (fps >= goodThreshold && (thermalTier > 0 || dynamicPixelScale < 1)) {
           goodFpsStreak++;
-          if (goodFpsStreak >= 10) {
+          if (goodFpsStreak >= upgradeStreakNeed) {
             goodFpsStreak = 0;
+            lastQualityUpgradeAt = now;
             thermalTier = Math.max(0, thermalTier - 1);
-            if (camera) {
-              const isBrFar = (mode === 'br');
-              camera.far = isBrFar ? (mobileMode ? [420, 320, 240][thermalTier] : [950, 720, 520][thermalTier]) : (mobileMode ? [320, 235, 180][thermalTier] : [620, 460, 340][thermalTier]);
-              camera.updateProjectionMatrix();
-            }
+            dynamicPixelScale = Math.min(1, +(dynamicPixelScale + 0.08).toFixed(2));
             applyGraphicsSettings();
           }
         } else {
@@ -8090,6 +8201,7 @@ window.GameEngine = (function () {
             cg.mesh.material.opacity = cg.baseOp * (0.72 + 0.28 * Math.sin(tNow * (5 + rfx.stage * 2)));
           });
         }
+        animateGunSkinFx(gunMesh.userData.skinFxNodes, dt, tNow, rStage);
       }
     } else if (fpArmsIkRig && player.slot !== 2) {
       fpArmsIkRig.visible = false;
@@ -8325,10 +8437,50 @@ window.GameEngine = (function () {
     }
   }
 
+  // 機器人渲染 LOD：每隻滿裝機器人約 190 個 Mesh，遠距時把細小零件移到圖層 1（攝影機只畫圖層 0）。
+  // 用圖層而非 visible，避免與其他程式切換的可見狀態衝突；命中判定走 isHitProxy 代理盒，不受影響。
+  const BOT_RLOD_NEAR_SQ = 18 * 18, BOT_RLOD_FAR_SQ = 40 * 40, BOT_RLOD_HYST = 0.81; // 回切需近 10%，防邊界閃爍
+  const _rlodScale = new THREE.Vector3();
+  const _rlodTanBase = Math.tan(THREE.MathUtils.degToRad(37.5));
+  function buildBotRenderLod(mesh) {
+    const tiny = [], small = [];
+    mesh.updateMatrixWorld(true);
+    mesh.traverse(o => {
+      if (!o.isMesh || !o.geometry || o.userData.isHitProxy || o.name === 'hpBarBg' || o.name === 'hpBarFill') return;
+      const g = o.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      if (!g.boundingSphere) return;
+      o.getWorldScale(_rlodScale);
+      const r = g.boundingSphere.radius * Math.max(_rlodScale.x, _rlodScale.y, _rlodScale.z);
+      if (r < 0.06) tiny.push(o); else if (r < 0.10) small.push(o);
+    });
+    return { mesh, tiny, small, level: 0 };
+  }
+  function applyBotRenderLod(bot, effDistSq) {
+    if (!bot.mesh) return;
+    let L = bot._rlod;
+    if (!L || L.mesh !== bot.mesh) L = bot._rlod = buildBotRenderLod(bot.mesh);
+    const cur = L.level;
+    let lv = effDistSq > BOT_RLOD_FAR_SQ ? 2 : (effDistSq > BOT_RLOD_NEAR_SQ ? 1 : 0);
+    if (lv < cur) { // 往近處切換時加遲滯
+      const k = effDistSq / BOT_RLOD_HYST;
+      lv = k > BOT_RLOD_FAR_SQ ? 2 : (k > BOT_RLOD_NEAR_SQ ? 1 : 0);
+      if (lv > cur) lv = cur;
+    }
+    if (lv === cur) return;
+    const tinyLayer = lv >= 1 ? 1 : 0, smallLayer = lv >= 2 ? 1 : 0;
+    for (let i = 0; i < L.tiny.length; i++) L.tiny[i].layers.set(tinyLayer);
+    for (let i = 0; i < L.small.length; i++) L.small[i].layers.set(smallLayer);
+    L.level = lv;
+  }
+
   function updateBots(dt) {
     if (mode === 'hall' || currentMapId === 'collection_hall') return;
     const nowSec = performance.now() / 1000;
     const px = player.pos.x, pz = player.pos.z;
+    // 開鏡放大時等效距離縮短，遠處目標仍保留細節
+    const _rlodZoom = camera ? Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) / _rlodTanBase : 1;
+    const _rlodZoomSq = _rlodZoom * _rlodZoom;
     const patrolLodSq = mobileMode ? 8100 : 13225;   // 90m / 115m
     const animThrottleSq = mobileMode ? 2304 : 4624; // 48m / 68m
     const animSkipSq = mobileMode ? 4900 : 9025;     // 70m / 95m
@@ -8396,6 +8548,7 @@ window.GameEngine = (function () {
 
       const pDx = bot.pos.x - px, pDz = bot.pos.z - pz;
       const distSqP = pDx * pDx + pDz * pDz;
+      if (!bot.isTargetDummy) applyBotRenderLod(bot, distSqP * _rlodZoomSq);
       if (bot.hpBgMesh === undefined) bot.hpBgMesh = (bot.mesh && bot.mesh.getObjectByName('hpBarBg')) || null;
       if (bot.hpBgMesh) {
         const showBar = distSqP < 3025;

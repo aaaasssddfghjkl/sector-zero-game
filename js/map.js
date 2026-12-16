@@ -908,12 +908,12 @@ window.GameMap = (function () {
     };
 
     const activeSpec = isMegaExtract ? (MEGA_SHAPE_SPECS[mapId] || MEGA_SHAPE_SPECS.cargo_bay) : null;
-    const mapHalfX = isHall ? 8.5 : (isRange ? 71 : (isMegaBr ? 900 : (activeSpec ? activeSpec.halfX : 158)));
-    const mapHalfZ = isHall ? 7.5 : (isRange ? 71 : (isMegaBr ? 900 : (activeSpec ? activeSpec.halfZ : 158)));
+    const mapHalfX = isHall ? 17.5 : (isRange ? 71 : (isMegaBr ? 900 : (activeSpec ? activeSpec.halfX : 158)));
+    const mapHalfZ = isHall ? 14.5 : (isRange ? 71 : (isMegaBr ? 900 : (activeSpec ? activeSpec.halfZ : 158)));
     const mapHalf = Math.max(mapHalfX, mapHalfZ);
     const mapCutouts = activeSpec ? activeSpec.cutouts : [];
     const outlinePoly = isHall
-      ? [[-8.5, -7.5], [8.5, -7.5], [8.5, 7.5], [-8.5, 7.5]]
+      ? [[-17.5, -14.5], [17.5, -14.5], [17.5, 14.5], [-17.5, 14.5]]
       : (isRange
         ? [[-71, -71], [71, -71], [71, 71], [-71, 71]]
         : (isMegaBr
@@ -1384,41 +1384,74 @@ window.GameMap = (function () {
       const redById = {};
       redLoot.forEach(it => { redById[it.id] = it; });
 
-      // Compact intimate trophy room (15.6m x 13.6m, ceiling 4.6m)
-      const matHallWall = new THREE.MeshStandardMaterial({ color: 0x16141b, bumpMap: surfBump, bumpScale: 0.018, roughness: 0.52, metalness: 0.24, envMapIntensity: 0.72 });
+      // 寬敞挑高賽博星蝕藝術展館（34m x 28m，挑高 11m，穹頂天窗全景採光）
+      const HALL_HX = 17, HALL_HZ = 14, HALL_H = 11;
+      const matHallWall = new THREE.MeshStandardMaterial({ color: 0x1a1622, bumpMap: surfBump, bumpScale: 0.018, roughness: 0.5, metalness: 0.26, envMapIntensity: 0.78 });
       const matHallGold = new THREE.MeshStandardMaterial({ color: 0xd9a84e, roughness: 0.28, metalness: 0.86, envMapIntensity: 0.9 });
-      const matHallCrimson = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
+      const matHallCyan = new THREE.MeshBasicMaterial({ color: 0x2cf4ff });
+      const matHallMagenta = new THREE.MeshBasicMaterial({ color: 0xff2bd6 });
       const matHallRug = new THREE.MeshStandardMaterial({ color: 0x450d1a, roughness: 0.84, metalness: 0.06 });
       const matCabWood = new THREE.MeshStandardMaterial({ color: 0x1c1722, roughness: 0.36, metalness: 0.48, envMapIntensity: 0.75 });
+      const matSkylight = new THREE.MeshBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
       const matGlass = new THREE.MeshStandardMaterial({
         color: 0xbfe8ff, roughness: 0.08, metalness: 0.15,
         transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide
       });
 
-      addBox(-7.8, 2.3, 0, 0.7, 4.6, 13.6, matHallWall);
-      addBox(7.8, 2.3, 0, 0.7, 4.6, 13.6, matHallWall);
-      addBox(0, 2.3, -6.8, 16.3, 4.6, 0.7, matHallWall);
-      addBox(0, 2.3, 6.8, 16.3, 4.6, 0.7, matHallWall);
-      // Warm architectural ceiling rafters + light strips
-      [-4.2, -1.4, 1.4, 4.2].forEach(rz => {
-        addBox(0, 4.48, rz, 15.0, 0.24, 0.38, matHallWall, false);
-        addBox(0, 4.32, rz, 13.8, 0.05, 0.10, matHallGold, false);
+      // 外牆（碰撞）
+      addBox(-HALL_HX, HALL_H / 2, 0, 0.8, HALL_H, HALL_HZ * 2 + 0.8, matHallWall);
+      addBox(HALL_HX, HALL_H / 2, 0, 0.8, HALL_H, HALL_HZ * 2 + 0.8, matHallWall);
+      addBox(0, HALL_H / 2, -HALL_HZ, HALL_HX * 2 + 0.8, HALL_H, 0.8, matHallWall);
+      addBox(0, HALL_H / 2, HALL_HZ, HALL_HX * 2 + 0.8, HALL_H, 0.8, matHallWall);
+
+      // 天花板外框 + 中央穹頂天窗（不設碰撞，保持挑高通透）
+      addBox(0, HALL_H + 0.2, -HALL_HZ + 3.5, HALL_HX * 2, 0.4, 7, matHallWall, false);
+      addBox(0, HALL_H + 0.2, HALL_HZ - 3.5, HALL_HX * 2, 0.4, 7, matHallWall, false);
+      addBox(-HALL_HX + 4, HALL_H + 0.2, 0, 8, 0.4, HALL_HZ * 2 - 14, matHallWall, false);
+      addBox(HALL_HX - 4, HALL_H + 0.2, 0, 8, 0.4, HALL_HZ * 2 - 14, matHallWall, false);
+      const skyPane = new THREE.Mesh(new THREE.PlaneGeometry(HALL_HX * 2 - 16, HALL_HZ * 2 - 14), matSkylight);
+      skyPane.rotation.x = Math.PI / 2;
+      skyPane.position.set(0, HALL_H + 0.05, 0);
+      mapGroup.add(skyPane);
+      [-6, -2, 2, 6].forEach(sx => addBox(sx, HALL_H - 0.1, 0, 0.22, 0.3, HALL_HZ * 2 - 14, matHallGold, false));
+      [-4.5, 0, 4.5].forEach(sz => addBox(0, HALL_H - 0.1, sz, HALL_HX * 2 - 16, 0.3, 0.22, matHallGold, false));
+
+      // 霓虹柱廊（貼牆細柱，不阻擋參觀動線）
+      [-10.5, 3, 10.5].forEach(pz => {
+        [-HALL_HX + 1.0, HALL_HX - 1.0].forEach(px => {
+          addBox(px, HALL_H / 2, pz, 0.9, HALL_H, 0.9, matHallWall);
+          addBox(px + (px < 0 ? 0.47 : -0.47), HALL_H / 2, pz, 0.05, HALL_H - 1, 0.12, pz === 3 ? matHallMagenta : matHallCyan, false);
+        });
       });
-      // Wall brass/crimson wainscoting strips
-      addBox(-7.42, 0.95, 0, 0.06, 0.08, 12.8, matHallGold, false);
-      addBox(7.42, 0.95, 0, 0.06, 0.08, 12.8, matHallGold, false);
-      addBox(0, 0.95, -6.42, 14.6, 0.08, 0.06, matHallCrimson, false);
 
-      // Center velvet gallery carpet (entrance z=4.6 -> centerpiece z=-1.5)
-      addBox(0, 0.02, 0.6, 3.8, 0.04, 8.6, matHallRug, false);
-      addBox(-1.95, 0.03, 0.6, 0.10, 0.05, 8.6, matHallGold, false);
-      addBox(1.95, 0.03, 0.6, 0.10, 0.05, 8.6, matHallGold, false);
+      // 牆面三層腰線（黃銅 x 電光青 x 霓虹洋紅）
+      [[1.0, matHallGold], [4.2, matHallCyan], [8.6, matHallMagenta]].forEach(([wy, wm]) => {
+        addBox(-HALL_HX + 0.42, wy, 0, 0.06, 0.08, HALL_HZ * 2 - 1, wm, false);
+        addBox(HALL_HX - 0.42, wy, 0, 0.06, 0.08, HALL_HZ * 2 - 1, wm, false);
+        addBox(0, wy, -HALL_HZ + 0.42, HALL_HX * 2 - 1, 0.08, 0.06, wm, false);
+      });
 
-      // 3 warm gallery lights (Centerpiece + Left Cabinets + Right Cabinets)
+      // 中央長廊紅毯（入口 z=12 -> 中央主展台）
+      addBox(0, 0.02, 4.5, 4.6, 0.04, 17, matHallRug, false);
+      addBox(-2.35, 0.03, 4.5, 0.10, 0.05, 17, matHallGold, false);
+      addBox(2.35, 0.03, 4.5, 0.10, 0.05, 17, matHallGold, false);
+
+      // 中央全息主展台（地面發光圓環＋上方懸浮光環）
+      const heroRing = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.5, 48), new THREE.MeshBasicMaterial({ color: 0x2cf4ff, side: THREE.DoubleSide, transparent: true, opacity: 0.75 }));
+      heroRing.rotation.x = -Math.PI / 2;
+      heroRing.position.set(0, 0.05, -4);
+      mapGroup.add(heroRing);
+      const heroHalo = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.05, 8, 48), matHallMagenta);
+      heroHalo.rotation.x = Math.PI / 2;
+      heroHalo.position.set(0, 6.2, -4);
+      mapGroup.add(heroHalo);
+
+      // 分層柔和照明（天窗主光 + 主展台 + 兩翼）
       [
-        { pos: [0, 3.9, -1.0], color: 0xffe4b8, intensity: 1.45, dist: 16 },
-        { pos: [-4.5, 3.8, 0], color: 0xff7088, intensity: 1.05, dist: 12 },
-        { pos: [4.5, 3.8, 0], color: 0xff7088, intensity: 1.05, dist: 12 }
+        { pos: [0, 10.2, 0], color: 0xdff4ff, intensity: 1.35, dist: 40 },
+        { pos: [0, 6.5, -4], color: 0xffe4b8, intensity: 1.6, dist: 20 },
+        { pos: [-11, 7.0, 0], color: 0xff7088, intensity: 1.2, dist: 22 },
+        { pos: [11, 7.0, 0], color: 0x7fe9ff, intensity: 1.2, dist: 22 }
       ].forEach(l => {
         const pl = new THREE.PointLight(l.color, l.intensity, l.dist);
         pl.position.set(...l.pos);
@@ -1427,13 +1460,13 @@ window.GameMap = (function () {
 
       // 7 Delta-Force Style Illuminated Glass Display Cabinets
       const cabSlots = [
-        { idx: 0, name: '中央核心展柜', x: 0, z: -1.5, hero: true, rotY: 0 },
-        { idx: 1, name: '左翼展柜 #1', x: -5.4, z: -3.2, hero: false, rotY: Math.PI / 2 },
-        { idx: 2, name: '左翼展柜 #2', x: -5.4, z: 0.0, hero: false, rotY: Math.PI / 2 },
-        { idx: 3, name: '左翼展柜 #3', x: -5.4, z: 3.2, hero: false, rotY: Math.PI / 2 },
-        { idx: 4, name: '右翼展柜 #4', x: 5.4, z: -3.2, hero: false, rotY: -Math.PI / 2 },
-        { idx: 5, name: '右翼展柜 #5', x: 5.4, z: 0.0, hero: false, rotY: -Math.PI / 2 },
-        { idx: 6, name: '右翼展柜 #6', x: 5.4, z: 3.2, hero: false, rotY: -Math.PI / 2 }
+        { idx: 0, name: '中央核心展柜', x: 0, z: -4, hero: true, rotY: 0 },
+        { idx: 1, name: '左翼展柜 #1', x: -12.5, z: -7.5, hero: false, rotY: Math.PI / 2 },
+        { idx: 2, name: '左翼展柜 #2', x: -12.5, z: -0.5, hero: false, rotY: Math.PI / 2 },
+        { idx: 3, name: '左翼展柜 #3', x: -12.5, z: 6.5, hero: false, rotY: Math.PI / 2 },
+        { idx: 4, name: '右翼展柜 #4', x: 12.5, z: -7.5, hero: false, rotY: -Math.PI / 2 },
+        { idx: 5, name: '右翼展柜 #5', x: 12.5, z: -0.5, hero: false, rotY: -Math.PI / 2 },
+        { idx: 6, name: '右翼展柜 #6', x: 12.5, z: 6.5, hero: false, rotY: -Math.PI / 2 }
       ];
 
       // Determine which Red Relic sits inside each glass cabinet
@@ -1468,7 +1501,7 @@ window.GameMap = (function () {
       bCtx.fillStyle = '#ffd038';
       bCtx.font = 'bold 26px Segoe UI, Microsoft YaHei, sans-serif';
       bCtx.textAlign = 'center';
-      bCtx.fillText('BLACK SITE SHOWCASE // RED RELIC TROPHY ROOM', 512, 62);
+      bCtx.fillText('星蝕藝術展館 // 大紅藏品陳列廳', 512, 62);
       bCtx.fillStyle = '#ffffff';
       bCtx.font = 'bold 52px Segoe UI, Microsoft YaHei, sans-serif';
       bCtx.fillText(`🏛️ ${hostName} 的收藏展示室`, 512, 134);
@@ -1476,10 +1509,10 @@ window.GameMap = (function () {
       bCtx.font = 'bold 32px Consolas, Microsoft YaHei, sans-serif';
       bCtx.fillText(`当前陈列大红展品：${displayedCount} / ${cabSlots.length}`, 512, 198);
       const bannerMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(5.8, 1.45),
+        new THREE.PlaneGeometry(11.6, 2.9),
         new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(bannerCanvas) })
       );
-      bannerMesh.position.set(0, 3.15, -6.42);
+      bannerMesh.position.set(0, 6.4, -HALL_HZ + 0.42);
       mapGroup.add(bannerMesh);
 
       slotAssignments.forEach(({ slot, item, dep }, idx) => {

@@ -480,7 +480,7 @@ html body.virtual-landscape .m-btn {
   border: 1.5px solid rgba(0, 246, 255, 0.58) !important;
   color: #e9f9ff !important;
   box-shadow: 0 0 12px rgba(0, 246, 255, 0.22), inset 0 0 10px rgba(255, 43, 214, 0.14) !important;
-  backdrop-filter: blur(4px);
+  /* 手機溫控：移除 backdrop-filter，避免每幀對 WebGL 畫布重算模糊；底色已近不透明，視覺幾乎無差。 */
 }
 html body.mobile-mode .m-btn:active,
 html body.virtual-landscape .m-btn:active {

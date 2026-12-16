@@ -174,6 +174,16 @@ window.GameModels = (function () {
       ctx.stroke();
       for (let t = 0; t < 4; t++) ctx.fillRect(24 + t * 12, 46, 7, 3);
     }
+    if (['blue','purple','gold','red'].includes(tier)) {
+      ctx.globalAlpha = 1;
+      const pulse = ctx.createLinearGradient(48, 0, 192, 0);
+      pulse.addColorStop(0, 'transparent');
+      pulse.addColorStop(0.88, colStr);
+      pulse.addColorStop(0.96, '#ffffff');
+      pulse.addColorStop(1, 'transparent');
+      ctx.fillStyle = pulse;
+      for (let y = 8; y < 128; y += 32) ctx.fillRect(48, y, 144, 7);
+    }
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -552,6 +562,120 @@ window.GameModels = (function () {
   }
 
   // ==================== HIGH-DETAIL CYBERPUNK FIREARMS ====================
+  // 同材質的刻度、格柵與嵌條合併成一個網格，避免每格單獨繪製。
+  function detailBatch(parent, material, pieces) {
+    const mesh = new THREE.Mesh(mergeDetailGeometry(pieces), material);
+    parent.add(mesh);
+    return mesh;
+  }
+
+  function mergeDetailGeometry(pieces, joint = null, slots = null) {
+    const geo = new THREE.BufferGeometry();
+    let vertices = 0, indexCount = 0;
+    for (const {geometry} of pieces) {
+      vertices += geometry.attributes.position.count;
+      indexCount += geometry.index ? geometry.index.count : geometry.attributes.position.count;
+    }
+    const positions = new Float32Array(vertices * 3);
+    const normals = new Float32Array(vertices * 3);
+    const uvs = new Float32Array(vertices * 2);
+    const surface = slots && new Uint8Array(vertices);
+    const indices = vertices >= 65536 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
+    let start = 0, cursor = 0;
+    for (const [iPart, part] of pieces.entries()) {
+      part.updateMatrix();
+      // 只烘焙關節以下的局部變換，不帶入角色位置、姿勢或縮放。
+      const local = part.matrix.clone();
+      if (joint) {
+        for (let p = part.parent; p !== joint; p = p.parent) {
+          p.updateMatrix();
+          local.premultiply(p.matrix);
+        }
+      }
+      // 複製後再烘焙矩陣：避免日後幾何快取共用時原地改寫／誤 dispose 共用幾何。
+      const src = part.geometry.clone().applyMatrix4(local);
+      if (!src.attributes.normal) src.computeVertexNormals();
+      if (surface) surface.fill(slots[iPart], start, start + src.attributes.position.count);
+      positions.set(src.attributes.position.array, start * 3);
+      normals.set(src.attributes.normal.array, start * 3);
+      if (src.attributes.uv) uvs.set(src.attributes.uv.array, start * 2);
+      const count = src.index ? src.index.count : src.attributes.position.count;
+      for (let i = 0; i < count; i++) indices[cursor++] = start + (src.index ? src.index.array[i] : i);
+      start += src.attributes.position.count;
+      src.dispose();
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    if (surface) geo.setAttribute('walkerSurface', new THREE.BufferAttribute(surface, 1));
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    return geo;
+  }
+
+  function dial(parent, material, radius, count, width, length, height, gap = 0) {
+    const marks = [];
+    for (let i = 0; i < count - gap; i++) {
+      const a = i * Math.PI * 2 / count;
+      const mark = new THREE.Mesh(new THREE.BoxGeometry(width, height, length * (i % 3 ? 0.62 : 1)), material);
+      mark.rotation.y = a;
+      mark.position.set(Math.sin(a) * radius, 0, Math.cos(a) * radius);
+      marks.push(mark);
+    }
+    return detailBatch(parent, material, marks);
+  }
+
+  function addSkinEffects(g, skin, mount, map) {
+    const rank = ['green','blue','purple','gold','red'].indexOf(skin.tier);
+    if (rank < 1) return;
+    map.userData = {};
+    map.needsUpdate = true;
+    const color = skin.emissive || skin.accent || 0x2cf4ff;
+    const charge = new THREE.MeshStandardMaterial({color, emissive:color, emissiveMap:map, emissiveIntensity:1.1, metalness:0.48, roughness:0.23});
+    const light = new THREE.MeshBasicMaterial({color:rank === 4 ? 0xffd038 : color, transparent:true, opacity:0.84, depthWrite:false});
+    const fx = g.userData.skinFxNodes = {rings:[], orbiters:[], emissiveMaps:[map], chargeMats:[charge], auraMeshes:[]};
+    const x = mount.hgHalfX + 0.013, z = mount.hgZ, len = mount.hgLen;
+    const y = (mount.hgTopY + mount.hgBotY) / 2;
+    const fins = [];
+    for (const side of [-1,1]) {
+      fins.push(bevelBox(0.006,0.012,len,charge,side*x,y,z,0.002));
+      for (let i = 0; i < rank + 2; i++) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.005,0.018 + rank*0.003,0.007),charge);
+        fin.position.set(side*(x+0.004),y,z+len*(0.39-i*0.11));
+        fin.rotation.x = -0.48;
+        fins.push(fin);
+      }
+    }
+    detailBatch(g,charge,fins);
+    const radius = Math.max(x+0.012,0.046);
+    for (let i = 0; i < (rank === 4 ? 2 : 1); i++) {
+      const ring = dial(g,light,radius+i*0.008,12+rank*3,0.006,0.009,0.003,3);
+      ring.geometry.rotateX(Math.PI/2);
+      ring.position.set(0,y,z-len*(0.36-i*0.22));
+      fx.rings.push({mesh:ring,speed:i ? 2.8 : 1.2+rank*0.45,axis:'z'});
+    }
+    const aura = new THREE.Mesh(new THREE.CylinderGeometry(radius,radius*0.86,len*0.68,12,1,true),
+      new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.06+rank*0.025,depthWrite:false,blending:THREE.AdditiveBlending}));
+    aura.rotation.x = Math.PI/2;
+    aura.position.set(0,y,z);
+    aura.userData.baseOpacity = aura.material.opacity;
+    g.add(aura);
+    fx.auraMeshes.push(aura);
+    if (rank >= 2) {
+      const sparks = [];
+      for (let i = 0; i < rank*3; i++) {
+        const a = i*2.4;
+        const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.0035),light);
+        spark.position.set(radius*Math.cos(a),radius*Math.sin(a),len*(i/(rank*3)-0.5));
+        spark.scale.z = 2.4;
+        sparks.push(spark);
+      }
+      const cloud = detailBatch(g,light,sparks);
+      cloud.position.set(0,y,z);
+
+      fx.orbiters.push(cloud);
+    }
+  }
+
   function createWeaponModel(weaponId, skinId = 'default', mods = {}) {
     if (weaponId === 'melee_katana') return createKnifeModel(skinId);
     if (window.GameGLB && GameGLB.hasCustom('weapon_' + weaponId)) {
@@ -562,6 +686,9 @@ window.GameModels = (function () {
         flash.visible = false;
         flash.name = 'muzzleFlash';
         customG.add(flash);
+        const customSkin = GameData.SKINS[skinId] || GameData.SKINS.default;
+        addSkinEffects(customG, customSkin, {hgHalfX:0.032,hgZ:-0.22,hgLen:0.26,hgTopY:0.05,hgBotY:-0.01},
+          getCyberEmissiveMap(customSkin.emissive,customSkin.tier).clone());
         return customG;
       }
     }
@@ -571,7 +698,9 @@ window.GameModels = (function () {
 
     const tier = skin.tier || 'green';
     const isHighTier = tier === 'purple' || tier === 'gold' || tier === 'red';
-    const cyberEmMap = getCyberEmissiveMap(skin.emissive || 0x2cf4ff, tier);
+    const template = getCyberEmissiveMap(skin.emissive || 0x2cf4ff, tier);
+    const cyberEmMap = tier === 'green' ? template : template.clone();
+
     const bodyM = new THREE.MeshStandardMaterial({
       color: skin.body,
       roughness: tier === 'red' || tier === 'gold' ? 0.16 : (tier === 'purple' ? 0.22 : 0.28),
@@ -1752,7 +1881,8 @@ window.GameModels = (function () {
     g.userData.skinTier = tier;
     g.userData.spinRings = [];
     g.userData.fxEmbers = [];
-    g.userData.flowTex = isHighTier ? cyberEmMap : null;
+
+    addSkinEffects(g, skin, mount, cyberEmMap);
 
     // Deterministic unique motif hash per (weaponId + skinId) so EVERY gun's EVERY skin has its own signature VFX!
     let motifHash = 0;
@@ -2505,6 +2635,208 @@ window.GameModels = (function () {
     return g;
   }
 
+  // 同一份 GLB 的複本共用來源幾何，換模型後舊快取可隨來源一起回收。
+  const walkerGeometryCache = new WeakMap();
+  const walkerGearTemplates = new WeakMap();
+
+  // 固定版型的裝備也共用來源幾何，避免每個角色重新擠出整套護甲。
+  function cloneWalkerGear(build, config, ...dimensions) {
+    let templates = walkerGearTemplates.get(config);
+    if (!templates) walkerGearTemplates.set(config, templates = new Map());
+    const key = [build.name, !!window.SZ_DEVICE?.isLowEnd, ...dimensions].join(':');
+    if (!templates.has(key)) templates.set(key, build(config, ...dimensions));
+    const gear = templates.get(key).clone(true);
+    gear.traverse(o => {
+      if (!o.isMesh) return;
+      o.userData.sharedGeo = true;
+      o.material = o.material.clone();
+    });
+    return gear;
+  }
+
+  // 按原始零件半徑由大到小排列索引。各距離只換繪製範圍，共用頂點和索引，
+  // 不在渲染時修改其他角色正在使用的幾何，也不必每幀重新合批。
+  function walkerGeometryLevels(geometry, parts) {
+    let offset = 0;
+    const spans = parts.map(p => {
+      const src = p.geometry;
+      if (!src.boundingSphere) src.computeBoundingSphere();
+      const radius = src.boundingSphere.radius * p.matrixWorld.getMaxScaleOnAxis();
+      const count = src.index ? src.index.count : src.attributes.position.count;
+      const span = { radius, offset, count };
+      offset += count;
+      return span;
+    }).sort((a, b) => b.radius - a.radius);
+    const index = geometry.index.array;
+    const original = index.slice();
+    offset = 0;
+    for (const span of spans) {
+      index.set(original.subarray(span.offset, span.offset + span.count), offset);
+      offset += span.count;
+    }
+    geometry.computeBoundingSphere();
+    const views = new Map([[offset, geometry]]);
+    return minRadius => {
+      let count = 0;
+      for (const span of spans) {
+        if (span.radius < minRadius) break;
+        count += span.count;
+      }
+      if (!views.has(count)) {
+        const view = new THREE.BufferGeometry();
+        for (const [key, attr] of Object.entries(geometry.attributes)) view.setAttribute(key, attr);
+        view.setIndex(geometry.index);
+        view.boundingSphere = geometry.boundingSphere;
+        view.setDrawRange(0, count);
+        views.set(count, view);
+      }
+      return views.get(count);
+    };
+  }
+
+  // 引擎的圖層分級仍負責整個網格。批次內的細件按同樣的水平距離、
+  // 開鏡視角及回切緩衝挑選，整隻角色只需一次距離判斷。
+  function setupWalkerLod(glb, batches) {
+    if (!batches.length) return;
+    const parent = glb.parent;
+    const lod = new THREE.LOD();
+    lod.addLevel(glb, 0);
+    parent.add(lod);
+    let level = 0;
+    const baseTan = Math.tan(THREE.MathUtils.degToRad(37.5));
+    lod.update = camera => {
+      if (!camera.isPerspectiveCamera) return;
+      const a = lod.matrixWorld.elements, b = camera.matrixWorld.elements;
+      const zoom = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) / baseTan;
+      const distSq = ((a[12] - b[12]) ** 2 + (a[14] - b[14]) ** 2) * zoom * zoom;
+      const far = 40 * 40 * (level === 2 ? 0.81 : 1);
+      const near = 18 * 18 * (level > 0 ? 0.81 : 1);
+      const next = distSq > far ? 2 : distSq > near ? 1 : 0;
+      if (next === level) return;
+      level = next;
+      const limit = (level === 2 ? 0.10 : level === 1 ? 0.06 : 0) / lod.matrixWorld.getMaxScaleOnAxis();
+      for (const { mesh, select } of batches) mesh.geometry = select(limit);
+    };
+  }
+
+  // 將同一貼圖組的標準材質轉成一份調色盤材質。頂點只記索引，
+  // 造型色、粗糙度、金屬度和發光值留在各角色自己的著色器參數中。
+  function walkerPalette(materials) {
+    const mat = materials[0].clone();
+    mat.color.setHex(0xffffff);
+    mat.emissive.setHex(0);
+    mat.emissiveIntensity = 0.85;
+    const base = new Float32Array(16 * 4);
+    const glow = new Float32Array(16 * 4);
+    const power = new Float32Array(16);
+    materials.forEach((m, i) => {
+      m.color.toArray(base, 4 * i);
+      base[4 * i + 3] = m.roughness;
+      m.emissive.toArray(glow, 4 * i);
+      glow[4 * i + 3] = m.metalness;
+      power[i] = m.emissiveIntensity;
+    });
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.walkerBase = { value: base };
+      shader.uniforms.walkerGlow = { value: glow };
+      shader.uniforms.walkerPower = { value: power };
+      const varyings = 'varying vec4 vWalkerBase;\nvarying vec4 vWalkerGlow;\n';
+      // 首領狂暴時由引擎覆寫發光色，仍沿用各表面的原始亮度下限。
+      shader.vertexShader = varyings + `
+        attribute float walkerSurface;
+        uniform vec4 walkerBase[16], walkerGlow[16];
+        uniform float walkerPower[16];
+        uniform vec3 emissive;
+      ` + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        int slot = int(walkerSurface);
+        vWalkerBase = walkerBase[slot];
+        vWalkerGlow = walkerGlow[slot];
+        float power = walkerPower[slot];
+        vWalkerGlow.rgb = dot(emissive, emissive) > 0.0
+          ? emissive * max(1.0, power / 0.85) : vWalkerGlow.rgb * power;
+      `);
+      shader.fragmentShader = varyings + shader.fragmentShader
+        .replace('#include <map_fragment>', 'diffuseColor.rgb *= vWalkerBase.rgb;\n#include <map_fragment>')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vWalkerBase.a;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vWalkerGlow.a;')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vWalkerGlow.rgb;\n#include <emissivemap_fragment>');
+    };
+    return mat;
+  }
+
+  function batchWalkerJoints(glb) {
+    const batches = new Map();
+    const lodBatches = [];
+    glb.updateMatrixWorld(true);
+    glb.traverseVisible(part => {
+      const ud = part.userData;
+      if (!part.isMesh || !(ud.isGlbAsset || ud.isEquippedGear) || !ud.hitbox ||
+          part.isSkinnedMesh || part.morphTargetInfluences || part.children.length) return;
+      const m = part.material;
+      if (!m || m.type !== 'MeshStandardMaterial' || m.transparent || m.vertexColors ||
+          m.roughnessMap || m.metalnessMap || m.normalMap || m.alphaMap || m.aoMap) return;
+      // 只收集固定外殼，保留彈簧、手肘、掛載點及各裝備的獨立座標系。
+      let joint = part.parent;
+      while (joint && joint !== glb && !/^(Pivot_|Elbow_|Spring_|Walker_|Gear_|Weapon_)/.test(joint.name)) {
+        joint = joint.parent;
+      }
+      if (!joint || joint === glb) return;
+      const key = [joint.id, ud.hitbox, m.side, m.map?.id, m.emissiveMap?.id,
+        m.bumpMap?.id, m.bumpScale, part.layers.mask, !!ud.isGlbAsset].join(':');
+      if (!batches.has(key)) batches.set(key, { joint, parts: [] });
+      batches.get(key).parts.push(part);
+    });
+
+    for (const { joint, parts } of batches.values()) {
+      if (parts.length < 2) continue;
+      const first = parts[0];
+      const shared = !!first.userData.sharedGeo;
+      const surfaces = new Map();
+      const materials = [];
+      const slots = parts.map(({ material: m }) => {
+        // GLB 載入器逐件複製材質，內建模型以材質名稱識別同一表面。
+        const key = first.userData.isGlbAsset && m.name ? m.name : m;
+        if (!surfaces.has(key)) surfaces.set(key, materials.push(m) - 1);
+        return surfaces.get(key);
+      });
+      if (materials.length > 16) continue;
+      const palette = materials.length > 1;
+      let geometry, select;
+      if (shared) {
+        let cache = walkerGeometryCache.get(first.geometry);
+        if (!cache) walkerGeometryCache.set(first.geometry, cache = new Map());
+        // 選配配件會隱藏部分外殼，僅共用相同的可見零件組合。
+        const key = parts.map(p => p.geometry.id).join(',');
+        select = cache.get(key);
+        if (!select) {
+          geometry = mergeDetailGeometry(parts, joint, palette ? slots : null);
+          select = walkerGeometryLevels(geometry, parts);
+          cache.set(key, select);
+        }
+        geometry = select(0);
+      } else {
+        geometry = mergeDetailGeometry(parts, joint, palette ? slots : null);
+      }
+      const mesh = new THREE.Mesh(geometry, palette ? walkerPalette(materials) : first.material);
+      if (select) lodBatches.push({ mesh, select });
+      mesh.userData = { ...first.userData, sharedGeo: shared };
+      mesh.layers.mask = first.layers.mask;
+      mesh.castShadow = first.castShadow;
+      mesh.receiveShadow = first.receiveShadow;
+      joint.add(mesh);
+      for (const part of parts) {
+        let node = part;
+        do {
+          const parent = node.parent;
+          parent.remove(node);
+          node = parent;
+        } while (node !== joint && !node.children.length);
+      }
+    }
+    setupWalkerLod(glb, lodBatches);
+  }
+
   let _botAnimeIdx = 0;
   function buildBlenderAnimeWalker(walkerId, bodyHex, accentHex, visorHex, tier, equippedLoadout, isDefaultSkin = true, teamRingHex = null, poseMode = 'combat') {
     if (!window.GameGLB || !GameGLB.getRawClone) return null;
@@ -2713,7 +3045,9 @@ window.GameModels = (function () {
     
 
     setupSecondarySpringParts(g, glb);
-    attachEquippedGearToWalker(g, glb, headObj, upperObj, equippedLoadout, isHeavy, wId);
+    attachEquippedGearToWalker(g, glb, headObj, upperObj, equippedLoadout, isHeavy, wId, teamRingHex != null);
+    // 等手肘、髮束及裝備定位完成再合批；展示室仍需原始具名節點。
+    if (teamRingHex != null) batchWalkerJoints(glb);
 
     return g;
   }
@@ -2735,6 +3069,22 @@ window.GameModels = (function () {
     });
     geo.translate(0, 0, -depth * 0.5);
     return new THREE.Mesh(geo, material);
+  }
+
+  // 僅用於剛建好的裝備和物資箱，各零件獨佔幾何體。保留透明排序與具名互動節點。
+  function batchStaticGear(group) {
+    const batches = new Map();
+    for (const part of group.children) {
+      if (!part.isMesh || part.name || !part.visible || part.material.transparent) continue;
+      if (!batches.has(part.material)) batches.set(part.material, []);
+      batches.get(part.material).push(part);
+    }
+    for (const [material, parts] of batches) {
+      if (parts.length < 2) continue;
+      group.remove(...parts);
+      detailBatch(group, material, parts);
+    }
+    return group;
   }
 
   function makeCyberGearPalette(hexColor) {
@@ -2848,7 +3198,25 @@ window.GameModels = (function () {
       halo.position.set(0, 0.024, -0.006);
       grp.add(halo);
     }
-    return grp;
+    pal.neonM.emissiveIntensity = 0.55 + hLv*0.32;
+    for (const side of [-1,1]) {
+      const ear = dial(grp,pal.titaniumM,0.029,12,0.005,0.009,0.004,3);
+      ear.rotation.z = Math.PI/2;
+      ear.position.set(side*(baseR+0.021),-0.012,-0.008);
+      for (let i = 0; i < 2; i++) {
+        const guard = makeBeveledPoly([[0,0],[0.046*side,0.011],[0.038*side,-0.006],[0.008*side,-0.014]],0.008,pal.titaniumM,0.001);
+        guard.position.set(side*baseR*0.46,-0.023-i*0.017,baseR*0.99);
+        guard.rotation.y = side*0.64;
+        grp.add(guard);
+      }
+      for (let i = 0; i < hLv; i++) {
+        const led = new THREE.Mesh(new THREE.BoxGeometry(0.005,0.009,0.004),pal.neonM);
+        led.position.set(side*(0.016+i*0.008),0.024,baseR*1.115-i*0.002);
+        led.rotation.z = -side*0.32;
+        grp.add(led);
+      }
+    }
+    return batchStaticGear(grp);
   }
 
   function buildCyberArmorGroup(aCfg, tW, tH, tDepth) {
@@ -2983,7 +3351,23 @@ window.GameModels = (function () {
         grp.add(fin);
       });
     }
-    return grp;
+    pal.neonM.emissiveIntensity = 0.6 + aLv*0.32;
+    for (const side of [-1,1]) {
+      for (let i = 0; i < 2; i++) {
+        const shield = makeBeveledPoly([[0,0],[0.12,0.04],[0.22,-0.06],[0.19,-0.16],[0.04,-0.11]]
+          .map(([x,y]) => [x*tW*side,y*tH]),tDepth*0.42,pal.alloyM,0.003);
+        shield.position.set(side*tW*(0.35+i*0.035),tH*(0.43-i*0.12),0.014);
+        grp.add(shield);
+      }
+      for (let i = 0; i < 7; i++) {
+        const stitch = new THREE.Mesh(new THREE.BoxGeometry(tW*0.026,0.004,0.004),pal.titaniumM);
+        const x = tW*(0.16+i*0.04);
+        stitch.position.set(side*x,tH*(0.10+i*0.024),fZ+0.014-x*0.18);
+        stitch.rotation.z = side*0.44;
+        grp.add(stitch);
+      }
+    }
+    return batchStaticGear(grp);
   }
 
   function buildCyberBackpackGroup(bCfg, bScale) {
@@ -3061,7 +3445,16 @@ window.GameModels = (function () {
       grp.add(ant);
       grp.add(sphere(0.0055, pal.neonM, 0.090 * s, 0.352 * s, shellZ - 0.015));
     }
-    return grp;
+    const core = dial(grp,pal.neonM,0.034*s,cells >= 30 ? 24 : 12,0.005*s,0.012*s,0.007*s,2);
+    core.rotation.x = Math.PI/2;
+    core.position.set(0,-0.045*s,-depth-0.021*s);
+    grp.add(cyl(0.024*s,0.024*s,0.014*s,8,pal.alloyM,0,-0.045*s,-depth-0.02*s,Math.PI/2));
+    for (const side of [-1,1]) {
+      const cable = new THREE.CatmullRomCurve3([[0.025,-0.045],[0.066,-0.068],[0.084,-0.012],[0.08,0.065]]
+        .map(([x,y]) => new THREE.Vector3(side*x*s,y*s,-depth-0.018*s)));
+      grp.add(new THREE.Mesh(new THREE.TubeGeometry(cable,12,0.005*s,6,false),pal.titaniumM));
+    }
+    return batchStaticGear(grp);
   }
 
   // ==================== PER-CHARACTER 3D GEAR FIT REGISTRY (MANDATORY FOR ALL WALKERS) ====================
@@ -3096,7 +3489,7 @@ window.GameModels = (function () {
   const _warnedUnfitWalkers = new Set();
 
   // ==================== 3D EQUIPPED GEAR (HELMET / ARMOR / BACKPACK) ON ANIME WALKERS ====================
-  function attachEquippedGearToWalker(rootGroup, glb, headObj, upperObj, loadout, isHeavy = false, walkerId = '') {
+  function attachEquippedGearToWalker(rootGroup, glb, headObj, upperObj, loadout, isHeavy = false, walkerId = '', shareGear = false) {
     if (!rootGroup || !glb || !loadout || loadout.hideGear) return;
     const hCfg = (loadout.helmetId && GameData.HELMETS) ? GameData.HELMETS[loadout.helmetId] : null;
     const aCfg = (loadout.armorId && GameData.ARMORS) ? GameData.ARMORS[loadout.armorId] : null;
@@ -3145,7 +3538,7 @@ window.GameModels = (function () {
       if (fit && fit.helmet) {
         const hf = fit.helmet;
         const baseR = hf.r + (hLv - 1) * (hf.rPerLv || 0.0018);
-        hGrp = buildCyberHelmetGroup(hCfg, baseR);
+        hGrp = shareGear ? cloneWalkerGear(buildCyberHelmetGroup, hCfg, baseR) : buildCyberHelmetGroup(hCfg, baseR);
         hGrp.position.set(hf.x, hf.y, hf.z);
         hGrp.rotation.x = hf.rotX != null ? hf.rotX : -0.06;
         hGrp.scale.set(hf.sx || 1, hf.sy || 1, hf.sz || 1);
@@ -3186,7 +3579,7 @@ window.GameModels = (function () {
         const tW = af.w + (aLv - 1) * (af.wPerLv || 0.004);
         const tH = af.h + (aLv - 1) * (af.hPerLv || 0.003);
         const tDepth = af.d;
-        aGrp = buildCyberArmorGroup(aCfg, tW, tH, tDepth);
+        aGrp = shareGear ? cloneWalkerGear(buildCyberArmorGroup, aCfg, tW, tH, tDepth) : buildCyberArmorGroup(aCfg, tW, tH, tDepth);
         aGrp.position.set(af.x, af.y, af.z);
       } else {
         const tW = Math.max(0.24, Math.min(0.40, tSize.x * 1.02 + (aLv - 1) * 0.004));
@@ -3207,7 +3600,8 @@ window.GameModels = (function () {
       let bGrp;
       if (fit && fit.backpack) {
         const bf = fit.backpack;
-        bGrp = buildCyberBackpackGroup(bCfg, capScale * (bf.scaleMult || 1.0));
+        const scale = capScale * (bf.scaleMult || 1.0);
+        bGrp = shareGear ? cloneWalkerGear(buildCyberBackpackGroup, bCfg, scale) : buildCyberBackpackGroup(bCfg, scale);
         bGrp.position.set(bf.x, bf.y, aCfg ? bf.zArmor : bf.zNoArmor);
         bGrp.rotation.x = bf.rotX != null ? bf.rotX : 0.04;
       } else {
@@ -3712,7 +4106,9 @@ window.GameModels = (function () {
       g.add(bevelBox(1.14, 1.24, 0.92, bodyM, 0, 0.62, 0, 0.06));
       g.add(bevelBox(1.18, 0.16, 0.96, darkM, 0, 1.22, 0, 0.03));
       g.add(bevelBox(0.92, 0.96, 0.08, accM, 0, 0.60, 0.46, 0.02));
-      g.add(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.028, 8, 18), trimM)).position.set(0, 0.64, 0.52);
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.028, 8, 18), trimM);
+      wheel.position.set(0, 0.64, 0.52);
+      g.add(wheel);
       g.add(bevelBox(0.36, 0.04, 0.04, trimM, 0, 0.64, 0.52, 0.008));
       g.add(bevelBox(0.04, 0.36, 0.04, trimM, 0, 0.64, 0.52, 0.008));
     } else if (tier === 1) {
@@ -3729,6 +4125,27 @@ window.GameModels = (function () {
       g.add(cyl(0.10, 0.10, 0.05, 8, trimM, 0, 0.42, 0.41, Math.PI / 2));
     }
 
+    const [halfW,halfD,top,seam] = [[0.5,0.41,0.72,0.54],[0.67,0.37,0.68,0.50],[0.59,0.48,1.3,1.14],[0.64,0.5,1.08,0.82]][Math.min(3,Math.max(0,tier))];
+    for (const side of [-1,1]) {
+      for (const end of [-1,1]) {
+        for (const h of [0.068,top-0.068]) {
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.098,0.098,0.136,8),accM);
+          cap.position.set(side*(halfW-0.065),h,end*(halfD-0.065));
+          cap.rotation.y = Math.PI/8;
+          g.add(cap);
+        }
+      }
+      const x = side*halfW*0.56;
+      g.add(bevelBox(0.10,0.21,0.068,darkM,x,seam,halfD+0.024,0.012));
+      g.add(cyl(0.026,0.026,0.14,10,darkM,x,seam+0.064,halfD+0.058,0,Math.PI/2));
+      g.add(bevelBox(0.057,0.018,0.009,trimM,x,seam-0.035,halfD+0.061,0.002));
+    }
+    for (let i = -5; i <= 5; i++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.019,0.022,0.009),trimM);
+      bar.position.set(i*0.033,seam,halfD+0.035);
+      bar.rotation.z = -0.3;
+      g.add(bar);
+    }
     const beacon = new THREE.Mesh(
       new THREE.CylinderGeometry(0.08, 0.08, 9, 8),
       new THREE.MeshBasicMaterial({ color: c.trim, transparent: true, opacity: 0.35 })
@@ -3737,14 +4154,12 @@ window.GameModels = (function () {
     beacon.visible = false;
     beacon.name = 'scanBeacon';
     g.add(beacon);
-
-    
-
-    return g;
+    return batchStaticGear(g);
   }
 
   // ==================== 3D THROWABLE SKIN MODELS & DEPLOYED FORMS ====================
   function createThrowableModel(type = 'frag', skinId = 'throw_default') {
+    if (skinId === 'throw_default' && type !== 'frag') skinId = type + '_default';
     const sk = (GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[skinId]) || {
       body: 0x263448, accent: 0x627a96, emissive: 0x2cf4ff, shape: 'canister'
     };
@@ -3769,9 +4184,25 @@ window.GameModels = (function () {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.005, 8, 20), steelM);
       ring.position.set(-0.074, topY + 0.052, 0);
       ring.rotation.y = 0.25;
+      const ticks = dial(g,steelM,0.046,20,0.004,0.012,0.005,2);
+      ticks.position.y = topY + 0.008;
+      const grid = dial(g,darkM,radiusOffset*0.88,16,0.009,0.013,0.046,1);
+      grid.position.y = topY-0.042;
       g.add(ring);
     }
 
+    const isFlash = gType === 'flash', isSmoke = gType === 'smoke';
+    const countdown = dial(g,glowM,isSmoke ? 0.101 : 0.119,isFlash ? 12 : 24,0.012,0.012,0.009,2);
+    countdown.position.y = isSmoke ? 0.05 : -0.036;
+    countdown.name = 'countdownRing';
+    const started = performance.now();
+    const duration = gType === 'frag' ? 5000 : sk.behavior === 'drone' ? 1350 : isFlash ? 1250 : 1150;
+    countdown.onBeforeRender = () => {
+      if (g.parent && g.parent.name === 'itemBody') return;
+      const remaining = Math.max(0,1-(performance.now()-started)/duration);
+      const count = countdown.geometry.index.count;
+      countdown.geometry.setDrawRange(0,36*Math.ceil(count*remaining/36));
+    };
     if (gType === 'frag') {
       if (sk.shape === 'duck') {
         // 🐤 TACTICAL CYBER BOMB DUCK (Wearing mini helmet & glowing NVG visor!)
@@ -4005,12 +4436,17 @@ window.GameModels = (function () {
 
   // Distinct 3D Deployed/Detonated Form when thrown grenade triggers!
   function createThrowableDeployedForm(type = 'frag', skinId = 'throw_default') {
+    if (skinId === 'throw_default' && type !== 'frag') skinId = type + '_default';
     const sk = (GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[skinId]) || { emissive: 0x2cf4ff, smokeColor: 0xbfd8ea, shape: 'canister' };
     const col = type === 'flash' ? (sk.fxColor || 0xffffff) : (type === 'smoke' ? (sk.smokeColor || 0x8ad8ff) : (sk.fxColor || sk.emissive || 0xff6a1a));
     const g = new THREE.Group();
 
+    const wave = dial(g,new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:0.68,depthWrite:false}),
+      type === 'smoke' ? 0.54 : 1.27,type === 'flash' ? 12 : 24,0.028,type === 'flash' ? 0.54 : 0.18,0.024,2);
+    wave.position.y = 0.08;
     if (type === 'smoke') {
       const landed = createThrowableModel('smoke', skinId);
+      landed.getObjectByName('countdownRing').visible = false;
       landed.rotation.z = Math.PI / 2.2;
       landed.scale.setScalar(1.35);
       g.add(landed);
@@ -4124,44 +4560,21 @@ window.GameModels = (function () {
       wMesh.scale.setScalar(1.3);
       body.add(wMesh);
     } else if (item && (item.unlockArmorId || gType === 'armor' || idStr.includes('armor_'))) {
-      // Sculpted Tactical Ballistic Plate Carrier Vest with SAPI plates, shoulder straps & MOLLE mag pouches
-      const armorCol = (GameData && GameData.ARMORS && GameData.ARMORS[item.gearId || item.id] && GameData.ARMORS[item.gearId || item.id].color) || rCol;
-      const vestM = mat(0x213047, 0x000000, 0.45, 0.45);
-      const plateM = mat(0x141d2c, 0x000000, 0.24, 0.80);
-      const accentM = mat(armorCol, armorCol, 0.2, 0.45);
-      body.add(bevelBox(0.46, 0.50, 0.22, vestM, 0, 0.28, 0, 0.03));
-      body.add(bevelBox(0.32, 0.34, 0.25, plateM, 0, 0.30, 0, 0.024));
-      [-0.15, 0.15].forEach(sx => body.add(bevelBox(0.09, 0.14, 0.18, vestM, sx, 0.54, 0, 0.02)));
-      [-0.10, 0, 0.10].forEach(px => body.add(bevelBox(0.08, 0.13, 0.07, metalMid, px, 0.20, 0.13, 0.014)));
-      body.add(bevelBox(0.12, 0.12, 0.03, accentM, 0, 0.37, 0.128, 0.01));
+      const cfg = GameData.ARMORS[item.unlockArmorId || idStr] || {color:rCol,lv:1};
+      body.add(bevelBox(0.38,0.43,0.22,metalDark,0,0.28,0,0.035));
+      const vest = buildCyberArmorGroup(cfg,0.44,0.46,0.24);
+      vest.position.y = 0.30;
+      body.add(vest);
     } else if (gType === 'helmet' || idStr.includes('helmet')) {
-      // Sculpted Tactical Combat Helmet with NVG mount, ear guards & glowing curved visor
-      const helmCol = (GameData && GameData.HELMETS && GameData.HELMETS[item.gearId || item.id] && GameData.HELMETS[item.gearId || item.id].color) || rCol;
-      const shellM = mat(0x22334c, 0x000000, 0.26, 0.74);
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.25, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.66), shellM);
-      dome.position.y = 0.23;
-      body.add(dome);
-      const brim = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.016, 8, 28), metalDark);
-      brim.rotation.x = Math.PI / 2;
-      brim.position.y = 0.18;
-      body.add(brim);
-      const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.235, 0.10, 20, 1, true, -Math.PI * 0.32, Math.PI * 0.64), glowMat(helmCol, 0.88));
-      visor.position.set(0, 0.22, 0.015);
-      body.add(visor);
-      [-0.24, 0.24].forEach(ex => body.add(cyl(0.06, 0.06, 0.05, 14, metalDark, ex, 0.19, -0.02, 0, Math.PI / 2)));
-      body.add(bevelBox(0.10, 0.065, 0.09, metalMid, 0, 0.42, 0.15, 0.012));
-      body.add(cyl(0.024, 0.024, 0.09, 12, glowMat(helmCol), -0.032, 0.42, 0.22, Math.PI / 2, 0));
-      body.add(cyl(0.024, 0.024, 0.09, 12, glowMat(helmCol), 0.032, 0.42, 0.22, Math.PI / 2, 0));
+      const helmet = buildCyberHelmetGroup(GameData.HELMETS[idStr] || {color:rCol,lv:1},0.128);
+      helmet.scale.setScalar(1.9);
+      helmet.position.y = 0.21;
+      body.add(helmet);
     } else if (gType === 'backpack' || idStr.includes('bag_')) {
-      // Sculpted Multi-Pocket Tactical Rucksack
-      const packM = mat(0x27364a, 0x000000, 0.52, 0.28);
-      body.add(bevelBox(0.38, 0.48, 0.22, packM, 0, 0.27, 0, 0.04));
-      body.add(bevelBox(0.30, 0.20, 0.12, mat(0x1c2838, 0, 0.5, 0.32), 0, 0.22, 0.12, 0.025));
-      [-0.21, 0.21].forEach(px => body.add(bevelBox(0.07, 0.26, 0.14, metalDark, px, 0.24, 0.02, 0.018)));
-      body.add(bevelBox(0.24, 0.03, 0.04, glowMat(rCol), 0, 0.41, 0.11, 0.008));
-      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.014, 8, 16, Math.PI), metalMid);
-      handle.position.set(0, 0.51, 0);
-      body.add(handle);
+      const bag = buildCyberBackpackGroup(GameData.BACKPACKS[idStr],1.5);
+      bag.rotation.y = Math.PI;
+      bag.position.y = 0.31;
+      body.add(bag);
     } else if (gType === 'ammo' || idStr.includes('ammo')) {
       // Military Hinged Steel Ammo Crate with brass latch & glowing caliber band
       const crateM = mat(0x2d4030, 0x000000, 0.38, 0.68);
@@ -4810,6 +5223,14 @@ window.GameModels = (function () {
       spinParts.push({ mesh: core, sy: 2.5 });
     }
 
+    if (item && (item.rarity === 'gold' || item.rarity === 'red') && !gType && !item.unlockWeaponId) {
+      const red = item.rarity === 'red';
+      body.add(cyl(0.235,0.215,0.034,8,obsidianMat,0,0.018,0));
+      body.add(cyl(0.217,0.236,0.012,8,goldRichMat,0,0.041,0));
+      const crown = dial(body,glowMat(rCol),0.251,red ? 24 : 12,0.024,0.048,0.009,3);
+      crown.position.y = 0.059;
+      spinParts.push({mesh:crown,sy:red ? -1.1 : 0.7});
+    }
     body.userData.spinParts = spinParts;
     return body;
   }
@@ -4829,13 +5250,27 @@ window.GameModels = (function () {
     glowRing.position.y = 0.04;
     g.add(glowRing);
 
-    // Subtle vertical light beam for high-value Gold / Red dropped items
-    if (item && (item.rarity === 'gold' || item.rarity === 'red')) {
+    const rank = Math.max(0,['common','uncommon','rare','epic','gold','red'].indexOf(item && item.rarity));
+    const markers = dial(g,glowRing.material,0.565,12+rank*3,0.022,0.082,0.012,2);
+    markers.position.y = 0.048;
+    const motes = [];
+    for (let i = 0; i < 3+rank; i++) {
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.014+rank*0.002),glowRing.material);
+      gem.position.set(Math.cos(i*2.4)*0.42,0.13+i*0.052,Math.sin(i*2.4)*0.42);
+      gem.scale.y = 1.8;
+      motes.push(gem);
+    }
+    const dust = detailBatch(g,glowRing.material,motes);
+    // 稀有以上依品階增高光柱
+    if (rank >= 2) {
+      const height = [0,0,0.78,1.35,2.1,3.2][rank];
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.28, item.rarity === 'red' ? 3.2 : 2.1, 14, 1, true),
+        new THREE.CylinderGeometry(0.026, 0.18, height, 14, 1, true),
         new THREE.MeshBasicMaterial({ color: rCol, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
       );
-      beam.position.y = item.rarity === 'red' ? 1.6 : 1.05;
+      beam.position.y = height/2;
+      beam.material.depthWrite = false;
+      beam.material.opacity = 0.035*rank;
       g.add(beam);
     }
 
@@ -4843,7 +5278,7 @@ window.GameModels = (function () {
     const itemBody = createItem3DModel(item);
     g.add(itemBody);
     g.userData.itemBody = itemBody;
-    g.userData.spinParts = itemBody.userData.spinParts || [];
+    g.userData.spinParts = [...itemBody.userData.spinParts,{mesh:dust,sy:1.15},{mesh:markers,sy:-0.45}];
     g.userData.bobPhase = Math.random() * Math.PI * 2;
 
     // Floating name tag sprite
@@ -4874,7 +5309,19 @@ window.GameModels = (function () {
   function applyWeaponReactiveStage(gunMesh, stage, skin) {
     if (!gunMesh) return;
     const prev = gunMesh.getObjectByName('reactiveVfxGroup');
-    if (prev) gunMesh.remove(prev);
+    if (prev) {
+      gunMesh.remove(prev);
+      const resources = new Set();
+      prev.traverse(o => {
+        if (o.isMesh) { resources.add(o.geometry); resources.add(o.material); }
+      });
+      resources.forEach(resource => resource.dispose());
+    }
+    const nodes = gunMesh.userData.skinFxNodes;
+    if (nodes) {
+      nodes.chargeMats.forEach(m => m.emissiveIntensity = m.userData._baseEI = 1.1 + (stage || 0)*0.42);
+      nodes.auraMeshes.forEach(m => m.material.opacity = m.userData._baseOp = m.userData.baseOpacity + (stage || 0)*0.045);
+    }
     if (!gunMesh.userData) gunMesh.userData = {};
     gunMesh.userData.reactiveStage = stage || 0;
     gunMesh.userData.reactiveFx = null;
