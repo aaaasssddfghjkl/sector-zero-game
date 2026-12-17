@@ -1,7 +1,7 @@
-// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
+﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 238,
+  APP_BUILD: 242,
   CURRENT_SEASON: 'S1',
 
   isBlockedNickname(name) {
@@ -422,8 +422,53 @@ window.GameData = {
     </svg>`;
   },
 
-  // 2D Anime × Cyberpunk Character Portrait & Dynamic Action Pose SVG Generator
-  // Supports 4 unique characters (炽弧/聆渊/织光/穹盾), skin color tinting, and live poses (idle/run/slide/jump/fire/hurt)
+  // 《星蝕迴響》原創四行者外觀總表（HUD／大廳頭像／3D 模型／立繪共用的人設紅線色票與記號；依 uploads 四立繪同步）。
+  WALKER_LOOKS: {
+    vanguard: { name: '熾弧', hair: '#e4e8f2', hairDark: '#b8c0d4', hairTip: '#f8faff', iris: '#3cc8ff', skin: '#fff1ea', skinShade: '#f6ddd2', body: '#1f3a7a', glow: '#3ee0ff',
+      marks: '銀白雙馬尾＋碎瀏海、青粉雙色耳機與粉色天線、額前青色四芒星髮飾、水藍星芒瞳、靛藍立領戰術短外套＋百褶裙、背部冰青六翼光刃' },
+    phantom: { name: '聆淵', hair: '#7d4bd6', hairDark: '#5a2fa8', hairTip: '#b58cff', iris: '#ff3fae', skin: '#fbeee9', skinShade: '#efdcd6', body: '#16121f', glow: '#ff3fae',
+      marks: '紫羅蘭長直姬髮（齊瀏海＋鬢角側髮）、雙側淡紫四芒星髮飾與垂墜、耳側青色通訊件、玫紅細瞳、黑紫高領戰術衣＋玫紅導線' },
+    aegis: { name: '織光', hair: '#f2d58a', hairDark: '#d9b25e', hairTip: '#fff1c4', iris: '#39d47a', skin: '#fff2ea', skinShade: '#f5dfd3', body: '#f3f1ea', glow: '#5fe3c0',
+      marks: '淺金短鮑伯＋蓬鬆碎瀏海、雙側青碧菱形髮夾、翠綠圓瞳、白金立領戰服＋金色菱形領扣、青碧肩帶與醫療護盾配件' },
+    bastion: { name: '穹盾', hair: '#1c1c24', hairDark: '#0e0e14', hairTip: '#3a3a48', iris: '#ffc21e', skin: '#f4d6c0', skinShade: '#e4c0a8', body: '#1a1a22', glow: '#ff4a3a',
+      marks: '黑色刺蝟短髮＋赤紅挑染、雙側赤紅彎角飾、黑金額帶（金鉚釘＋中央四芒星）、金色銳瞳＋下壓濃眉、黑金重裝高領＋肩甲' },
+    // —— 第二梯隊四行者（依 uploads/四人臉部原稿.png 擴編）——
+    nova: { name: '星瀾', hair: '#e4e8f2', hairDark: '#b8c0d4', hairTip: '#f8faff', iris: '#3cc8ff', skin: '#fff1ea', skinShade: '#f6ddd2', body: '#1f3a7a', glow: '#3ee0ff',
+      marks: '銀白雙馬尾＋碎瀏海、青粉雙色耳機（粉色天線）、額前青色四芒星髮飾、水藍大圓瞳、靛藍立領外套＋青色滾邊與四芒星徽、白色內高領' },
+    umbra: { name: '紫曜', hair: '#7d4bd6', hairDark: '#5a2fa8', hairTip: '#b58cff', iris: '#ff3fae', skin: '#fbeee9', skinShade: '#efdcd6', body: '#16121f', glow: '#ff3fae',
+      marks: '紫羅蘭長直姬髮（齊瀏海＋鬢角側髮）、雙側淡紫四芒星髮飾與垂墜、耳側青色通訊件、玫紅細瞳、黑紫高領戰術衣＋玫紅導線' },
+    solis: { name: '曦語', hair: '#f2d58a', hairDark: '#d9b25e', hairTip: '#fff1c4', iris: '#39d47a', skin: '#fff2ea', skinShade: '#f5dfd3', body: '#f3f1ea', glow: '#5fe3c0',
+      marks: '淺金短鮑伯＋蓬鬆碎瀏海、雙側青碧菱形髮夾、翠綠圓瞳、白金立領戰服＋金色菱形領扣、青碧肩帶' },
+    vulcan: { name: '玄燼', hair: '#1c1c24', hairDark: '#0e0e14', hairTip: '#3a3a48', iris: '#ffc21e', skin: '#f4d6c0', skinShade: '#e4c0a8', body: '#1a1a22', glow: '#ff4a3a',
+      marks: '黑色刺蝟短髮＋一縷赤紅挑染、雙側赤紅彎角飾、黑金額帶（金鉚釘＋中央四芒星）、金色銳瞳＋下壓濃眉、黑金重裝高領＋肩甲' }
+  },
+  // 全部可玩行者 ID（順序＝大廳選角順序）；新模型尚未上線時 3D 暫借同骨架基底並套原生色票。
+  WALKER_IDS: ['vanguard', 'phantom', 'aegis', 'bastion', 'nova', 'umbra', 'solis', 'vulcan'],
+  // 骨架基準：對齊 blender/匯出檢查/新行者/模型驗收.json
+  WALKER_BASE: { nova: 'vanguard', umbra: 'phantom', solis: 'aegis', vulcan: 'bastion' },
+
+  // 大廳／HUD 頭像：icons/walker_<id>.png（版號隨 APP_BUILD 防快取）
+  walkerIconSrc(id) {
+    const wid = this.WALKER_IDS.includes(id) ? id : 'phantom';
+    return `icons/walker_${wid}.png?v=${this.APP_BUILD}`;
+  },
+  // 頭像載入失敗：新行者先退回同骨架基底 PNG，仍失敗才用 SVG 備援
+  walkerIconFallback(img, id) {
+    const base = this.WALKER_BASE[id];
+    if (base && !img.dataset.baseTried) {
+      img.dataset.baseTried = '1';
+      img.src = this.walkerIconSrc(base);
+      return;
+    }
+    img.onerror = null;
+    const wrap = document.createElement('span');
+    wrap.className = img.className;
+    wrap.style.cssText = img.style.cssText + ';display:inline-block;';
+    wrap.innerHTML = this.renderAnimeWalkerSVG(this.WALKER_IDS.includes(id) ? id : 'phantom', null, 'idle');
+    img.replaceWith(wrap);
+  },
+
+  // 原創四行者 HUD／大廳 2D 頭像與動態姿勢 SVG（idle/run/slide/jump/fire/hurt），支援皮膚換色。
   renderAnimeWalkerSVG(walkerId = 'phantom', skinObj = null, pose = 'idle') {
     const sk = skinObj || this.OPERATOR_SKINS.op_default;
     const ac = (sk && sk.accentHex) || '#2cf4ff';
@@ -452,124 +497,337 @@ window.GameData = {
       fxFront = `<rect x="0" y="0" width="220" height="240" fill="rgba(255,30,65,0.22)"/><path d="M22,26 L48,54 M194,30 L166,58" stroke="#ff3855" stroke-width="3.5"/>`;
     }
 
-    // Mouth & eyebrow expression tweaks by pose
+    // 《星蝕迴響》原創四行者（左右以角色自身為準：角色左＝畫面右）。母題：日蝕環＋迴響聲波。
+    // 髮型、瞳色、瞳紋、面部記號屬人設紅線，不隨皮膚變色；預設戰服用原生配色，換皮膚時僅戰服主色／霓虹滾邊跟皮膚走。
+    // 外觀總表集中在 GameData.WALKER_LOOKS，3D 模型／立繪／HUD 三端以該表為準。
+    const native = !skinObj || sk.id === 'op_default';
+    const starPts = (cx, cy, R, r, n = 5, rot = -Math.PI / 2) => {
+      const s = [];
+      for (let i = 0; i < n * 2; i++) {
+        const a = rot + i * Math.PI / n, d = i % 2 ? r : R;
+        s.push((cx + Math.cos(a) * d).toFixed(1) + ',' + (cy + Math.sin(a) * d).toFixed(1));
+      }
+      return s.join(' ');
+    };
+    const hexPts = (cx, cy, r, rot = -Math.PI / 2) => Array.from({ length: 6 }, (_, i) =>
+      (cx + Math.cos(rot + i * Math.PI / 3) * r).toFixed(1) + ',' + (cy + Math.sin(rot + i * Math.PI / 3) * r).toFixed(1)).join(' ');
+    const pair = g => `${g}<g transform="matrix(-1 0 0 1 220 0)">${g}</g>`;
     const intense = (pose === 'run' || pose === 'slide' || pose === 'fire' || pose === 'hurt');
-    const mouthPath = pose === 'hurt'
-      ? 'M102,107 Q110,101 118,107'
-      : (pose === 'fire' || pose === 'slide'
-          ? 'M101,105 Q110,113 119,105 Z'
-          : (walkerId === 'aegis' ? 'M102,105 Q110,112 118,105' : (walkerId === 'vanguard' ? 'M101,105 Q112,111 120,103' : 'M103,106 L117,106')));
+    const poseMouth = pose === 'hurt' ? 'M102,108 Q110,102 118,108'
+      : ((pose === 'fire' || pose === 'slide') ? 'M101,105 Q110,114 119,105 Z' : '');
+    const mouth = (idle, stroke, w = 2) => poseMouth
+      ? `<path d="${poseMouth}" fill="${pose === 'hurt' ? 'none' : '#fff'}" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`
+      : idle;
+    const L = (this.WALKER_LOOKS && this.WALKER_LOOKS[walkerId]) || this.WALKER_LOOKS.phantom;
 
     let charSvg = '';
+    let glow = ac;
     if (walkerId === 'vanguard') {
-      // ⚡ 炽弧 — 热血银发赛博少年突击手
+      // ⚡ 熾弧 — 赤銅橘不對稱狼尾＋角色左側金尾長鬢｜額上推日蝕環護目鏡｜上挑銳眼＋琥珀日蝕環瞳｜角色左眉斷眉｜咧嘴笑｜炭黑飛行夾克＋背部雙推進翼
+      const body = native ? L.body : bd;
+      glow = native ? L.glow : ac;
+      const eye = `
+        <path d="M85,90 Q92,82 105,84 L104,94 Q95,96.5 88,94 Z" fill="#fff"/>
+        <circle cx="96" cy="89.5" r="5.6" fill="#c46a06"/>
+        <circle cx="96" cy="89.5" r="4.3" fill="${L.iris}"/>
+        <circle cx="96" cy="89.5" r="2.4" fill="#2a1300"/>
+        <circle cx="96" cy="89.5" r="2.5" fill="none" stroke="#fff3c2" stroke-width="0.9"/>
+        <circle cx="98.4" cy="86.6" r="1.3" fill="#fff"/>
+        <path d="M83,88 Q91,80 106,82.5 L106,85 Q93,82.5 85.5,90 Z" fill="#1f1612"/>
+        <path d="M85,88 L80,83.6 L87,86 Z" fill="#1f1612"/>`;
+      const brows = intense
+        ? '<path d="M86,78.5 L104,81 M116,81 L122.6,79.9 M126.2,79.3 L134,78.5"/>'
+        : '<path d="M87,78 Q95,74 104,77 M116,77 Q120,75.6 123,75.2 M126.6,75.1 Q130,75.7 133,78"/>';
       charSvg = `
-        <!-- Back thruster wings -->
-        <polygon points="58,148 16,96 34,142 62,172" fill="${bd}" stroke="${ac}" stroke-width="2.2"/>
-        <polygon points="162,148 204,96 186,142 158,172" fill="${bd}" stroke="${ac}" stroke-width="2.2"/>
-        <!-- Flowing neon energy scarf -->
-        <path d="M84,126 Q42,138 22,168 Q56,162 86,144 Z" fill="${ac}" opacity="0.82"/>
-        <!-- Jacket & armored chest -->
-        <path d="M56,236 L68,136 L94,124 L126,124 L152,136 L164,236 Z" fill="${bd}" stroke="${ac}" stroke-width="2.4"/>
-        <polygon points="88,132 110,162 132,132 124,220 96,220" fill="#0d1729" stroke="${ac}" stroke-width="1.6"/>
-        <circle cx="110" cy="164" r="9" fill="${ac}" opacity="0.9"/>
-        <!-- Neck & anime face -->
-        <rect x="100" y="110" width="20" height="20" rx="6" fill="#f5d5c6"/>
-        <path d="M80,72 Q80,116 110,120 Q140,116 140,72 Q140,42 110,42 Q80,42 80,72 Z" fill="#ffe1d2"/>
-        <!-- Anime eyes (sharp heroic) -->
-        <polygon points="88,82 103,85 101,93 90,91" fill="#101828"/>
-        <polygon points="132,82 117,85 119,93 130,91" fill="#101828"/>
-        <circle cx="96" cy="87" r="3.6" fill="${vs}"/>
-        <circle cx="124" cy="87" r="3.6" fill="${vs}"/>
-        <circle cx="97.5" cy="85.5" r="1.3" fill="#fff"/>
-        <circle cx="125.5" cy="85.5" r="1.3" fill="#fff"/>
-        <path d="${intense ? 'M87,77 L105,82 M133,77 L115,82' : 'M88,78 L104,80 M132,78 L116,80'}" stroke="#2a3448" stroke-width="2.6" stroke-linecap="round"/>
-        <path d="${mouthPath}" fill="${pose === 'slide' || pose === 'fire' ? '#fff' : 'none'}" stroke="#8a4b4b" stroke-width="2.2" stroke-linecap="round"/>
-        <!-- Spiky silver-white anime hair + glowing cyber goggles on forehead -->
-        <path d="M72,82 L64,54 L84,48 L92,22 L110,36 L130,20 L138,46 L158,52 L148,84 L138,62 L126,74 L112,56 L96,74 L84,60 Z" fill="#e6eef8" stroke="#7d95b5" stroke-width="1.6"/>
-        <rect x="81" y="47" width="58" height="15" rx="6" fill="#121c2e" stroke="${ac}" stroke-width="2.2"/>
-        <rect x="87" y="51" width="20" height="7" rx="3" fill="${vs}"/>
-        <rect x="113" y="51" width="20" height="7" rx="3" fill="${vs}"/>
+        <!-- 背部雙推進翼＋尾焰 -->
+        ${pair(`<polygon points="74,136 54,96 44,102 60,152" fill="#3a4152" stroke="${glow}" stroke-width="1.6"/><path d="M52,106 L64,134" stroke="${glow}" stroke-width="1.3" opacity="0.8"/><polygon points="51,192 63,192 57,${intense ? 226 : 210}" fill="${glow}" opacity="0.8"/><rect x="48" y="166" width="16" height="27" rx="4" fill="#3a4152" stroke="${glow}" stroke-width="1.5"/>`)}
+        <!-- 後髮：短狼尾，頸後外翹 -->
+        <path d="M78,70 Q74,108 70,128 L84,120 L82,134 L96,122 L110,128 L124,122 L138,134 L136,120 L150,128 Q146,108 142,70 Q140,38 110,38 Q80,38 78,70 Z" fill="${L.hairDark}" stroke="#7a2e14" stroke-width="1.3"/>
+        <!-- 炭黑飛行夾克＋迴響聲波紋＋拉鍊 -->
+        <path d="M58,236 L70,138 L96,126 L124,126 L150,138 L162,236 Z" fill="${body}" stroke="${glow}" stroke-width="2"/>
+        <path d="M110,142 L110,236" stroke="#11141c" stroke-width="2"/>
+        <path d="M76,180 L86,180 L90,170 L95,190 L100,164 L105,196 L110,172 L115,186 L120,176 L124,180 L144,180" fill="none" stroke="${glow}" stroke-width="2" stroke-linejoin="round"/>
+        <!-- 頸部＋橘色高領 -->
+        <rect x="101" y="110" width="18" height="18" rx="6" fill="${L.skinShade}"/>
+        <path d="M93,120 L93,134 Q110,142 127,134 L127,120 Q110,128 93,120 Z" fill="${glow}" stroke="#7a2e14" stroke-width="1"/>
+        <!-- 微尖臉 -->
+        <path d="M82,72 Q82,104 110,122 Q138,104 138,72 Q138,44 110,44 Q82,44 82,72 Z" fill="${L.skin}"/>
+        ${pair(eye)}
+        <g stroke="#a5461f" stroke-width="2.2" fill="none" stroke-linecap="round">${brows}</g>
+        ${pair('<ellipse cx="91" cy="100" rx="4" ry="1.8" fill="#ff9a7a" opacity="0.4"/>')}
+        ${mouth('<path d="M99,104 Q110,115 121,104 Q110,108 99,104 Z" fill="#fff" stroke="#8a3b2b" stroke-width="1.8" stroke-linejoin="round"/>', '#8a3b2b')}
+        <!-- 不對稱前髮（向角色左側掃）＋角色左側長鬢金色髮尾 -->
+        <path d="M76,86 Q70,40 110,36 Q150,40 144,80 L140,70 L134,82 L128,64 L118,76 L112,58 L100,74 L92,62 L86,78 Z" fill="${L.hair}" stroke="#7a2e14" stroke-width="1.4"/>
+        <path d="M136,62 Q150,80 146,112 Q144,124 138,132 Q140,112 134,96 Q130,82 134,66 Z" fill="${L.hair}" stroke="#7a2e14" stroke-width="1.2"/>
+        <path d="M146,106 Q144,124 138,132 Q140,118 140.6,104 Z" fill="${L.hairTip}"/>
+        <path d="M90,50 Q108,42 128,48" stroke="#ff9d66" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <!-- 額上推日蝕環護目鏡 -->
+        <path d="M76,58 Q110,46 144,58" stroke="#2a2f3d" stroke-width="5" fill="none"/>
+        ${pair(`<circle cx="98" cy="52" r="8.5" fill="#1b1f2a" stroke="#8d96aa" stroke-width="1.6"/><circle cx="98" cy="52" r="5" fill="#0b0d12"/><circle cx="98" cy="52" r="5.8" fill="none" stroke="${glow}" stroke-width="1.6"/>`)}
       `;
     } else if (walkerId === 'phantom') {
-      // 📡 聆渊 — 冷艳黑长直赛博刺客御姐
+      // 📡 聆淵 — 冰銀側削短髮＋遮角色左眼長斜瀏海｜角色右眼單片聲納目鏡｜半闔冷靜眼＋冰青同心聲納瞳｜耳側聲納鰭｜下拉半臉面罩｜深海藍連帽斗篷
+      const body = native ? L.body : bd;
+      glow = native ? L.glow : ac;
+      const look = intense ? 0 : 1.6; // 冷靜側視
+      const eye = `
+        <path d="M85,90 Q94,86 105,87 Q101,94 89,93.5 Z" fill="#fff"/>
+        <circle cx="${96 + look}" cy="90" r="4.6" fill="#0f6f73"/>
+        <circle cx="${96 + look}" cy="90" r="3.4" fill="${L.iris}"/>
+        <circle cx="${96 + look}" cy="90" r="2.2" fill="none" stroke="#e6fffb" stroke-width="0.7"/>
+        <circle cx="${96 + look}" cy="90" r="1" fill="#06302e"/>
+        <circle cx="${97.8 + look}" cy="88.2" r="0.9" fill="#fff"/>
+        <path d="M82,89.5 Q93,84.5 107,86 L107,88.6 Q94,87.2 84.5,91.6 Z" fill="#141b28"/>
+        <path d="M90,93.6 Q96,95 102,93.6" stroke="#5d6a80" stroke-width="0.7" fill="none"/>
+        <path d="${intense ? 'M87,80.5 L104,83' : 'M86,81 Q95,79.6 105,81.4'}" stroke="#8a97ad" stroke-width="1.6" fill="none" stroke-linecap="round"/>`;
       charSvg = `
-        <!-- Long flowing dark-violet anime hair back -->
-        <path d="M64,66 Q50,152 44,232 L176,232 Q170,152 156,66 Q148,26 110,26 Q72,26 64,66 Z" fill="#17122b" stroke="${ac}" stroke-width="1.8"/>
-        <!-- Cyber assassin high-collar coat -->
-        <path d="M60,236 L74,132 L98,124 L122,124 L146,132 L160,236 Z" fill="${bd}" stroke="${ac}" stroke-width="2.2"/>
-        <path d="M84,126 L110,164 L136,126" fill="none" stroke="${ac}" stroke-width="2.6"/>
-        <polygon points="78,136 96,126 96,154" fill="#0c1020" stroke="${ac}" stroke-width="1.5"/>
-        <polygon points="142,136 124,126 124,154" fill="#0c1020" stroke="${ac}" stroke-width="1.5"/>
-        <!-- Neck & sleek anime face -->
-        <rect x="102" y="110" width="16" height="20" rx="5" fill="#f7dfd6"/>
-        <path d="M82,72 Q82,115 110,120 Q138,115 138,72 Q138,44 110,44 Q82,44 82,72 Z" fill="#ffece5"/>
-        <!-- Left eye (cool sharp) + Right glowing holographic monocle visor -->
-        <polygon points="88,83 103,85 101,92 89,90" fill="#130f26"/>
-        <circle cx="96" cy="87" r="3.4" fill="${vs}"/>
-        <circle cx="97.2" cy="85.8" r="1.2" fill="#fff"/>
-        <polygon points="114,79 141,77 139,95 115,93" fill="${ac}" opacity="0.55" stroke="${ac}" stroke-width="1.8"/>
-        <line x1="118" y1="86" x2="136" y2="86" stroke="#fff" stroke-width="1.6"/>
-        <path d="${intense ? 'M87,77 L104,81' : 'M88,78 L103,80'}" stroke="#231942" stroke-width="2.2" stroke-linecap="round"/>
-        <path d="${mouthPath}" fill="none" stroke="#9e5c6b" stroke-width="2" stroke-linecap="round"/>
-        <!-- Swept bangs + cyber hairpins -->
-        <path d="M72,78 Q78,34 112,34 Q146,34 148,80 Q134,54 118,68 Q106,48 92,76 Q84,56 72,78 Z" fill="#1f173b" stroke="${ac}" stroke-width="1.4"/>
-        <polygon points="82,42 72,22 92,38" fill="${ac}"/>
-        <polygon points="138,42 148,22 128,38" fill="${ac}"/>
+        <!-- 深海藍斗篷＋放下的兜帽 -->
+        <path d="M64,132 Q32,182 26,236 L194,236 Q188,182 156,132 Z" fill="#1b2f4a" stroke="${glow}" stroke-width="1.3"/>
+        <path d="M70,130 Q110,150 150,130 Q146,108 110,108 Q74,108 70,130 Z" fill="#22385a" stroke="#3d5a80" stroke-width="1.4"/>
+        <!-- 後髮：側削短髮 -->
+        <path d="M80,74 Q78,100 84,112 L136,112 Q142,100 140,74 Q138,40 110,40 Q82,40 80,74 Z" fill="${L.hairDark}" stroke="#5a667c" stroke-width="1.2"/>
+        <!-- 貼身偵察服＋聲納導線 -->
+        <path d="M62,236 L74,136 L98,126 L122,126 L146,136 L158,236 Z" fill="${body}" stroke="#3d5a80" stroke-width="1.8"/>
+        ${pair(`<path d="M86,142 L86,200 L97,212" stroke="${glow}" stroke-width="1.6" fill="none"/><circle cx="97" cy="212" r="2.2" fill="${glow}"/>`)}
+        <!-- 頸部＋耳側聲納鰭 -->
+        <rect x="102" y="108" width="16" height="20" rx="5" fill="${L.skinShade}"/>
+        ${pair(`<path d="M83,76 L66,64 L70,80 L62,86 L83,90 Z" fill="#2a3e5c" stroke="${glow}" stroke-width="1.3"/><path d="M70,72 L81,80 M68,83 L81,86" stroke="${glow}" stroke-width="1"/>`)}
+        <!-- 鵝蛋臉 -->
+        <path d="M84,72 Q83,109 110,121 Q137,109 136,72 Q136,44 110,44 Q84,44 84,72 Z" fill="${L.skin}"/>
+        ${pair(eye)}
+        ${mouth('<path d="M104,107.5 L116,107.5" stroke="#9b6670" stroke-width="1.6" stroke-linecap="round"/>', '#9b6670', 1.6)}
+        <!-- 下拉半臉面罩（立領＋聲波散熱孔） -->
+        <path d="M88,114 Q110,128 132,114 L136,130 Q110,142 84,130 Z" fill="#26344c" stroke="${glow}" stroke-width="1.4"/>
+        <path d="M97,125 h4 M105,127 h4 M113,127 h4 M121,125 h4" stroke="${glow}" stroke-width="1.4"/>
+        <!-- 冰銀長斜瀏海（遮住角色左眼外側） -->
+        <path d="M80,80 Q76,42 110,38 Q146,40 142,74 Q146,92 140,104 L134,98 Q132,90 126,86 Q120,82 114,76 Q100,70 92,62 Q86,70 84,82 Z" fill="${L.hair}" stroke="#5a667c" stroke-width="1.3"/>
+        <path d="M100,46 Q126,58 138,96" stroke="#eef3fa" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+        <!-- 角色右眼（畫面左）單片聲納目鏡 -->
+        <circle cx="96" cy="89.5" r="9.5" fill="${glow}" fill-opacity="0.12" stroke="${glow}" stroke-width="1.6"/>
+        <path d="M86.5,89.5 L80,89.5 L74,82" stroke="${glow}" stroke-width="1.3" fill="none"/>
+        <path d="M88,${intense ? 86 : 92} h16" stroke="${glow}" stroke-width="0.8" opacity="0.8"/>
       `;
     } else if (walkerId === 'aegis') {
-      // 💉 织光 — 元气双马尾圣光医疗少女
+      // 💉 織光 — 深紫羅蘭長捲髮＋角色右肩單側編辮｜紡錘髮夾＋三枚懸浮紡錘無人機與光纖織線｜圓潤溫柔眼＋珊瑚經緯網格瞳｜鼻樑雀斑｜張口暖笑｜奶白醫療風衣
+      const body = native ? L.body : bd;
+      glow = native ? L.glow : ac;
+      const spindle = (x, y, rot, s = 1) => `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})"><polygon points="0,-12 4,-3 4,3 0,12 -4,3 -4,-3" fill="#fff6ee" stroke="${glow}" stroke-width="1.4"/><rect x="-4" y="-1.2" width="8" height="2.4" fill="${glow}"/></g>`;
+      const eye = `
+        <path d="M85,87 Q95,80 105,85 L104.5,95 Q95,98.5 87,94.5 Z" fill="#fff"/>
+        <ellipse cx="96" cy="90" rx="5.8" ry="6.6" fill="#c23a62"/>
+        <ellipse cx="96" cy="90.4" rx="4.4" ry="5" fill="${L.iris}"/>
+        <g stroke="#ffe6ee" stroke-width="0.6" opacity="0.9"><path d="M93.6,87.4 V93.4 M96,86.6 V94.2 M98.4,87.4 V93.4 M92.8,89 H99.2 M92.8,91.8 H99.2"/></g>
+        <circle cx="98.8" cy="86.8" r="1.6" fill="#fff"/>
+        <circle cx="93.6" cy="93.2" r="0.8" fill="#fff"/>
+        <path d="M84,87 Q95,79.5 106,84 L106,86 Q95,82 86,90 Z" fill="#3b2458"/>
+        <path d="${intense ? 'M88,77 Q96,75.5 104,78' : 'M87,77.5 Q96,72.5 104,76'}" stroke="${L.hairDark}" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;
       charSvg = `
-        <!-- Floating sacred cyber halo -->
-        <ellipse cx="110" cy="30" rx="44" ry="11" fill="none" stroke="${ac}" stroke-width="3" stroke-dasharray="10 4"/>
-        <!-- Twin glowing cyber pigtails -->
-        <path d="M72,76 Q32,102 26,184 Q50,174 68,128 Z" fill="${ac}" opacity="0.85" stroke="#fff" stroke-width="1.4"/>
-        <path d="M148,76 Q188,102 194,184 Q170,174 152,128 Z" fill="${ac}" opacity="0.85" stroke="#fff" stroke-width="1.4"/>
-        <!-- Cyber medic dress armor -->
-        <path d="M62,236 L76,134 L110,124 L144,134 L158,236 Z" fill="${bd}" stroke="${ac}" stroke-width="2.2"/>
-        <polygon points="94,136 110,158 126,136 122,228 98,228" fill="#eef6ff" opacity="0.9"/>
-        <path d="M106,164 h8 v8 h8 v8 h-8 v8 h-8 v-8 h-8 v-8 h8 z" fill="${ac}"/>
-        <!-- Neck & cute anime face -->
-        <rect x="103" y="110" width="14" height="18" rx="5" fill="#ffe2d6"/>
-        <path d="M81,74 Q81,116 110,120 Q139,116 139,74 Q139,45 110,45 Q81,45 81,74 Z" fill="#ffefe8"/>
-        <!-- Large expressive anime eyes -->
-        <ellipse cx="95" cy="86" rx="6.5" ry="7.2" fill="#162238"/>
-        <ellipse cx="125" cy="86" rx="6.5" ry="7.2" fill="#162238"/>
-        <circle cx="95" cy="87" r="4.4" fill="${vs}"/>
-        <circle cx="125" cy="87" r="4.4" fill="${vs}"/>
-        <circle cx="97.2" cy="84" r="2" fill="#fff"/>
-        <circle cx="127.2" cy="84" r="2" fill="#fff"/>
-        <ellipse cx="86" cy="96" rx="4" ry="2" fill="#ff8fab" opacity="0.5"/>
-        <ellipse cx="134" cy="96" rx="4" ry="2" fill="#ff8fab" opacity="0.5"/>
-        <path d="${mouthPath}" fill="none" stroke="#a65a6a" stroke-width="2.2" stroke-linecap="round"/>
-        <!-- Bangs & glowing twin hair cuffs -->
-        <path d="M74,78 Q76,38 110,38 Q144,38 146,78 Q134,56 122,68 Q110,52 98,68 Q86,56 74,78 Z" fill="#f0f5ff" stroke="${ac}" stroke-width="1.5"/>
-        <circle cx="72" cy="70" r="7" fill="#121e33" stroke="${ac}" stroke-width="2"/>
-        <circle cx="148" cy="70" r="7" fill="#121e33" stroke="${ac}" stroke-width="2"/>
+        <!-- 三枚懸浮紡錘無人機＋光纖織線 -->
+        <path d="M28,138 Q60,172 110,150 Q160,128 192,124 Q192,80 170,38" stroke="${glow}" stroke-width="1.2" fill="none" opacity="0.7" stroke-dasharray="${intense ? '2 3' : '0'}"/>
+        ${spindle(28, 138, -20)}${spindle(192, 124, 15)}${spindle(170, 38, 40, 0.85)}
+        <!-- 後髮：深紫羅蘭長捲髮 -->
+        <path d="M74,74 Q70,40 110,36 Q150,40 146,74 Q154,120 150,170 Q140,180 134,168 Q138,130 132,112 L88,112 Q82,130 86,168 Q80,180 70,170 Q66,120 74,74 Z" fill="${L.hairDark}" stroke="#3a2470" stroke-width="1.3"/>
+        <!-- 奶白醫療風衣＋珊瑚內襯＋織結徽記＋縫線 -->
+        <path d="M60,236 L74,136 L110,126 L146,136 L160,236 Z" fill="${body}" stroke="${native ? '#d9a9bf' : glow}" stroke-width="2"/>
+        <path d="M98,128 L110,160 L122,128 Z" fill="${glow}" opacity="0.85"/>
+        <g transform="translate(110 186)" fill="none" stroke="${glow}" stroke-width="2"><circle r="9"/><path d="M-9,0 Q0,-12 9,0 Q0,12 -9,0 Z M0,-9 Q12,0 0,9 Q-12,0 0,-9 Z"/></g>
+        <path d="M76,150 L80,236 M144,150 L140,236" stroke="#d9a9bf" stroke-width="1.2" stroke-dasharray="3 3"/>
+        <!-- 柔和圓臉 -->
+        <rect x="103" y="110" width="14" height="18" rx="5" fill="${L.skinShade}"/>
+        <path d="M80,76 Q80,114 110,121 Q140,114 140,76 Q140,46 110,46 Q80,46 80,76 Z" fill="${L.skin}"/>
+        ${pair(eye)}
+        ${pair('<ellipse cx="87" cy="101" rx="4.4" ry="2" fill="#ff9fb6" opacity="0.45"/><g fill="#c98a6e"><circle cx="101" cy="98.6" r="0.8"/><circle cx="98" cy="100.4" r="0.7"/><circle cx="102.6" cy="101.2" r="0.65"/></g>')}
+        ${mouth('<path d="M103,105.5 Q110,112.5 117,105.5 Q110,107.5 103,105.5 Z" fill="#e0607a" stroke="#a24a5c" stroke-width="1.2" stroke-linejoin="round"/>', '#a24a5c', 1.8)}
+        <!-- 中分柔波前髮 -->
+        <path d="M76,88 Q70,42 110,40 Q150,42 144,88 Q140,72 132,66 Q124,60 114,52 L110,57 L106,52 Q96,60 88,66 Q80,72 76,88 Z" fill="${L.hair}" stroke="#3a2470" stroke-width="1.3"/>
+        <path d="M90,52 Q100,46 107,48 M113,48 Q122,46 130,52" stroke="#b49bf0" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <!-- 角色右肩（畫面左）單側編辮＋珊瑚髮繩 -->
+        <g fill="${L.hair}" stroke="#3a2470" stroke-width="1.1"><ellipse cx="80" cy="112" rx="7" ry="9"/><ellipse cx="78" cy="128" rx="7" ry="9"/><ellipse cx="76" cy="144" rx="6.5" ry="8.5"/><ellipse cx="74" cy="159" rx="6" ry="8"/></g>
+        <rect x="68" y="165" width="12" height="5" rx="2" fill="${glow}"/>
+        <path d="M74,170 L70,184 M74,170 L78,184" stroke="${L.hair}" stroke-width="3" stroke-linecap="round"/>
+        <!-- 角色左側（畫面右）紡錘髮夾 -->
+        ${spindle(136, 60, 35, 0.7)}
+      `;
+    } else if (walkerId === 'nova') {
+      // 🎧 星瀾 — 銀白雙馬尾＋碎瀏海｜青粉雙色耳機＋粉色天線｜額前青色四芒星｜水藍大圓瞳｜靛藍立領外套＋白內高領
+      const body = native ? L.body : bd;
+      glow = native ? L.glow : ac;
+      const eye = `
+        <path d="M84,88 Q95,79 106,85 L105,96 Q95,99.5 86.5,95.5 Z" fill="#fff"/>
+        <ellipse cx="96" cy="90.5" rx="5.8" ry="6.8" fill="#1a6fd0"/>
+        <ellipse cx="96" cy="91" rx="4.4" ry="5.2" fill="${L.iris}"/>
+        <ellipse cx="96" cy="93" rx="2.8" ry="2.2" fill="#c8f6ff" opacity="0.75"/>
+        <circle cx="96" cy="90" r="1.8" fill="#0b2a55"/>
+        <circle cx="98.6" cy="87.2" r="1.7" fill="#fff"/>
+        <circle cx="93.8" cy="93.6" r="0.8" fill="#fff"/>
+        <path d="M83,87.5 Q95,78.5 107,84 L107,86.2 Q95,81.5 85.5,90 Z" fill="#2a3150"/>
+        <path d="${intense ? 'M88,79 Q96,77 104,79' : 'M88,77.5 Q96,73.5 104,76.5'}" stroke="#9aa4bc" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;
+      charSvg = `
+        <!-- 銀白雙馬尾（耳機後方垂下） -->
+        ${pair(`<path d="M72,66 Q48,78 46,128 Q44,170 58,200 Q60,172 64,152 Q70,118 80,94 Z" fill="${L.hairDark}" stroke="#8a93ab" stroke-width="1.2"/><path d="M60,96 Q54,140 58,182" stroke="${L.hairTip}" stroke-width="1.6" fill="none" stroke-linecap="round"/>`)}
+        <path d="M78,74 Q76,104 82,116 L138,116 Q144,104 142,74 Q140,40 110,40 Q80,40 78,74 Z" fill="${L.hairDark}" stroke="#8a93ab" stroke-width="1.2"/>
+        <!-- 靛藍立領外套＋青色滾邊＋四芒星徽 -->
+        <path d="M60,236 L72,136 L98,126 L122,126 L148,136 L160,236 Z" fill="${body}" stroke="${glow}" stroke-width="2"/>
+        <path d="M98,122 L98,150 L110,158 L122,150 L122,122 Z" fill="#e8eef8" stroke="#9fb0c8" stroke-width="1.2"/>
+        ${pair(`<polygon points="70,138 98,126 97,152 80,162" fill="${body}" stroke="${glow}" stroke-width="2"/><polygon points="${starPts(84, 184, 6, 2.2, 4)}" fill="${glow}"/>`)}
+        <rect x="102" y="108" width="16" height="18" rx="5" fill="${L.skinShade}"/>
+        <!-- 圓潤臉 -->
+        <path d="M81,76 Q81,112 110,121 Q139,112 139,76 Q139,46 110,46 Q81,46 81,76 Z" fill="${L.skin}"/>
+        ${pair(eye)}
+        ${pair('<ellipse cx="88" cy="101" rx="4.4" ry="1.9" fill="#ff9fb6" opacity="0.45"/>')}
+        ${mouth('<path d="M105,106 Q110,109.5 115,106" stroke="#c0707a" stroke-width="1.6" fill="none" stroke-linecap="round"/>', '#c0707a', 1.8)}
+        <!-- 碎瀏海＋鬢髮 -->
+        <path d="M76,90 Q70,40 110,38 Q150,40 144,90 L138,74 L132,80 L126,66 L118,78 L112,60 L104,78 L96,64 L90,80 L84,72 Z" fill="${L.hair}" stroke="#8a93ab" stroke-width="1.3"/>
+        ${pair(`<path d="M80,70 Q73,96 78,120 Q84,106 86,84 Z" fill="${L.hair}" stroke="#8a93ab" stroke-width="1"/>`)}
+        <path d="M92,50 Q108,42 128,50" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.85"/>
+        <!-- 青粉雙色耳機＋粉色天線 -->
+        <path d="M74,78 Q72,34 110,32 Q148,34 146,78" stroke="#2b3450" stroke-width="3" fill="none"/>
+        ${pair(`<polygon points="70,64 62,44 76,58" fill="#ff6fc8" stroke="#a83a86" stroke-width="0.8"/><rect x="64" y="72" width="15" height="28" rx="6" fill="#2b3450" stroke="${glow}" stroke-width="1.6"/><circle cx="71.5" cy="86" r="5.4" fill="#ff6fc8"/><circle cx="71.5" cy="86" r="2.4" fill="#fff" opacity="0.7"/>`)}
+        <!-- 額前青色四芒星 -->
+        <polygon points="${starPts(110, 56, 7, 2.2, 4)}" fill="${glow}" stroke="#fff" stroke-width="0.8"/>
+      `;
+    } else if (walkerId === 'umbra') {
+      // 🌙 紫曜 — 紫羅蘭長直姬髮（齊瀏海＋鬢角）｜雙側淡紫四芒星髮飾與垂墜｜耳側青色通訊件｜玫紅細瞳｜黑紫高領戰術衣＋玫紅導線
+      const body = native ? L.body : bd;
+      glow = native ? L.glow : ac;
+      const eye = `
+        <path d="M85,89 Q95,82 106,86 L105,94 Q95,96.5 87,93.5 Z" fill="#fff"/>
+        <ellipse cx="96.5" cy="89.6" rx="5" ry="5.6" fill="#9a1670"/>
+        <ellipse cx="96.5" cy="90" rx="3.8" ry="4.4" fill="${L.iris}"/>
+        <ellipse cx="96.5" cy="90" rx="1.2" ry="2.6" fill="#3a0628"/>
+        <circle cx="98.6" cy="87.4" r="1.3" fill="#fff"/>
+        <path d="M83,88 Q95,80 108,84.5 L107.5,87 Q95,83.5 85.5,91 Z" fill="#1a0f2a"/>
+        <path d="${intense ? 'M88,80.5 L104,82' : 'M88,79.5 Q96,78 104,79.5'}" stroke="${L.hairDark}" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;
+      charSvg = `
+        <!-- 紫羅蘭長直髮（後髮披至腰際） -->
+        <path d="M72,76 Q68,36 110,34 Q152,36 148,76 L158,234 L62,234 Z" fill="${L.hairDark}" stroke="#3a1d70" stroke-width="1.3"/>
+        <!-- 黑紫高領戰術衣＋玫紅導線 -->
+        <path d="M66,236 L78,136 L100,126 L120,126 L142,136 L154,236 Z" fill="${body}" stroke="#3a2c4e" stroke-width="1.8"/>
+        ${pair(`<path d="M100,142 L94,236" stroke="${glow}" stroke-width="1.6" fill="none"/><path d="M84,150 L80,200" stroke="${glow}" stroke-width="1" opacity="0.6"/>`)}
+        <rect x="102" y="108" width="16" height="18" rx="5" fill="${L.skinShade}"/>
+        <path d="M95,114 L95,140 L110,146 L125,140 L125,114 Q110,120 95,114 Z" fill="#1d1828" stroke="${glow}" stroke-width="1.4"/>
+        <!-- 清秀鵝蛋臉 -->
+        <path d="M83,74 Q83,110 110,121 Q137,110 137,74 Q137,46 110,46 Q83,46 83,74 Z" fill="${L.skin}"/>
+        ${pair(eye)}
+        ${pair('<ellipse cx="89" cy="101" rx="3.8" ry="1.6" fill="#ff9fc0" opacity="0.3"/>')}
+        ${mouth('<path d="M105.5,107 L114.5,107" stroke="#a05070" stroke-width="1.5" stroke-linecap="round"/>', '#a05070', 1.6)}
+        <!-- 齊瀏海（姬髮）＋鬢角側髮 -->
+        <path d="M74,88 Q70,38 110,36 Q150,38 146,88 L140,81 L134,83 L128,79.5 L120,81.5 L110,79.5 L100,81.5 L92,79.5 L86,83 L80,81 Z" fill="${L.hair}" stroke="#3a1d70" stroke-width="1.3"/>
+        ${pair(`<path d="M76,80 L72,146 L84,140 L87,84 Z" fill="${L.hair}" stroke="#3a1d70" stroke-width="1.1"/>`)}
+        <path d="M88,48 Q110,40 132,48" stroke="${L.hairTip}" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <!-- 耳側青色通訊件＋淡紫四芒星髮飾與垂墜 -->
+        ${pair(`<rect x="78" y="86" width="5" height="11" rx="1.6" fill="#7fe8ff" stroke="#2a3b55" stroke-width="0.6"/><polygon points="${starPts(82, 66, 7, 1.9, 4)}" fill="#e6d4ff" stroke="${glow}" stroke-width="0.7"/><path d="M78,100 L78,128" stroke="#e6d4ff" stroke-width="0.8"/><polygon points="${starPts(78, 132, 4.5, 1.4, 4)}" fill="#e6d4ff"/>`)}
+      `;
+    } else if (walkerId === 'solis') {
+      // ☀️ 曦語 — 淺金短鮑伯＋蓬鬆碎瀏海｜雙側青碧菱形髮夾｜翠綠圓瞳｜白金立領戰服＋金色菱形領扣｜青碧肩帶
+      const body = native ? L.body : bd;
+      glow = native ? L.glow : ac;
+      const eye = `
+        <path d="M84,88 Q95,80 106,85.5 L105,95.5 Q95,98.5 86.5,95 Z" fill="#fff"/>
+        <ellipse cx="96" cy="90.5" rx="5.6" ry="6.4" fill="#1a7a48"/>
+        <ellipse cx="96" cy="91" rx="4.2" ry="4.9" fill="${L.iris}"/>
+        <ellipse cx="96" cy="92.8" rx="2.6" ry="2" fill="#c8ffd8" opacity="0.7"/>
+        <circle cx="96" cy="90.4" r="1.7" fill="#0a3018"/>
+        <circle cx="98.5" cy="87.6" r="1.6" fill="#fff"/>
+        <path d="M83,88 Q95,79.5 107,84.5 L107,86.6 Q95,82.4 85.5,90.4 Z" fill="#5a3e1a"/>
+        <path d="${intense ? 'M88,79.5 Q96,78 104,79.5' : 'M88,78 Q96,74.5 104,77'}" stroke="#c49a4a" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;
+      charSvg = `
+        <!-- 淺金短鮑伯後髮 -->
+        <path d="M74,78 Q70,36 110,34 Q150,36 146,78 Q150,112 142,130 L78,130 Q70,112 74,78 Z" fill="${L.hairDark}" stroke="#a67c2a" stroke-width="1.2"/>
+        <!-- 白金立領戰服＋青碧肩帶 -->
+        <path d="M60,236 L72,136 L100,128 L120,128 L148,136 L160,236 Z" fill="${body}" stroke="#c9a24a" stroke-width="2"/>
+        <path d="M74,140 Q100,162 118,236" stroke="${glow}" stroke-width="5" fill="none" opacity="0.85"/>
+        ${pair(`<path d="M80,150 L84,236" stroke="#d8c08a" stroke-width="1.2" stroke-dasharray="4 3"/>`)}
+        <rect x="102" y="108" width="16" height="18" rx="5" fill="${L.skinShade}"/>
+        <path d="M95,114 L95,138 Q110,146 125,138 L125,114 Q110,121 95,114 Z" fill="#fbfaf5" stroke="#c9a24a" stroke-width="1.6"/>
+        <polygon points="110,138 114.5,147 110,156 105.5,147" fill="#e8c45a" stroke="#8a6a1e" stroke-width="0.8"/>
+        <!-- 柔和圓臉 -->
+        <path d="M81,76 Q81,113 110,121 Q139,113 139,76 Q139,46 110,46 Q81,46 81,76 Z" fill="${L.skin}"/>
+        ${pair(eye)}
+        ${pair('<ellipse cx="88" cy="101" rx="4.4" ry="1.9" fill="#ffab9a" opacity="0.42"/>')}
+        ${mouth('<path d="M104.5,106 Q110,110.5 115.5,106" stroke="#c0706a" stroke-width="1.6" fill="none" stroke-linecap="round"/>', '#c0706a', 1.8)}
+        <!-- 蓬鬆碎瀏海＋鮑伯側髮 -->
+        <path d="M74,92 Q68,38 110,36 Q152,38 146,92 L140,80 L134,82 L128,72 L120,80 L114,64 L108,78 L100,64 L94,80 L88,74 L82,84 Z" fill="${L.hair}" stroke="#a67c2a" stroke-width="1.3"/>
+        ${pair(`<path d="M76,82 Q68,116 78,134 Q82,122 88,130 Q88,104 85,86 Z" fill="${L.hair}" stroke="#a67c2a" stroke-width="1.1"/>`)}
+        <path d="M90,50 Q108,42 130,50" stroke="${L.hairTip}" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+        <!-- 雙側青碧菱形髮夾 -->
+        ${pair(`<polygon points="86,58 92,65 86,74 80,65" fill="#8ff0e0" stroke="#2a8a80" stroke-width="0.9"/><path d="M86,61 L86,71" stroke="#fff" stroke-width="0.7" opacity="0.8"/>`)}
+      `;
+    } else if (walkerId === 'vulcan') {
+      // 🔥 玄燼 — 黑色刺蝟短髮＋赤紅挑染｜雙側赤紅彎角飾｜黑金額帶（金鉚釘＋四芒星）｜金色銳瞳＋下壓濃眉｜黑金重裝高領＋肩甲
+      const body = native ? L.body : bd;
+      glow = native ? L.glow : ac;
+      const eye = `
+        <path d="M85,90 Q95,85 106,87.5 L105,94 Q95,95.5 87.5,93.5 Z" fill="#fff"/>
+        <circle cx="96.5" cy="90.4" r="4.4" fill="#b07a06"/>
+        <circle cx="96.5" cy="90.4" r="3.3" fill="${L.iris}"/>
+        <circle cx="96.5" cy="90.4" r="1.5" fill="#2a1800"/>
+        <circle cx="98.2" cy="88.6" r="1" fill="#fff"/>
+        <path d="M83,89 Q95,83.5 107,86.5 L107,88.6 Q95,86.4 85.5,91.4 Z" fill="#0e0e14"/>`;
+      const brow = `<polygon points="${intense ? '84,79 106,85 106,88.4 85,82.6' : '84,80 106,84.6 106,87.6 85,83.4'}" fill="#0e0e14"/>`;
+      charSvg = `
+        <!-- 雙側赤紅彎角飾＋刺蝟後髮 -->
+        ${pair(`<path d="M78,62 Q54,52 46,26 Q64,42 84,50 Z" fill="#e0283a" stroke="#7a0e18" stroke-width="1.2"/>`)}
+        <path d="M72,82 L52,64 L72,62 L58,36 L84,46 L86,22 L102,40 L114,18 L122,40 L142,24 L140,48 L164,42 L150,64 L170,80 L148,82 Q142,40 110,40 Q78,40 72,82 Z" fill="${L.hairDark}" stroke="#000" stroke-width="1.2"/>
+        <!-- 黑金重裝高領＋肩甲＋燼核導線 -->
+        <path d="M54,236 L66,134 L98,124 L122,124 L154,134 L166,236 Z" fill="${body}" stroke="#c99a2e" stroke-width="2"/>
+        ${pair(`<path d="M38,154 Q42,126 78,126 L84,156 Q62,150 40,164 Z" fill="#2a2a34" stroke="#c99a2e" stroke-width="2"/><path d="M46,142 L74,134" stroke="${glow}" stroke-width="1.6"/>`)}
+        <path d="M110,150 L110,236" stroke="${glow}" stroke-width="2.2"/>
+        <polygon points="${starPts(110, 176, 8, 3, 4)}" fill="#e8b830" stroke="#7a5a10" stroke-width="0.8"/>
+        <rect x="100" y="106" width="20" height="20" rx="5" fill="${L.skinShade}"/>
+        <path d="M91,112 L89,140 L110,147 L131,140 L129,112 Q110,121 91,112 Z" fill="#14141a" stroke="#c99a2e" stroke-width="1.4"/>
+        <!-- 俐落下顎 -->
+        <path d="M80,70 L81,100 L98,118 L122,118 L139,100 L140,70 Q140,42 110,42 Q80,42 80,70 Z" fill="${L.skin}"/>
+        ${pair(eye)}
+        ${mouth('<path d="M104,108 L116,108" stroke="#7a4a3a" stroke-width="1.8" stroke-linecap="round"/>', '#7a4a3a', 2)}
+        <!-- 刺蝟前髮（中線分岔，不遮眼） -->
+        <path d="M76,70 L70,90 L84,76 L86,82 L96,72 L96,82 L106,72 L110,88 L114,72 L124,82 L124,72 L134,82 L136,76 L150,90 L144,70 Q148,36 110,34 Q72,36 76,70 Z" fill="${L.hair}" stroke="#000" stroke-width="1.1"/>
+        ${pair(brow)}
+        <!-- 黑金額帶＋金鉚釘＋中央四芒星 -->
+        <path d="M74,60 Q110,48 146,60 L146,70 Q110,58 74,70 Z" fill="#1a1a22" stroke="#c99a2e" stroke-width="1.3"/>
+        ${pair('<rect x="82" y="60.5" width="6" height="5" rx="1" fill="#e8b830"/><rect x="94" y="57" width="6" height="5" rx="1" fill="#e8b830"/>')}
+        <polygon points="${starPts(110, 58.5, 6.5, 2, 4)}" fill="#ffd34a" stroke="#7a5a10" stroke-width="0.6"/>
+        <!-- 一縷赤紅挑染 -->
+        <path d="M118,24 Q130,40 124,60" stroke="#e0283a" stroke-width="5" fill="none" stroke-linecap="round"/>
       `;
     } else {
-      // 🛡️ 穹盾 — 沉稳硬汉赛博机甲队长
+      // 🛡️ 穹盾 — 栗棕後梳短髮＋角色左側雙剃線｜角色右眉戰地膠布｜濃平眉＋橄欖綠六角蜂巢瞳｜角色左頰戰術頜甲｜下巴鬍渣｜單側上揚笑｜墨綠重甲＋背掛六角塔盾
+      const body = native ? L.body : bd;
+      glow = native ? L.glow : ac;
+      const eye = `
+        <path d="M86,89 Q95,85.5 105,87 L104,93 Q95,94.5 88,93 Z" fill="#fff"/>
+        <circle cx="96.5" cy="90" r="4" fill="#4f7d1e"/>
+        <circle cx="96.5" cy="90" r="2.9" fill="${L.iris}"/>
+        <polygon points="${hexPts(96.5, 90, 1.9)}" fill="none" stroke="#1d2a08" stroke-width="0.8"/>
+        <circle cx="96.5" cy="90" r="0.8" fill="#1d2a08"/>
+        <circle cx="98.2" cy="88" r="0.9" fill="#fff"/>
+        <path d="M84,88.8 Q95,84 106,86 L106,88.2 Q95,86.6 86,90.8 Z" fill="#2a1a10"/>
+        <polygon points="${intense ? '84,80.5 106,84 106,87.4 85,84.5' : '84,81.5 106,82 106,85.6 85,85'}" fill="#3a2414"/>`;
       charSvg = `
-        <!-- Massive titan shoulder shields -->
-        <polygon points="30,142 66,124 72,202 34,210 20,174" fill="${bd}" stroke="${ac}" stroke-width="2.8"/>
-        <polygon points="190,142 154,124 148,202 186,210 200,174" fill="${bd}" stroke="${ac}" stroke-width="2.8"/>
-        <line x1="36" y1="152" x2="36" y2="194" stroke="${ac}" stroke-width="4"/>
-        <line x1="184" y1="152" x2="184" y2="194" stroke="${ac}" stroke-width="4"/>
-        <!-- Heavy armored chest -->
-        <path d="M52,236 L64,126 L156,126 L168,236 Z" fill="${bd}" stroke="${ac}" stroke-width="2.5"/>
-        <rect x="86" y="146" width="48" height="30" rx="5" fill="#0b1322" stroke="${ac}" stroke-width="2"/>
-        <rect x="96" y="156" width="28" height="10" rx="3" fill="${ac}"/>
-        <!-- Strong jawline & battle scar -->
-        <rect x="96" y="108" width="28" height="22" rx="5" fill="#e6beaa"/>
-        <path d="M78,68 L82,106 L110,122 L138,106 L142,68 Q142,40 110,40 Q78,40 78,68 Z" fill="#f0c8b4"/>
-        <line x1="122" y1="92" x2="132" y2="104" stroke="#a65252" stroke-width="2"/>
-        <!-- Slicked-back silver-grey hair -->
-        <path d="M76,70 Q76,34 110,32 Q144,34 144,70 L138,54 Q110,46 82,54 Z" fill="#46546b" stroke="#8da2c2" stroke-width="1.6"/>
-        <!-- Tactical glowing cyber sunglasses -->
-        <polygon points="80,75 140,75 136,91 114,91 110,85 106,91 84,91" fill="#0d1726" stroke="${ac}" stroke-width="2.2"/>
-        <line x1="87" y1="82" x2="103" y2="82" stroke="${vs}" stroke-width="3"/>
-        <line x1="117" y1="82" x2="133" y2="82" stroke="${vs}" stroke-width="3"/>
-        <path d="${mouthPath}" fill="none" stroke="#7a453b" stroke-width="2.6" stroke-linecap="round"/>
+        <!-- 背掛六角塔盾 -->
+        <polygon points="${hexPts(110, 150, 84)}" fill="#2a3326" stroke="#8a9a6e" stroke-width="2.4"/>
+        <polygon points="${hexPts(110, 150, 70)}" fill="none" stroke="${glow}" stroke-width="1.4" opacity="0.7"/>
+        <!-- 墨綠重裝甲 -->
+        <path d="M52,236 L64,130 L156,130 L168,236 Z" fill="#20261c" stroke="#3b4632" stroke-width="2"/>
+        <path d="M70,236 L76,142 L110,134 L144,142 L150,236 Z" fill="${body}" stroke="#8a9a6e" stroke-width="2"/>
+        <path d="M80,180 L140,180 M82,208 L138,208" stroke="#8a9a6e" stroke-width="2"/>
+        ${pair(`<path d="M38,150 Q42,124 78,124 L82,152 Q60,150 40,162 Z" fill="${body}" stroke="${native ? '#c9b37a' : glow}" stroke-width="2.2"/><path d="M46,140 L72,134" stroke="${glow}" stroke-width="1.6"/>`)}
+        <polygon points="${hexPts(110, 160, 10)}" fill="#c9b37a" stroke="#f0e6c0" stroke-width="1.3"/>
+        <polygon points="${hexPts(110, 160, 5.5)}" fill="${glow}"/>
+        <!-- 硬朗下顎（小麥膚） -->
+        <rect x="97" y="108" width="26" height="22" rx="5" fill="${L.skinShade}"/>
+        <path d="M79,68 L80,100 L97,118 L123,118 L140,100 L141,68 Q141,40 110,40 Q79,40 79,68 Z" fill="${L.skin}"/>
+        <g fill="#8a5a3e" opacity="0.5"><circle cx="102" cy="114.5" r="0.7"/><circle cx="106" cy="116.5" r="0.7"/><circle cx="110" cy="117" r="0.7"/><circle cx="114" cy="116.5" r="0.7"/><circle cx="104" cy="112" r="0.6"/><circle cx="116" cy="112" r="0.6"/><circle cx="110" cy="113.5" r="0.6"/></g>
+        ${pair(eye)}
+        <!-- 角色右眉（畫面左）戰地膠布 -->
+        <g transform="rotate(-18 94 76)"><rect x="87" y="72.5" width="14" height="7" rx="1.5" fill="#eadcc2" stroke="#b8a582" stroke-width="0.8"/><path d="M92,74 v4 M96,74 v4" stroke="#b8a582" stroke-width="0.6"/></g>
+        ${mouth('<path d="M101,108 Q110,111 119,105.5" fill="none" stroke="#6e3f2c" stroke-width="2.2" stroke-linecap="round"/>', '#6e3f2c', 2.2)}
+        <!-- 角色左頰（畫面右）戰術頜甲 -->
+        <path d="M140,84 L144,104 L126,122 L118,122 L120,116 L136,100 L136,84 Z" fill="#59654a" stroke="${glow}" stroke-width="1.3"/>
+        <!-- 栗棕後梳短髮＋角色左側雙剃線 -->
+        <path d="M76,78 Q72,44 96,34 Q118,26 138,38 Q148,48 144,78 L140,64 Q130,52 110,50 Q90,52 82,64 Z" fill="${L.hair}" stroke="#3e2414" stroke-width="1.4"/>
+        <path d="M88,46 Q106,36 132,42 M92,54 Q112,44 136,52" stroke="${L.hairTip}" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+        <path d="M136,62 L143,58 M137,68 L144,64" stroke="${L.skin}" stroke-width="1.4"/>
       `;
     }
 
@@ -577,7 +835,7 @@ window.GameData = {
       <svg viewBox="0 0 220 240" class="anime-walker-svg pose-${pose}" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <radialGradient id="awBg_${walkerId}_${pose}" cx="50%" cy="45%" r="55%">
-            <stop offset="0%" stop-color="${ac}" stop-opacity="0.28"/>
+            <stop offset="0%" stop-color="${glow}" stop-opacity="0.28"/>
             <stop offset="100%" stop-color="#060c1a" stop-opacity="0"/>
           </radialGradient>
         </defs>
@@ -1196,6 +1454,79 @@ window.GameData = {
       skillName: '力场壁垒',
       skillCd: 18,
       skillDesc: '瞬间叠加 +100 过载力场护盾，硬抗首领与敌方小队！'
+    },
+    // —— 第二梯队四行者（机制与前四人不重叠；数值可由 engine.js triggerScan / 被动钩子调整）——
+    nova: {
+      id: 'nova',
+      name: '星澜',
+      codename: 'STAR-TIDE',
+      role: '狙控',
+      icon: '🎧',
+      color: '#3ee0ff',
+      personality: '元气电波 · 节奏狂热',
+      quotes: {
+        start: '「耳机音量调到最大——这一局的节拍，由我来打！」',
+        kill: ['「拍子踩空了哦~」', '「爆头，完美卡点！」', '「这首歌，你听不到副歌了。」'],
+        skill: '「星潮共振，全频段放大！」'
+      },
+      passiveDesc: '爆头伤害 +15%，开镜移动速度提升 15%',
+      skillName: '星潮共振',
+      skillCd: 15,
+      skillDesc: '6 秒内武器伤害 +20%，并标记周围敌人 3 秒（透视）！'
+    },
+    umbra: {
+      id: 'umbra',
+      name: '紫曜',
+      codename: 'VIOLET-UMBRA',
+      role: '潜袭',
+      icon: '🌙',
+      color: '#b26bff',
+      personality: '寡言孤月 · 冷艳决断',
+      quotes: {
+        start: '「……月亮升起来了。安静点，跟紧我。」',
+        kill: ['「……结束了。」', '「月光之下，无处藏身。」', '「你太吵了。」'],
+        skill: '「曜影相位——你碰不到我。」'
+      },
+      passiveDesc: '近战伤害 +30%，击败目标后 2 秒移速 +15%',
+      skillName: '曜影相位',
+      skillCd: 16,
+      skillDesc: '5 秒进入相位虚化：受到伤害 -50%、移速 +20%！'
+    },
+    solis: {
+      id: 'solis',
+      name: '曦语',
+      codename: 'DAWN-HYMN',
+      role: '复苏',
+      icon: '☀️',
+      color: '#ffd76a',
+      personality: '温暖朝阳 · 坚定守望',
+      quotes: {
+        start: '「天总会亮的。大家，跟着晨光前进吧！」',
+        kill: ['「抱歉，这是为了守护大家。」', '「请安心睡吧。」', '「晨光不会为你停留。」'],
+        skill: '「晨曦颂歌——请再坚持一下！」'
+      },
+      passiveDesc: '脱离战斗 4 秒后，每秒自动回复 3 生命',
+      skillName: '晨曦颂歌',
+      skillCd: 17,
+      skillDesc: '8 秒内每秒回复 8 生命与 5 护盾，并同步治疗附近队友！'
+    },
+    vulcan: {
+      id: 'vulcan',
+      name: '玄烬',
+      codename: 'EMBER-HORN',
+      role: '爆破',
+      icon: '🔥',
+      color: '#ff4a3a',
+      personality: '桀骜战鬼 · 热血硬派',
+      quotes: {
+        start: '「挡路的全部烧成灰——跟上我的火！」',
+        kill: ['「烧干净了。」', '「就这点能耐？」', '「下一个，过来受死！」'],
+        skill: '「烬核——给我爆！」'
+      },
+      passiveDesc: '弹药穿甲 +20%，对护甲目标伤害显著提升',
+      skillName: '烬核爆裂',
+      skillCd: 18,
+      skillDesc: '以自身为中心引爆烬核，8 米内敌人受到最高 110 点爆炸伤害！'
     }
   },
 
@@ -1232,6 +1563,28 @@ window.GameData = {
       hpMult: 1.80, dmgMult: 1.60, armorDelta: 2, tierBoostDelta: 2,
       rankMult: 2.35, rewardMult: 2.80, readinessMult: 2.30, bossSkillRate: 1.55,
       desc: '终极星蚀异变 · 满甲死斗首领 · 传说大红狂飙'
+    }
+  },
+
+  // 撤離經濟閉環：高階戰備保險 / 磨損回收（信用點回收口，抑制Ⅲ/Ⅳ階 ×1.95～×2.8 帶來的後期通膨）＋新手低資保底券
+  // gearRate＝依出擊裝備總價計；haulRate＝依帶出遺物估值計；premium/payout 僅在開啟保險且難度 insurable 時生效
+  EXTRACTION_ECONOMY: {
+    tiers: {
+      stable:    { insurable: false, premiumRate: 0,    payoutRate: 0,    payoutCap: 0,      wearGearRate: 0,     haulTaxRate: 0 },
+      surge:     { insurable: false, premiumRate: 0,    payoutRate: 0,    payoutCap: 0,      wearGearRate: 0.015, haulTaxRate: 0.01 },
+      overdrive: { insurable: true,  premiumRate: 0.10, payoutRate: 0.40, payoutCap: 90000,  wearGearRate: 0.04,  haulTaxRate: 0.03 },
+      eclipse:   { insurable: true,  premiumRate: 0.14, payoutRate: 0.45, payoutCap: 160000, wearGearRate: 0.07,  haulTaxRate: 0.05 }
+    },
+    // 成功撤離時「磨損＋保費」合計上限＝帶出估值的 25%（保證成功撤離仍有淨利），且不會把信用點扣成負數
+    successFeeHaulCap: 0.25,
+    // 新手低資保底券：信用點與倉庫總估值都過低時，以郵件發放一次性救濟（可領取後重新購裝）
+    lowFundVoucher: {
+      creditsBelow: 8000,      // 結算後信用點低於此值
+      stashValueBelow: 25000,  // 且倉庫遺物估值低於此值
+      maxRaids: 80,            // 僅限累計出擊 ≤ 80 場的新手
+      cooldownHours: 20,       // 兩次發放間隔
+      maxTotal: 6,             // 每帳號最多 6 張
+      credits: 12000
     }
   },
 

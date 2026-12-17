@@ -367,12 +367,14 @@ window.GameMap = (function () {
       geo.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q));
       put(geo,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,t);
     }
-    function ring(x,y,z,r,thickness,t,tilt=0,yaw=0,arc=Math.PI*2,start=0) {
-      put(new THREE.TorusGeometry(r,thickness,compact?5:7,compact?28:48,arc)
-        .rotateZ(start).rotateX(tilt).rotateY(yaw),x,y,z,t);
+    function ring(x,y,z,r,thickness,t,tilt=0,yaw=0) {
+      put(new THREE.TorusGeometry(r,thickness,compact?5:7,compact?28:48)
+        .rotateX(tilt).rotateY(yaw),x,y,z,t);
     }
     function sign(x,y,z,w,h,t,angle=0,floating=false) {
       put(new THREE.PlaneGeometry(w,h).rotateY(angle),x,y,z,8+t,floating?holo:surfaces);
+      // 背面獨立旋轉，從街區內側看仍為正字。兩面共用同一透明批次。
+      if(floating) put(new THREE.PlaneGeometry(w,h).rotateY(angle+Math.PI),x,y,z,8+t,holo);
     }
     function mist(x,y,z,w,h,angle=0) {
       put(new THREE.PlaneGeometry(w,h).rotateY(angle),x,y,z,13,haze);
@@ -403,12 +405,12 @@ window.GameMap = (function () {
       for(const s of [-1,1]) {
         const face=z+s*(d*.5+.19);
         box(x,h-.58,face,6.8,1.14,.26,3);
-        sign(x,h-.58,face+s*.14,4.5,1.12,s===orientation?0:2,s===1?0:Math.PI);
+        sign(x,h-.58,face+s*.20,4.5,1.08,s===orientation?0:2,s===1?0:Math.PI);
         for(const f of [-1,1]) {
           box(x+f*2.16,(h-1.24)/2,face,.19,h-1.24,.25,f===1?0:1);
           if(!compact)pipe([x+f*(w*.5-.48),.1,face],[x+f*(w*.5-.48),h,face],.2,4);
         }
-        if(!compact || high)sign(x+s*w*.51,h+3,z,10,4.8,high?0:3,s*Math.PI/2,true);
+        if(!compact || high)sign(x+s*(w*.5+.82),h+3.5,z,10,4.8,high?0:3,s*Math.PI/2,true);
       }
     }
     function railway(z) {
@@ -429,6 +431,8 @@ window.GameMap = (function () {
     return {atlas:tex,box,pipe,ring,sign,mist,shaft,put,tower,station,railway};
   }
 
+  // 招牌與倒影使用同一組尺寸，兩側預留冷卻塔、冰柱與集光台的淨空。
+  const streetSign = { x:14, y:11.5, z:22, w:9, h:4.4 };
   function buildDistrict(id, kit, compact) {
     const {box,pipe,ring,sign,mist,put,railway} = kit;
     const pi=Math.PI;
@@ -447,12 +451,13 @@ window.GameMap = (function () {
       }
       // 高架旁的城區索引，雙面獨立排字避免反向。
       for(const dir of [-1,1]){
-        sign(s*19,10,dir*19,10,4.9,s===dir?0:1,dir>0?0:pi,true);
-        mist(s*19,10,dir*19-dir*.12,19,13);
-        kit.shaft(s*19,dir*19,8);
+        const {x,y,z,w,h}=streetSign;
+        sign(s*x,y,dir*z,w,h,s===dir?0:1,dir>0?0:pi,true);
+        mist(s*x,y,dir*(z-.12),17,12);
+        kit.shaft(s*x,dir*z,y-h*.5);
         if(!compact) {
-          sign(s*24,10,dir*14,10,4.9,s===dir?1:0,s*pi/2,true);
-          mist(s*24,9,dir*14,19,13,pi/2);
+          sign(s*25,y,dir*8.5,w,h,s===dir?1:0,s*pi/2,true);
+          mist(s*25,y,dir*8.5,17,12,pi/2);
         }
       }
     }
@@ -476,7 +481,7 @@ window.GameMap = (function () {
         box(x,8.3,z,8,3,3,4);
         for(let i=-4;i<=4;i++)box(x+i*.86,8.3,z,.13,2.83,3.15,3);
         sign(x,8.3,z+s*1.6,6,2.82,0,s===1?0:pi);
-        sign(-x,13.38,z+s*1.48,7,2.2,2,s===1?0:pi);
+        sign(-x,13.38,z+s*1.58,7,2.2,2,s===1?0:pi);
         mist(x,7.5,z,16,10);
       }
     } else if(id==='frost_harbor'){
@@ -504,7 +509,8 @@ window.GameMap = (function () {
         ring(0,3.32+i*3,0,4.55+i*.41,.18,i%2?2:0,pi/2);
       }
       for(const s of [-1,1])for(const f of [-1,1]){
-        for(const y of [3.6,10.5,14])ring(s*24,y,f*24,5.32,.22,0,pi/2);
+        // 隨冷卻塔錐度放大，保留多邊形弦與塔壁之間的間距。
+        for(const y of [3.6,10.5,14])ring(s*24,y,f*24,5.2*(1+.08*(1-y/14))+.31,.22,0,pi/2);
         for(const offset of [-1,1]) {
           const p=[s*24+offset,16,f*24], q=[s*8+offset,16,f*8];
           pipe([p[0],13,p[2]],p,.65,4);pipe(p,q,.65,4);
@@ -514,7 +520,7 @@ window.GameMap = (function () {
         mist(s*24,17,f*24,12,33);
       }
       put(new THREE.CylinderGeometry(.33,2.3,31,12),0,30,0,2);
-      ring(0,19,0,10,.44,0,1.06,.25,pi*1.74,.55);
+      ring(0,19,0,10,.44,0,1.06,.25);
       mist(0,15,4,26,47);
     } else if(id==='sand_citadel'){
       // 日冕刻度環與四座階梯集光台。
@@ -558,8 +564,80 @@ window.GameMap = (function () {
     }
   }
 
+  // 在合批後的頂點上近似地面與下緣遮蔽，發光燈帶沿用原色。
+  function shadeStructureVertices(shader) {
+    shader.vertexShader = 'varying float structureAO;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      float altitude = (modelMatrix * vec4(position, 1.)).y;
+      float ground = 1. - smoothstep(0., 2.4, altitude);
+      structureAO = 1. - .32 * ground * (1. - max(normal.y, 0.)) - .15 * max(-normal.y, 0.);
+    `);
+    shader.fragmentShader = 'varying float structureAO;\n' + shader.fragmentShader.replace('#include <aomap_fragment>', `
+      #include <aomap_fragment>
+      reflectedLight.indirectDiffuse *= structureAO;
+      reflectedLight.indirectSpecular *= structureAO;
+    `);
+  }
+
+  // 將週期性 Voronoi 裂紋烘成小貼圖，手機每個像素只需取樣一次。
+  function iceCracks() {
+    const size = 256, cells = 7;
+    const pixels = new Uint8Array(size * size * 4);
+    const points = Array.from({length: cells*cells}, (_, i) => [
+      .5 + .42 * Math.sin(i * 43.79), .5 + .42 * Math.cos(i * 17.33)
+    ]);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const u = x * cells / size, v = y * cells / size;
+      let near = 8, next = 8;
+      for (let j = Math.floor(v)-1; j <= Math.floor(v)+1; j++) {
+        for (let i = Math.floor(u)-1; i <= Math.floor(u)+1; i++) {
+          const point = points[(j+cells)%cells*cells + (i+cells)%cells];
+          const dx = i + point[0] - u, dy = j + point[1] - v;
+          const d = dx*dx + dy*dy;
+          if (d < near) { next = near; near = d; }
+          else if (d < next) next = d;
+        }
+      }
+      const k = (y*size+x)*4;
+      pixels[k] = 255 * Math.max(0, 1 - (Math.sqrt(next)-Math.sqrt(near))*18);
+      pixels[k+1] = 255 * Math.min(1, near);
+      pixels[k+3] = 255;
+    }
+    const tex = new THREE.DataTexture(pixels, size, size);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = tex.needsUpdate = true;
+    return tex;
+  }
+
+  function lightIceDome(mesh, compact) {
+    const time = { value: 0 };
+    const cracks = iceCracks();
+    mesh.material.addEventListener('dispose', () => cracks.dispose());
+    mesh.onBeforeRender = () => { time.value = performance.now() * .001; };
+    mesh.material.customProgramCacheKey = () => compact ? 'iceLow' : 'ice';
+    mesh.material.onBeforeCompile = shader => {
+      shader.uniforms.iceTime = time;
+      shader.uniforms.iceCracks = { value: cracks };
+      shader.vertexShader = 'varying vec2 iceUV;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        iceUV = uv * vec2(3., .74);
+      `);
+      shader.fragmentShader = 'uniform float iceTime; uniform sampler2D iceCracks; varying vec2 iceUV;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        float rim = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+        vec2 ice = texture2D(iceCracks, iceUV).rg;
+        float glow = abs(fract(iceUV.y - iceTime * .14 + ice.g * .28) - .5);
+        float frost = ice.r * (.12 + .45 * (1. - smoothstep(.0, .24, glow))) + ice.g * .09;
+        ${compact ? '' : 'frost += texture2D(iceCracks, iceUV.yx * 2. + .37).r * ice.g * .32;'}
+        totalEmissiveRadiance += vec3(.14, .78, 1.) * (rim * rim * 1.15 + frost);
+      `);
+    };
+  }
+
   // 用碰撞輪廓烘焙地面接觸陰影，低畫質關閉即時陰影時仍有落地感。
-  function groundOcclusion(colliders,halfX,halfZ,compact) {
+  function groundOcclusion(colliders,halfX,halfZ,compact,crates) {
     const c=document.createElement('canvas');
     c.width=c.height=compact?512:1024;
     const ctx=c.getContext('2d');
@@ -574,20 +652,30 @@ window.GameMap = (function () {
         ctx.fillRect(b.minX-pad,b.minZ-pad,w+2*pad,d+2*pad);
       }
     }
+    // 固定箱子與牆腳共用同一張遮蔽圖，保留箱體下方的深色核心。
+    for(const {x,z} of crates){
+      ctx.fillStyle='rgba(0,0,0,.22)';
+      ctx.fillRect(x-1.06,z-.89,2.12,1.78);
+      ctx.fillStyle='rgba(0,0,0,.58)';
+      ctx.fillRect(x-.68,z-.55,1.36,1.10);
+    }
     const tex=new THREE.CanvasTexture(c);
     tex.flipY=false;
     return tex;
   }
 
   // 反射射線與兩側招牌平面相交。只取樣同一圖集，不建立第二台鏡頭或額外渲染目標。
-  function wetPavement(material, th, atlas, compact, colliders, halfX, halfZ) {
-    const occlusion=groundOcclusion(colliders,halfX,halfZ,compact);
+  function wetPavement(material, th, atlas, compact, colliders, halfX, halfZ, crates) {
+    const occlusion=groundOcclusion(colliders,halfX,halfZ,compact,crates);
     material.addEventListener('dispose',()=>occlusion.dispose());
     material.roughness=.48;
     material.metalness=.28;
     material.customProgramCacheKey=()=>compact?'districtWetLow':'districtWet';
     material.onBeforeCompile=shader=>{
       shader.uniforms.districtAtlas={value:atlas};
+      const {x,y,z,w,h}=streetSign;
+      shader.uniforms.signCenter={value:new THREE.Vector3(x,y,z)};
+      shader.uniforms.signSize={value:new THREE.Vector2(w,h)};
       shader.uniforms.contactMap={value:occlusion};
       shader.uniforms.worldSize={value:new THREE.Vector2(halfX*2,halfZ*2)};
       shader.uniforms.neonA={value:new THREE.Color(th.accentA)};
@@ -597,13 +685,16 @@ window.GameMap = (function () {
       shader.fragmentShader=`
         varying vec3 floorWorld;
         uniform sampler2D districtAtlas;
+        uniform vec3 signCenter;
+        uniform vec2 signSize;
         uniform sampler2D contactMap;
         uniform vec2 worldSize;
         uniform vec3 neonA, neonB;
         vec3 wetSign(vec3 p, vec3 ray, float side) {
-          vec3 hit=p+ray*((19.*side-p.z)/(abs(ray.z)+.001))*sign(ray.z);
-          vec2 q=vec2(abs(hit.x)-19.,hit.y-10.)/vec2(11.,7.);
-          float mask=(1.-smoothstep(.39,.57,max(abs(q.x),abs(q.y))))*step(.01,hit.y);
+          float dz=signCenter.z*side-p.z;
+          vec3 hit=p+ray*(dz/(abs(ray.z)+.001))*sign(ray.z);
+          vec2 q=vec2((hit.x-sign(hit.x)*signCenter.x)*sign(-dz),hit.y-signCenter.y)/signSize;
+          float mask=(1.-smoothstep(.39,.57,max(abs(q.x),abs(q.y))))*step(.001,dz*ray.z);
           vec2 uv=clamp(q,vec2(-.47),vec2(.47))*vec2(.48,.23)+vec2(.25,.874);
           if(hit.x*side<0.) uv.x+=.5;
           return texture2D(districtAtlas,uv).rgb*mask;
@@ -778,9 +869,9 @@ window.GameMap = (function () {
     scene.fog = new THREE.FogExp2(th.sky, isMegaBr ? th.fog * 0.28 : (isMegaExtract ? th.fog * 0.45 : th.fog));
 
     const isRangeLight = mapId === 'shooting_range';
-    const baseHemiIntensity = isRangeLight ? 0.72 : 1.15;
-    const baseSunIntensity = isRangeLight ? 0.92 : 1.05;
-    const baseFillIntensity = isRangeLight ? 0.38 : 0.62;
+    const baseHemiIntensity = isRangeLight ? 0.72 : 0.94;
+    const baseSunIntensity = isRangeLight ? 0.92 : 1.24;
+    const baseFillIntensity = isRangeLight ? 0.38 : 0.54;
     const hemiLight = new THREE.HemisphereLight(th.hemiTop, th.hemiBot, baseHemiIntensity);
     mapGroup.add(hemiLight);
     const dir = new THREE.DirectionalLight(isRangeLight ? 0xfff4e6 : 0xffffff, baseSunIntensity);
@@ -801,6 +892,11 @@ window.GameMap = (function () {
     mapGroup.add(fillDir);
     const isMobSky = (window.innerWidth <= 1024 && (navigator.maxTouchPoints > 0 || window.innerWidth <= 900));
     const compact = isMobSky || !!window.SZ_DEVICE?.isLowEnd || !!window.SZ_DEVICE?.isMobile;
+    if (!compact) {
+      const rimDir = new THREE.DirectionalLight(0xc8ecff, isRangeLight ? 0.34 : 0.44);
+      rimDir.position.set(-38, 28, -56);
+      mapGroup.add(rimDir);
+    }
     const skyDomeRadius = isMegaBr ? (isMobSky ? 360 : 820) : (isMobSky ? 260 : 500);
     const skyDome = createAtmosphericSkyDome(th, dir.position.clone().normalize(), skyDomeRadius);
     mapGroup.add(skyDome);
@@ -1078,6 +1174,9 @@ window.GameMap = (function () {
       matWall.emissive.setHex(th.accentA);
       matWall.emissiveMap=matWall.map;
       matWall.emissiveIntensity=.14;
+      for (const m of [matWall,matCover,matFacadeA,matFacadeB,matRoof,matSubA,matSubB,matVault]) {
+        m.onBeforeCompile = shadeStructureVertices;
+      }
     }
     const matNeonA = new THREE.MeshBasicMaterial({ color: th.accentA });
     const matNeonB = new THREE.MeshBasicMaterial({ color: th.accentB });
@@ -1089,17 +1188,18 @@ window.GameMap = (function () {
       const norm = geo.attributes.normal;
       if (!uv || !pos || !norm) return;
       for (let i = 0; i < uv.count; i++) {
-        const nx = Math.abs(norm.getX(i));
-        const ny = Math.abs(norm.getY(i));
+        const nx = norm.getX(i);
+        const ny = norm.getY(i);
         const px = pos.getX(i);
         const py = pos.getY(i);
         const pz = pos.getZ(i);
-        if (nx > 0.5) {
-          uv.setXY(i, (pz + d / 2) / tileSize, (py + h / 2) / tileSize);
-        } else if (ny > 0.5) {
-          uv.setXY(i, (px + w / 2) / tileSize, (pz + d / 2) / tileSize);
+        // 依各面朝外觀看時的右向量展開，避免負 Z 與正 X 牆面反字。
+        if (Math.abs(nx) > 0.5) {
+          uv.setXY(i, (-nx * pz + d / 2) / tileSize, (py + h / 2) / tileSize);
+        } else if (Math.abs(ny) > 0.5) {
+          uv.setXY(i, (px + w / 2) / tileSize, (-ny * pz + d / 2) / tileSize);
         } else {
-          uv.setXY(i, (px + w / 2) / tileSize, (py + h / 2) / tileSize);
+          uv.setXY(i, (norm.getZ(i) * px + w / 2) / tileSize, (py + h / 2) / tileSize);
         }
       }
       uv.needsUpdate = true;
@@ -1184,9 +1284,54 @@ window.GameMap = (function () {
       buildDistrict(mapId,city,compact);
     }
 
+    // 倒角立方體：6 面＋12 條斜邊＋8 個角三角（平滑法線分面），斜邊可接住高光，消除積木感；仍為索引幾何，可併入批次。
+    function createChamferBoxGeometry(w, h, d, c) {
+      const hs = [w / 2, h / 2, d / 2];
+      const pos = [], nor = [], idx = [];
+      const pushPoly = (pts, n) => {
+        const a = pts[0], b = pts[1], e = pts[2];
+        const cx = (b[1] - a[1]) * (e[2] - a[2]) - (b[2] - a[2]) * (e[1] - a[1]);
+        const cy = (b[2] - a[2]) * (e[0] - a[0]) - (b[0] - a[0]) * (e[2] - a[2]);
+        const cz = (b[0] - a[0]) * (e[1] - a[1]) - (b[1] - a[1]) * (e[0] - a[0]);
+        if (cx * n[0] + cy * n[1] + cz * n[2] < 0) pts = pts.slice().reverse();
+        const base = pos.length / 3;
+        pts.forEach(p => { pos.push(p[0], p[1], p[2]); nor.push(n[0], n[1], n[2]); });
+        for (let k = 1; k < pts.length - 1; k++) idx.push(base, base + k, base + k + 1);
+      };
+      const inner = i => hs[i] - c;
+      for (let a = 0; a < 3; a++) for (const sa of [-1, 1]) {
+        const u = (a + 1) % 3, v = (a + 2) % 3;
+        const mk = (su, sv) => { const p = [0, 0, 0]; p[a] = sa * hs[a]; p[u] = su * inner(u); p[v] = sv * inner(v); return p; };
+        const n = [0, 0, 0]; n[a] = sa;
+        pushPoly([mk(-1, -1), mk(1, -1), mk(1, 1), mk(-1, 1)], n);
+      }
+      for (let a = 0; a < 3; a++) for (let b = a + 1; b < 3; b++) for (const sa of [-1, 1]) for (const sb of [-1, 1]) {
+        const t = 3 - a - b;
+        const mk = (onA, st) => { const p = [0, 0, 0]; p[a] = sa * (onA ? hs[a] : inner(a)); p[b] = sb * (onA ? inner(b) : hs[b]); p[t] = st * inner(t); return p; };
+        const n = [0, 0, 0]; n[a] = sa * Math.SQRT1_2; n[b] = sb * Math.SQRT1_2;
+        pushPoly([mk(true, -1), mk(true, 1), mk(false, 1), mk(false, -1)], n);
+      }
+      const k3 = 1 / Math.sqrt(3);
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+        const s = [sx, sy, sz];
+        const pts = [0, 1, 2].map(a => s.map((sv, i) => sv * (i === a ? hs[i] : inner(i))));
+        pushPoly(pts, [sx * k3, sy * k3, sz * k3]);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
+      geo.setIndex(idx);
+      return geo;
+    }
+
     function addBox(x, y, z, w, h, d, material, solid = true) {
-      const geo = new THREE.BoxGeometry(w, h, d);
-      if (material && material.map) {
+      const minDim = Math.min(w, h, d);
+      const bevel = material === matCover && minDim >= 0.3 && Math.max(w, h, d) <= 12;
+      const geo = bevel ? createChamferBoxGeometry(w, h, d, Math.min(0.07, minDim * 0.12)) : new THREE.BoxGeometry(w, h, d);
+      if (bevel) {
+        applyWorldBoxUV(geo, w, h, d, 2.6);
+      } else if (material && material.map) {
         applyWorldBoxUV(geo, w, h, d, (material === matFacadeA || material === matFacadeB) ? 8 : (material===matCover?2.6:6));
       }
       geo.translate(x, y, z);
@@ -1924,6 +2069,7 @@ window.GameMap = (function () {
         new THREE.MeshStandardMaterial({ color: 0x3b6c94, emissive: 0x0e2a44, roughness: 0.25, metalness: 0.45, side: THREE.DoubleSide })
       );
       iceDome.position.set(0, 5.5, 0);
+      lightIceDome(iceDome, compact);
       addFixedMesh(iceDome);
       wallMeshes.push(iceDome);
       // 3-box octagonal fit matching eye-level outer shell (~9.2m), prevents clipping inside & eliminates corner air walls
@@ -2554,7 +2700,7 @@ window.GameMap = (function () {
       });
     }
 
-    if(city) wetPavement(floorMat,th,city.atlas,compact,colliders,mapHalfX,mapHalfZ);
+    if(city) wetPavement(floorMat,th,city.atlas,compact,colliders,mapHalfX,mapHalfZ,crates);
     flushStaticBatches();
     scene.add(mapGroup);
     if (opaqueWalls.length) installWallCulling(scene, mapGroup, opaqueWalls, crates.concat(terminals));

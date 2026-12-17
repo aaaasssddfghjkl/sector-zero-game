@@ -487,6 +487,7 @@ window.GameNet = (function () {
       squadSize,
       rankPoints: rp,
       noAiBackfill: !!(extra && extra.noAiBackfill),
+      difficulty: (extra && typeof extra.difficulty === 'string') ? extra.difficulty : '',
       name: save.nickname,
       operatorId: save.equippedOperator || 'phantom',
       weaponId: save.equippedWeapon,

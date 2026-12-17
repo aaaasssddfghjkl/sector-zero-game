@@ -65,6 +65,49 @@ window.GameGLB = (function () {
   }
 
   // Minimal Binary glTF 2.0 (.glb) Parser supporting meshes, normals, UVs, PBR colors & embedded textures
+  // 二次元角色與霓虹部件的著色調整：floor＝暗部亮度下限（不讓寫實陰影與 AO 把動漫臉打髒）、
+  // rim＝柔和輪廓光、pop＝色調映射後補回的自發光，避免 ACES 把光環／浮翼／槍身霓虹壓灰。
+  const ANIME_LOOK = {
+    face: { floor: 0.56, rim: 0.16, pop: 0.30 },
+    outfit: { floor: 0.36, rim: 0.22, pop: 0.38 },
+    glow: { floor: 0.0, rim: 0.0, pop: 0.45 }
+  };
+  function animeLookOf(name, hasEmissiveMap) {
+    if (/Mat_Wep_(Glow|Pulse|Signal)/i.test(name) || (/Mat_Wep_Body/i.test(name) && hasEmissiveMap)) return 'glow';
+    if (/Mat_Wep_/i.test(name)) return null;
+    if (/skin|face|hair|eye|lash|blush|mouth/i.test(name)) return 'face';
+    if (/^Mat_(Pulse|Glow)$/i.test(name)) return 'glow';
+    // 角色其餘 Mat_ 表面（Gold／Lining／Snow 及原創新配件如護目鏡、目鏡、紡錘、塔盾）一律套服裝著色，避免逆光暗處發黑。
+    if (/^Mat_/i.test(name)) return 'outfit';
+    return null;
+  }
+  function animeLookCompile(shader) {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <tonemapping_fragment>', `
+      {
+        vec3 szBase = diffuseColor.rgb;
+        float szFloor = SZ_ANIME_FLOOR * (1.0 - 0.5 * metalnessFactor);
+        gl_FragColor.rgb = max(gl_FragColor.rgb, szBase * szFloor + totalEmissiveRadiance);
+        float szRim = pow(1.0 - saturate(dot(geometry.normal, geometry.viewDir)), 3.0);
+        gl_FragColor.rgb += szBase * szRim * SZ_ANIME_RIM;
+      }
+      #include <tonemapping_fragment>
+      gl_FragColor.rgb += totalEmissiveRadiance * SZ_ANIME_POP;
+    `);
+  }
+  // 材質 clone() 不會帶走 defines／onBeforeCompile，複製後必須重新套用。
+  function applyAnimeLook(mat) {
+    const cfg = mat && mat.userData && mat.userData.szAnime;
+    if (!cfg || !mat.isMeshStandardMaterial) return mat;
+    mat.defines = Object.assign({}, mat.defines, {
+      SZ_ANIME_FLOOR: cfg.floor.toFixed(3),
+      SZ_ANIME_RIM: cfg.rim.toFixed(3),
+      SZ_ANIME_POP: cfg.pop.toFixed(3)
+    });
+    mat.onBeforeCompile = animeLookCompile;
+    mat.needsUpdate = true;
+    return mat;
+  }
+
   function parseGLB(buffer) {
     if (!window.THREE || !buffer || buffer.byteLength < 20) return null;
     const dv = new DataView(buffer);
@@ -105,6 +148,7 @@ window.GameGLB = (function () {
     }
 
     // Load embedded textures (PNG/JPEG)
+    const isMobTex = !!(typeof window !== 'undefined' && window.SZ_DEVICE && (window.SZ_DEVICE.isMobile || window.SZ_DEVICE.isLowEnd));
     const textures = (json.textures || []).map(tex => {
       try {
         const imgDef = json.images && json.images[tex.source];
@@ -118,58 +162,91 @@ window.GameGLB = (function () {
         t.flipY = false;
         t.wrapS = THREE.RepeatWrapping;
         t.wrapT = THREE.RepeatWrapping;
-        t.anisotropy = 4;
+        t.generateMipmaps = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.magFilter = THREE.LinearFilter;
+        t.anisotropy = isMobTex ? 4 : 8;
         img.onload = () => { t.needsUpdate = true; URL.revokeObjectURL(url); };
         img.src = url;
         return t;
       } catch { return null; }
     });
 
+    const useSrgbOutput = !!(typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT);
+    const colorEncoding = useSrgbOutput ? THREE.sRGBEncoding : THREE.LinearEncoding;
     const toSRGB = c => Math.pow(Math.max(0, Math.min(1, c)), 1 / 2.2);
     const materials = (json.materials || []).map(m => {
       const pbr = m.pbrMetallicRoughness || {};
       const hasTex = !!(pbr.baseColorTexture && textures[pbr.baseColorTexture.index]);
+      const hasMR = !!(pbr.metallicRoughnessTexture && textures[pbr.metallicRoughnessTexture.index]);
       const bc = pbr.baseColorFactor || (hasTex ? [1, 1, 1, 1] : [0.82, 0.86, 0.92, 1]);
       const opts = {
         color: new THREE.Color(toSRGB(bc[0]), toSRGB(bc[1]), toSRGB(bc[2])),
-        metalness: pbr.metallicFactor != null ? pbr.metallicFactor : 0.25,
-        roughness: pbr.roughnessFactor != null ? pbr.roughnessFactor : 0.45,
-        envMapIntensity: 1.22,
+        metalness: pbr.metallicFactor != null ? pbr.metallicFactor : (hasMR ? 1.0 : 0.25),
+        roughness: pbr.roughnessFactor != null ? pbr.roughnessFactor : (hasMR ? 1.0 : 0.45),
+        envMapIntensity: 1.15,
         side: m.doubleSided ? THREE.DoubleSide : THREE.FrontSide
       };
-      if (pbr.baseColorTexture && textures[pbr.baseColorTexture.index]) {
-        opts.map = textures[pbr.baseColorTexture.index];
+      if (hasTex) {
+        const baseTex = textures[pbr.baseColorTexture.index];
+        baseTex.encoding = colorEncoding;
+        opts.map = baseTex;
       }
-      if (pbr.metallicRoughnessTexture && textures[pbr.metallicRoughnessTexture.index]) {
+      if (hasMR) {
         const mrTex = textures[pbr.metallicRoughnessTexture.index];
+        mrTex.encoding = THREE.LinearEncoding;
         opts.metalnessMap = mrTex;
         opts.roughnessMap = mrTex;
       }
       if (m.normalTexture && textures[m.normalTexture.index]) {
-        opts.normalMap = textures[m.normalTexture.index];
+        const normTex = textures[m.normalTexture.index];
+        normTex.encoding = THREE.LinearEncoding;
+        opts.normalMap = normTex;
         if (m.normalTexture.scale != null) {
           opts.normalScale = new THREE.Vector2(m.normalTexture.scale, m.normalTexture.scale);
         }
       }
       if (m.occlusionTexture && textures[m.occlusionTexture.index]) {
-        opts.aoMap = textures[m.occlusionTexture.index];
+        const aoTex = textures[m.occlusionTexture.index];
+        aoTex.encoding = THREE.LinearEncoding;
+        opts.aoMap = aoTex;
         opts.aoMapIntensity = m.occlusionTexture.strength != null ? m.occlusionTexture.strength : 0.85;
       }
+      const emStrength = m.extensions && m.extensions.KHR_materials_emissive_strength && m.extensions.KHR_materials_emissive_strength.emissiveStrength;
       if (m.emissiveTexture && textures[m.emissiveTexture.index]) {
-        opts.emissiveMap = textures[m.emissiveTexture.index];
-        if (!opts.emissive) opts.emissive = new THREE.Color(0xffffff);
-        opts.emissiveIntensity = 1.45;
+        const emTex = textures[m.emissiveTexture.index];
+        emTex.encoding = colorEncoding;
+        opts.emissiveMap = emTex;
+        const ef = m.emissiveFactor;
+        opts.emissive = (ef && (ef[0] > 0 || ef[1] > 0 || ef[2] > 0))
+          ? new THREE.Color(toSRGB(ef[0]), toSRGB(ef[1]), toSRGB(ef[2]))
+          : new THREE.Color(0xffffff);
+        opts.emissiveIntensity = emStrength != null ? emStrength : (ef ? 1.0 : 1.35);
       } else if (m.emissiveFactor && (m.emissiveFactor[0] > 0 || m.emissiveFactor[1] > 0 || m.emissiveFactor[2] > 0)) {
         opts.emissive = new THREE.Color(toSRGB(m.emissiveFactor[0]), toSRGB(m.emissiveFactor[1]), toSRGB(m.emissiveFactor[2]));
-        opts.emissiveIntensity = 1.25;
+        opts.emissiveIntensity = emStrength != null ? emStrength : 1.25;
       }
       const matObj = new THREE.MeshStandardMaterial(opts);
       matObj.name = m.name || '';
-      if (/skin|face/i.test(matObj.name)) {
+      const look = animeLookOf(matObj.name, !!matObj.emissiveMap);
+      if (look === 'face') {
         matObj.metalness = 0.0;
         matObj.roughness = Math.max(matObj.roughness || 0.62, 0.62);
-        matObj.envMapIntensity = 0.38;
+        matObj.envMapIntensity = 0.35;
+        // 臉部法線與 AO 只會在動漫臉上壓出髒斑，大幅減弱。
+        if (matObj.normalMap) matObj.normalScale.multiplyScalar(0.4);
+        if (matObj.aoMap) matObj.aoMapIntensity = Math.min(matObj.aoMapIntensity, 0.35);
         if (matObj.color) matObj.color.multiply(new THREE.Color(0xfff0e4));
+      } else if (look === 'outfit') {
+        matObj.envMapIntensity = 0.9;
+        if (matObj.aoMap) matObj.aoMapIntensity = Math.min(matObj.aoMapIntensity, 0.6);
+        if (matObj.emissiveMap && emStrength == null) matObj.emissiveIntensity = 1.3;
+      } else if (look === 'glow' && emStrength == null) {
+        matObj.emissiveIntensity = Math.max(matObj.emissiveIntensity, 1.3);
+      }
+      if (look) {
+        matObj.userData.szAnime = ANIME_LOOK[look];
+        applyAnimeLook(matObj);
       }
       return matObj;
     });
@@ -198,7 +275,15 @@ window.GameGLB = (function () {
           }
           if (prim.attributes.TEXCOORD_0 != null) {
             const uv = readAccessor(prim.attributes.TEXCOORD_0);
-            geo.setAttribute('uv', new THREE.BufferAttribute(uv.arr, uv.itemSize));
+            const uvAttr = new THREE.BufferAttribute(uv.arr, uv.itemSize);
+            geo.setAttribute('uv', uvAttr);
+            if (prim.attributes.TEXCOORD_1 == null) {
+              geo.setAttribute('uv2', uvAttr);
+            }
+          }
+          if (prim.attributes.TEXCOORD_1 != null) {
+            const uv2 = readAccessor(prim.attributes.TEXCOORD_1);
+            geo.setAttribute('uv2', new THREE.BufferAttribute(uv2.arr, uv2.itemSize));
           }
           if (prim.indices != null) {
             const ind = readAccessor(prim.indices);
@@ -356,13 +441,14 @@ window.GameGLB = (function () {
         if (!o.userData) o.userData = {};
         o.userData.isGlbAsset = true;
         o.userData.sharedGeo = true;
-        if (o.material) o.material = o.material.clone();
+        // clone() 不帶 onBeforeCompile／defines，複製後必須重新套用動漫著色。
+        if (o.material) o.material = applyAnimeLook(o.material.clone());
       }
     });
     return clone;
   }
 
-  const ANIME_WALKER_IDS = ['vanguard', 'phantom', 'aegis', 'bastion'];
+  const ANIME_WALKER_IDS = ['vanguard', 'phantom', 'aegis', 'bastion', 'nova', 'umbra', 'solis', 'vulcan'];
   const BLENDER_WEAPON_IDS = ['ak47', 'm4a1', 'scar', 'mp5', 'vector', 'p90', 'm249', 'm870', 'm24', 'revolver357'];
   let walkersPreloaded = false;
   async function preloadAnimeWalkers() {
@@ -415,6 +501,9 @@ window.GameGLB = (function () {
     } catch { }
 
     await fetchModel('walker_' + eqWalker, 'walker_' + eqWalker + '.glb', 'animeWalkersReady');
+    // 第二梯队行者正式模型未上线时，补载其基底骨架（models.js 会套原生色票）
+    const eqBase = window.GameData && GameData.WALKER_BASE && GameData.WALKER_BASE[eqWalker];
+    if (eqBase && !memCache['walker_' + eqWalker]) await fetchModel('walker_' + eqBase, 'walker_' + eqBase + '.glb', 'animeWalkersReady');
     await sleep(120);
     await fetchModel('anim_knife_switch', 'knife_switch_anim.glb', 'knifeSwitchAnimReady');
     await sleep(120);

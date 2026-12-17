@@ -2370,6 +2370,10 @@ const clients = new Map(); // ws -> playerObj
 const rooms = new Map();   // roomId -> roomObj
 const matchQueue = [];     // Real players waiting for real-player matchmaking (NO auto-bots!)
 
+// 撤離四階難度白名單（需與 js/data.js EXTRACTION_DIFFICULTIES、cloudflare/worker.js 保持一致）
+const EXTRACT_DIFFS = new Set(['stable', 'surge', 'overdrive', 'eclipse']);
+function normExtractDiff(v) { return EXTRACT_DIFFS.has(v) ? v : 'stable'; }
+
 function removeFromQueue(player) {
   const idx = matchQueue.indexOf(player);
   if (idx !== -1) matchQueue.splice(idx, 1);
@@ -2391,13 +2395,13 @@ function tryMatchQueue() {
   for (const p of matchQueue) {
     if (!p.ws || p.ws.readyState !== 1) continue;
     const key = p.queueMode === 'extraction'
-      ? `${p.queueMode}|${p.queueMap}|${p.queueSquadSize}`
+      ? `${p.queueMode}|${p.queueMap}|${p.queueSquadSize}|${normExtractDiff(p.queueDiff)}`
       : `${p.queueMode}|${p.queueMap}|0`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(p);
   }
   for (const [key, list] of groups.entries()) {
-    const [qMode, qMap, qSq] = key.split('|');
+    const [qMode, qMap, qSq, qDiff] = key.split('|');
     const need = getQueueNeed(qMode, qMap, qSq);
     // Broadcast REAL queue count / required players (e.g. 1/8 for 4v4, 1/10 for 5v5, 1/2 for 1v1)
     list.forEach(p => send(p.ws, { type: 'queue_status', count: list.length, need }));
@@ -2425,6 +2429,7 @@ function tryMatchQueue() {
         ranked: true,
         aiBackfill,
         matchedHumans: batch.length,
+        difficulty: qMode === 'extraction' ? normExtractDiff(qDiff) : '',
         players: new Map()
       };
       rooms.set(code, room);
@@ -2459,9 +2464,12 @@ function broadcastRoom(room, payload, excludeWs = null) {
   }
 }
 
+// 需與 js/data.js MAPS、cloudflare/worker.js 保持一致（缺項會把撤離排隊強制改成 cargo_bay）
 const MAP_SQUAD_COUNTS = {
   cargo_bay: 3,
+  frost_harbor: 4,
   red_reactor: 4,
+  sand_citadel: 5,
   void_citadel: 5,
   ice_station: 4,
   solar_forge: 4,
@@ -2601,6 +2609,7 @@ wss.on('connection', (ws, req) => {
         player.queueSquadSize = player.queueMode === 'duel' ? 1 : (player.queueMode === 'bomb' ? 5 : (player.queueMode === 'br' ? Math.max(1, Math.min(4, Number(msg.squadSize) || 1)) : Math.max(1, Math.min(4, Number(msg.squadSize) || 4))));
         player.queueRank = Math.max(0, Number(msg.rankPoints) || 100);
         player.queueNoAi = !!msg.noAiBackfill;
+        player.queueDiff = player.queueMode === 'extraction' ? normExtractDiff(msg.difficulty) : '';
         player.queueJoinedAt = Date.now();
         matchQueue.push(player);
         tryMatchQueue();
@@ -2973,6 +2982,7 @@ function joinRoom(player, room, preferFirstSquad = false) {
       mapId: room.mapId, squadSize: room.squadSize, squadCount: room.squadCount,
       aiBackfill: !!room.aiBackfill,
       matchedHumans: room.matchedHumans || room.players.size,
+      difficulty: room.difficulty || '',
       hallData: room.hallData || null
     },
     yourId: player.id,

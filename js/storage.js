@@ -94,7 +94,11 @@ window.GameStorage = (function () {
       vanguard: 'op_default',
       phantom: 'op_default',
       aegis: 'op_default',
-      bastion: 'op_default'
+      bastion: 'op_default',
+      nova: 'op_default',
+      umbra: 'op_default',
+      solis: 'op_default',
+      vulcan: 'op_default'
     },
     ammoStock: {
       ammo_lv1: 0,
@@ -336,6 +340,7 @@ window.GameStorage = (function () {
     if (!next.mobileLayout.positions || typeof next.mobileLayout.positions !== 'object') next.mobileLayout.positions = {};
     if (window.GameData) {
       if (!next.equippedOperatorSkin || !GameData.OPERATOR_SKINS[next.equippedOperatorSkin]) next.equippedOperatorSkin = 'op_default';
+      if (GameData.OPERATORS && !GameData.OPERATORS[next.equippedOperator]) next.equippedOperator = 'phantom';
       if (!next.equippedKnife || !GameData.KNIFE_SKINS[next.equippedKnife]) next.equippedKnife = 'knife_default';
       if (next.equippedWeapon && !GameData.WEAPONS[next.equippedWeapon]) next.equippedWeapon = '';
       if (next.equippedHelmet && !GameData.HELMETS[next.equippedHelmet]) next.equippedHelmet = '';
@@ -466,6 +471,106 @@ window.GameStorage = (function () {
       if (s.equippedBackpack && GameData.BACKPACKS && GameData.BACKPACKS[s.equippedBackpack]) total += (GameData.BACKPACKS[s.equippedBackpack].price || 0);
     }
     return Math.round(total);
+  }
+
+  // ===== 撤離經濟閉環（高階戰備保險／磨損回收／新手低資保底券）=====
+  // 舊存檔無 econ 欄位時於此惰性補齊，不影響既有欄位
+  function getEcon(s) {
+    s = s || get();
+    if (!s.econ || typeof s.econ !== 'object') s.econ = {};
+    if (typeof s.econ.insureHighTier !== 'boolean') s.econ.insureHighTier = true;
+    if (typeof s.econ.voucherCount !== 'number') s.econ.voucherCount = 0;
+    if (typeof s.econ.voucherAt !== 'number') s.econ.voucherAt = 0;
+    if (typeof s.econ.premiumPaid !== 'number') s.econ.premiumPaid = 0;
+    if (typeof s.econ.payoutRecv !== 'number') s.econ.payoutRecv = 0;
+    if (typeof s.econ.wearPaid !== 'number') s.econ.wearPaid = 0;
+    return s.econ;
+  }
+
+  function setHighTierInsurance(on) {
+    const s = get();
+    getEcon(s).insureHighTier = !!on;
+    save();
+    return s.econ.insureHighTier;
+  }
+
+  function getGearPrice(gear) {
+    const D = window.GameData || {};
+    const pick = (tbl, id) => (id && tbl && tbl[id] && tbl[id].price) || 0;
+    return Math.round(pick(D.WEAPONS, gear.weaponId) + pick(D.HELMETS, gear.helmetId) + pick(D.ARMORS, gear.armorId) + pick(D.BACKPACKS, gear.backpackId));
+  }
+
+  // 依難度回傳本局保險／磨損預估（供大廳情報列與結算共用）
+  function getExtractionEconomyQuote(diffId, gear) {
+    const E = (window.GameData && GameData.EXTRACTION_ECONOMY) || null;
+    const t = (E && E.tiers && E.tiers[diffId]) || null;
+    const s = get();
+    const g = gear || { weaponId: s.equippedWeapon, helmetId: s.equippedHelmet, armorId: s.equippedArmor, backpackId: s.equippedBackpack };
+    const gearValue = getGearPrice(g);
+    const insured = !!(t && t.insurable && getEcon(s).insureHighTier);
+    return {
+      tier: t, gearValue, insured,
+      premium: insured ? Math.round(gearValue * t.premiumRate) : 0,
+      payout: insured ? Math.min(t.payoutCap || 0, Math.round(gearValue * t.payoutRate)) : 0,
+      wear: t ? Math.round(gearValue * (t.wearGearRate || 0)) : 0
+    };
+  }
+
+  // 撤離結算：success＝是否撤離成功；gear＝本局出擊裝備 id；haulValue＝帶出遺物估值
+  // 回傳 { creditDelta, lines:[{label,value}] } 供結算面板顯示；全程不讓信用點變負數
+  function settleExtractionEconomy({ success, diffId, gear, haulValue = 0 } = {}) {
+    const s = get();
+    const econ = getEcon(s);
+    const E = (window.GameData && GameData.EXTRACTION_ECONOMY) || null;
+    const lines = [];
+    let creditDelta = 0;
+    if (!E) return { creditDelta, lines };
+    const q = getExtractionEconomyQuote(diffId, gear);
+    const t = q.tier;
+    const credits0 = Math.max(0, s.credits || 0);
+    if (t) {
+      if (success) {
+        const haulTax = Math.round(Math.max(0, haulValue) * (t.haulTaxRate || 0));
+        let fee = q.wear + haulTax + q.premium;
+        fee = Math.min(fee, Math.round(Math.max(0, haulValue) * (E.successFeeHaulCap || 0.25)), credits0);
+        if (fee > 0) {
+          creditDelta -= fee;
+          econ.wearPaid += fee;
+          if (q.insured) econ.premiumPaid += Math.min(fee, q.premium);
+          lines.push({ label: q.insured ? '🛠️ 磨损回收＋战备保险费' : '🛠️ 装备磨损回收费', value: `-✦${fee.toLocaleString()}` });
+        }
+      } else if (q.insured && q.payout > 0) {
+        const net = Math.max(0, q.payout - q.premium);
+        if (net > 0) {
+          creditDelta += net;
+          econ.payoutRecv += net;
+          econ.premiumPaid += q.premium;
+          lines.push({ label: '🛡️ 高阶战备保险理赔（已扣保费）', value: `+✦${net.toLocaleString()}（装备 ✦${q.gearValue.toLocaleString()}）` });
+        }
+      }
+    }
+    s.credits = Math.max(0, credits0 + creditDelta);
+
+    // 新手低資保底券（郵件發放，避免破產後無法重新出擊）
+    const v = E.lowFundVoucher;
+    if (v) {
+      const raids = (s.career && s.career.raids) || 0;
+      const now = Date.now();
+      const stashVal = getStashValue();
+      if (s.credits < v.creditsBelow && stashVal < v.stashValueBelow && raids <= v.maxRaids
+        && econ.voucherCount < v.maxTotal && (now - econ.voucherAt) >= v.cooldownHours * 3600000) {
+        econ.voucherCount += 1;
+        econ.voucherAt = now;
+        addMail({
+          title: `🎟️ 新手低资保底券（${econ.voucherCount}/${v.maxTotal}）`,
+          body: `检测到你的信用点与仓库估值偏低，观测局发放 ✦${v.credits.toLocaleString()} 重整物资，可用于购买基础枪械与护甲。`,
+          credits: v.credits
+        });
+        lines.push({ label: '🎟️ 新手低资保底券', value: `已寄送邮箱 ✦${v.credits.toLocaleString()}` });
+      }
+    }
+    save();
+    return { creditDelta, lines };
   }
 
   function addMail({ title, body, credits = 0, diamonds = 0, item = null, from = '星蚀观测局' }) {
@@ -697,6 +802,10 @@ window.GameStorage = (function () {
     canFitInStash,
     addItemToStash,
     addMail,
+    getEcon,
+    setHighTierInsurance,
+    getExtractionEconomyQuote,
+    settleExtractionEconomy,
     claimMail,
     claimAllMail,
     clearClaimedMail,

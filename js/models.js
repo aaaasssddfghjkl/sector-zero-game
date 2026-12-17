@@ -322,11 +322,31 @@ window.GameModels = (function () {
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
       const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color(0x0c1424);
+      const disposables = [];
+      // 漸層天空球（天頂冷藍→地平線暖灰→地面深色），取代純黑底避免金屬呈現油亮塑膠反光
+      const skyCvs = document.createElement('canvas');
+      skyCvs.width = 64; skyCvs.height = 128;
+      const sCtx = skyCvs.getContext('2d');
+      const sGrad = sCtx.createLinearGradient(0, 0, 0, 128);
+      sGrad.addColorStop(0.0, '#1e3a5f');
+      sGrad.addColorStop(0.38, '#36506e');
+      sGrad.addColorStop(0.52, '#6c7078');
+      sGrad.addColorStop(0.62, '#282d38');
+      sGrad.addColorStop(1.0, '#0c111b');
+      sCtx.fillStyle = sGrad;
+      sCtx.fillRect(0, 0, 64, 128);
+      const skyTex = new THREE.CanvasTexture(skyCvs);
+      const skyGeo = new THREE.SphereGeometry(28, 16, 12);
+      const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide });
+      envScene.add(new THREE.Mesh(skyGeo, skyMat));
+      disposables.push(skyTex, skyGeo, skyMat);
       const addPanel = (col, x, y, z, w, h, d) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: col }));
+        const g = new THREE.BoxGeometry(w, h, d);
+        const mt = new THREE.MeshBasicMaterial({ color: col });
+        const m = new THREE.Mesh(g, mt);
         m.position.set(x, y, z);
         envScene.add(m);
+        disposables.push(g, mt);
       };
       // Overhead softbox key + crisp Delta/MWII grazing amber & ice studio rim strips + grounded floor bounce
       addPanel(0xfff9f0, 0, 8.5, 0.5, 16, 0.3, 14);
@@ -336,6 +356,7 @@ window.GameModels = (function () {
       addPanel(0x263854, 0, 0.4, 9.0, 14, 1.8, 0.3);
       addPanel(0x0c121e, 0, -6, 0, 22, 0.4, 22);
       const tex = pmrem.fromScene(envScene, 0.04).texture;
+      disposables.forEach(d => { try { d.dispose(); } catch {} });
       pmrem.dispose();
       envMapWeakCache.set(renderer, tex);
       return tex;
@@ -350,7 +371,11 @@ window.GameModels = (function () {
       vanguard: { body: 0x1b1d24, accent: 0xf97316 },
       phantom:  { body: 0x141522, accent: 0xc048f0 },
       aegis:    { body: 0xdce2ec, accent: 0xe8a838 },
-      bastion:  { body: 0x202530, accent: 0xe8a838 }
+      bastion:  { body: 0x202530, accent: 0xe8a838 },
+      nova:     { body: 0x1f3a7a, accent: 0x3ee0ff },
+      umbra:    { body: 0x16121f, accent: 0xff3fae },
+      solis:    { body: 0xe8e4d8, accent: 0xe8c45a },
+      vulcan:   { body: 0x1a1a22, accent: 0xff4a3a }
     };
     const isDef = !walkerSkin || walkerSkin.id === 'op_default';
     const basePal = walkerPal[walkerId] || walkerPal.phantom;
@@ -449,6 +474,10 @@ window.GameModels = (function () {
       gunHandsGroup,
       lHand,
       rHand,
+      armMotion: {
+        t: null, x: 0, y: 0, yaw: 0, roll: 0, grip: lHand.rotation.clone(),
+        support: lHand.position.clone(), armor: armorM
+      },
       // Shoulders anchored below/behind eye level; pole vectors pull elbows cleanly downward & outward
       lShoulder: new THREE.Vector3(-0.24, -0.28, -0.02),
       lPole:     new THREE.Vector3(-0.56, -0.64,  0.08),
@@ -518,11 +547,42 @@ window.GameModels = (function () {
     limb.wristJoint.position.copy(wrist);
   }
 
+  // 支撐手與手肘共用時鐘，持握手保持貼合。切換裝備或恢復畫面時重設延遲。
+  function followArmMotion(ud, pose) {
+    const s = ud.armMotion;
+    const now = performance.now() * .001;
+    const hand = ud.lHand;
+    const reach = Math.min(1, hand.position.distanceTo(hand.userData.basePos) * 4);
+    const roll = pose.rotation.z, yaw = pose.rotation.y;
+    const weight = Math.min(1, reach + Math.max(0, Math.abs(roll) + Math.abs(yaw) - .15) * 3);
+    if (s.t == null) {
+      s.left = ud.lPole.clone();
+      s.right = ud.rPole.clone();
+    }
+    const reset = s.t == null || now - s.t > .12;
+    const dt = now - s.t;
+    s.t = now;
+    const k = reset ? 1 : 1 - Math.exp(-16 * dt);
+    s.x += (weight * THREE.MathUtils.clamp(.18 * yaw - .09 * roll, -.08, .08) - s.x) * k;
+    s.y += (.095 * reach + .055 * weight * roll - s.y) * k;
+    ud.lPole.set(s.left.x - s.x - .4 * s.y, s.left.y - s.y, s.left.z);
+    ud.rPole.set(s.right.x - s.x, s.right.y + .35 * s.y, s.right.z);
+    s.yaw += (yaw - s.yaw) * k;
+    s.roll += (roll - s.roll) * k;
+    s.support.lerp(hand.position, reset ? 1 : 1 - Math.exp(-40 * dt));
+    hand.position.copy(s.support);
+    const twist = THREE.MathUtils.clamp(s.yaw - yaw, -.11, .11);
+    const bank = THREE.MathUtils.clamp(s.roll - roll, -.10, .10);
+    hand.rotation.set(s.grip.x - reach * .13, s.grip.y + twist, s.grip.z + bank);
+    s.armor.roughness = .28 - .07 * weight;
+  }
+
   function updateFirstPersonArmsIK(ikRig, gunMesh) {
     if (!ikRig || !gunMesh || !ikRig.userData) return;
     const ud = ikRig.userData;
     if (ud.right && ud.right.sideGrp) ud.right.sideGrp.visible = true;
     if (ud.left && ud.left.sideGrp) ud.left.sideGrp.visible = true;
+    if (ud.armMotion) followArmMotion(ud, gunMesh);
     gunMesh.updateMatrix();
     if (ud.gunHandsGroup) ud.gunHandsGroup.updateMatrix();
 
@@ -2276,7 +2336,11 @@ window.GameModels = (function () {
       vanguard: { body: 0x242c3c, plate: 0xff6b35, glow: 0xff8c42 },
       phantom:  { body: 0x1a2232, plate: 0x2cf4ff, glow: 0x2cf4ff },
       aegis:    { body: 0xd6e2ee, plate: 0x18ffa8, glow: 0x18ffa8 },
-      bastion:  { body: 0x2a3648, plate: 0x56a8ff, glow: 0x38d0ff }
+      bastion:  { body: 0x2a3648, plate: 0x56a8ff, glow: 0x38d0ff },
+      nova:     { body: 0x1f3a7a, plate: 0xe4e8f2, glow: 0x3ee0ff },
+      umbra:    { body: 0x16121f, plate: 0x7d4bd6, glow: 0xff3fae },
+      solis:    { body: 0xe8e4d8, plate: 0xe8c45a, glow: 0x5fe3c0 },
+      vulcan:   { body: 0x1a1a22, plate: 0xc99a2e, glow: 0xff4a3a }
     };
     const isDefaultBody = (primaryColor === 0x1e2c44 || primaryColor === 0x1c283d || primaryColor === 0x23344d || primaryColor === 0x1e293b);
     const wp = (walkerId && isDefaultBody) ? walkerPalettes[walkerId] : null;
@@ -2729,7 +2793,11 @@ window.GameModels = (function () {
     const base = new Float32Array(16 * 4);
     const glow = new Float32Array(16 * 4);
     const power = new Float32Array(16);
+    // 合批會換掉各表面原本的 onBeforeCompile，動漫著色（暗部下限／輪廓光／發光補償）改成逐表面參數帶入。
+    const anime = new Float32Array(16 * 3);
     materials.forEach((m, i) => {
+      const look = m.userData && m.userData.szAnime;
+      if (look) anime.set([look.floor, look.rim, look.pop], 3 * i);
       m.color.toArray(base, 4 * i);
       base[4 * i + 3] = m.roughness;
       m.emissive.toArray(glow, 4 * i);
@@ -2740,18 +2808,21 @@ window.GameModels = (function () {
       shader.uniforms.walkerBase = { value: base };
       shader.uniforms.walkerGlow = { value: glow };
       shader.uniforms.walkerPower = { value: power };
-      const varyings = 'varying vec4 vWalkerBase;\nvarying vec4 vWalkerGlow;\n';
+      shader.uniforms.walkerAnime = { value: anime };
+      const varyings = 'varying vec4 vWalkerBase;\nvarying vec4 vWalkerGlow;\nvarying vec3 vWalkerAnime;\n';
       // 首領狂暴時由引擎覆寫發光色，仍沿用各表面的原始亮度下限。
       shader.vertexShader = varyings + `
         attribute float walkerSurface;
         uniform vec4 walkerBase[16], walkerGlow[16];
         uniform float walkerPower[16];
+        uniform vec3 walkerAnime[16];
         uniform vec3 emissive;
       ` + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
         int slot = int(walkerSurface);
         vWalkerBase = walkerBase[slot];
         vWalkerGlow = walkerGlow[slot];
+        vWalkerAnime = walkerAnime[slot];
         float power = walkerPower[slot];
         vWalkerGlow.rgb = dot(emissive, emissive) > 0.0
           ? emissive * max(1.0, power / 0.85) : vWalkerGlow.rgb * power;
@@ -2760,7 +2831,16 @@ window.GameModels = (function () {
         .replace('#include <map_fragment>', 'diffuseColor.rgb *= vWalkerBase.rgb;\n#include <map_fragment>')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vWalkerBase.a;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vWalkerGlow.a;')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vWalkerGlow.rgb;\n#include <emissivemap_fragment>');
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vWalkerGlow.rgb;\n#include <emissivemap_fragment>')
+        .replace('#include <tonemapping_fragment>', `
+          if (vWalkerAnime.x + vWalkerAnime.y > 0.0) {
+            vec3 szBase = diffuseColor.rgb;
+            gl_FragColor.rgb = max(gl_FragColor.rgb, szBase * vWalkerAnime.x * (1.0 - 0.5 * metalnessFactor) + totalEmissiveRadiance);
+            gl_FragColor.rgb += szBase * pow(1.0 - saturate(dot(geometry.normal, geometry.viewDir)), 3.0) * vWalkerAnime.y;
+          }
+          #include <tonemapping_fragment>
+          gl_FragColor.rgb += totalEmissiveRadiance * vWalkerAnime.z;
+        `);
     };
     return mat;
   }
@@ -2840,13 +2920,26 @@ window.GameModels = (function () {
   let _botAnimeIdx = 0;
   function buildBlenderAnimeWalker(walkerId, bodyHex, accentHex, visorHex, tier, equippedLoadout, isDefaultSkin = true, teamRingHex = null, poseMode = 'combat') {
     if (!window.GameGLB || !GameGLB.getRawClone) return null;
-    const wId = ['vanguard', 'phantom', 'aegis', 'bastion'].includes(walkerId) ? walkerId : 'vanguard';
-    const glb = GameGLB.getRawClone('walker_' + wId);
+    const allIds = (GameData.WALKER_IDS || ['vanguard', 'phantom', 'aegis', 'bastion']);
+    const opId = allIds.includes(walkerId) ? walkerId : 'vanguard';
+    // 第二梯队行者：优先用自己的 walker_<id>.glb；尚未上线时暂借同骨架基底模型，并套原生色票区分（发色／战服／发光件）。
+    let wId = opId;
+    let glb = GameGLB.getRawClone('walker_' + wId);
+    let lookTint = null;
+    if (!glb && GameData.WALKER_BASE && GameData.WALKER_BASE[opId]) {
+      wId = GameData.WALKER_BASE[opId];
+      glb = GameGLB.getRawClone('walker_' + wId);
+      const L = GameData.WALKER_LOOKS && GameData.WALKER_LOOKS[opId];
+      if (glb && L) lookTint = { hair: new THREE.Color(L.hair), body: new THREE.Color(L.body), glow: new THREE.Color(L.glow), iris: new THREE.Color(L.iris) };
+    }
     if (!glb) return null;
+    // 正式 GLB 上線時 wId 為新行者 ID；握持／重裝判定／頭部縮放／護具貼合一律以骨架基準為準
+    if (GameData.WALKER_BASE && GameData.WALKER_BASE[wId]) wId = GameData.WALKER_BASE[wId];
 
     const g = new THREE.Group();
     g.userData.isBlenderAnime = true;
-    g.userData.walkerId = wId;
+    g.userData.walkerId = wId;     // 实际骨架（握持／挂点／护具贴合表以此为准）
+    g.userData.operatorId = opId;   // 玩家选择的行者
 
     // Assign exact combat hitbox zones from Blender object names + optional Walker Skin outfit tinting
     const tintPrimary = !isDefaultSkin && bodyHex != null ? new THREE.Color(bodyHex) : null;
@@ -2878,8 +2971,21 @@ window.GameModels = (function () {
             m.emissiveIntensity = 0.14;
           }
         }
-        if (mn.includes('Mat_Hair')) { m.roughness = 0.36; m.metalness = 0.04; }
+        if (mn.includes('Mat_Hair')) {
+          m.roughness = 0.36; m.metalness = 0.04;
+          if (lookTint) { m.color.copy(lookTint.hair); if (m.map) m.color.multiplyScalar(1.15); }
+        }
+        if (lookTint && mn.includes('Mat_Eye') && !m.map) m.color.lerp(lookTint.iris, 0.85);
         return;
+      }
+      if (lookTint && !tintPrimary) {
+        // 借用基底模型时的原生色票
+        if (mn.includes('Mat_Outfit_Primary')) { m.color.lerp(lookTint.body, 0.82); return; }
+        if (mn.includes('Mat_Outfit_Accent') || mn.includes('Mat_Glow')) {
+          m.color.lerp(lookTint.glow, 0.8);
+          if (mn.includes('Mat_Glow') && m.emissive) { m.emissive.copy(lookTint.glow); m.emissiveIntensity = 1.15; }
+          return;
+        }
       }
       if (tintPrimary && mn.includes('Mat_Outfit_Primary')) {
         m.color.lerp(tintPrimary, 0.78);
@@ -2899,7 +3005,7 @@ window.GameModels = (function () {
     const armLObj = glb.getObjectByName('Pivot_ArmL');
     const armRObj = glb.getObjectByName('Pivot_ArmR');
     const upperObj = glb.getObjectByName('Pivot_Upper');
-    const isHeavy = wId === 'bastion';
+    const isHeavy = wId === 'bastion' || wId === 'vulcan';
     function insertElbowPivot(armObj, pivotName, ex, ey, ez, re) {
       if (!armObj) return null;
       const elb = new THREE.Group();
@@ -2922,7 +3028,6 @@ window.GameModels = (function () {
     const sKey = (equippedLoadout && equippedLoadout.skinId) || 'default';
     const wMods = (equippedLoadout && equippedLoadout.mods) || null;
     const isKatana = wKey === 'melee_katana';
-    const isPistol = wKey === 'revolver357';
     g.userData.twoHandedGun = !isKatana;
 
     const headObj = glb.getObjectByName('Pivot_Head');
@@ -2939,14 +3044,30 @@ window.GameModels = (function () {
         if (headObj) headObj.rotation.y = -0.14;
         armRObj.rotation.set(-0.04, isHeavy ? -0.24 : -0.16, isHeavy ? -0.08 : -0.06);
         elbowRObj.rotation.set(-1.36, isHeavy ? -0.24 : -0.18, 0.06);
-        armLObj.rotation.set(-0.14, (isHeavy ? 0.34 : 0.24) + (isPistol ? 0.14 : 0), isHeavy ? 0.10 : 0.08);
+        armLObj.rotation.set(-0.14, isHeavy ? 0.34 : 0.24, isHeavy ? 0.10 : 0.08);
         elbowLObj.rotation.set(-0.94, isHeavy ? 0.28 : 0.22, -0.04);
       } else {
         // Combat Two-Handed Forward-Biased Diagonal Low-Ready (~15° slight cant, stock seated on right shoulder)
         armRObj.rotation.set(0.10, isHeavy ? -0.26 : -0.18, isHeavy ? -0.09 : -0.07);
         elbowRObj.rotation.set(-1.52, isHeavy ? -0.14 : -0.10, 0.05);
-        armLObj.rotation.set(-0.74, (isHeavy ? 0.54 : 0.44) + (isPistol ? 0.16 : 0), isHeavy ? 0.14 : 0.12);
+        armLObj.rotation.set(-0.74, isHeavy ? 0.54 : 0.44, isHeavy ? 0.14 : 0.12);
         elbowLObj.rotation.set(-0.40, isHeavy ? 0.22 : 0.18, -0.04);
+      }
+      // 沿原槍軸反解左肩與左肘，掌距依護木位置及槍身縮放調整，保留右手與瞄準方向。
+      const shortGrip = wKey === 'revolver357' ? 0 : (wKey === 'vector' || wKey === 'p90') ? 1 : wKey === 'mp5' ? 2 : -1;
+      if (shortGrip >= 0) {
+        const poses = poseMode === 'lobby' ? (isHeavy ? [
+          [-.6584,.5625,.5128,-.8124,.3887,.1134], [-.3388,.5254,.2803,-.978,.3326,.0458], [-.2114,.4401,.186,-.9945,.3083,.0044]
+        ] : [
+          [-.4098,.4979,.3284,-1.0558,.3015,.0929], [-.2092,.3798,.1939,-1.0758,.264,.027], [-.1519,.298,.1276,-1.0201,.2417,-.0112]
+        ]) : (isHeavy ? [
+          [-.7882,.6904,.5265,-.8146,.2953,.1232], [-.6553,.6409,.2969,-.7868,.2741,.0556], [-.6474,.5829,.2061,-.6768,.2604,.016]
+        ] : [
+          [-.4889,.6095,.3087,-1.069,.2336,.094], [-.5244,.495,.1901,-.8706,.2302,.03], [-.613,.451,.1392,-.6597,.2132,-.0067]
+        ]);
+        const [ax,ay,az,ex,ey,ez] = poses[shortGrip];
+        armLObj.rotation.set(ax,ay,az);
+        elbowLObj.rotation.set(ex,ey,ez);
       }
     }
 
@@ -3486,6 +3607,12 @@ window.GameModels = (function () {
       backpack: { x: 0, y: 0.325, zNoArmor: -0.146, zArmor: -0.156, rotX: 0.03, scaleMult: 1.04 }
     }
   };
+  // 第二梯队行者：正式 GLB 与基底共用同一套 6 挂点骨架比例，先沿用基底贴合参数；Codex 出模后如有偏差再单独覆写。
+  // 依 模型驗收.json「骨架基準」：nova→vanguard、umbra→phantom、solis→aegis、vulcan→bastion
+  WALKER_GEAR_FIT.nova = WALKER_GEAR_FIT.vanguard;
+  WALKER_GEAR_FIT.umbra = WALKER_GEAR_FIT.phantom;
+  WALKER_GEAR_FIT.solis = WALKER_GEAR_FIT.aegis;
+  WALKER_GEAR_FIT.vulcan = WALKER_GEAR_FIT.bastion;
   const _warnedUnfitWalkers = new Set();
 
   // ==================== 3D EQUIPPED GEAR (HELMET / ARMOR / BACKPACK) ON ANIME WALKERS ====================
@@ -3759,11 +3886,52 @@ window.GameModels = (function () {
     rootGroup.userData.springParts = springParts;
   }
 
+  // 用實際水平位移推進步相，避免遠端插值、降頻更新及原地待機時空踩。
+  function matchGroundStride(mesh, st, time, speed, velY) {
+    const p = mesh.position;
+    const dx = p.x - st.x, dy = p.y - st.y, dz = p.z - st.z, elapsed = time - st.stepTime;
+    st.x = p.x; st.y = p.y; st.z = p.z; st.stepTime = time;
+    const parts = mesh.userData.animParts;
+    const upper = parts?.upper;
+    // 滑鏟和一般跑步都可能傳入 0.95，以軀幹前傾區分，避免跨過該速度時跳步。
+    const sliding = speed === .95 && (!upper || upper.obj.rotation.x < upper.rx - .15);
+    if (!(elapsed > 0 && elapsed < .25) || speed < .08 || sliding || Math.abs(velY) > .05 || Math.abs(dy) > .02) {
+      st.swing = null;
+      st.speed = 0;
+      return;
+    }
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist > elapsed * 14 + .08) { st.swing = null; st.speed = 0; return; }
+    if (!parts && !st.legs) st.legs = [mesh.getObjectByName('legL'), mesh.getObjectByName('legR')];
+    const left = parts ? parts.legL?.obj : st.legs[0];
+    const right = parts ? parts.legR?.obj : st.legs[1];
+    if (!left || !right) return;
+    const l0 = parts ? parts.legL.rx : 0, r0 = parts ? parts.legR.rx : 0;
+    const current = .5 * (left.rotation.x - l0 - right.rotation.x + r0);
+    const center = .5 * (left.rotation.x - l0 + right.rotation.x - r0);
+    const k = 1 - Math.exp(-18 * elapsed);
+    st.speed += (Math.min(9, dist / elapsed) - st.speed) * k;
+    const stride = .82 + Math.min(1, st.speed / 7.5) * 1.44;
+    const forward = dx * Math.sin(mesh.rotation.y) + dz * Math.cos(mesh.rotation.y);
+    // 橫移時忽略朝向的浮點誤差，倒退才反轉步相。
+    const direction = forward < -.2 * dist ? -1 : 1;
+    st.phase = (st.phase + direction * dist * 2 * Math.PI / stride) % (2 * Math.PI);
+    const amplitude = Math.min(1, st.speed / 1.4) * stride * (parts ? .3 : .24);
+    const target = amplitude * Math.sin(st.phase);
+    st.swing = st.swing == null ? current : st.swing + (target - st.swing) * k;
+    left.rotation.x = l0 + center + st.swing;
+    right.rotation.x = r0 + center - st.swing;
+    // 主動畫每次都重設軀幹姿態，轉彎時依實測速度加上小幅側傾。
+    if (upper) upper.obj.rotation.z -= THREE.MathUtils.clamp(st.smoothYawVel * st.speed * .003, -.07, .07);
+  }
+
   function updateCharacterSecondaryMotion(mesh, opts = {}) {
     if (!mesh || !mesh.userData) return;
     const nowT = opts.time != null ? opts.time : (typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
     const st = mesh.userData._secState || (mesh.userData._secState = {
       lastT: nowT,
+      x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, stepTime: nowT,
+      phase: 0, speed: 0, swing: null,
       lastYaw: mesh.rotation.y || 0,
       smoothYawVel: 0,
       upperLag: 0
@@ -3789,6 +3957,7 @@ window.GameModels = (function () {
     const spd = Math.max(0, Math.min(1.2, opts.moveSpeed || 0));
     const velY = Math.max(-18, Math.min(18, opts.velY || 0));
     const isLobby = !!opts.isLobby;
+    if (!isLobby) matchGroundStride(mesh, st, nowT, spd, velY);
 
     const springParts = mesh.userData.springParts;
     if (Array.isArray(springParts) && springParts.length) {
@@ -3890,7 +4059,7 @@ window.GameModels = (function () {
     const primaryColor = role === 'ally' ? 0x1a56db : (isBoss ? 0x240914 : 0x1c2538);
     const accentColor = role === 'ally' ? 0x38bdf8 : tierAccent;
 
-    const animeIds = ['vanguard', 'phantom', 'aegis', 'bastion'];
+    const animeIds = GameData.WALKER_IDS || ['vanguard', 'phantom', 'aegis', 'bastion'];
     const wId = (loadout && loadout.walkerId) ? loadout.walkerId : (isBoss ? 'bastion' : animeIds[(_botAnimeIdx++) % animeIds.length]);
     const opSkin = (loadout && loadout.opSkinId && GameData.OPERATOR_SKINS && GameData.OPERATOR_SKINS[loadout.opSkinId]) || null;
     const useCustomSkin = !!(opSkin && opSkin.id !== 'op_default');
@@ -4074,6 +4243,40 @@ window.GameModels = (function () {
   }
 
   // ==================== DISTINCT 3D SKINS FOR EVERY CRATE TIER ====================
+  // 光柱和箱體外框共用原本的掃描網格，關閉掃描或清空物品時一起隱藏。
+  function createScanBeacon(color, rank, halfW, halfD, top) {
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 9-top, 8));
+    beam.position.y = (9+top)/2;
+    beam.geometry.attributes.uv.array.fill(-1);
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(2*halfW+.09, top+.04, 2*halfD+.17));
+    shell.position.y = top/2+.025;
+    const material = new THREE.MeshBasicMaterial({
+      color, transparent:true, depthWrite:false, toneMapped:false
+    });
+    const beacon = new THREE.Mesh(mergeDetailGeometry([beam,shell]), material);
+    beam.geometry.dispose();
+    shell.geometry.dispose();
+    material.onBeforeCompile = shader => {
+      shader.vertexShader = 'varying vec2 scanUV;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        scanUV = uv;
+      `);
+      shader.fragmentShader = 'varying vec2 scanUV;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec2 edge = abs(scanUV - .5);
+        float rim = smoothstep(.455, .495, max(edge.x, edge.y));
+        diffuseColor.a *= scanUV.x < 0. ? .48 : rim;
+      `);
+    };
+    beacon.onBeforeRender = () => {
+      const pulse = .5 + .5 * Math.sin(performance.now() * (.0025 + rank * .0008));
+      material.opacity = .5 + .10 * rank + .2 * pulse;
+    };
+    beacon.name = 'scanBeacon';
+    beacon.visible = false;
+    return beacon;
+  }
+
   function createCrateModel(tier = 0, nameHint = '') {
     const g = new THREE.Group();
     const isMed = /医疗|补给|急救/.test(nameHint || '');
@@ -4083,7 +4286,8 @@ window.GameModels = (function () {
       { body: 0x3b2c12, accent: 0x8f6b24, trim: 0xffd038 },                    // Tier 2: Gold-Obsidian Vault Safe
       { body: 0x3a0f1c, accent: 0x8c1c36, trim: 0xff3355 }                     // Tier 3: Mythic Crimson Relic Chest
     ];
-    const c = styles[Math.min(3, Math.max(0, tier))];
+    const rank = Math.min(3, Math.max(0, tier));
+    const c = styles[rank];
     const bodyM = new THREE.MeshStandardMaterial({ color: c.body, roughness: 0.45, metalness: 0.28, bumpMap: getBrushedGunTex(), bumpScale: 0.008 });
     const accM = new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.36, metalness: 0.42 });
     const darkM = new THREE.MeshStandardMaterial({ color: 0x182230, roughness: 0.50, metalness: 0.30 });
@@ -4125,7 +4329,7 @@ window.GameModels = (function () {
       g.add(cyl(0.10, 0.10, 0.05, 8, trimM, 0, 0.42, 0.41, Math.PI / 2));
     }
 
-    const [halfW,halfD,top,seam] = [[0.5,0.41,0.72,0.54],[0.67,0.37,0.68,0.50],[0.59,0.48,1.3,1.14],[0.64,0.5,1.08,0.82]][Math.min(3,Math.max(0,tier))];
+    const [halfW,halfD,top,seam] = [[0.5,0.41,0.72,0.54],[0.67,0.37,0.68,0.50],[0.59,0.48,1.3,1.14],[0.64,0.5,1.08,0.82]][rank];
     for (const side of [-1,1]) {
       for (const end of [-1,1]) {
         for (const h of [0.068,top-0.068]) {
@@ -4146,14 +4350,7 @@ window.GameModels = (function () {
       bar.rotation.z = -0.3;
       g.add(bar);
     }
-    const beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.08, 9, 8),
-      new THREE.MeshBasicMaterial({ color: c.trim, transparent: true, opacity: 0.35 })
-    );
-    beacon.position.y = 4.5;
-    beacon.visible = false;
-    beacon.name = 'scanBeacon';
-    g.add(beacon);
+    g.add(createScanBeacon(c.trim, rank, halfW, halfD, top));
     return batchStaticGear(g);
   }
 

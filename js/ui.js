@@ -195,7 +195,30 @@ window.GameUI = (function () {
     }
     if (intelEl) {
       const d = diffs[diffId] || {};
-      intelEl.innerHTML = `<span style="color:${m.bossAccent || '#ffd038'};font-weight:700;">${m.bossName || '首领'}</span> · 战技：<b style="color:#e2e8f0;">${m.bossSkillName || '首领技能'}</b><br><span style="color:${d.color || '#94a3b8'};">[${d.label || diffId}]</span> ${d.desc || ''} · 赏金×${d.rewardMult || 1} / 段位×${d.rankMult || 1}`;
+      let econHtml = '';
+      if (GameStorage.getExtractionEconomyQuote) {
+        const q = GameStorage.getExtractionEconomyQuote(diffId);
+        const t = q.tier;
+        if (t && t.insurable) {
+          econHtml = `<br><span class="econ-insure-toggle${q.insured ? ' on' : ''}" data-econ-insure="1" role="button" tabindex="0">🛡️ 高阶战备保险：${q.insured ? '已投保' : '未投保'}（点击切换）</span> · 保费 ✦${q.premium.toLocaleString()} · 阵亡赔付 ✦${q.payout.toLocaleString()} · 磨损 ${Math.round(t.wearGearRate * 100)}%＋遗物回收 ${Math.round(t.haulTaxRate * 100)}%`;
+        } else if (t && (t.wearGearRate || t.haulTaxRate)) {
+          econHtml = `<br><span style="color:#94a3b8;">🛠️ 撤离磨损回收：装备 ${(t.wearGearRate * 100).toFixed(1)}%＋遗物 ${Math.round(t.haulTaxRate * 100)}%（上限为带出估值 25%）</span>`;
+        }
+      }
+      intelEl.dataset.mapId = m.id;
+      intelEl.innerHTML = `<span style="color:${m.bossAccent || '#ffd038'};font-weight:700;">${m.bossName || '首领'}</span> · 战技：<b style="color:#e2e8f0;">${m.bossSkillName || '首领技能'}</b><br><span style="color:${d.color || '#94a3b8'};">[${d.label || diffId}]</span> ${d.desc || ''} · 赏金×${d.rewardMult || 1} / 段位×${d.rankMult || 1}${econHtml}`;
+      if (!intelEl.__econBound) {
+        intelEl.__econBound = true;
+        intelEl.addEventListener('click', e => {
+          const tg = e.target && e.target.closest ? e.target.closest('[data-econ-insure]') : null;
+          if (!tg || !GameStorage.setHighTierInsurance) return;
+          e.stopPropagation();
+          GameAudio.uiClick();
+          const on = GameStorage.setHighTierInsurance(!GameStorage.getEcon().insureHighTier);
+          showToast(on ? '🛡️ 已开启高阶战备保险：Ⅲ/Ⅳ 阶阵亡可获装备理赔，成功撤离时收取保费' : '⚠️ 已关闭高阶战备保险：阵亡将无任何理赔');
+          renderExtractDifficultyUI(intelEl.dataset.mapId || undefined);
+        });
+      }
     }
   }
   let selectedSquadSize = 4;
@@ -293,7 +316,7 @@ window.GameUI = (function () {
     }
     stage.innerHTML = list.map(tm => `
       <div class="lobby-tm-slot">
-        <img src="icons/walker_${escHtml(tm.walkerId || 'phantom')}.png?v=161" alt="${escHtml(tm.name)}" style="width:26px;height:26px;border-radius:4px;object-fit:cover;flex-shrink:0;" />
+        <img src="${GameData.walkerIconSrc(tm.walkerId || 'phantom')}" alt="${escHtml(tm.name)}" style="width:26px;height:26px;border-radius:4px;object-fit:cover;flex-shrink:0;" onerror="GameData.walkerIconFallback(this,'${escHtml(tm.walkerId || 'phantom')}')" />
         <div class="lobby-tm-info">
           <span class="lobby-tm-name">${escHtml(tm.name)}</span>
           <span class="lobby-tm-role">${escHtml(tm.tag || '战友')} · 已准备</span>
@@ -336,7 +359,7 @@ window.GameUI = (function () {
     if (!listEl) return;
     const realFriends = Array.isArray(_friendsCache && _friendsCache.friends) ? _friendsCache.friends.slice() : [];
     realFriends.sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0));
-    const walkers = ['vanguard', 'phantom', 'aegis', 'bastion'];
+    const walkers = GameData.WALKER_IDS || ['vanguard', 'phantom', 'aegis', 'bastion'];
     const entries = realFriends.map((f, i) => ({
       id: 'fr_' + (f.uid || i),
       uid: f.uid || 0,
@@ -1562,7 +1585,51 @@ window.GameUI = (function () {
       const indAlpha = layout.opacities[id] != null ? layout.opacities[id] : defaultAlpha;
       el.style.opacity = String(indAlpha);
     });
+    if (hasCustomPos) requestAnimationFrame(() => clampCustomCtrlsToSafeArea(layout));
   }
+
+  // ===== #2 劉海屏／橫屏安全區：自訂拖曳位置的按鍵若落入瀏海或圓角區，自動往內推回 =====
+  let _safeProbe = null;
+  function readSafeInsets() {
+    if (!_safeProbe) {
+      _safeProbe = document.createElement('div');
+      _safeProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+        'padding-top:env(safe-area-inset-top);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset-left);';
+      document.body.appendChild(_safeProbe);
+    }
+    const cs = getComputedStyle(_safeProbe);
+    return {
+      top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0,
+      bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0
+    };
+  }
+  function clampCustomCtrlsToSafeArea(layout) {
+    const b = document.body;
+    if (!b.classList.contains('mobile-mode') || b.classList.contains('virtual-landscape') || b.classList.contains('hud-layout-editing')) return;
+    const ins = readSafeInsets();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const M = 4; // 與安全區邊緣保留的最小間距（px）
+    DRAGGABLE_IDS.forEach(id => {
+      const pos = layout.positions && layout.positions[id];
+      const el = document.getElementById(id);
+      if (!pos || !el || el.offsetParent === null) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      let dx = 0, dy = 0;
+      if (r.left < ins.left + M) dx = ins.left + M - r.left;
+      else if (r.right > vw - ins.right - M) dx = (vw - ins.right - M) - r.right;
+      if (r.top < ins.top + M) dy = ins.top + M - r.top;
+      else if (r.bottom > vh - ins.bottom - M) dy = (vh - ins.bottom - M) - r.bottom;
+      if (dx) el.style.setProperty('left', `calc(${pos.leftPct}% + ${Math.round(dx)}px)`, 'important');
+      if (dy) el.style.setProperty('top', `calc(${pos.topPct}% + ${Math.round(dy)}px)`, 'important');
+    });
+  }
+  (function bindSafeAreaReflow() {
+    let t = null;
+    const re = () => { clearTimeout(t); t = setTimeout(() => { try { applyMobileLayout(); } catch (e) { } }, 180); };
+    window.addEventListener('orientationchange', re);
+    window.addEventListener('resize', re);
+  })();
 
   function initSettingsAndLayoutEditor() {
     const save = GameStorage.get();
@@ -2588,7 +2655,7 @@ window.GameUI = (function () {
         }
         window.__requestedMatchMode = 'extraction';
         openQueueOverlay('extraction', mId, selectedSquadSize);
-        GameNet.startQueue('extraction', mId, selectedSquadSize, { rankPoints: policy.rp, noAiBackfill: !policy.allowAiMatch });
+        GameNet.startQueue('extraction', mId, selectedSquadSize, { rankPoints: policy.rp, noAiBackfill: !policy.allowAiMatch, difficulty: ensureValidExtractDiff(mId) });
       };
       if (window.__checkPreDeployAndLaunch) window.__checkPreDeployAndLaunch(mId, go);
       else go();
@@ -2801,7 +2868,8 @@ window.GameUI = (function () {
         ? { hallData: (data && data.room && data.room.hallData) || window.__pendingHallData || buildMyHallData() }
         : {
             ...getLobbySquadOptions(),
-            ...(targetMode === 'extraction' ? { difficulty: ensureValidExtractDiff(targetMap) } : {}),
+            // 以伺服器（主站／亞太 Edge）房間難度為準，確保同房玩家難度一致；舊伺服器無此欄位時回退本地選擇
+            ...(targetMode === 'extraction' ? { difficulty: (data && data.room && data.room.difficulty) || ensureValidExtractDiff(targetMap) } : {}),
             aiBackfill: !!(data && data.room && data.room.aiBackfill)
           };
       window.__pendingHallData = null;
@@ -4021,7 +4089,11 @@ window.GameUI = (function () {
       vanguard: '“全速突破，谁也别想挡在星蚀断层之前！”',
       phantom:  '“在阴影锁定你的那一刻，胜负已经分晓。”',
       aegis:    '“放心冲锋吧，圣光力场会一直守护着你！”',
-      bastion:  '“有我的泰坦巨盾在，谁也休想越雷池一步。”'
+      bastion:  '“有我的泰坦巨盾在，谁也休想越雷池一步。”',
+      nova:     '“耳机音量调到最大——这一局的节拍，由我来打！”',
+      umbra:    '“……月亮升起来了。安静点，跟紧我。”',
+      solis:    '“天总会亮的。大家，跟着晨光前进吧！”',
+      vulcan:   '“挡路的全部烧成灰——跟上我的火！”'
     };
     if (roleEl) roleEl.textContent = `${op.role}`;
     if (nameEl) nameEl.textContent = op.name;
@@ -4035,7 +4107,8 @@ window.GameUI = (function () {
     const save = GameStorage.get();
     const curOp = save.equippedOperator || 'phantom';
     row.innerHTML = Object.values(GameData.OPERATORS).map((op, idx) => {
-      const portrait = `<img src="icons/walker_${op.id}.png?v=161" class="op-tile-img" alt="${op.name}" loading="lazy" />`;
+      // 新行者头像 PNG 未上线时自动改用原创 SVG 头像
+      const portrait = `<img src="${GameData.walkerIconSrc(op.id)}" class="op-tile-img" alt="${op.name}" loading="lazy" onerror="GameData.walkerIconFallback(this,'${op.id}')" />`;
       return `
       <div class="op-card op-tile-clean ${op.id === curOp ? 'selected' : ''}" data-op-id="${op.id}">
         <div class="op-tile-meta">
@@ -4393,6 +4466,41 @@ window.GameUI = (function () {
           <path d="M264,104 Q314,96 320,136 Q292,138 266,126 Z" fill="${bd}" stroke="${ac}" stroke-width="2" />
           <path d="M196,136 Q156,144 152,172 Q176,166 198,154 Z" fill="${ac}55" stroke="${ac}" stroke-width="1.5" />
           <path d="M264,136 Q304,144 308,172 Q284,166 262,154 Z" fill="${ac}55" stroke="${ac}" stroke-width="1.5" />
+        `;
+      } else if (curOpId === 'nova') {
+        // 🎧 星澜: 双马尾 + 耳机 + 额前四芒星
+        formEl.innerHTML = `
+          <path d="M204,40 Q170,56 166,120 Q164,160 176,186 Q180,140 196,96 Z" fill="${bd}88" stroke="${ac}" stroke-width="1.8" />
+          <path d="M256,40 Q290,56 294,120 Q296,160 284,186 Q280,140 264,96 Z" fill="${bd}88" stroke="${ac}" stroke-width="1.8" />
+          <rect x="194" y="46" width="12" height="24" rx="5" fill="${bd}" stroke="${ac}" stroke-width="2" />
+          <rect x="254" y="46" width="12" height="24" rx="5" fill="${bd}" stroke="${ac}" stroke-width="2" />
+          <polygon points="230,22 234,32 244,36 234,40 230,50 226,40 216,36 226,32" fill="${ac}" />
+        `;
+      } else if (curOpId === 'umbra') {
+        // 🌙 紫曜: 及腰长直发 + 四芒星垂坠
+        formEl.innerHTML = `
+          <path d="M200,40 L186,220 L204,210 L214,60 Z" fill="${bd}aa" stroke="${ac}" stroke-width="1.6" />
+          <path d="M260,40 L274,220 L256,210 L246,60 Z" fill="${bd}aa" stroke="${ac}" stroke-width="1.6" />
+          <line x1="200" y1="62" x2="200" y2="96" stroke="${ac}" stroke-width="1.4" />
+          <line x1="260" y1="62" x2="260" y2="96" stroke="${ac}" stroke-width="1.4" />
+          <polygon points="200,96 203,102 200,108 197,102" fill="${ac}" />
+          <polygon points="260,96 263,102 260,108 257,102" fill="${ac}" />
+        `;
+      } else if (curOpId === 'solis') {
+        // ☀️ 曦语: 晨曦光环 + 斜挎肩带 + 菱形领扣
+        formEl.innerHTML = `
+          <circle cx="230" cy="52" r="40" fill="none" stroke="${ac}" stroke-width="2" stroke-dasharray="3 6" />
+          <path d="M198,100 Q228,140 248,200" stroke="${ac}" stroke-width="6" fill="none" opacity="0.8" />
+          <polygon points="230,92 236,102 230,112 224,102" fill="${ac}" />
+        `;
+      } else if (curOpId === 'vulcan') {
+        // 🔥 玄烬: 赤红弯角 + 黑金肩甲 + 烬核
+        formEl.innerHTML = `
+          <path d="M206,34 Q184,24 176,2 Q194,16 212,24 Z" fill="#e0283a" stroke="${ac}" stroke-width="1.4" />
+          <path d="M254,34 Q276,24 284,2 Q266,16 248,24 Z" fill="#e0283a" stroke="${ac}" stroke-width="1.4" />
+          <path d="M162,124 Q166,96 198,96 L202,128 Q182,124 164,136 Z" fill="${bd}" stroke="#c99a2e" stroke-width="2.4" />
+          <path d="M298,124 Q294,96 262,96 L258,128 Q278,124 296,136 Z" fill="${bd}" stroke="#c99a2e" stroke-width="2.4" />
+          <circle cx="230" cy="150" r="9" fill="${ac}" opacity="0.85" />
         `;
       } else {
         // 🛡️ 穹盾: Massive hexagonal titan shoulder shields + dorsal fortress pylon
@@ -9705,6 +9813,9 @@ window.GameUI = (function () {
       if (next.searchProgress >= need) {
         next.searched = true;
         GameAudio.lootReveal(next.rarity);
+        if (window.GameCombatFX && GameCombatFX.showLootReveal && (next.rarity === 'gold' || next.rarity === 'red')) {
+          GameCombatFX.showLootReveal({ name: next.name, rarity: next.rarity, value: next.value });
+        }
         renderRaidGrids();
       }
     }, 100);

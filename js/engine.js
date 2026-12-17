@@ -2452,6 +2452,10 @@ window.GameEngine = (function () {
     player.scanCd = 0;
     player.scanActive = 0;
     player.speedBoostTimer = 0;
+    player.opBuffTimer = 0;     // 星澜·星潮共振 伤害增幅
+    player.phaseTimer = 0;      // 紫曜·曜影相位 减伤
+    player.umbraRushTimer = 0;  // 紫曜·被动 击杀后加速
+    player.regenTimer = 0;      // 曦语·晨曦颂歌 持续回复
     player.cryoSlowTimer = 0;
     player.slideTimer = 0;
     player.slideCd = 0;
@@ -3092,7 +3096,7 @@ window.GameEngine = (function () {
     const humanAllies = isMultiplayer ? Object.values(remotePlayers).filter(r => r && r.friendly).length : 0;
     const fillNeed = Math.max(0, sqSize - 1 - humanAllies);
     if (fillNeed <= 0) return;
-    const fillWalkers = ['vanguard', 'aegis', 'bastion', 'phantom'];
+    const fillWalkers = ['vanguard', 'aegis', 'bastion', 'phantom', 'solis', 'nova', 'vulcan', 'umbra'];
     const fillNames = ['AI补位·星轨', 'AI补位·零度', 'AI补位·铁幕'];
     for (let i = 0; i < fillNeed; i++) {
       const ang = (i / Math.max(1, fillNeed)) * Math.PI * 2 + 0.6;
@@ -3425,8 +3429,8 @@ window.GameEngine = (function () {
     }
   }
 
-  const BOT_WALKERS = ['vanguard', 'phantom', 'aegis', 'bastion'];
-  const BOT_WALKER_NAMES = { vanguard: '⚡炽弧', phantom: '📡聆渊', aegis: '💉织光', bastion: '🛡️穹盾' };
+  const BOT_WALKERS = ((window.GameData && GameData.WALKER_IDS) || ['vanguard', 'phantom', 'aegis', 'bastion']).slice();
+  const BOT_WALKER_NAMES = { vanguard: '⚡炽弧', phantom: '📡聆渊', aegis: '💉织光', bastion: '🛡️穹盾', nova: '🎧星澜', umbra: '🌙紫曜', solis: '☀️曦语', vulcan: '🔥玄烬' };
 
   function createBot(team, isBoss, name, x, z, loadout = null) {
     if (mode === 'hall' || currentMapId === 'collection_hall') return null;
@@ -4416,6 +4420,16 @@ window.GameEngine = (function () {
   }
 
   function damageBot(bot, dmg, isHead, attackerName, zone = 'upper', ammoPen = 0.15) {
+    // 第二梯队行者被动／技能增伤（仅玩家本人造成的伤害）
+    const opId = (attackerName && attackerName.startsWith('你') && player.operator) ? player.operator.id : '';
+    if (opId === 'nova') {
+      if (isHead) dmg *= 1.15;
+      if (player.opBuffTimer > 0) dmg *= 1.20;
+    } else if (opId === 'umbra') {
+      if (player.slot === 2 && !attackerName.includes('手雷')) dmg *= 1.30;
+    } else if (opId === 'vulcan') {
+      ammoPen = Math.min(0.9, (ammoPen || 0) + 0.20);
+    }
     // Armor reduces torso/pelvis shots; high-tier ammo penetrates enemy armor DR & breaks armor plates!
     const armorFactor = isHead ? 0.3 : (zone === 'arm' || zone === 'leg' ? 0.2 : 1.0);
     const dr = (bot.armorDR || 0) * armorFactor * Math.max(0.04, 1 - ammoPen);
@@ -4629,6 +4643,8 @@ window.GameEngine = (function () {
         }
         if (player.operator && player.operator.id === 'vanguard') {
           player.armor = Math.min(player.maxArmor + 40, player.armor + 25);
+        } else if (player.operator && player.operator.id === 'umbra') {
+          player.umbraRushTimer = 2.0;
         }
         GameAudio.kill();
         showKillIcon(bot.name, isHead);
@@ -4762,7 +4778,8 @@ window.GameEngine = (function () {
       }
     }
     const activeDr = wasHead ? (player.headDr || 0) : (player.dr || 0);
-    let dmg = Math.round(rawDmg * (1 - activeDr) * (tutorialActive ? 0.45 : 1));
+    const phaseMult = player.phaseTimer > 0 ? 0.5 : 1; // 紫曜·曜影相位
+    let dmg = Math.round(rawDmg * (1 - activeDr) * phaseMult * (tutorialActive ? 0.45 : 1));
     const hadArmor = player.armor > 0;
     if (hadArmor) {
       const absorbed = Math.min(player.armor, Math.ceil(dmg * 0.65));
@@ -4846,6 +4863,56 @@ window.GameEngine = (function () {
       player.armor = Math.min(player.maxArmor + 100, player.armor + 100);
       GameAudio.heal();
       showToast('🛡️ 【壁垒 · 量子过载甲】瞬间叠加 +100 过载护盾！');
+    } else if (op.id === 'nova') {
+      // 星澜 · 星潮共振：6 秒增伤 20% + 3 秒透视标记
+      player.opBuffTimer = 6.0;
+      player.scanActive = Math.max(player.scanActive || 0, 3.0);
+      GameAudio.scan();
+      showToast('🎧 【星澜 · 星潮共振】6秒伤害 +20%，周围敌人已标记！');
+    } else if (op.id === 'umbra') {
+      // 紫曜 · 曜影相位：5 秒减伤 50% + 移速 20%
+      player.phaseTimer = 5.0;
+      GameAudio.scan();
+      showToast('🌙 【紫曜 · 曜影相位】5秒受伤 -50%、移速 +20%！');
+    } else if (op.id === 'solis') {
+      // 曦语 · 晨曦颂歌：8 秒持续回复 + 同步队友治疗
+      player.regenTimer = 8.0;
+      if (isMultiplayer) GameNet.sendSquadHeal();
+      GameAudio.heal();
+      showToast('☀️ 【曦语 · 晨曦颂歌】8秒每秒 +8 生命 / +5 护盾（已同步队友）！');
+    } else if (op.id === 'vulcan') {
+      // 玄烬 · 烬核爆裂：8 米 AOE，最高 110 伤害
+      const blastPos = player.pos.clone();
+      const vfxV = getSharedVfx();
+      const boomV = new THREE.Mesh(vfxV.sphereGeo, new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.85 }));
+      boomV.userData.sharedGeo = true;
+      boomV.position.set(blastPos.x, blastPos.y + 1.0, blastPos.z);
+      boomV.scale.setScalar(1.0);
+      scene.add(boomV);
+      activeExplosions.push({ mesh: boomV, life: 0.5, maxLife: 0.5, baseScale: 1.0, maxScale: 8.0 });
+      camShake = Math.min(0.08, camShake + 0.04);
+      if (GameAudio.explode) GameAudio.explode();
+      let hitV = false;
+      bots.forEach(b => {
+        if (!b.alive || b.team === 'ally') return;
+        const d = b.pos.distanceTo(blastPos);
+        if (d <= 8) {
+          damageBot(b, Math.max(25, Math.round(110 * (1 - d / 9.5))), false, '你 [烬核爆裂]', 'upper', 0.5);
+          hitV = true;
+        }
+      });
+      if (isMultiplayer) {
+        Object.values(remotePlayers).forEach(rp => {
+          if (!rp.alive || rp.friendly) return;
+          const d = rp.pos.distanceTo(blastPos);
+          if (d <= 8) {
+            GameNet.sendHitPlayer(rp.id, Math.max(25, Math.round(110 * (1 - d / 9.5))), false);
+            hitV = true;
+          }
+        });
+      }
+      if (hitV) showHitmarker(true);
+      showToast('🔥 【玄烬 · 烬核爆裂】引爆烬核，8 米内敌人遭受重创！');
     } else {
       // 天眼 · 全域脉冲扫描
       player.scanActive = 6.0;
@@ -6721,6 +6788,9 @@ window.GameEngine = (function () {
 
   // ==================== END RAID / MATCH ====================
   function finishExtraction(success, title) {
+    // 撤離經濟：先快照本局出擊裝備（陣亡分支會清空 save.equipped*）
+    const _econGear = { weaponId: player.weaponId || '', helmetId: player.helmetCfg ? player.helmetCfg.id : '', armorId: player.armorCfg ? player.armorCfg.id : '', backpackId: player.backpackCfg ? player.backpackCfg.id : '' };
+    const _econEligible = mode === 'extraction' && !tutorialActive;
     const cSave = GameStorage.get();
     if (!cSave.career) cSave.career = { kills: 0, deaths: 0, raids: 0, extractions: 0, bestLootValue: 0 };
     cSave.career.raids = (cSave.career.raids || 0) + 1;
@@ -6876,6 +6946,13 @@ window.GameEngine = (function () {
       GameStorage.recordMissionProgress({ matches: 1, kills: player.kills, extractions: success ? 1 : 0 });
     }
     const rankInfo = GameData.getRankInfo ? GameData.getRankInfo(save.stats.rankByMode.extraction).cur : { icon: '✦', name: '微尘行者' };
+    let _econRes = { lines: [] };
+    if (_econEligible && GameStorage.settleExtractionEconomy) {
+      try {
+        const _d = getExtractDiffCfg();
+        _econRes = GameStorage.settleExtractionEconomy({ success, diffId: (_d && _d.id) || 'stable', gear: _econGear, haulValue: keptItems.reduce((s2, i) => s2 + (i.value || 0), 0) });
+      } catch (e) { console.warn('[撤離經濟] 結算失敗', e); }
+    }
     GameStorage.save();
     try {
       if (player.weaponId) {
@@ -6899,9 +6976,10 @@ window.GameEngine = (function () {
           { label: '带出物品去向', value: stashDest },
           { label: '带出遗物估值', value: '✦' + keptVal.toLocaleString() },
           { label: '本局击败', value: player.kills },
-          { label: rankedOn ? `断层突袭独立排位分 (×${rankMult})` : '断层突袭排位 (未开排位)', value: `${rpDelta >= 0 ? '+' : ''}${rpDelta} 分 (${rankInfo.icon} ${rankInfo.name} · ${save.stats.rankByMode.extraction} 分)` },
+          { label: rankedOn ? `断层突袭独立排位分 (×${+rankMult.toFixed(2)})` : '断层突袭排位 (未开排位)', value: `${rpDelta >= 0 ? '+' : ''}${rpDelta} 分 (${rankInfo.icon} ${rankInfo.name} · ${save.stats.rankByMode.extraction} 分)` },
           { label: '断层突袭累计战绩', value: `成功撤离 ${extMs.extractions} 次 · 击杀 ${extMs.kills} 人 · 出击 ${extMs.matches} 场` },
-          { label: '相位保险匣保全', value: safeGrid.items.length + ' 件' }
+          { label: '相位保险匣保全', value: safeGrid.items.length + ' 件' },
+          ...((_econRes && _econRes.lines) || [])
         ],
         items: keptItems
       });
@@ -7907,6 +7985,20 @@ window.GameEngine = (function () {
     if (player.scanCd > 0) player.scanCd = Math.max(0, player.scanCd - dt);
     if (player.scanActive > 0) player.scanActive = Math.max(0, player.scanActive - dt);
     if (player.speedBoostTimer > 0) player.speedBoostTimer = Math.max(0, player.speedBoostTimer - dt);
+    if (player.opBuffTimer > 0) player.opBuffTimer = Math.max(0, player.opBuffTimer - dt);
+    if (player.phaseTimer > 0) player.phaseTimer = Math.max(0, player.phaseTimer - dt);
+    if (player.umbraRushTimer > 0) player.umbraRushTimer = Math.max(0, player.umbraRushTimer - dt);
+    if (player.hp > 0 && player.operator) {
+      if (player.regenTimer > 0) {
+        // 曦语·晨曦颂歌：每秒 +8 生命 / +5 护盾
+        player.regenTimer = Math.max(0, player.regenTimer - dt);
+        player.hp = Math.min(player.maxHp, player.hp + 8 * dt);
+        player.armor = Math.min(player.maxArmor + 20, player.armor + 5 * dt);
+      } else if (player.operator.id === 'solis' && player.hp < player.maxHp && performance.now() - lastHurtTime > 4000) {
+        // 曦语·被动：脱战 4 秒后每秒 +3 生命
+        player.hp = Math.min(player.maxHp, player.hp + 3 * dt);
+      }
+    }
     if (player.cryoSlowTimer > 0) player.cryoSlowTimer = Math.max(0, player.cryoSlowTimer - dt);
     if (overclockTimer > 0) overclockTimer = Math.max(0, overclockTimer - dt);
     if (player.slideCd > 0) player.slideCd = Math.max(0, player.slideCd - dt);
@@ -8010,6 +8102,9 @@ window.GameEngine = (function () {
         let speed = sprinting ? 12.4 : (player.ads ? 5.2 : 8.2);
         if (player.slot === 2) speed *= 1.18;
         if (sprinting && player.operator && player.operator.id === 'vanguard') speed *= 1.12;
+        if (player.ads && player.operator && player.operator.id === 'nova') speed *= 1.15;
+        if (player.phaseTimer > 0) speed *= 1.20;
+        else if (player.umbraRushTimer > 0) speed *= 1.15;
         if (player.speedBoostTimer > 0) speed *= 1.35;
         if (player.cryoSlowTimer > 0) speed *= 0.58;
         if (overclockTimer > 0) speed *= 1.20;
@@ -8957,6 +9052,18 @@ window.GameEngine = (function () {
             } else if (bot.walkerId === 'bastion') {
               bot.hp = Math.min(bot.maxHp + 45, bot.hp + 45);
               if (minDist < 28 && !isMobileTouchUI()) showToast(`${wLbl} ${bot.name} 激活【泰坦巨盾】护盾强化！`);
+            } else if (bot.walkerId === 'nova') {
+              if (minDist < 28 && !isMobileTouchUI()) showToast(`${wLbl} ${bot.name} 启动【星潮共振】火力增幅！`);
+            } else if (bot.walkerId === 'umbra') {
+              bot.ironShieldTimer = Math.max(bot.ironShieldTimer || 0, 4.0);
+              if (minDist < 28 && !isMobileTouchUI()) showToast(`${wLbl} ${bot.name} 进入【曜影相位】虚化突袭！`);
+            } else if (bot.walkerId === 'solis') {
+              bot.hp = Math.min(bot.maxHp, bot.hp + 30);
+              if (minDist < 28 && !isMobileTouchUI()) showToast(`${wLbl} ${bot.name} 吟唱【晨曦颂歌】持续回复！`);
+            } else if (bot.walkerId === 'vulcan') {
+              const dPl = bot.team === 'ally' ? 99 : bot.pos.distanceTo(player.pos);
+              if (dPl < 8 && player.hp > 0) damagePlayer(Math.max(12, Math.round(60 * (1 - dPl / 9))), `${bot.name} [烬核爆裂]`, null, false, bot.pos);
+              if (minDist < 28 && !isMobileTouchUI()) showToast(`${wLbl} ${bot.name} 引爆【烬核爆裂】！`);
             }
           }
         }
@@ -10103,7 +10210,7 @@ window.GameEngine = (function () {
       lastWalkerSkinKey = skinKey;
       if (skinKey !== portEl.dataset.renderedWalkerKey) {
         portEl.dataset.renderedWalkerKey = skinKey;
-        portEl.innerHTML = `<img src="icons/walker_${curOpId}.png?v=161" class="hud-walker-img" alt="${curOpId}" onerror="this.style.display='none'" />`;
+        portEl.innerHTML = `<img src="${GameData.walkerIconSrc(curOpId)}" class="hud-walker-img" alt="${curOpId}" onerror="GameData.walkerIconFallback(this,'${curOpId}')" />`;
       }
       if (tagEl) tagEl.textContent = label;
       if (boxEl) {

@@ -111,6 +111,7 @@ window.GameCombatFX = (function () {
     if (reconnectEl) reconnectEl.classList.add('hidden');
     if (armorBreakEl) armorBreakEl.classList.remove('active');
     if (killPulseEl) killPulseEl.className = 'combat-kill-pulse';
+    for (const k in laneState) { laneState[k].n = 0; laneState[k].t = 0; }
     poolIdx = 0;
     for (let i = 0; i < pool.length; i++) {
       pool[i].className = 'cfx-dmg';
@@ -118,32 +119,66 @@ window.GameCombatFX = (function () {
     }
   }
 
+  // ===== #4 戰鬥回饋分層：色溫＋錨點分流，飄字永不壓在準星上 =====
+  // 致命類（爆頭）＝暖色、右上；防禦類（破甲／護甲）＝冷色、左上／右側；肉傷＝中性白、右下
+  const HIT_ANCHORS = {
+    head:  { ox: 28,  oy: -32, lane: -15 },
+    break: { ox: -36, oy: -26, lane: -15 },
+    armor: { ox: 32,  oy: -6,  lane: -13 },
+    flesh: { ox: 22,  oy: 14,  lane: 13 }
+  };
+  const laneState = { head: { n: 0, t: 0 }, break: { n: 0, t: 0 }, armor: { n: 0, t: 0 }, flesh: { n: 0, t: 0 } };
+  const LANE_WINDOW_MS = 480;  // 連續命中在此時間窗內依序錯開車道，避免疊字
+  const LANE_COUNT = 3;
+
+  function getViewport() {
+    const vp = window.getGameViewportSize ? window.getGameViewportSize() : null;
+    return { w: (vp && vp.width) || window.innerWidth || 1280, h: (vp && vp.height) || window.innerHeight || 720 };
+  }
+
   function showHit({ dmg = 0, isHead = false, armorHit = false, armorBroken = false, x = null, y = null } = {}) {
     if (!ensureLayer() || !pool.length) return;
     const node = pool[poolIdx];
     poolIdx = (poolIdx + 1) % pool.length;
 
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 720;
-    const jx = (Math.random() - 0.5) * 24;
-    const jy = (Math.random() - 0.5) * 16;
-    const px = (typeof x === 'number' && Number.isFinite(x)) ? Math.max(40, Math.min(vw - 40, x + jx)) : (vw * 0.5 + jx);
-    const py = (typeof y === 'number' && Number.isFinite(y)) ? Math.max(40, Math.min(vh - 40, y - 16 + jy)) : (vh * 0.46 + jy);
-
-    let cls = 'cfx-dmg ';
+    let kind = 'flesh';
     let text = `-${Math.round(dmg)}`;
     if (armorBroken) {
-      cls += 'break';
+      kind = 'break';
       text = `💥 破甲 -${Math.round(dmg)}`;
     } else if (isHead) {
-      cls += 'head';
+      kind = 'head';
       text = `☠️ -${Math.round(dmg)}`;
     } else if (armorHit) {
-      cls += 'armor';
+      kind = 'armor';
       text = `🛡️ -${Math.round(dmg)}`;
-    } else {
-      cls += 'flesh';
     }
+    const cls = 'cfx-dmg ' + kind;
+
+    const { w: vw, h: vh } = getViewport();
+    const cx = vw * 0.5, cy = vh * 0.5;
+    const hasPt = typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y);
+    const a = HIT_ANCHORS[kind];
+    const now = performance.now();
+    const ls = laneState[kind];
+    ls.n = (now - ls.t) < LANE_WINDOW_MS ? (ls.n + 1) % LANE_COUNT : 0;
+    ls.t = now;
+    const jx = (Math.random() - 0.5) * 8;
+    const jy = (Math.random() - 0.5) * 6;
+    let px = (hasPt ? x : cx) + a.ox + jx;
+    let py = (hasPt ? y : cy) + a.oy + a.lane * ls.n + jy;
+
+    // 準星淨空區：落在半徑內就沿錨點方向推出圈外（手機準星較小，半徑略縮）
+    const R = vw <= 900 ? 50 : 62;
+    let dx = px - cx, dy = py - cy;
+    let d = Math.hypot(dx, dy);
+    if (d < R) {
+      if (d < 1) { dx = a.ox; dy = a.oy; d = Math.hypot(dx, dy) || 1; }
+      px = cx + (dx / d) * R;
+      py = cy + (dy / d) * R;
+    }
+    px = Math.max(40, Math.min(vw - 40, px));
+    py = Math.max(40, Math.min(vh - 40, py));
 
     node.style.left = `${px.toFixed(1)}px`;
     node.style.top = `${py.toFixed(1)}px`;
@@ -249,6 +284,29 @@ window.GameCombatFX = (function () {
     }, 440);
   }
 
+  // 摸金高價值物提示：固定錨在畫面下方中央（背包/搜刮面板之上、遠離準星與頂部破甲警示），暖金／熱紅色溫
+  let lootEl = null;
+  let lootTimer = null;
+  const LOOT_TIER_LABEL = { epic: '史诗', gold: '大金', red: '大红' };
+  function showLootReveal({ name = '', rarity = 'gold', value = 0 } = {}) {
+    const tier = (rarity === 'legendary' || rarity === 'mythic') ? 'red' : rarity;
+    if (!LOOT_TIER_LABEL[tier]) return;
+    if (!lootEl || !lootEl.isConnected) {
+      lootEl = document.createElement('div');
+      lootEl.id = 'cfx-loot-reveal';
+      lootEl.className = 'cfx-loot-reveal';
+      lootEl.setAttribute('aria-live', 'polite');
+      document.body.appendChild(lootEl);
+    }
+    lootEl.textContent = `◆ ${LOOT_TIER_LABEL[tier]} · ${name}${value ? `  ✦${Math.round(value).toLocaleString()}` : ''}`;
+    lootEl.className = 'cfx-loot-reveal';
+    requestAnimationFrame(() => {
+      if (lootEl && lootEl.isConnected) lootEl.className = `cfx-loot-reveal t-${tier} show`;
+    });
+    if (lootTimer) clearTimeout(lootTimer);
+    lootTimer = setTimeout(() => { if (lootEl) lootEl.className = 'cfx-loot-reveal'; }, tier === 'red' ? 2200 : 1700);
+  }
+
   return {
     init,
     reset,
@@ -259,6 +317,7 @@ window.GameCombatFX = (function () {
     setHoldBreath,
     setReconnectState,
     showPlayerArmorBreak,
-    showKillPulse
+    showKillPulse,
+    showLootReveal
   };
 })();

@@ -13,6 +13,10 @@ game_bundle.zip
 patchat_export/
 BigNaiWa/
 blender/*.png
+blender/混元暫存/
+blender/匯出檢查/
+blender/原版模型/
+assets/戰術重製/
 tools/
 
 # Runtime state and local-only tooling.
