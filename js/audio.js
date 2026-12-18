@@ -2,6 +2,30 @@
 window.GameAudio = (function () {
   let ctx = null;
   let masterOut = null;
+  let masterGain = null;
+  const VOL_KEY = 'ee_master_volume';
+  const MUTE_KEY = 'ee_master_muted';
+  let volume = 1;
+  let muted = false;
+  try {
+    const v = parseFloat(localStorage.getItem(VOL_KEY));
+    if (Number.isFinite(v)) volume = Math.max(0, Math.min(1, v));
+    muted = localStorage.getItem(MUTE_KEY) === '1';
+  } catch (e) {}
+
+  function applyVolume() {
+    if (masterGain) masterGain.gain.value = muted ? 0 : volume;
+    try {
+      localStorage.setItem(VOL_KEY, String(volume));
+      localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+    } catch (e) {}
+  }
+  function setMasterVolume(v) {
+    if (!Number.isFinite(+v)) return;
+    volume = Math.max(0, Math.min(1, +v));
+    applyVolume();
+  }
+  function setMuted(b) { muted = !!b; applyVolume(); }
   let sharedNoiseBuf = null;
 
   function getNoiseBuffer(c) {
@@ -31,11 +55,14 @@ window.GameAudio = (function () {
         comp.attack.value = 0.003;
         comp.release.value = 0.14;
         warmLp.connect(comp);
-        comp.connect(ctx.destination);
+        masterGain = ctx.createGain();
+        masterGain.gain.value = muted ? 0 : volume;
+        comp.connect(masterGain);
+        masterGain.connect(ctx.destination);
         masterOut = warmLp;
       }
     }
-    if (ctx && ctx.state === 'suspended') {
+    if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) { // interrupted: iOS 来电/切后台
       ctx.resume().catch(() => {});
     }
     return ctx;
@@ -116,6 +143,10 @@ window.GameAudio = (function () {
   }
 
   return {
+    setMasterVolume,
+    getMasterVolume: () => volume,
+    setMuted,
+    isMuted: () => muted,
     killChime(streak = 1, isHeadshot = false) {
       // Tactile low-end kill thump + warm resonant confirmation chime (strong feedback, zero harsh buzz!)
       const notes = [392.0, 440.0, 493.88, 587.33, 659.25];

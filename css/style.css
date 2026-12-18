@@ -13228,3 +13228,773 @@ body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-right {
 .op-tile-avatar > svg.anime-walker-svg,
 #hud-walker-portrait svg.anime-walker-svg,
 span > svg.anime-walker-svg { width: 100%; height: 100%; display: block; }
+
+/* ==================== v255: 交易行 & 收藏大厅视觉重構 ==================== */
+
+/* 交易行：顶部工具条 */
+#tab-exchange .exchange-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: rgba(8, 14, 26, 0.82);
+  border: 1px solid rgba(44, 244, 255, 0.18);
+  border-radius: 12px;
+}
+#tab-exchange .exchange-cat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+#tab-exchange .exchange-cat-bar .subtab-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid rgba(120, 160, 205, 0.32);
+  background: rgba(14, 26, 46, 0.9);
+  color: #b8d4f2;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+#tab-exchange .exchange-cat-bar .subtab-btn:hover {
+  border-color: rgba(44, 244, 255, 0.65);
+  color: #fff;
+  background: rgba(22, 42, 68, 0.95);
+}
+#tab-exchange .exchange-cat-bar .subtab-btn.active {
+  background: linear-gradient(135deg, rgba(44, 244, 255, 0.22), rgba(24, 255, 168, 0.14));
+  border-color: #2cf4ff;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(44, 244, 255, 0.18);
+}
+#tab-exchange .exchange-search-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#tab-exchange .exchange-search-box .cyber-input {
+  flex: 1;
+  min-width: 180px;
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(44, 244, 255, 0.25);
+  background: rgba(6, 12, 24, 0.72);
+  color: #e6f4ff;
+}
+#tab-exchange .exchange-search-box #ex-items-count {
+  font-size: 12px;
+  color: var(--cyan);
+  font-weight: 800;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(44, 244, 255, 0.1);
+  border: 1px solid rgba(44, 244, 255, 0.22);
+}
+
+/* 交易行：商品卡片 */
+#tab-exchange .exchange-items-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+  padding-right: 6px;
+}
+#tab-exchange .ex-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(16, 28, 50, 0.94), rgba(10, 18, 34, 0.92));
+  border: 1px solid rgba(130, 170, 215, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 28px rgba(0, 0, 0, 0.42);
+  transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+#tab-exchange .ex-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(44, 244, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 34px rgba(0, 0, 0, 0.55), 0 0 16px rgba(44, 244, 255, 0.12);
+}
+#tab-exchange .ex-card.rarity-common { border-color: rgba(154, 167, 184, 0.38); }
+#tab-exchange .ex-card.rarity-uncommon { border-color: rgba(56, 217, 134, 0.48); }
+#tab-exchange .ex-card.rarity-rare { border-color: rgba(56, 168, 255, 0.55); }
+#tab-exchange .ex-card.rarity-epic { border-color: rgba(192, 112, 255, 0.62); box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 10px 28px rgba(0,0,0,0.42), 0 0 14px rgba(192,112,255,0.10); }
+#tab-exchange .ex-card.rarity-gold { border-color: rgba(255, 208, 56, 0.68); box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 10px 28px rgba(0,0,0,0.45), 0 0 16px rgba(255,208,56,0.14); }
+#tab-exchange .ex-card.rarity-red { border-color: rgba(255, 59, 92, 0.78); box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 12px 32px rgba(0,0,0,0.5), 0 0 18px rgba(255,59,92,0.18); }
+#tab-exchange .ex-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 13.5px;
+  line-height: 1.25;
+}
+#tab-exchange .ex-card-top > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#tab-exchange .ex-trend {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(6, 12, 24, 0.7);
+}
+#tab-exchange .ex-trend.up { color: #ff5c72; }
+#tab-exchange .ex-trend.down { color: #18ffa8; }
+#tab-exchange .ex-trend.flat { color: #94a3b8; }
+#tab-exchange .ex-price-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(6, 12, 24, 0.55);
+}
+#tab-exchange .ex-cur-price {
+  color: #ffd038;
+  font-weight: 900;
+  font-size: 16px;
+}
+#tab-exchange .ex-band {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+#tab-exchange .ex-card .ex-listing-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0;
+  padding: 6px 8px;
+  background: rgba(5, 10, 22, 0.72);
+  border: 1px solid rgba(44, 244, 255, 0.12);
+  border-radius: 8px;
+  font-size: 10.5px;
+  max-height: 96px;
+  overflow-y: auto;
+}
+#tab-exchange .ex-card .ex-listing-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+#tab-exchange .ex-card .ex-card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+#tab-exchange .ex-card .ex-card-actions button {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 收藏大厅：聚焦展台 */
+#tab-collection .col-hall-spotlight {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 20px;
+  align-items: center;
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(22, 36, 60, 0.94), rgba(28, 18, 36, 0.92));
+  border: 1.5px solid rgba(255, 59, 92, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 14px 38px rgba(0,0,0,0.48), 0 0 22px rgba(255,59,92,0.14);
+}
+#tab-collection .col-hall-spotlight .chs-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 59, 92, 0.28), rgba(12, 18, 32, 0.92) 72%);
+  border: 1px solid rgba(255, 59, 92, 0.45);
+  overflow: hidden;
+}
+#tab-collection .col-hall-spotlight .chs-stage.locked {
+  filter: grayscale(0.85) brightness(0.55);
+}
+#tab-collection .col-hall-spotlight .chs-icon {
+  width: 84px;
+  height: 84px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 42px;
+  filter: drop-shadow(0 8px 18px rgba(0,0,0,0.65));
+}
+#tab-collection .col-hall-spotlight .chs-info {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+#tab-collection .col-hall-spotlight .chs-kicker {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: #ff8fa3;
+}
+#tab-collection .col-hall-spotlight .chs-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 900;
+  color: #fff;
+}
+#tab-collection .col-hall-spotlight .chs-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  font-size: 12px;
+  color: #b8d4f2;
+}
+#tab-collection .col-hall-spotlight .chs-metrics b {
+  color: #fff;
+  font-weight: 800;
+}
+#tab-collection .col-hall-spotlight .chs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+#tab-collection .col-hall-spotlight .chs-actions button {
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+@media (max-width: 640px) {
+  #tab-collection .col-hall-spotlight {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+  #tab-collection .col-hall-spotlight .chs-stage {
+    max-width: 160px;
+    margin: 0 auto;
+  }
+  #tab-collection .col-hall-spotlight .chs-actions {
+    justify-content: center;
+  }
+}
+
+/* 收藏大厅：头部与展台 */
+#tab-collection .collection-shell {
+  gap: 18px;
+}
+#tab-collection .collection-header-banner {
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(18, 32, 56, 0.96), rgba(38, 22, 48, 0.94));
+  border: 1.5px solid rgba(255, 208, 56, 0.48);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), inset 0 0 32px rgba(255, 208, 56, 0.1);
+}
+#tab-collection .collection-title-block h2 {
+  font-size: 22px;
+  letter-spacing: 0.5px;
+}
+#tab-collection .collection-progress-bar {
+  height: 12px;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 208, 56, 0.42);
+}
+#tab-collection .collection-header-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 220px;
+}
+#tab-collection .collection-header-actions button {
+  width: 100%;
+  text-align: center;
+}
+#tab-collection .collection-header-actions button.wide {
+  grid-column: 1 / -1;
+}
+#tab-collection .col-visit-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(12, 22, 40, 0.88);
+  border: 1px solid rgba(44, 244, 255, 0.2);
+}
+#tab-collection .col-visit-lbl {
+  font-size: 12px;
+  font-weight: 800;
+  color: #7df7ff;
+}
+#tab-collection .collection-section-title {
+  font-size: 14px;
+  letter-spacing: 0.6px;
+  padding-left: 6px;
+}
+
+/* 收藏大厅：展台 */
+#tab-collection .collection-pedestals-row {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+#tab-collection .pedestal-card {
+  padding: 16px 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(140, 175, 215, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 10px 26px rgba(0,0,0,0.42);
+  transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+#tab-collection .pedestal-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(44, 244, 255, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 14px 34px rgba(0,0,0,0.55), 0 0 16px rgba(44,244,255,0.12);
+}
+#tab-collection .pedestal-card.hall-lit {
+  border-color: rgba(255, 59, 92, 0.75);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 12px 30px rgba(0,0,0,0.5), 0 0 18px rgba(255,59,92,0.18);
+}
+#tab-collection .pedestal-card.hall-focus {
+  outline: 2px solid rgba(255, 208, 56, 0.7);
+  outline-offset: 2px;
+}
+
+/* 收藏大厅：筛选列 */
+#tab-collection .collection-toolbar {
+  padding: 10px 12px;
+  background: rgba(8, 14, 26, 0.82);
+  border: 1px solid rgba(44, 244, 255, 0.16);
+  border-radius: 12px;
+}
+#tab-collection .collection-filter-bar {
+  gap: 8px;
+}
+#tab-collection .col-filter-btn {
+  padding: 6px 13px;
+  border-radius: 9px;
+  font-size: 12px;
+  border: 1px solid rgba(120, 160, 205, 0.32);
+  background: rgba(14, 26, 46, 0.9);
+  color: #b8d4f2;
+  transition: all 0.15s ease;
+}
+#tab-collection .col-filter-btn:hover {
+  border-color: rgba(44, 244, 255, 0.6);
+  color: #fff;
+}
+#tab-collection .col-filter-btn.active {
+  background: linear-gradient(135deg, rgba(44, 244, 255, 0.22), rgba(24, 255, 168, 0.14));
+  border-color: #2cf4ff;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(44, 244, 255, 0.16);
+}
+
+/* 收藏大厅：卡片网格 */
+#tab-collection .collection-grid {
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+#tab-collection .col-item-card {
+  padding: 14px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, rgba(18, 32, 54, 0.94), rgba(10, 18, 34, 0.92));
+  border: 1.5px solid rgba(130, 170, 215, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 10px 26px rgba(0,0,0,0.4);
+  transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+#tab-collection .col-item-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(44, 244, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 14px 34px rgba(0,0,0,0.52), 0 0 16px rgba(44,244,255,0.12);
+}
+#tab-collection .col-item-card.rarity-red {
+  border-color: rgba(255, 59, 92, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 12px 32px rgba(0,0,0,0.48), 0 0 18px rgba(255,59,92,0.16);
+}
+#tab-collection .col-item-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+}
+#tab-collection .col-item-name {
+  font-size: 14px;
+}
+#tab-collection .col-item-badges {
+  gap: 6px;
+}
+#tab-collection .col-pill {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+#tab-collection .col-item-actions {
+  gap: 6px;
+  padding-top: 6px;
+}
+#tab-collection .col-item-actions button {
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+/* 响应式：窄屏下交易行/收藏室单列 */
+@media (max-width: 767px) {
+  #tab-exchange .exchange-toolbar,
+  #tab-collection .collection-toolbar {
+    padding: 8px;
+  }
+  #tab-exchange .exchange-cat-bar,
+  #tab-collection .collection-filter-bar {
+    gap: 5px;
+  }
+  #tab-exchange .exchange-cat-bar .subtab-btn,
+  #tab-collection .col-filter-btn {
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+  #tab-collection .collection-header-actions {
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+}
+
+/* ==================== v256: 收藏大厅华丽典藏动效升级 ==================== */
+
+/* 聚焦展台：流动边框与描述 */
+#tab-collection .col-hall-spotlight {
+  position: relative;
+  border: none;
+  background: linear-gradient(135deg, rgba(22, 36, 60, 0.94), rgba(36, 18, 32, 0.92));
+  overflow: hidden;
+}
+#tab-collection .col-hall-spotlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: 16px;
+  background: conic-gradient(from 0deg, #ff3b4e, #ffd038, #2cf4ff, #ff3b4e);
+  animation: colBorderSpin 4s linear infinite;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+#tab-collection .col-hall-spotlight .chs-stage.lit {
+  box-shadow: inset 0 0 36px rgba(255, 59, 92, 0.25), 0 0 28px rgba(255, 59, 92, 0.22);
+  animation: colPedestalBreath 3s ease-in-out infinite;
+}
+#tab-collection .col-hall-spotlight .chs-stage.lit::after {
+  content: '';
+  position: absolute;
+  inset: -30%;
+  background: conic-gradient(from 180deg, transparent 0deg, rgba(255, 59, 92, 0.35) 60deg, transparent 120deg);
+  animation: colHaloSweep 5s linear infinite;
+  pointer-events: none;
+}
+#tab-collection .col-hall-spotlight .chs-desc {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #c8d8ec;
+  max-width: 720px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  border-left: 2px solid rgba(255, 59, 92, 0.65);
+}
+
+/* 展台卡片：流光边框、脉衝光暈、悬浮光效 */
+#tab-collection .pedestal-card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(20, 34, 58, 0.95), rgba(12, 20, 36, 0.93));
+  overflow: hidden;
+}
+#tab-collection .pedestal-card.hall-lit {
+  border-color: rgba(255, 59, 92, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 14px 34px rgba(0, 0, 0, 0.55), 0 0 24px rgba(255, 59, 92, 0.28);
+  animation: colPedestalBreath 3.4s ease-in-out infinite;
+}
+#tab-collection .pedestal-card.hall-lit::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  padding: 1.5px;
+  background: conic-gradient(from 0deg, rgba(255, 59, 92, 0.85), rgba(255, 208, 56, 0.6), rgba(255, 59, 92, 0.85));
+  animation: colBorderSpin 5s linear infinite;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+#tab-collection .pedestal-card.hall-focus {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(255, 208, 56, 0.8), 0 0 28px rgba(255, 208, 56, 0.35);
+}
+#tab-collection .pedestal-card .pedestal-base-ring {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  width: 70%;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(255, 59, 92, 0.55), transparent 70%);
+}
+#tab-collection .pedestal-card.hall-lit .pedestal-base-ring {
+  animation: colBasePulse 2.2s ease-in-out infinite;
+}
+
+/* 网格卡片：描述、流光悬停 */
+#tab-collection .col-item-card {
+  position: relative;
+  overflow: hidden;
+}
+#tab-collection .col-item-card.rarity-red::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 13px;
+  padding: 1.5px;
+  background: conic-gradient(from 0deg, rgba(255, 59, 92, 0.75), rgba(255, 208, 56, 0.45), rgba(255, 59, 92, 0.75));
+  animation: colBorderSpin 6s linear infinite;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.7;
+  pointer-events: none;
+}
+#tab-collection .col-item-card:hover {
+  transform: translateY(-4px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 16px 40px rgba(0, 0, 0, 0.58), 0 0 22px rgba(255, 59, 92, 0.22);
+}
+#tab-collection .col-item-card:hover::after {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 40%;
+  height: 200%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
+  transform: rotate(25deg);
+  animation: colShimmer 1.1s ease-in-out forwards;
+  pointer-events: none;
+}
+#tab-collection .col-item-desc {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #94a8c2;
+  margin-top: 4px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 头部横幅：金光流动 */
+#tab-collection .collection-header-banner {
+  position: relative;
+  overflow: hidden;
+}
+#tab-collection .collection-header-banner::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 208, 56, 0.12), transparent);
+  animation: colHeaderSweep 6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes colBorderSpin {
+  100% { transform: rotate(360deg); }
+}
+@keyframes colPedestalBreath {
+  0%, 100% { box-shadow: inset 0 0 28px rgba(255, 59, 92, 0.18), 0 14px 34px rgba(0, 0, 0, 0.55), 0 0 20px rgba(255, 59, 92, 0.22); }
+  50% { box-shadow: inset 0 0 42px rgba(255, 59, 92, 0.32), 0 14px 34px rgba(0, 0, 0, 0.55), 0 0 34px rgba(255, 59, 92, 0.38); }
+}
+@keyframes colHaloSweep {
+  100% { transform: rotate(360deg); }
+}
+@keyframes colBasePulse {
+  0%, 100% { opacity: 0.45; transform: translateX(-50%) scaleX(0.9); }
+  50% { opacity: 1; transform: translateX(-50%) scaleX(1.15); }
+}
+@keyframes colShimmer {
+  100% { left: 150%; }
+}
+@keyframes colHeaderSweep {
+  0% { left: -100%; }
+  100% { left: 200%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #tab-collection .col-hall-spotlight::before,
+  #tab-collection .pedestal-card.hall-lit::before,
+  #tab-collection .col-item-card.rarity-red::before,
+  #tab-collection .col-hall-spotlight .chs-stage.lit::after,
+  #tab-collection .pedestal-card .pedestal-base-ring,
+  #tab-collection .collection-header-banner::after {
+    animation: none !important;
+  }
+}
+
+/* ==================== v256: 全站静态图片背景动态化升级 ==================== */
+
+/* 通用动态覆层：极光粒子 + 全息网格 + 微视差呼吸（div 背景图元素） */
+.ee-tab-hero-art,
+.ee-mc-art,
+.aaa-card-art {
+  position: relative;
+  overflow: hidden;
+}
+.ee-tab-hero-art::before,
+.ee-mc-art::before,
+.aaa-card-art::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0.55;
+  background:
+    radial-gradient(circle at 20% 30%, rgba(44, 244, 255, 0.22) 0%, transparent 34%),
+    radial-gradient(circle at 80% 70%, rgba(255, 59, 92, 0.18) 0%, transparent 38%),
+    radial-gradient(circle at 60% 20%, rgba(255, 208, 56, 0.14) 0%, transparent 30%),
+    linear-gradient(105deg, rgba(11, 20, 40, 0.55), rgba(24, 12, 32, 0.45), rgba(11, 20, 40, 0.55));
+  background-size: 200% 200%, 220% 220%, 240% 240%, 100% 100%;
+  animation: dynAurora 12s ease-in-out infinite alternate;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.ee-tab-hero-art::after,
+.ee-mc-art::after,
+.aaa-card-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  opacity: 0.18;
+  background-image:
+    linear-gradient(rgba(44, 244, 255, 0.35) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(44, 244, 255, 0.35) 1px, transparent 1px);
+  background-size: 36px 36px;
+  animation: dynGridDrift 18s linear infinite;
+  pointer-events: none;
+}
+
+/* img 标签背景图元素：改由父容器承载动态覆层 */
+.gw-mode-card::before,
+.lobby-qd-card::before,
+.zone-visual-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0.55;
+  background:
+    radial-gradient(circle at 22% 28%, rgba(44, 244, 255, 0.24) 0%, transparent 32%),
+    radial-gradient(circle at 78% 72%, rgba(255, 59, 92, 0.18) 0%, transparent 36%),
+    radial-gradient(circle at 58% 18%, rgba(255, 208, 56, 0.14) 0%, transparent 28%),
+    linear-gradient(105deg, rgba(11, 20, 40, 0.52), rgba(24, 12, 32, 0.42), rgba(11, 20, 40, 0.52));
+  background-size: 200% 200%, 220% 220%, 240% 240%, 100% 100%;
+  animation: dynAurora 12s ease-in-out infinite alternate;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.gw-mode-card::after,
+.lobby-qd-card::after,
+.zone-visual-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  opacity: 0.16;
+  background-image:
+    linear-gradient(rgba(44, 244, 255, 0.35) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(44, 244, 255, 0.35) 1px, transparent 1px);
+  background-size: 32px 32px;
+  animation: dynGridDrift 18s linear infinite;
+  pointer-events: none;
+}
+
+/* 图片自身增加微视差呼吸 */
+.gw-card-bg,
+.lobby-qd-img,
+.zone-visual-img {
+  animation: dynImgBreath 14s ease-in-out infinite alternate;
+}
+
+/* 大厅中心舞台背景：星尘粒子层 */
+.lobby-dynamic-bg .ldb-live-canvas {
+  opacity: 0.9;
+}
+
+/* 模式卡片与网关卡片：增强光扫效果 */
+#tab-deploy .mode-card .ee-mc-art::before {
+  opacity: 0.65;
+  animation-duration: 10s;
+}
+
+/* 暗角与文字可读性保护（保持原有 scrim 层级） */
+.ee-tab-hero-scrim,
+.aaa-card-scrim,
+.ee-mc-scrim,
+.lobby-qd-scrim,
+.zone-visual-scrim {
+  z-index: 3;
+}
+.ee-tab-hero-inner,
+.aaa-card-body,
+.ee-mc-body,
+.lobby-qd-body,
+.zone-visual-overlay {
+  z-index: 4;
+}
+
+@keyframes dynAurora {
+  0% { background-position: 0% 50%, 100% 50%, 50% 0%, 0% 0%; transform: scale(1); }
+  100% { background-position: 100% 50%, 0% 50%, 50% 100%, 0% 0%; transform: scale(1.06); }
+}
+@keyframes dynGridDrift {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(36px, 36px, 0); }
+}
+@keyframes dynImgBreath {
+  0% { transform: scale(1.01) translate3d(-0.4%, 0.2%, 0); }
+  100% { transform: scale(1.05) translate3d(0.4%, -0.3%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ee-tab-hero-art::before,
+  .ee-mc-art::before,
+  .aaa-card-art::before,
+  .ee-tab-hero-art::after,
+  .ee-mc-art::after,
+  .aaa-card-art::after,
+  .gw-mode-card::before,
+  .lobby-qd-card::before,
+  .zone-visual-hero::before,
+  .gw-mode-card::after,
+  .lobby-qd-card::after,
+  .zone-visual-hero::after,
+  .gw-card-bg,
+  .lobby-qd-img,
+  .zone-visual-img {
+    animation: none !important;
+  }
+}

@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 250,
+  "build": 258,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "蘋果 MacBook 客戶端升級為標準 macOS 磁碟映像 (EclipseEcho_Mac.dmg)；全端升級四聲變調、平卷舌諧音與插字變體暱稱攔截"
+  "notes": "八行者動漫戰術模型重製、武器 DPS 平衡與主音量控制、引擎決勝防重入與切刀清換彈修復、mp5 右掌漂移收斂、全端敏感詞過濾"
 }

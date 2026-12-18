@@ -1709,18 +1709,29 @@ window.GameEngine = (function () {
       if (ap.legR && ap.legR.obj) ap.legR.obj.rotation.x += (tLegR - ap.legR.obj.rotation.x) * legLerp;
 
       if (twoHanded) {
+        const rig = ap.gunRig, elbow = ap.elbowR && ap.elbowR.obj;
+        // 首帧（手臂仍为默认站姿）记录右掌在前臂局部座标的锚点
+        if (rig && rig.obj && elbow && ap.upper && !rig.palm) {
+          ap.upper.obj.updateWorldMatrix(true, true);
+          rig.palm = elbow.worldToLocal(ap.upper.obj.localToWorld(rig.obj.position.clone()));
+        }
         // Keep BOTH hands and TwoHandGunRig locked onto rifle grip & handguard while running, sliding, inspecting, reloading, or aiming!
         const aimTilt = isInspecting ? -0.26 : (isReloading ? 0.14 : (isAiming ? -0.14 : (isSliding ? -0.10 : (isMoving ? -0.05 * sw : idleBreath * 0.018)))) - recoil * 0.08;
         if (ap.armL && ap.armL.obj) ap.armL.obj.rotation.x = ap.armL.rx + aimTilt + (isReloading ? 0.34 : (isInspecting ? -0.18 : 0));
-        if (ap.armR && ap.armR.obj) ap.armR.obj.rotation.x = ap.armR.rx + aimTilt + (isInspecting ? -0.14 : 0);
+        if (ap.armR && ap.armR.obj) ap.armR.obj.rotation.x = ap.armR.rx + aimTilt + (isInspecting ? -0.36 : 0);
         if (ap.gunRig && ap.gunRig.obj) {
           const inspTwist = isInspecting ? Math.sin(nowT * 2.4) * 0.48 : 0;
           const inspRoll = isInspecting ? 0.42 : (isReloading ? -0.32 : 0);
           ap.gunRig.obj.rotation.x = ap.gunRig.rx + aimTilt * 0.85 + (isReloading ? 0.22 : 0) + (isMoving && !isSliding ? Math.sin(walkPhase * 2) * 0.02 * sw : 0) + recoil * 0.10;
           ap.gunRig.obj.rotation.y = ap.gunRig.ry + inspTwist;
           ap.gunRig.obj.rotation.z = ap.gunRig.rz + inspRoll;
-          ap.gunRig.obj.position.y = ap.gunRig.y - aimTilt * 0.24 + (isInspecting ? 0.11 : 0) + (isMoving && !isSliding ? Math.abs(Math.cos(walkPhase)) * 0.025 * sw : idleBreath * 0.012);
-          ap.gunRig.obj.position.z = (ap.gunRig.z != null ? ap.gunRig.z : (ap.gunRig.z = ap.gunRig.obj.position.z)) - recoil * 0.05;
+          if (rig.palm) {
+            // 槍架原點＝右掌握把：跟隨手掌，僅保留 ≤8 mm 後座位移
+            elbow.updateWorldMatrix(true, false);
+            ap.upper.obj.updateWorldMatrix(true, false);
+            ap.upper.obj.worldToLocal(elbow.localToWorld(rig.obj.position.copy(rig.palm)));
+            rig.obj.position.z -= recoil * 0.008;
+          }
         }
       } else {
         const slashSwing = slashVal > 0 ? Math.sin(slashVal * Math.PI) : 0;
@@ -1839,16 +1850,24 @@ window.GameEngine = (function () {
     }
   }
 
+  // 程式化模型，或借骨架替身且專屬 GLB 已到貨 → 需要重建
+  function needsWalkerRebuild(mesh) {
+    const u = mesh.userData;
+    if (!u.isBlenderAnime) return true;
+    return !!(u.assetKey && u.operatorId && u.assetKey !== 'walker_' + u.operatorId
+      && window.GameGLB?.hasRaw?.('walker_' + u.operatorId));
+  }
+
   if (typeof window !== 'undefined') {
     window.addEventListener('animeWalkersReady', () => {
       if (!running || !scene) return;
-      if (player3pMesh && !player3pMesh.userData.isBlenderAnime) rebuildPlayer3pMesh();
+      if (player3pMesh && needsWalkerRebuild(player3pMesh)) rebuildPlayer3pMesh();
       for (const b of bots) {
-        if (!b || !b.alive || !b.mesh || b.mesh.userData.isBlenderAnime) continue;
+        if (!b || !b.alive || !b.mesh || !needsWalkerRebuild(b.mesh)) continue;
         const pos = b.mesh.position.clone();
         const rotY = b.mesh.rotation.y;
         scene.remove(b.mesh);
-        b.mesh = GameModels.createBotModel(b.team, b.isBoss, b.loadout);
+        b.mesh = GameModels.createBotModel(b.team, b.isBoss, { ...b.loadout, walkerId: b.mesh.userData.operatorId || b.loadout?.walkerId });
         b.mesh.position.copy(pos);
         b.mesh.rotation.y = rotY;
         b.hitMeshes = attachHitboxProxies(b.mesh, { botRef: b });
@@ -1856,7 +1875,7 @@ window.GameEngine = (function () {
         scene.add(b.mesh);
       }
       for (const rp of Object.values(remotePlayers)) {
-        if (!rp || !rp.mesh || rp.mesh.userData.isBlenderAnime) continue;
+        if (!rp || !rp.mesh || !needsWalkerRebuild(rp.mesh)) continue;
         const pos = rp.mesh.position.clone();
         const rotY = rp.mesh.rotation.y;
         scene.remove(rp.mesh);
@@ -2181,6 +2200,7 @@ window.GameEngine = (function () {
   }
 
   function start(selectedMode, mpJoinData = null, selectedMapId = 'cargo_bay', options = null) {
+    clearBombFinishTimer();
     const isTutRun = !!(options && options.isTutorial);
     if (!isTutRun && typeof syncTutorialHighlights === 'function') syncTutorialHighlights(false, -1);
     showDeployLoader(selectedMode, isTutRun);
@@ -2456,9 +2476,9 @@ window.GameEngine = (function () {
     player.scanActive = 0;
     player.speedBoostTimer = 0;
     player.opBuffTimer = 0;     // 星澜·星潮共振 伤害增幅
-    player.phaseTimer = 0;      // 紫曜·曜影相位 减伤
-    player.umbraRushTimer = 0;  // 紫曜·被动 击杀后加速
-    player.regenTimer = 0;      // 曦语·晨曦颂歌 持续回复
+    player.phaseTimer = 0;      // 月絨·絨影潛伏 减伤
+    player.umbraRushTimer = 0;  // 月絨·被动 击杀后加速
+    player.regenTimer = 0;      // 陽絨·陽絨療癒 持续回复
     player.cryoSlowTimer = 0;
     player.slideTimer = 0;
     player.slideCd = 0;
@@ -2859,6 +2879,7 @@ window.GameEngine = (function () {
   }
 
   function stopToLobby() {
+    clearBombFinishTimer();
     hideDeployLoader(true);
     running = false;
     paused = false;
@@ -3433,7 +3454,22 @@ window.GameEngine = (function () {
   }
 
   const BOT_WALKERS = ((window.GameData && GameData.WALKER_IDS) || ['vanguard', 'phantom', 'aegis', 'bastion']).slice();
-  const BOT_WALKER_NAMES = { vanguard: '⚡炽弧', phantom: '📡聆渊', aegis: '💉织光', bastion: '🛡️穹盾', nova: '🎧星澜', umbra: '🌙紫曜', solis: '☀️曦语', vulcan: '🔥玄烬' };
+  const BOT_WALKER_NAMES = { vanguard: '⚡炽弧', phantom: '📡聆渊', aegis: '💉织光', bastion: '🛡️穹盾', nova: '🎧星澜', umbra: '🐾月絨', solis: '🐾阳絨', vulcan: '🔥玄烬' };
+
+  // 敌方人机强度调校（队友不受影响）。回退原版：倍率全改 1、reaction 全改 0、sight 改 0。
+  const BOT_TUNE = {
+    hp: 0.88,        // 血量
+    acc: 0.80,       // 命中率
+    dmg: 0.90,       // 枪械伤害
+    head: 0.65,      // 爆头率
+    speed: 0.92,     // 移速
+    fireGap: 1.10,   // 连发间隔
+    pauseGap: 1.20,  // 点射停顿
+    heal: 0.75,      // 打药回复量
+    grenadeCd: 1.30, // 手雷冷却
+    sight: 4,        // 索敌距离缩减（米）
+    reaction: { normal: 0.55, elite: 0.40, boss: 0.28 } // 发现目标后的开火延迟（秒）
+  };
 
   function createBot(team, isBoss, name, x, z, loadout = null) {
     if (mode === 'hall' || currentMapId === 'collection_hall') return null;
@@ -3451,7 +3487,8 @@ window.GameEngine = (function () {
     const baseHpRaw = useLoadout.hpOverride
       ? useLoadout.hpOverride
       : (isBoss ? 1250 : (mode === 'arena' ? 125 : (isElite ? (185 + aCfg.lv * 52) : (150 + aCfg.lv * 44))));
-    const baseHp = useLoadout.hpOverride ? baseHpRaw : Math.round(baseHpRaw * (useLoadout.hpMult || 1.0));
+    const foeHpMult = (team !== 'ally' && !useLoadout.isTargetDummy) ? BOT_TUNE.hp : 1;
+    const baseHp = useLoadout.hpOverride ? baseHpRaw : Math.round(baseHpRaw * (useLoadout.hpMult || 1.0) * foeHpMult);
 
     const bot = {
       id: 'bot_' + Math.random().toString(36).slice(2, 8),
@@ -3530,12 +3567,7 @@ window.GameEngine = (function () {
     meleeComboStep = 0;
     meleeComboTimer = 0;
     meleeHoldDone = false;
-    if (player.reloading) {
-      player.reloading = false;
-      player.reloadTimer = 0;
-      const rb = document.getElementById('hud-reload-bar');
-      if (rb) rb.classList.add('hidden');
-    }
+    cancelReload();
     player.slot = slot;
     forceExitAds();
     if (gunMesh) gunMesh.visible = slot === 1;
@@ -4057,9 +4089,6 @@ window.GameEngine = (function () {
       return;
     }
     const w = player.weaponCfg;
-    if (w && w.type === 'SHOTGUN') {
-      setTimeout(() => { if (running && player.slot === 1 && player.hp > 0 && GameAudio.reloadInsert) GameAudio.reloadInsert(); }, 180);
-    }
     const infAmmoOn = isRedeemInfAmmoOn();
     const zeroRecoilOn = isRedeemZeroRecoilOn();
     if (infAmmoOn) {
@@ -4081,6 +4110,9 @@ window.GameEngine = (function () {
     }
 
     if (!infAmmoOn) player.mag--;
+    if (w && w.type === 'SHOTGUN') {
+      setTimeout(() => { if (running && player.slot === 1 && player.hp > 0 && GameAudio.reloadInsert) GameAudio.reloadInsert(); }, 180);
+    }
     if (mode === 'range' && rangeChallenge.active) rangeChallenge.shots++;
     player.fireCooldown = 60 / w.rpm;
     if (!zeroRecoilOn) {
@@ -4116,7 +4148,7 @@ window.GameEngine = (function () {
     }
     if (!zeroRecoilOn) {
       gunMesh.position.z += 0.055;
-      recoilVisualRecover = Math.min(0.06, recoilVisualRecover + (w.recoil || 0.015) * 0.45);
+      recoilVisualRecover = Math.min(0.18, recoilVisualRecover + (w.recoil || 0.015) * 0.45);
     }
 
     player._hipfireLockTimer = 0.24;
@@ -4781,7 +4813,7 @@ window.GameEngine = (function () {
       }
     }
     const activeDr = wasHead ? (player.headDr || 0) : (player.dr || 0);
-    const phaseMult = player.phaseTimer > 0 ? 0.5 : 1; // 紫曜·曜影相位
+    const phaseMult = player.phaseTimer > 0 ? 0.5 : 1; // 月絨·絨影潛伏
     let dmg = Math.round(rawDmg * (1 - activeDr) * phaseMult * (tutorialActive ? 0.45 : 1));
     const hadArmor = player.armor > 0;
     if (hadArmor) {
@@ -4873,16 +4905,16 @@ window.GameEngine = (function () {
       GameAudio.scan();
       showToast('🎧 【星澜 · 星潮共振】6秒伤害 +20%，周围敌人已标记！');
     } else if (op.id === 'umbra') {
-      // 紫曜 · 曜影相位：5 秒减伤 50% + 移速 20%
+      // 月絨 · 絨影潛伏：5 秒减伤 50% + 移速 20%
       player.phaseTimer = 5.0;
       GameAudio.scan();
-      showToast('🌙 【紫曜 · 曜影相位】5秒受伤 -50%、移速 +20%！');
+      showToast('🐾 【月絨 · 絨影潛伏】5秒受伤 -50%、移速 +20%！');
     } else if (op.id === 'solis') {
-      // 曦语 · 晨曦颂歌：8 秒持续回复 + 同步队友治疗
+      // 陽絨 · 陽絨療癒：8 秒持续回复 + 同步队友治疗
       player.regenTimer = 8.0;
       if (isMultiplayer) GameNet.sendSquadHeal();
       GameAudio.heal();
-      showToast('☀️ 【曦语 · 晨曦颂歌】8秒每秒 +8 生命 / +5 护盾（已同步队友）！');
+      showToast('🐾 【陽絨 · 陽絨療癒】8秒每秒 +8 生命 / +5 护盾（已同步队友）！');
     } else if (op.id === 'vulcan') {
       // 玄烬 · 烬核爆裂：8 米 AOE，最高 110 伤害
       const blastPos = player.pos.clone();
@@ -7026,6 +7058,18 @@ window.GameEngine = (function () {
     }
   }
 
+  let bombFinishTimer = null;
+  function clearBombFinishTimer() {
+    if (bombFinishTimer !== null) clearTimeout(bombFinishTimer);
+    bombFinishTimer = null;
+  }
+  // 决胜回合：先锁住 roundResetTimer 防止 updateBombMode 每帧重入
+  function scheduleBombFinish(win) {
+    bombState.roundResetTimer = 3.2;
+    clearBombFinishTimer();
+    bombFinishTimer = setTimeout(() => { bombFinishTimer = null; finishArena(win); }, 1200);
+  }
+
   function endBombRound(blueWon, reason) {
     if (bombState.roundResetTimer > 0) return;
     if (blueWon) blueScore++;
@@ -7043,7 +7087,7 @@ window.GameEngine = (function () {
       bSave.weaponXpCards = (bSave.weaponXpCards || 0) + 3;
       GameStorage.save();
       showToast('💣 5v5 爆破胜利奖励：+3 🎟️ 武器经验卡！');
-      setTimeout(() => finishArena(true), 1200);
+      scheduleBombFinish(true);
       return;
     }
     if (redScore >= arenaTarget) {
@@ -7051,7 +7095,7 @@ window.GameEngine = (function () {
       bSave.weaponXpCards = (bSave.weaponXpCards || 0) + 1;
       GameStorage.save();
       showToast('💣 5v5 爆破完赛奖励：+1 🎟️ 武器经验卡！');
-      setTimeout(() => finishArena(false), 1200);
+      scheduleBombFinish(false);
       return;
     }
     bombState.roundResetTimer = 3.2;
@@ -7260,6 +7304,7 @@ window.GameEngine = (function () {
   }
 
   function finishArena(win) {
+    if (!running) return; // 防重入：同一局只结算一次
     running = false;
     paused = false;
     document.getElementById('pause-overlay')?.classList.add('hidden');
@@ -7993,12 +8038,12 @@ window.GameEngine = (function () {
     if (player.umbraRushTimer > 0) player.umbraRushTimer = Math.max(0, player.umbraRushTimer - dt);
     if (player.hp > 0 && player.operator) {
       if (player.regenTimer > 0) {
-        // 曦语·晨曦颂歌：每秒 +8 生命 / +5 护盾
+        // 陽絨·陽絨療癒：每秒 +8 生命 / +5 护盾
         player.regenTimer = Math.max(0, player.regenTimer - dt);
         player.hp = Math.min(player.maxHp, player.hp + 8 * dt);
         player.armor = Math.min(player.maxArmor + 20, player.armor + 5 * dt);
       } else if (player.operator.id === 'solis' && player.hp < player.maxHp && performance.now() - lastHurtTime > 4000) {
-        // 曦语·被动：脱战 4 秒后每秒 +3 生命
+        // 陽絨·被动：脱战 4 秒后每秒 +3 生命
         player.hp = Math.min(player.maxHp, player.hp + 3 * dt);
       }
     }
@@ -8198,7 +8243,7 @@ window.GameEngine = (function () {
     if (recoilVisualRecover > 0.0002 && !mouseDown) {
       const recStep = recoilVisualRecover * (1 - Math.exp(-10 * dt));
       recoilVisualRecover = Math.max(0, recoilVisualRecover - recStep);
-      player.pitch = Math.max(-1.45, player.pitch - recStep * 0.35);
+      player.pitch = Math.max(-1.45, player.pitch - recStep * 0.856); // 回正约 55% 上抬量 (0.45*0.856/0.7)
     }
     let swayPitch = 0;
     let swayYaw = 0;
@@ -8933,7 +8978,8 @@ window.GameEngine = (function () {
       if (bot.alertTimer > 0) bot.alertTimer = Math.max(0, bot.alertTimer - bdt);
       let targetObj = null;
       const alertBonus = bot.alertTimer > 0 ? 25 : 0;
-      let minDist = (bot.isBoss ? (isMegaMap ? 84 : 60) : (isMegaMap ? (bot.isElite ? 74 : 64) : 46)) + alertBonus;
+      const isFoe = bot.team !== 'ally';
+      let minDist = (bot.isBoss ? (isMegaMap ? 84 : 60) : (isMegaMap ? (bot.isElite ? 74 : 64) : 46)) + alertBonus - (isFoe ? BOT_TUNE.sight : 0);
 
       if (bot.team === 'enemy' && player.hp > 0) {
         const d = Math.hypot(pDx, pDz);
@@ -8968,7 +9014,7 @@ window.GameEngine = (function () {
         bot.cachedCanSee = false;
       }
 
-      const speed = bot.isBoss ? (bot.enraged ? 6.2 : 5.2) : (bot.isElite ? 6.3 : 5.8);
+      const speed = (bot.isBoss ? (bot.enraged ? 6.2 : 5.2) : (bot.isElite ? 6.3 : 5.8)) * (isFoe ? BOT_TUNE.speed : 1);
       if (bot.medkits === undefined) bot.medkits = bot.isBoss ? 2 : 1;
       if (bot.avoidSide === undefined) bot.avoidSide = (Math.random() < 0.5 ? 1 : -1);
       if (bot.avoidHold === undefined) bot.avoidHold = 0;
@@ -8983,7 +9029,7 @@ window.GameEngine = (function () {
           if (_botAway.lengthSq() > 0.01) moveBotSmart(bot, _botAway.x, _botAway.z, speed * 0.65, bdt);
         }
         if (bot.healTimer <= 0) {
-          bot.hp = Math.min(bot.maxHp, bot.hp + Math.round(bot.maxHp * 0.42));
+          bot.hp = Math.min(bot.maxHp, bot.hp + Math.round(bot.maxHp * 0.42 * (isFoe ? BOT_TUNE.heal : 1)));
           if (bot.mesh) bot.mesh.scale.y = 1.0;
           if (bot.hpFillMesh === undefined) bot.hpFillMesh = (bot.mesh && bot.mesh.getObjectByName('hpBarFill')) || null;
           if (bot.hpFillMesh) {
@@ -9000,6 +9046,13 @@ window.GameEngine = (function () {
         if (!bot.lastKnownPos) bot.lastKnownPos = targetObj.pos.clone();
         else bot.lastKnownPos.copy(targetObj.pos);
         bot.huntTimer = 8.0;
+
+        // 反应延迟：首次发现或丢失视野超过 0.6 秒后，敌方需先瞄准再开火
+        if (isFoe && (bot.lastSeenAt == null || nowSec - bot.lastSeenAt > 0.6)) {
+          const react = bot.isBoss ? BOT_TUNE.reaction.boss : (bot.isElite ? BOT_TUNE.reaction.elite : BOT_TUNE.reaction.normal);
+          bot.fireCd = Math.max(bot.fireCd || 0, react);
+        }
+        bot.lastSeenAt = nowSec;
 
         if (bot.hp < bot.maxHp * 0.36 && bot.medkits > 0 && !bot.isTargetDummy) {
           bot.medkits -= 1;
@@ -9112,7 +9165,7 @@ window.GameEngine = (function () {
 
         bot.grenadeCd = Math.max(0, (bot.grenadeCd || 0) - bdt);
         if ((bot.isBoss || bot.isElite) && bot.team !== 'ally' && bot.grenadeCd <= 0 && minDist >= 10 && minDist <= 34 && targetObj.isPlayer) {
-          bot.grenadeCd = bot.isBoss ? (bot.enraged ? 5.2 : 7.0) : 11.5;
+          bot.grenadeCd = (bot.isBoss ? (bot.enraged ? 5.2 : 7.0) : 11.5) * BOT_TUNE.grenadeCd;
           spawnEnemyFrag(bot, player.pos);
         }
 
@@ -9255,7 +9308,7 @@ window.GameEngine = (function () {
           bot.burstLeft = (bot.burstLeft || 0) > 0 ? bot.burstLeft - 1 : maxBurst;
           const fireGap = bot.isBoss ? (bot.enraged ? 0.062 : 0.078) : (bot.isElite ? 0.095 : 0.105);
           const pauseGap = bot.isBoss ? (bot.enraged ? 0.13 : 0.17) : (bot.isElite ? 0.24 : 0.30);
-          bot.fireCd = bot.burstLeft > 0 ? fireGap : pauseGap;
+          bot.fireCd = bot.burstLeft > 0 ? fireGap * (isFoe ? BOT_TUNE.fireGap : 1) : pauseGap * (isFoe ? BOT_TUNE.pauseGap : 1);
           _botMuzzle.set(bot.pos.x, bot.pos.y + 1.42 + (bot.jumpY || 0), bot.pos.z);
           const aimSpread = bot.isBoss ? (bot.enraged ? 0.18 : 0.24) : (bot.isElite ? 0.32 : 0.42);
           const leadX = targetObj.isPlayer ? (player.vel.x * 0.14) : 0;
@@ -9270,12 +9323,12 @@ window.GameEngine = (function () {
           const distFactor = Math.max(0.66, 1.22 - minDist / 72);
           const peekDodge = (targetObj.isPlayer && Math.abs(player.lean || 0) > 0.35) ? 0.78 : 1.0;
           const baseAcc = bot.isBoss ? (bot.enraged ? 0.84 : 0.76) : (bot.isElite ? (0.60 + (bot.armorCfg ? bot.armorCfg.lv * 0.05 : 0)) : (0.52 + (bot.armorCfg ? bot.armorCfg.lv * 0.045 : 0)));
-          const hitChance = baseAcc * distFactor * peekDodge;
+          const hitChance = baseAcc * distFactor * peekDodge * (isFoe ? BOT_TUNE.acc : 1);
           if (Math.random() < hitChance) {
             const wScale = bot.weaponCfg ? Math.min(1.85, bot.weaponCfg.damage / 24) : 1;
-            const isBotHead = Math.random() < (bot.isBoss ? (bot.enraged ? 0.30 : 0.24) : (bot.isElite ? 0.18 : 0.14));
+            const isBotHead = Math.random() < (bot.isBoss ? (bot.enraged ? 0.30 : 0.24) : (bot.isElite ? 0.18 : 0.14)) * (isFoe ? BOT_TUNE.head : 1);
             const baseDmg = bot.isBoss ? (bot.enraged ? 28 : 24) : (bot.isElite ? 17.5 : 14.5);
-            const dmg = Math.round(baseDmg * wScale * (isBotHead ? 1.45 : 1.0) * (bot.dmgMult || 1.0));
+            const dmg = Math.round(baseDmg * wScale * (isBotHead ? 1.45 : 1.0) * (bot.dmgMult || 1.0) * (isFoe ? BOT_TUNE.dmg : 1));
             if (targetObj.isPlayer) damagePlayer(dmg, bot.name, null, isBotHead, bot.pos);
             else damageBot(targetObj.bot, dmg * 1.8, isBotHead, bot.name);
           }
@@ -9288,7 +9341,7 @@ window.GameEngine = (function () {
         _botToLast.y = 0;
         const distLast = _botToLast.length();
         if (bot.team !== 'ally' && bot.grenadeCd <= 0 && distLast >= 8 && distLast <= 28 && player.hp > 0) {
-          bot.grenadeCd = bot.isBoss ? 10 : 16;
+          bot.grenadeCd = (bot.isBoss ? 10 : 16) * BOT_TUNE.grenadeCd;
           spawnEnemyFrag(bot, bot.lastKnownPos);
         }
         if (distLast > 2.0) {

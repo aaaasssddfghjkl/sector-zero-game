@@ -1,7 +1,7 @@
 ﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 250,
+  APP_BUILD: 258,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -536,10 +536,10 @@ window.GameData = {
     // —— 第二梯隊四行者（依 uploads/四人臉部原稿.png 擴編）——
     nova: { name: '星瀾', hair: '#e4e8f2', hairDark: '#b8c0d4', hairTip: '#f8faff', iris: '#3cc8ff', skin: '#fff1ea', skinShade: '#f6ddd2', body: '#1f3a7a', glow: '#3ee0ff',
       marks: '銀白雙馬尾＋碎瀏海、青粉雙色耳機（粉色天線）、額前青色四芒星髮飾、水藍大圓瞳、靛藍立領外套＋青色滾邊與四芒星徽、白色內高領' },
-    umbra: { name: '紫曜', hair: '#7d4bd6', hairDark: '#5a2fa8', hairTip: '#b58cff', iris: '#ff3fae', skin: '#fbeee9', skinShade: '#efdcd6', body: '#16121f', glow: '#ff3fae',
-      marks: '紫羅蘭長直姬髮（齊瀏海＋鬢角側髮）、雙側淡紫四芒星髮飾與垂墜、耳側青色通訊件、玫紅細瞳、黑紫高領戰術衣＋玫紅導線' },
-    solis: { name: '曦語', hair: '#f2d58a', hairDark: '#d9b25e', hairTip: '#fff1c4', iris: '#39d47a', skin: '#fff2ea', skinShade: '#f5dfd3', body: '#f3f1ea', glow: '#5fe3c0',
-      marks: '淺金短鮑伯＋蓬鬆碎瀏海、雙側青碧菱形髮夾、翠綠圓瞳、白金立領戰服＋金色菱形領扣、青碧肩帶' },
+    umbra: { name: '月絨', hair: '#d4c4e8', hairDark: '#a894c4', hairTip: '#ebe4f5', iris: '#7b68ee', skin: '#fff1ea', skinShade: '#f6ddd2', body: '#f5f0fa', glow: '#b8a0e0',
+      marks: '柔霧紫蓬鬆短髮＋微翹呆毛、大圓紫羅蘭眼＋溫順下垂眉、淺粉唇溫和笑、奶白高領戰術衣＋淡紫導線、右耳絨毛通訊件' },
+    solis: { name: '陽絨', hair: '#f5e3a9', hairDark: '#d9c070', hairTip: '#fff5d0', iris: '#5ac8fa', skin: '#fff2ea', skinShade: '#f5dfd3', body: '#fffdf5', glow: '#ffd96a',
+      marks: '蜂蜜金蓬鬆短髮＋微翹呆毛、大圓水藍眼＋溫暖彎眉、淺橘腮紅開朗笑、米白立領戰服＋淡金肩帶、左耳絨毛通訊件' },
     vulcan: { name: '玄燼', hair: '#1c1c24', hairDark: '#0e0e14', hairTip: '#3a3a48', iris: '#ffc21e', skin: '#f4d6c0', skinShade: '#e4c0a8', body: '#1a1a22', glow: '#ff4a3a',
       marks: '黑色刺蝟短髮＋一縷赤紅挑染、雙側赤紅彎角飾、黑金額帶（金鉚釘＋中央四芒星）、金色銳瞳＋下壓濃眉、黑金重裝高領＋肩甲' }
   },
@@ -788,71 +788,73 @@ window.GameData = {
         <polygon points="${starPts(110, 56, 7, 2.2, 4)}" fill="${glow}" stroke="#fff" stroke-width="0.8"/>
       `;
     } else if (walkerId === 'umbra') {
-      // 🌙 紫曜 — 紫羅蘭長直姬髮（齊瀏海＋鬢角）｜雙側淡紫四芒星髮飾與垂墜｜耳側青色通訊件｜玫紅細瞳｜黑紫高領戰術衣＋玫紅導線
-      const body = native ? L.body : bd;
-      glow = native ? L.glow : ac;
-      const eye = `
-        <path d="M85,89 Q95,82 106,86 L105,94 Q95,96.5 87,93.5 Z" fill="#fff"/>
-        <ellipse cx="96.5" cy="89.6" rx="5" ry="5.6" fill="#9a1670"/>
-        <ellipse cx="96.5" cy="90" rx="3.8" ry="4.4" fill="${L.iris}"/>
-        <ellipse cx="96.5" cy="90" rx="1.2" ry="2.6" fill="#3a0628"/>
-        <circle cx="98.6" cy="87.4" r="1.3" fill="#fff"/>
-        <path d="M83,88 Q95,80 108,84.5 L107.5,87 Q95,83.5 85.5,91 Z" fill="#1a0f2a"/>
-        <path d="${intense ? 'M88,80.5 L104,82' : 'M88,79.5 Q96,78 104,79.5'}" stroke="${L.hairDark}" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;
-      charSvg = `
-        <!-- 紫羅蘭長直髮（後髮披至腰際） -->
-        <path d="M72,76 Q68,36 110,34 Q152,36 148,76 L158,234 L62,234 Z" fill="${L.hairDark}" stroke="#3a1d70" stroke-width="1.3"/>
-        <!-- 黑紫高領戰術衣＋玫紅導線 -->
-        <path d="M66,236 L78,136 L100,126 L120,126 L142,136 L154,236 Z" fill="${body}" stroke="#3a2c4e" stroke-width="1.8"/>
-        ${pair(`<path d="M100,142 L94,236" stroke="${glow}" stroke-width="1.6" fill="none"/><path d="M84,150 L80,200" stroke="${glow}" stroke-width="1" opacity="0.6"/>`)}
-        <rect x="102" y="108" width="16" height="18" rx="5" fill="${L.skinShade}"/>
-        <path d="M95,114 L95,140 L110,146 L125,140 L125,114 Q110,120 95,114 Z" fill="#1d1828" stroke="${glow}" stroke-width="1.4"/>
-        <!-- 清秀鵝蛋臉 -->
-        <path d="M83,74 Q83,110 110,121 Q137,110 137,74 Q137,46 110,46 Q83,46 83,74 Z" fill="${L.skin}"/>
-        ${pair(eye)}
-        ${pair('<ellipse cx="89" cy="101" rx="3.8" ry="1.6" fill="#ff9fc0" opacity="0.3"/>')}
-        ${mouth('<path d="M105.5,107 L114.5,107" stroke="#a05070" stroke-width="1.5" stroke-linecap="round"/>', '#a05070', 1.6)}
-        <!-- 齊瀏海（姬髮）＋鬢角側髮 -->
-        <path d="M74,88 Q70,38 110,36 Q150,38 146,88 L140,81 L134,83 L128,79.5 L120,81.5 L110,79.5 L100,81.5 L92,79.5 L86,83 L80,81 Z" fill="${L.hair}" stroke="#3a1d70" stroke-width="1.3"/>
-        ${pair(`<path d="M76,80 L72,146 L84,140 L87,84 Z" fill="${L.hair}" stroke="#3a1d70" stroke-width="1.1"/>`)}
-        <path d="M88,48 Q110,40 132,48" stroke="${L.hairTip}" stroke-width="2.2" fill="none" stroke-linecap="round"/>
-        <!-- 耳側青色通訊件＋淡紫四芒星髮飾與垂墜 -->
-        ${pair(`<rect x="78" y="86" width="5" height="11" rx="1.6" fill="#7fe8ff" stroke="#2a3b55" stroke-width="0.6"/><polygon points="${starPts(82, 66, 7, 1.9, 4)}" fill="#e6d4ff" stroke="${glow}" stroke-width="0.7"/><path d="M78,100 L78,128" stroke="#e6d4ff" stroke-width="0.8"/><polygon points="${starPts(78, 132, 4.5, 1.4, 4)}" fill="#e6d4ff"/>`)}
-      `;
-    } else if (walkerId === 'solis') {
-      // ☀️ 曦語 — 淺金短鮑伯＋蓬鬆碎瀏海｜雙側青碧菱形髮夾｜翠綠圓瞳｜白金立領戰服＋金色菱形領扣｜青碧肩帶
+      // 🐾 月絨 — 柔霧紫蓬鬆短髮＋微翹呆毛｜大圓紫羅蘭眼＋溫順下垂眉｜淺粉唇溫和笑｜奶白高領戰術衣＋淡紫導線｜絨毛通訊件
       const body = native ? L.body : bd;
       glow = native ? L.glow : ac;
       const eye = `
         <path d="M84,88 Q95,80 106,85.5 L105,95.5 Q95,98.5 86.5,95 Z" fill="#fff"/>
-        <ellipse cx="96" cy="90.5" rx="5.6" ry="6.4" fill="#1a7a48"/>
-        <ellipse cx="96" cy="91" rx="4.2" ry="4.9" fill="${L.iris}"/>
-        <ellipse cx="96" cy="92.8" rx="2.6" ry="2" fill="#c8ffd8" opacity="0.7"/>
-        <circle cx="96" cy="90.4" r="1.7" fill="#0a3018"/>
+        <ellipse cx="96" cy="90.5" rx="5.8" ry="6.6" fill="#6a5acd"/>
+        <ellipse cx="96" cy="91" rx="4.4" ry="5" fill="${L.iris}"/>
+        <ellipse cx="96" cy="92.8" rx="2.6" ry="2" fill="#e6e0ff" opacity="0.7"/>
+        <circle cx="96" cy="90.4" r="1.7" fill="#2a2050"/>
+        <circle cx="98.5" cy="87.6" r="1.6" fill="#fff"/>
+        <path d="M83,88 Q95,79.5 107,84.5 L107,86.6 Q95,82.4 85.5,90.4 Z" fill="#5a4ab0"/>
+        <path d="${intense ? 'M88,80.5 L104,82' : 'M88,79.5 Q96,78 104,79.5'}" stroke="#8a7ab0" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;
+      charSvg = `
+        <!-- 柔霧紫蓬鬆短髮（後髮） -->
+        <path d="M76,78 Q70,36 110,34 Q150,36 144,78 Q148,110 138,124 L82,124 Q72,110 76,78 Z" fill="${L.hairDark}" stroke="#8a7ab0" stroke-width="1.2"/>
+        <!-- 奶白高領戰術衣＋淡紫導線 -->
+        <path d="M60,236 L72,138 L98,128 L122,128 L148,138 L160,236 Z" fill="${body}" stroke="#c4b8dc" stroke-width="2"/>
+        ${pair(`<path d="M84,150 L88,236" stroke="${glow}" stroke-width="1.6" fill="none"/><path d="M100,142 L104,200" stroke="${glow}" stroke-width="1" opacity="0.6"/>`)}
+        <rect x="102" y="110" width="16" height="18" rx="5" fill="${L.skinShade}"/>
+        <path d="M95,116 L95,140 Q110,148 125,140 L125,116 Q110,124 95,116 Z" fill="#fbfaff" stroke="${glow}" stroke-width="1.4"/>
+        <!-- 柔和圓臉 -->
+        <path d="M81,76 Q81,112 110,121 Q139,112 139,76 Q139,46 110,46 Q81,46 81,76 Z" fill="${L.skin}"/>
+        ${pair(eye)}
+        ${pair('<ellipse cx="88" cy="101" rx="4.4" ry="1.9" fill="#ff9fb6" opacity="0.4"/>')}
+        ${mouth('<path d="M104.5,106 Q110,110.5 115.5,106" stroke="#c0707a" stroke-width="1.6" fill="none" stroke-linecap="round"/>', '#c0707a', 1.8)}
+        <!-- 蓬鬆碎瀏海＋微翹呆毛 -->
+        <path d="M74,90 Q68,38 110,36 Q152,38 146,90 L140,78 L134,80 L128,68 L120,78 L114,62 L108,76 L100,62 L94,78 L88,70 L82,82 Z" fill="${L.hair}" stroke="#8a7ab0" stroke-width="1.3"/>
+        <path d="M102,38 Q108,20 118,24 Q112,34 110,38" fill="${L.hair}" stroke="#8a7ab0" stroke-width="1"/>
+        ${pair(`<path d="M86,86 L82,112 L92,108 L94,88 Z" fill="${L.hair}" stroke="#8a7ab0" stroke-width="1.1"/>`)}
+        <path d="M90,50 Q108,42 130,50" stroke="${L.hairTip}" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <!-- 絨毛通訊件 -->
+        ${pair(`<circle cx="82" cy="92" r="6" fill="${L.hairTip}" stroke="#8a7ab0" stroke-width="0.8"/><circle cx="82" cy="92" r="2.5" fill="#fff" opacity="0.7"/>`)}
+      `;
+    } else if (walkerId === 'solis') {
+      // 🐾 陽絨 — 蜂蜜金蓬鬆短髮＋微翹呆毛｜大圓水藍眼＋溫暖彎眉｜淺橘腮紅開朗笑｜米白立領戰服＋淡金肩帶｜絨毛通訊件
+      const body = native ? L.body : bd;
+      glow = native ? L.glow : ac;
+      const eye = `
+        <path d="M84,88 Q95,80 106,85.5 L105,95.5 Q95,98.5 86.5,95 Z" fill="#fff"/>
+        <ellipse cx="96" cy="90.5" rx="5.8" ry="6.6" fill="#2a8db0"/>
+        <ellipse cx="96" cy="91" rx="4.4" ry="5" fill="${L.iris}"/>
+        <ellipse cx="96" cy="92.8" rx="2.6" ry="2" fill="#c8f0ff" opacity="0.7"/>
+        <circle cx="96" cy="90.4" r="1.7" fill="#0a3048"/>
         <circle cx="98.5" cy="87.6" r="1.6" fill="#fff"/>
         <path d="M83,88 Q95,79.5 107,84.5 L107,86.6 Q95,82.4 85.5,90.4 Z" fill="#5a3e1a"/>
         <path d="${intense ? 'M88,79.5 Q96,78 104,79.5' : 'M88,78 Q96,74.5 104,77'}" stroke="#c49a4a" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;
       charSvg = `
-        <!-- 淺金短鮑伯後髮 -->
-        <path d="M74,78 Q70,36 110,34 Q150,36 146,78 Q150,112 142,130 L78,130 Q70,112 74,78 Z" fill="${L.hairDark}" stroke="#a67c2a" stroke-width="1.2"/>
-        <!-- 白金立領戰服＋青碧肩帶 -->
-        <path d="M60,236 L72,136 L100,128 L120,128 L148,136 L160,236 Z" fill="${body}" stroke="#c9a24a" stroke-width="2"/>
-        <path d="M74,140 Q100,162 118,236" stroke="${glow}" stroke-width="5" fill="none" opacity="0.85"/>
-        ${pair(`<path d="M80,150 L84,236" stroke="#d8c08a" stroke-width="1.2" stroke-dasharray="4 3"/>`)}
-        <rect x="102" y="108" width="16" height="18" rx="5" fill="${L.skinShade}"/>
-        <path d="M95,114 L95,138 Q110,146 125,138 L125,114 Q110,121 95,114 Z" fill="#fbfaf5" stroke="#c9a24a" stroke-width="1.6"/>
-        <polygon points="110,138 114.5,147 110,156 105.5,147" fill="#e8c45a" stroke="#8a6a1e" stroke-width="0.8"/>
+        <!-- 蜂蜜金蓬鬆短髮（後髮） -->
+        <path d="M76,78 Q70,36 110,34 Q150,36 144,78 Q148,110 138,124 L82,124 Q72,110 76,78 Z" fill="${L.hairDark}" stroke="#bfa050" stroke-width="1.2"/>
+        <!-- 米白立領戰服＋淡金肩帶 -->
+        <path d="M60,236 L72,138 L98,128 L122,128 L148,138 L160,236 Z" fill="${body}" stroke="#d9c070" stroke-width="2"/>
+        <path d="M74,142 Q100,164 118,236" stroke="${glow}" stroke-width="5" fill="none" opacity="0.85"/>
+        ${pair(`<path d="M80,150 L84,236" stroke="#e8d08a" stroke-width="1.2" stroke-dasharray="4 3"/>`)}
+        <rect x="102" y="110" width="16" height="18" rx="5" fill="${L.skinShade}"/>
+        <path d="M95,116 L95,140 Q110,148 125,140 L125,116 Q110,124 95,116 Z" fill="#fffdf8" stroke="#d9c070" stroke-width="1.4"/>
         <!-- 柔和圓臉 -->
-        <path d="M81,76 Q81,113 110,121 Q139,113 139,76 Q139,46 110,46 Q81,46 81,76 Z" fill="${L.skin}"/>
+        <path d="M81,76 Q81,112 110,121 Q139,112 139,76 Q139,46 110,46 Q81,46 81,76 Z" fill="${L.skin}"/>
         ${pair(eye)}
         ${pair('<ellipse cx="88" cy="101" rx="4.4" ry="1.9" fill="#ffab9a" opacity="0.42"/>')}
         ${mouth('<path d="M104.5,106 Q110,110.5 115.5,106" stroke="#c0706a" stroke-width="1.6" fill="none" stroke-linecap="round"/>', '#c0706a', 1.8)}
-        <!-- 蓬鬆碎瀏海＋鮑伯側髮 -->
-        <path d="M74,92 Q68,38 110,36 Q152,38 146,92 L140,80 L134,82 L128,72 L120,80 L114,64 L108,78 L100,64 L94,80 L88,74 L82,84 Z" fill="${L.hair}" stroke="#a67c2a" stroke-width="1.3"/>
-        ${pair(`<path d="M76,82 Q68,116 78,134 Q82,122 88,130 Q88,104 85,86 Z" fill="${L.hair}" stroke="#a67c2a" stroke-width="1.1"/>`)}
-        <path d="M90,50 Q108,42 130,50" stroke="${L.hairTip}" stroke-width="2.4" fill="none" stroke-linecap="round"/>
-        <!-- 雙側青碧菱形髮夾 -->
-        ${pair(`<polygon points="86,58 92,65 86,74 80,65" fill="#8ff0e0" stroke="#2a8a80" stroke-width="0.9"/><path d="M86,61 L86,71" stroke="#fff" stroke-width="0.7" opacity="0.8"/>`)}
+        <!-- 蓬鬆碎瀏海＋微翹呆毛 -->
+        <path d="M74,90 Q68,38 110,36 Q152,38 146,90 L140,78 L134,80 L128,68 L120,78 L114,62 L108,76 L100,62 L94,78 L88,70 L82,82 Z" fill="${L.hair}" stroke="#bfa050" stroke-width="1.3"/>
+        <path d="M102,38 Q108,20 118,24 Q112,34 110,38" fill="${L.hair}" stroke="#bfa050" stroke-width="1"/>
+        ${pair(`<path d="M86,86 L82,112 L92,108 L94,88 Z" fill="${L.hair}" stroke="#bfa050" stroke-width="1.1"/>`)}
+        <path d="M90,50 Q108,42 130,50" stroke="${L.hairTip}" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <!-- 絨毛通訊件 -->
+        ${pair(`<circle cx="82" cy="92" r="6" fill="${L.hairTip}" stroke="#bfa050" stroke-width="0.8"/><circle cx="82" cy="92" r="2.5" fill="#fff" opacity="0.7"/>`)}
       `;
     } else if (walkerId === 'vulcan') {
       // 🔥 玄燼 — 黑色刺蝟短髮＋赤紅挑染｜雙側赤紅彎角飾｜黑金額帶（金鉚釘＋四芒星）｜金色銳瞳＋下壓濃眉｜黑金重裝高領＋肩甲
@@ -1577,39 +1579,39 @@ window.GameData = {
     },
     umbra: {
       id: 'umbra',
-      name: '紫曜',
-      codename: 'VIOLET-UMBRA',
+      name: '月絨',
+      codename: 'VIOLET-PUP',
       role: '潜袭',
-      icon: '🌙',
-      color: '#b26bff',
-      personality: '寡言孤月 · 冷艳决断',
+      icon: '🐾',
+      color: '#b8a0e0',
+      personality: '寡言絨耳 · 黏人潛行',
       quotes: {
-        start: '「……月亮升起来了。安静点，跟紧我。」',
-        kill: ['「……结束了。」', '「月光之下，无处藏身。」', '「你太吵了。」'],
-        skill: '「曜影相位——你碰不到我。」'
+        start: '「……我會悄悄跟在後面，別走太快哦。」',
+        kill: ['「……結束了。」', '「腳步太輕，你聽不見的。」', '「安靜點，乖。」'],
+        skill: '「絨影潛伏——你碰不到我。」'
       },
-      passiveDesc: '近战伤害 +30%，击败目标后 2 秒移速 +15%',
-      skillName: '曜影相位',
+      passiveDesc: '近戰傷害 +30%，擊敗目標後 2 秒移速 +15%',
+      skillName: '絨影潛伏',
       skillCd: 16,
-      skillDesc: '5 秒进入相位虚化：受到伤害 -50%、移速 +20%！'
+      skillDesc: '5 秒進入相位虛化：受到傷害 -50%、移速 +20%！'
     },
     solis: {
       id: 'solis',
-      name: '曦语',
-      codename: 'DAWN-HYMN',
+      name: '陽絨',
+      codename: 'HONEY-PUP',
       role: '复苏',
-      icon: '☀️',
-      color: '#ffd76a',
-      personality: '温暖朝阳 · 坚定守望',
+      icon: '🐾',
+      color: '#ffd96a',
+      personality: '暖陽絨毛 · 撒嬌守護',
       quotes: {
-        start: '「天总会亮的。大家，跟着晨光前进吧！」',
-        kill: ['「抱歉，这是为了守护大家。」', '「请安心睡吧。」', '「晨光不会为你停留。」'],
-        skill: '「晨曦颂歌——请再坚持一下！」'
+        start: '「陽光剛好，我們一起出發吧！」',
+        kill: ['「對不起哦，要守護大家才行。」', '「好好休息一下吧。」', '「下次再一起玩？」'],
+        skill: '「陽絨療癒——再堅持一下！」'
       },
-      passiveDesc: '脱离战斗 4 秒后，每秒自动回复 3 生命',
-      skillName: '晨曦颂歌',
+      passiveDesc: '脫離戰鬥 4 秒後，每秒自動回復 3 生命',
+      skillName: '陽絨療癒',
       skillCd: 17,
-      skillDesc: '8 秒内每秒回复 8 生命与 5 护盾，并同步治疗附近队友！'
+      skillDesc: '8 秒內每秒回復 8 生命與 5 護盾，並同步治療附近隊友！'
     },
     vulcan: {
       id: 'vulcan',
@@ -1933,9 +1935,9 @@ window.GameData = {
       name: '断罪-VI 磁爆左轮',
       type: 'REVOLVER',
       price: 11500,
-      damage: 64,
+      damage: 78,
       headMult: 2.3,
-      rpm: 175,
+      rpm: 220,
       magSize: 6,
       reserve: 60,
       reloadTime: 1.65,
@@ -2012,7 +2014,7 @@ window.GameData = {
       name: '疾电-V8 矢量冲锋',
       type: 'SMG',
       price: 11500,
-      damage: 24,
+      damage: 19,
       headMult: 1.75,
       rpm: 1080,
       magSize: 33,
@@ -2064,9 +2066,9 @@ window.GameData = {
       name: '焚城-H2 重型战步',
       type: 'AR',
       price: 21500,
-      damage: 46,
+      damage: 42,
       headMult: 2.1,
-      rpm: 590,
+      rpm: 500,
       magSize: 25,
       reserve: 125,
       reloadTime: 1.92,
@@ -2083,14 +2085,14 @@ window.GameData = {
       pellets: 1,
       range: 168,
       adsFov: 48,
-      desc: '大口径 7.62 重型战斗步枪，单发 46 高伤与极佳中远距点射精度。'
+      desc: '大口径 7.62 重型战斗步枪，单发 42 高伤与极佳中远距点射精度。'
     },
     m249: {
       id: 'm249',
       name: '巨阙-L6 聚变机枪',
       type: 'LMG',
       price: 32000,
-      damage: 34,
+      damage: 26,
       headMult: 1.75,
       rpm: 780,
       magSize: 100,
@@ -2544,8 +2546,8 @@ window.GameData = {
     { id: 'gold_chip', name: '金辉密钥芯片', icon: '🪙', w: 1, h: 1, value: 36000, rarity: 'gold', weight: 3.5 },
     { id: 'blueprint', name: '断层绝密蓝图', icon: '📜', w: 2, h: 1, value: 48000, rarity: 'gold', weight: 2.8 },
     { id: 'fusion_core', name: '聚变微型反应核', icon: '☢️', w: 2, h: 2, value: 65000, rarity: 'gold', weight: 2.2 },
-    { id: 'skynet_matrix', name: '渊网中枢矩阵', icon: '🟥', w: 2, h: 2, value: 118000, rarity: 'red', weight: 1.0 },
-    { id: 'star_heart', name: '源初协议·星核', icon: '💎', w: 2, h: 2, value: 168000, rarity: 'red', weight: 0.6 },
+    { id: 'skynet_matrix', name: '渊网中枢矩阵', icon: '🟥', w: 2, h: 2, value: 118000, rarity: 'red', weight: 1.0, desc: '一座自星蚀断层深处浮出的黑色正十二面体，内部封装着旧文明 AI 的残响。每一面都在以不同频率低语，像是在同时演算过去、现在与所有未发生的撤离路径。' },
+    { id: 'star_heart', name: '源初协议·星核', icon: '💎', w: 2, h: 2, value: 168000, rarity: 'red', weight: 0.6, desc: '被封存在零重力水晶中的第一颗星核样本。它并非天然矿物，而是某次失败的跃迁实验将恒星内核压缩成的固态火种，至今仍以肉眼不可见的节律脉动。' },
     // 18 Brand-New Extraction Loot Items (Common -> Red Jackpots, each with bespoke 3D model!)
     { id: 'bolts',          name: '高强钛螺栓盒',   icon: '🔩', w: 1, h: 1, value: 1250,   rarity: 'common',   weight: 24 },
     { id: 'tape',           name: '军规绝缘胶卷',   icon: '🎞️', w: 1, h: 1, value: 1600,   rarity: 'common',   weight: 22 },
@@ -2563,8 +2565,8 @@ window.GameData = {
     { id: 'wine_bottle',    name: '星际典藏陈酿',   icon: '🍾', w: 1, h: 2, value: 46000,  rarity: 'gold',     weight: 2.8 },
     { id: 'gold_lion',      name: '鎏金星狮雕像',   icon: '🦁', w: 2, h: 2, value: 58000,  rarity: 'gold',     weight: 2.2 },
     { id: 'quantum_cpu',    name: '源初量子处理器', icon: '💠', w: 2, h: 2, value: 74000,  rarity: 'gold',     weight: 1.8 },
-    { id: 'eclipse_crown',  name: '星蚀皇冠遗物',   icon: '👑', w: 2, h: 2, value: 148000, rarity: 'red',      weight: 0.75 },
-    { id: 'antimatter_orb', name: '反物质奇点容器', icon: '⚛️', w: 2, h: 3, value: 228000, rarity: 'red',      weight: 0.45 },
+    { id: 'eclipse_crown',  name: '星蚀皇冠遗物',   icon: '👑', w: 2, h: 2, value: 148000, rarity: 'red',      weight: 0.75, desc: '一顶悬浮在真空中的暗金冠冕，由断层潮汐反复冲刷而成。它不归属于任何已知的王，却被无数行者奉为“出金之王”的图腾，据说靠近它时保险匣的锁会微微发烫。' },
+    { id: 'antimatter_orb', name: '反物质奇点容器', icon: '⚛️', w: 2, h: 3, value: 228000, rarity: 'red',      weight: 0.45, desc: '一只以强磁场囚禁反物质微粒的球形容器，外壳蚀刻着警告铭文。它在灯光下会折射出不属于这个光谱的幽紫反光，是大红收藏者证明胆识与实力的终极展品。' },
     // 21 Brand-New Sci-Fi Extraction Loot Items (Total 60 Items, Common -> Red!)
     { id: 'nano_alloy',     name: '纳米钛合金片',   icon: '🔩', w: 1, h: 1, value: 1150,   rarity: 'common',   weight: 25 },
     { id: 'fiber_spool',    name: '超导光纤卷轴',   icon: '🧵', w: 1, h: 1, value: 1400,   rarity: 'common',   weight: 23 },
@@ -2584,9 +2586,15 @@ window.GameData = {
     { id: 'solar_prism',    name: '恒星折射棱镜',   icon: '🔶', w: 2, h: 2, value: 52000,  rarity: 'gold',     weight: 2.6 },
     { id: 'aegis_relic',    name: '圣御全息玉玺', icon: '🛡️', w: 2, h: 2, value: 64000,  rarity: 'gold',     weight: 2.1 },
     { id: 'star_astrolabe', name: '天枢鎏金浑天仪', icon: '🌐', w: 2, h: 2, value: 79000,  rarity: 'gold',     weight: 1.7 },
-    { id: 'void_scepter',   name: '虚空断层权杖',   icon: '🔱', w: 1, h: 3, value: 138000, rarity: 'red',      weight: 0.85 },
-    { id: 'nebula_chalice', name: '星云圣杯奇物',   icon: '🏆', w: 2, h: 2, value: 186000, rarity: 'red',      weight: 0.60 },
-    { id: 'rift_tesseract', name: '断层四维超立方', icon: '💠', w: 2, h: 2, value: 268000, rarity: 'red',      weight: 0.40 }
+    { id: 'void_scepter',   name: '虚空断层权杖',   icon: '🔱', w: 1, h: 3, value: 138000, rarity: 'red',      weight: 0.85, desc: '一柄由凝固的断层能量浇筑而成的长杖，杖尖永远指向最近一处未探明的撤离点。握着它的人常会在梦中听见无数个自己在不同时间线里同时呼吸。' },
+    { id: 'nebula_chalice', name: '星云圣杯奇物',   icon: '🏆', w: 2, h: 2, value: 186000, rarity: 'red',      weight: 0.60, desc: '杯壁由星云尘埃烧结而成，倒入任何液体都会映射出一片微缩银河。在收藏大厅的聚光灯下，杯中星云会缓慢旋转，仿佛整座宇宙都在等待被饮尽。' },
+    { id: 'rift_tesseract', name: '断层四维超立方', icon: '💠', w: 2, h: 2, value: 268000, rarity: 'red',      weight: 0.40, desc: '一枚在三维空间不断自我翻转的四维超立方投影。它的每一面都同时存在又不存在，直视过久的人会短暂窥见断层另一端的城市残骸与永恒黄昏。' },
+    // 5 件全新红色传说典藏（大红图鉴扩编至 12 件）
+    { id: 'solaris_crown',   name: '日冕永燃王冠',   icon: '🔥', w: 2, h: 2, value: 158000, rarity: 'red',      weight: 0.68, desc: '以捕获的日冕物质浇铸的炽烈冠冕，悬空自转时会在空气中留下细小的等离子残影。它不需要燃料，却能让整个展台始终保持恒星表面般的灼热光辉。' },
+    { id: 'entropy_engine',  name: '熵增永动引擎',   icon: '⚙️', w: 2, h: 3, value: 198000, rarity: 'red',      weight: 0.52, desc: '一台违反热力学第二定律的古老引擎，外壳布满被时间啃噬的齿痕。它持续不断地输出着微弱却永恒的功率，仿佛宇宙熵增在它面前也需要绕道而行。' },
+    { id: 'chronos_locket',  name: '时渊封缄锁钥',   icon: '🗝️', w: 1, h: 2, value: 178000, rarity: 'red',      weight: 0.58, desc: '一把没有钥匙孔的青铜锁钥，表面流淌着液态的时间铭文。据传它能锁住某一秒钟的战利品价值，让收藏者在市场崩盘时依然保有此刻的辉煌。' },
+    { id: 'aether_prism',    name: '以太虹光棱镜',   icon: '🔷', w: 1, h: 2, value: 128000, rarity: 'red',      weight: 0.78, desc: '一块从断层边缘采集的以太结晶，能将任何光源拆分成超越可见光谱的彩虹洪流。它在展台中缓慢漂浮，像一颗被捕获的微型极光心脏。' },
+    { id: 'singularity_seed',name: '奇点萌芽之种',   icon: '🌑', w: 2, h: 2, value: 248000, rarity: 'red',      weight: 0.42, desc: '一枚被封印在透明磁场中的黑洞种子，质量却轻如羽毛。它吞噬着周围微弱的光线，偶尔吐出几缕被压缩成可见形态的引力波涟漪。' }
   ],
 
   pickRandomLoot(tierBoost = 0, mapTier = 0) {
@@ -2605,11 +2613,13 @@ window.GameData = {
     });
     if (!pool.length) pool = this.LOOT_ITEMS;
     const rMult = item => {
-      // Tuned lower high-tier drop rate so Gold/Red drops feel genuinely rare and exciting!
-      if (item.rarity === 'red') return 0.35;
-      if (item.rarity === 'gold') return 0.55;
-      if (item.rarity === 'epic') return 0.78;
-      return 1.0;
+      // 减少普通杂物爆量，提升中高价值物品集中度，保留开箱爽感
+      if (item.rarity === 'red') return 0.55;
+      if (item.rarity === 'gold') return 0.82;
+      if (item.rarity === 'epic') return 1.05;
+      if (item.rarity === 'rare') return 1.15;
+      if (item.rarity === 'uncommon') return 1.08;
+      return 0.72;
     };
     const totalW = pool.reduce((s, i) => s + i.weight * rMult(i), 0);
     let r = Math.random() * totalW;

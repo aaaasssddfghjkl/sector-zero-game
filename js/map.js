@@ -276,7 +276,7 @@ window.GameMap = (function () {
       extraItems.forEach(it => tryPlace(it));
     }
 
-    const count = tier >= 2 ? (4 + Math.floor(Math.random() * 2)) : (3 + Math.floor(Math.random() * 2));
+    const count = tier >= 2 ? (2 + Math.floor(Math.random() * 2)) : (1 + Math.floor(Math.random() * 2));
     for (let n = 0; n < count; n++) {
       tryPlace(GameData.pickRandomLoot(tier, mapTier));
     }

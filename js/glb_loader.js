@@ -3,7 +3,7 @@
 window.GameGLB = (function () {
   const DB_NAME = 'eclipse_echo_glb_v1';
   const STORE = 'models';
-  const memCache = {}; // key -> THREE.Group (normalized template)
+  const memCache = Object.create(null); // key -> THREE.Group (normalized template)
 
   function openDB() {
     return new Promise((resolve, reject) => {
@@ -329,8 +329,9 @@ window.GameGLB = (function () {
       const nComp = numCompMap[acc.type] || 1;
       const byteOff = binStart + (bv.byteOffset || 0) + (acc.byteOffset || 0);
       const count = acc.count * nComp;
-      const raw = new Ctor(buffer, byteOff, count);
-      return { arr: new Ctor(raw), itemSize: nComp };
+      // 舊行者更換臉部貼圖後，部分頂點資料偏移未對齊。複製到零偏移再建立型別陣列。
+      const bytes = buffer.slice(byteOff, byteOff + count * Ctor.BYTES_PER_ELEMENT);
+      return { arr: new Ctor(bytes, 0, count), itemSize: nComp };
     }
 
     // Load embedded textures (PNG/JPEG)
@@ -697,66 +698,110 @@ window.GameGLB = (function () {
 
   const ANIME_WALKER_IDS = ['vanguard', 'phantom', 'aegis', 'bastion', 'nova', 'umbra', 'solis', 'vulcan'];
   const BLENDER_WEAPON_IDS = ['ak47', 'm4a1', 'scar', 'mp5', 'vector', 'p90', 'm249', 'm870', 'm24', 'revolver357'];
-  let walkersPreloaded = false;
-  async function preloadAnimeWalkers() {
-    if (walkersPreloaded) return;
-    walkersPreloaded = true;
+  const pendingModels = new Map();
+  const modelQueue = [];
+  let activeModelLoads = 0;
+
+  function isConstrainedDevice() {
+    const dev = window.SZ_DEVICE;
+    return !!(dev?.isLowEnd || dev?.isIOS || dev?.isUltraLowEnd);
+  }
+
+  function hasRaw(key) {
+    return !!memCache[key];
+  }
+
+  async function fetchBuffer(url) {
     const isFile = typeof location !== 'undefined' && location.protocol === 'file:';
-    const fastOrigin = (window.GameNet && GameNet.getFastestHttpOrigin) ? GameNet.getFastestHttpOrigin() : 'https://eclipse-echo-cn.ryanuu46.workers.dev';
-    const cloudBase = fastOrigin.replace(/\/+$/, '') + '/models/';
-
-    const verTag = '?v=' + ((window.GameData && GameData.APP_BUILD) || 195);
     // file:// 下 fetch 會被瀏覽器擋，改用 XHR 讀本地檔（WebView／本機直開皆可）。
-    async function fetchBuffer(u) {
-      if (isFile && !/^https?:/i.test(u)) {
-        return new Promise(res => {
-          try {
-            const x = new XMLHttpRequest();
-            x.open('GET', u, true);
-            x.responseType = 'arraybuffer';
-            x.onload = () => res((x.status === 200 || x.status === 0) && x.response && x.response.byteLength > 20 ? x.response : null);
-            x.onerror = () => res(null);
-            x.send();
-          } catch { res(null); }
-        });
-      }
-      const resp = await fetch(u, { cache: 'default' });
-      return resp.ok ? resp.arrayBuffer() : null;
+    if (isFile && !/^https?:/i.test(url)) {
+      return new Promise(resolve => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.responseType = 'arraybuffer';
+        xhr.timeout = 30000;
+        xhr.onload = () => resolve((xhr.status === 200 || xhr.status === 0) ? xhr.response : null);
+        xhr.onerror = xhr.ontimeout = xhr.onabort = () => resolve(null);
+        xhr.send();
+      });
     }
-    async function fetchModel(key, fileName, evtName) {
-      if (memCache[key]) return;
-      // Build 244：一律本地 models/ 優先（file:// 亦先試本地，避免抓到雲端舊模），失敗才回退雲端。
-      const urls = ['models/' + fileName + verTag, cloudBase + fileName + verTag];
-      for (const u of urls) {
-        try {
-          const buf = await fetchBuffer(u);
-          if (!buf) continue;
-          const grp = parseGLB(buf);
-          if (grp) {
-            memCache[key] = grp;
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent(evtName, { detail: { key } }));
-              window.dispatchEvent(new CustomEvent('blenderAssetsReady', { detail: { key } }));
-            }
-            break;
-          }
-        } catch {}
-      }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      return response.ok ? await response.arrayBuffer() : null;
+    } finally {
+      clearTimeout(timer);
     }
+  }
 
-    const dev = (typeof window !== 'undefined' && window.SZ_DEVICE) || { isMobile: false, isLowEnd: false, isUltraLowEnd: false };
-    if (!dev.isMobile) {
-      // Desktop: fast parallel preload
-      await Promise.all([
-        ...ANIME_WALKER_IDS.map(id => fetchModel('walker_' + id, 'walker_' + id + '.glb', 'animeWalkersReady')),
-        fetchModel('anim_knife_switch', 'knife_switch_anim.glb', 'knifeSwitchAnimReady')
-      ]);
-      await Promise.all(BLENDER_WEAPON_IDS.map(id => fetchModel('builtin_weapon_' + id, 'weapon_' + id + '.glb', 'blenderWeaponsReady')));
-      return;
+  async function loadModel(key, fileName, eventName) {
+    if (hasRaw(key)) return true;
+    const fastOrigin = window.GameNet?.getFastestHttpOrigin?.() || 'https://eclipse-echo-cn.ryanuu46.workers.dev';
+    const assetPath = 'models/' + fileName + '?v=' + (window.GameData?.APP_BUILD || 195);
+    // 直開檔案也先使用專案內模型，避免載入雲端舊版。
+    for (const url of [assetPath, fastOrigin.replace(/\/+$/, '') + '/' + assetPath]) {
+      try {
+        const buffer = await fetchBuffer(url);
+        if (hasRaw(key)) return true;
+        const group = buffer && parseGLB(buffer);
+        if (!group) continue;
+        memCache[key] = group;
+        window.dispatchEvent(new CustomEvent(eventName, { detail: { key } }));
+        window.dispatchEvent(new CustomEvent('blenderAssetsReady', { detail: { key } }));
+        return true;
+      } catch {}
     }
+    return false;
+  }
 
-    // Mobile / Low-End: strictly prioritize equipped walker + weapon first, then stream rest sequentially to avoid OOM spikes!
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function drainModelQueue() {
+    const limit = isConstrainedDevice() ? 1 : 3;
+    while (activeModelLoads < limit && modelQueue.length) {
+      const { key, fileName, eventName, resolve } = modelQueue.shift();
+      activeModelLoads++;
+      loadModel(key, fileName, eventName).catch(() => false).then(loaded => {
+        activeModelLoads--;
+        pendingModels.delete(key);
+        resolve(loaded);
+        drainModelQueue();
+      });
+    }
+  }
+
+  function queueModel(key, fileName, eventName) {
+    if (hasRaw(key)) return Promise.resolve(true);
+    if (pendingModels.has(key)) return pendingModels.get(key);
+    const pending = new Promise(resolve => modelQueue.push({ key, fileName, eventName, resolve }));
+    pendingModels.set(key, pending);
+    drainModelQueue();
+    return pending;
+  }
+
+  function ensureWalkerLoaded(id) {
+    if (!ANIME_WALKER_IDS.includes(id)) return Promise.resolve(false);
+    return queueModel('walker_' + id, 'walker_' + id + '.glb', 'animeWalkersReady');
+  }
+
+  function ensureWeaponLoaded(id) {
+    if (!BLENDER_WEAPON_IDS.includes(id)) return Promise.resolve(false);
+    return queueModel('builtin_weapon_' + id, 'weapon_' + id + '.glb', 'blenderWeaponsReady');
+  }
+
+  function loadKnifeAnimation() {
+    return queueModel('anim_knife_switch', 'knife_switch_anim.glb', 'knifeSwitchAnimReady');
+  }
+
+  // 保留完整預載入口供資產驗收使用，遊戲開啟時只先載入當前裝備。
+  function preloadAnimeWalkers() {
+    return Promise.all([
+      ...ANIME_WALKER_IDS.map(ensureWalkerLoaded),
+      ...BLENDER_WEAPON_IDS.map(ensureWeaponLoaded),
+      loadKnifeAnimation(),
+    ]);
+  }
+
+  async function preloadEquippedModels() {
     let eqWalker = 'phantom', eqWeapon = 'ak47';
     try {
       const sv = window.GameStorage && GameStorage.get && GameStorage.get();
@@ -764,43 +809,20 @@ window.GameGLB = (function () {
       if (sv && sv.equippedWeapon && BLENDER_WEAPON_IDS.includes(sv.equippedWeapon)) eqWeapon = sv.equippedWeapon;
     } catch { }
 
-    await fetchModel('walker_' + eqWalker, 'walker_' + eqWalker + '.glb', 'animeWalkersReady');
-    // 第二梯队行者正式模型未上线时，补载其基底骨架（models.js 会套原生色票）
-    const eqBase = window.GameData && GameData.WALKER_BASE && GameData.WALKER_BASE[eqWalker];
-    if (eqBase && !memCache['walker_' + eqWalker]) await fetchModel('walker_' + eqBase, 'walker_' + eqBase + '.glb', 'animeWalkersReady');
-    await sleep(120);
-    await fetchModel('anim_knife_switch', 'knife_switch_anim.glb', 'knifeSwitchAnimReady');
-    await sleep(120);
-    await fetchModel('builtin_weapon_' + eqWeapon, 'weapon_' + eqWeapon + '.glb', 'blenderWeaponsReady');
-    await sleep(250);
-
-    const restWeapons = BLENDER_WEAPON_IDS.filter(id => id !== eqWeapon);
-    const isConstrained = !!(dev.isLowEnd || dev.isIOS || dev.isUltraLowEnd);
-    const coreWeapons = isConstrained ? ['ak47', 'm4a1', 'mp5'] : restWeapons;
-    for (const id of coreWeapons) {
-      if (id === eqWeapon) continue;
-      await fetchModel('builtin_weapon_' + id, 'weapon_' + id + '.glb', 'blenderWeaponsReady');
-      await sleep(120);
-    }
-
-    if (isConstrained) {
-      return;
-    }
-
-    for (const id of ANIME_WALKER_IDS) {
-      if (id === eqWalker) continue;
-      await fetchModel('walker_' + id, 'walker_' + id + '.glb', 'animeWalkersReady');
-      await sleep(140);
-    }
+    const walker = ensureWalkerLoaded(eqWalker).then(loaded => {
+      const base = window.GameData?.WALKER_BASE?.[eqWalker];
+      if (!loaded && base) return ensureWalkerLoaded(base);
+    });
+    await Promise.all([walker, ensureWeaponLoaded(eqWeapon), loadKnifeAnimation()]);
   }
 
   // Auto-load user-imported .glb models + built-in Blender Anime Walkers on startup
   if (typeof window !== 'undefined') {
     window.addEventListener('DOMContentLoaded', () => {
       loadAllSaved().catch(() => {});
-      preloadAnimeWalkers().catch(() => {});
+      preloadEquippedModels().catch(() => {});
     });
   }
 
-  return { importFile, deleteRaw, hasCustom, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook };
+  return { importFile, deleteRaw, hasCustom, hasRaw, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureWeaponLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook };
 })();

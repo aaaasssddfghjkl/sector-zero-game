@@ -1380,7 +1380,6 @@ window.GameUI = (function () {
         }
         const sqOpts = getLobbySquadOptions();
         const mp = document.getElementById('mp-create-map') ? document.getElementById('mp-create-map').value : (selectedMapId || 'cargo_bay');
-        showToast('🤖 云端匹配暂未连通，已自动补齐 AI 再开一局！');
         GameEngine.start(m, null, mp, { ...sqOpts, aiBackfill: true, ...(m === 'extraction' ? { difficulty: ensureValidExtractDiff(mp) } : {}) });
       }
     });
@@ -2604,13 +2603,10 @@ window.GameUI = (function () {
           if (queueTimerTxt) queueTimerTxt.textContent = `已等待 ${mm}:${ss} · ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位纯净真人匹配（不匹人机，等待真人加入…）`;
           return;
         }
-        const remain = Math.max(0, fallbackSec - sec);
-        const aiAdj = policy.aiRatio <= 0.25 ? '少量' : '';
-        if (queueTimerTxt) queueTimerTxt.textContent = `已等待 ${mm}:${ss} · ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 真人优先（${remain}秒后未匹满补${aiAdj}AI开局）`;
+        if (queueTimerTxt) queueTimerTxt.textContent = `已等待 ${mm}:${ss} · ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 真人优先匹配中…`;
         if (sec >= fallbackSec) {
           GameNet.cancelQueue();
           closeQueueOverlay();
-          showToast(`🤖 真人暂未匹满，按【${policy.tierName}】段位规则自动补${aiAdj}AI开局！`);
           const sqOpts = getLobbySquadOptions();
           const startOpts = {
             ...sqOpts,
@@ -2649,7 +2645,6 @@ window.GameUI = (function () {
             showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
             return;
           }
-          showToast('📡 云端匹配暂未连通，已自动补齐 AI 立即开局！');
           GameEngine.start('extraction', null, mId, { ...getLobbySquadOptions(), aiBackfill: true, difficulty: ensureValidExtractDiff(mId) });
           return;
         }
@@ -2671,7 +2666,6 @@ window.GameUI = (function () {
           showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
           return;
         }
-        showToast('📡 云端匹配暂未连通，已自动补齐 AI 立即开局！');
         GameEngine.start('arena', null, mId, { ...getLobbySquadOptions(), aiBackfill: true });
         return;
       }
@@ -2710,7 +2704,6 @@ window.GameUI = (function () {
             showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
             return;
           }
-          showToast('📡 云端匹配暂未连通，已自动补齐 AI 立即开局！');
           GameEngine.start('bomb', null, mId, { ...getLobbySquadOptions(), aiBackfill: true });
           return;
         }
@@ -2730,7 +2723,6 @@ window.GameUI = (function () {
             showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
             return;
           }
-          showToast('📡 云端匹配暂未连通，已自动补齐 AI 立即开局！');
           GameEngine.start('br', null, mId, { ...getLobbySquadOptions(), squadSize: selectedSquadSize, aiBackfill: true });
           return;
         }
@@ -4039,7 +4031,16 @@ window.GameUI = (function () {
           mountHost.addEventListener('pointerdown', e => { hero3dDragging = true; hero3dLastX = (window.isVirtualLandscape && window.isVirtualLandscape()) ? e.clientY : e.clientX; });
         }
       }
-      const modelKey = `${curOpId}_${skId}_${equippedLoadout.weaponId}_${equippedLoadout.skinId}_${equippedLoadout.helmetId}_${equippedLoadout.armorId}_${equippedLoadout.backpackId}_${hideGear ? 'H' : 'S'}_${stashActive ? 'ST' : activeHubZone}_${JSON.stringify(equippedLoadout.mods || {})}`;
+      const evm = window.EquipmentVisualMap;
+      const gearVariantKey = (evm && evm.resolveGear)
+        ? ['helmet', 'armor', 'backpack'].map(gt => {
+            const id = equippedLoadout[gt + 'Id'];
+            if (!id) return '';
+            const v = evm.resolveGear(gt, id, curOpId);
+            return [gt, v.variantMesh || '', v.materialProfile || ''].join(':');
+          }).filter(Boolean).join('|')
+        : '';
+      const modelKey = `${curOpId}_${skId}_${equippedLoadout.weaponId}_${equippedLoadout.skinId}_${equippedLoadout.helmetId}_${equippedLoadout.armorId}_${equippedLoadout.backpackId}_${hideGear ? 'H' : 'S'}_${stashActive ? 'ST' : activeHubZone}_${JSON.stringify(equippedLoadout.mods || {})}_${gearVariantKey}`;
       if (hero3dScene && modelKey !== hero3dLastKey) {
         hero3dLastKey = modelKey;
         if (hero3dModel) hero3dScene.remove(hero3dModel);
@@ -4477,21 +4478,24 @@ window.GameUI = (function () {
           <polygon points="230,22 234,32 244,36 234,40 230,50 226,40 216,36 226,32" fill="${ac}" />
         `;
       } else if (curOpId === 'umbra') {
-        // 🌙 紫曜: 及腰长直发 + 四芒星垂坠
+        // 🐾 月絨: 蓬鬆紫短髮 + 絨毛通訊件
         formEl.innerHTML = `
-          <path d="M200,40 L186,220 L204,210 L214,60 Z" fill="${bd}aa" stroke="${ac}" stroke-width="1.6" />
-          <path d="M260,40 L274,220 L256,210 L246,60 Z" fill="${bd}aa" stroke="${ac}" stroke-width="1.6" />
-          <line x1="200" y1="62" x2="200" y2="96" stroke="${ac}" stroke-width="1.4" />
-          <line x1="260" y1="62" x2="260" y2="96" stroke="${ac}" stroke-width="1.4" />
-          <polygon points="200,96 203,102 200,108 197,102" fill="${ac}" />
-          <polygon points="260,96 263,102 260,108 257,102" fill="${ac}" />
+          <path d="M198,44 Q180,70 184,120 Q188,140 200,132 L200,80 Z" fill="${bd}aa" stroke="${ac}" stroke-width="1.6" />
+          <path d="M262,44 Q280,70 276,120 Q272,140 260,132 L260,80 Z" fill="${bd}aa" stroke="${ac}" stroke-width="1.6" />
+          <path d="M206,34 Q230,24 254,34 Q258,48 250,58 Q230,52 210,58 Q202,48 206,34 Z" fill="${bd}" stroke="${ac}" stroke-width="1.4" />
+          <circle cx="200" cy="96" r="7" fill="${ac}" opacity="0.85" />
+          <circle cx="260" cy="96" r="7" fill="${ac}" opacity="0.85" />
+          <path d="M230,28 Q234,14 242,18 Q238,26 234,30" fill="${bd}" stroke="${ac}" stroke-width="1" />
         `;
       } else if (curOpId === 'solis') {
-        // ☀️ 曦语: 晨曦光环 + 斜挎肩带 + 菱形领扣
+        // 🐾 陽絨: 蓬鬆金短髮 + 絨毛通訊件
         formEl.innerHTML = `
-          <circle cx="230" cy="52" r="40" fill="none" stroke="${ac}" stroke-width="2" stroke-dasharray="3 6" />
-          <path d="M198,100 Q228,140 248,200" stroke="${ac}" stroke-width="6" fill="none" opacity="0.8" />
-          <polygon points="230,92 236,102 230,112 224,102" fill="${ac}" />
+          <path d="M198,44 Q180,70 184,120 Q188,140 200,132 L200,80 Z" fill="${bd}aa" stroke="${ac}" stroke-width="1.6" />
+          <path d="M262,44 Q280,70 276,120 Q272,140 260,132 L260,80 Z" fill="${bd}aa" stroke="${ac}" stroke-width="1.6" />
+          <path d="M206,34 Q230,24 254,34 Q258,48 250,58 Q230,52 210,58 Q202,48 206,34 Z" fill="${bd}" stroke="${ac}" stroke-width="1.4" />
+          <circle cx="200" cy="96" r="7" fill="${ac}" opacity="0.85" />
+          <circle cx="260" cy="96" r="7" fill="${ac}" opacity="0.85" />
+          <path d="M230,28 Q234,14 242,18 Q238,26 234,30" fill="${bd}" stroke="${ac}" stroke-width="1" />
         `;
       } else if (curOpId === 'vulcan') {
         // 🔥 玄烬: 赤红弯角 + 黑金肩甲 + 烬核
@@ -9069,24 +9073,25 @@ window.GameUI = (function () {
       const cells = (it.w || 1) * (it.h || 1);
       const isChartActive = it.id === selectedKlineItemId;
       const topListingsHtml = (it.topListings && it.topListings.length)
-        ? `<div style="display:flex;flex-direction:column;gap:3px;margin:2px 0;background:rgba(5,10,22,0.7);padding:5px 6px;border-radius:6px;font-size:10.5px;max-height:92px;overflow-y:auto;">
+        ? `<div class="ex-listing-strip">
             ${it.topListings.slice(0, 3).map(l => {
               const remH = l.expiresAt ? Math.max(1, Math.ceil((l.expiresAt - Date.now()) / 3600000)) : null;
               return `
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+              <div class="ex-listing-row">
                 <span style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(l.sellerName || '匿名行者')}${remH ? ` <small style="color:rgba(44,244,255,0.75);">· ${remH}h</small>` : ''}</span>
-                <span style="color:#ffd038;font-weight:800;">✦${Number(l.price || 0).toLocaleString()}</span>
-                <button class="btn-outline" style="padding:1px 6px;font-size:10px;border-color:var(--cyan);color:var(--cyan);" data-ex-buy="${escHtml(it.id)}" data-ex-listing="${escHtml(l.id)}" data-ex-price="${Number(l.price || 0)}">买</button>
+                <span style="color:#ffd038;font-weight:800;white-space:nowrap;">✦${Number(l.price || 0).toLocaleString()}</span>
+                <button class="btn-outline" style="padding:1px 7px;font-size:10px;border-color:var(--cyan);color:var(--cyan);flex-shrink:0;" data-ex-buy="${escHtml(it.id)}" data-ex-listing="${escHtml(l.id)}" data-ex-price="${Number(l.price || 0)}">买</button>
               </div>
             `;
             }).join('')}
           </div>`
         : '';
       const rMeta = resolveItemRarity(it);
+      const activeBorder = isChartActive ? 'border-color:#ffd038 !important;box-shadow:0 0 16px rgba(255,208,56,0.25), inset 0 1px 0 rgba(255,255,255,0.06) !important;' : '';
       return `
-        <div class="ex-card rarity-${rMeta.key}" style="border-color:${isChartActive ? '#ffd038' : rMeta.color + '77'};${isChartActive ? 'box-shadow:0 0 14px rgba(255,208,56,0.22);' : ''}">
+        <div class="ex-card rarity-${rMeta.key}" style="${activeBorder}">
           <div class="ex-card-top">
-            <span style="display:inline-flex;align-items:center;gap:5px;color:${rMeta.color};">${rarityTagHtml(rMeta, true)}<span>${it.name}</span> <small style="color:var(--cyan);font-size:10px;">(${cells}格)</small></span>
+            <span style="color:${rMeta.color};">${rarityTagHtml(rMeta, true)}<span>${it.name}</span> <small style="color:var(--cyan);font-size:10px;">(${cells}格)</small></span>
             <span class="ex-trend ${trendCls}">${trendTxt}</span>
           </div>
           <div class="ex-price-row">
@@ -9095,9 +9100,9 @@ window.GameUI = (function () {
           </div>
           <div class="ex-band">在售 ${Math.max(1, it.listingsCount)} 笔 · ✦${it.minPrice.toLocaleString()}~${it.maxPrice.toLocaleString()}</div>
           ${topListingsHtml}
-          <div style="display:flex;gap:5px;margin-top:auto;">
-            <button class="btn-outline" style="padding:4px 8px;font-size:10.5px;border-color:#ffd038;color:#ffd038;" data-ex-kline="${it.id}">K线</button>
-            <button class="btn-primary-glow sm-btn" style="flex:1;font-size:11px;padding:4px 6px;" data-ex-buy="${it.id}" data-ex-price="${buyPrice}">
+          <div class="ex-card-actions">
+            <button class="btn-outline" style="padding:5px 10px;font-size:11px;border-color:#ffd038;color:#ffd038;" data-ex-kline="${it.id}">K线</button>
+            <button class="btn-primary-glow sm-btn" style="flex:1;font-size:11.5px;padding:5px 8px;" data-ex-buy="${it.id}" data-ex-price="${buyPrice}">
               买入 ✦${buyPrice.toLocaleString()}
             </button>
           </div>
@@ -10431,6 +10436,7 @@ window.GameUI = (function () {
                 <span class="rarity-tag r-red">红 · 最高级传说</span>
                 <span>${spItem.name}</span>
               </div>
+              <div class="chs-desc">${escHtml(spItem.desc || '这件传说大红尚未留下任何收藏记录，等待行者从断层战区中带出它的传奇。')}</div>
               <div class="chs-metrics">
                 <span>占格 <b>${spItem.w || 1}×${spItem.h || 1}</b></span>
                 <span>单件估值 <b style="color:#ffd038;">✦${(spItem.value || 0).toLocaleString()}</b></span>
@@ -10535,8 +10541,9 @@ window.GameUI = (function () {
           <div class="col-item-card rarity-red ${unlocked ? '' : 'locked'} ${item.id === selectedHallRelicId ? 'hall-focus' : ''}">
             <div class="col-item-top">
               <div class="col-item-icon">${colThumbHtml}</div>
-              <div class="col-item-meta">
+                <div class="col-item-meta">
                 <div class="col-item-name" title="${item.name}">${item.name}</div>
+                <div class="col-item-desc" title="${escHtml(item.desc || '')}">${escHtml((item.desc || '').slice(0, 42))}${(item.desc || '').length > 42 ? '…' : ''}</div>
                 <div class="col-item-sub">
                   <span class="rarity-tag r-red">红 · 传说</span>
                   <span>${item.w || 1}×${item.h || 1}</span>
@@ -10544,12 +10551,12 @@ window.GameUI = (function () {
                 </div>
               </div>
             </div>
-            ${(unlocked || deposited > 0 || inStash > 0) ? `
             <div class="col-item-badges">
               ${unlocked ? `<span class="col-pill">累获 ×${Math.max(count, deposited)}</span>` : ''}
               ${deposited > 0 ? `<span class="col-pill vault">大厅 ×${deposited}</span>` : ''}
               ${inStash > 0 ? `<span class="col-pill stash-avail">仓库可入藏 ×${inStash}</span>` : ''}
-            </div>` : ''}
+              ${!unlocked && inStash === 0 ? `<span class="col-pill locked-pill">🔒 未获取</span>` : ''}
+            </div>
             <div class="col-item-actions">
               <button data-col-3d="${item.id}" title="360° 观赏 3D 模型">3D</button>
               <button data-col-focus="${item.id}">展台聚焦</button>
