@@ -24,9 +24,20 @@ window.GameAuth = (function () {
   }
 
   function getDisplayName() {
-    const saveNick = (window.GameStorage && GameStorage.get && GameStorage.get().nickname) || '';
+    const save = (window.GameStorage && GameStorage.get) ? GameStorage.get() : null;
+    const saveNick = (save && save.nickname) || '';
+    if (saveNick && window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(saveNick)) {
+      const safe = GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000));
+      save.nickname = safe;
+      if (GameStorage.save) GameStorage.save();
+      return safe;
+    }
     if (saveNick && saveNick !== '特工-001') return saveNick;
-    return saveNick || username;
+    const fb = saveNick || username;
+    if (fb && window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(fb)) {
+      return GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000));
+    }
+    return fb;
   }
 
   function updateAccountPill() {
@@ -100,8 +111,10 @@ window.GameAuth = (function () {
       if (err) err.textContent = '请输入账号和密码。';
       return;
     }
-    if (mode === 'register' && window.GameData && GameData.isBlockedNickname && (GameData.isBlockedNickname(n) || GameData.isBlockedNickname(u))) {
-      if (err) { err.style.color = 'var(--red)'; err.textContent = '该昵称或账号包含系统屏蔽词，请更换其他名称。'; }
+    const targetNick = n || u;
+    if (mode === 'register' && window.GameData && GameData.isBlockedNickname && (GameData.isBlockedNickname(n) || GameData.isBlockedNickname(u) || GameData.isBlockedNickname(targetNick))) {
+      const reason = (GameData.getNicknameBlockReason && (GameData.getNicknameBlockReason(n) || GameData.getNicknameBlockReason(u) || GameData.getNicknameBlockReason(targetNick))) || '该昵称或账号包含系统屏蔽词，请更换其他名称。';
+      if (err) { err.style.color = 'var(--red)'; err.textContent = reason; }
       return;
     }
     if (err) { err.style.color = 'var(--cyan)'; err.textContent = '正在连接账号服务器…'; }
@@ -240,9 +253,15 @@ window.GameAuth = (function () {
               localStorage.setItem(UID_KEY, String(uid));
               updateAccountPill();
             }
-            if (d.nickname && GameStorage.get().nickname !== d.nickname) {
-              GameStorage.get().nickname = d.nickname;
-              updateAccountPill();
+            if (d.nickname) {
+              const safeD = (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(d.nickname))
+                ? (GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000)))
+                : d.nickname;
+              if (GameStorage.get().nickname !== safeD) {
+                GameStorage.get().nickname = safeD;
+                GameStorage.save();
+                updateAccountPill();
+              }
             }
           }
         }
@@ -329,6 +348,21 @@ window.GameAuth = (function () {
     if (tLogin) tLogin.addEventListener('click', () => switchAuthTab('login'));
     if (tReg) tReg.addEventListener('click', () => switchAuthTab('register'));
 
+    const authNickInp = document.getElementById('auth-nickname');
+    if (authNickInp) {
+      authNickInp.addEventListener('input', () => {
+        if (window.GameData && GameData.getNicknameBlockReason) {
+          const reason = GameData.getNicknameBlockReason(authNickInp.value);
+          if (err && reason) {
+            err.style.color = 'var(--red)';
+            err.textContent = reason;
+          } else if (err && err.style.color === 'var(--red)') {
+            err.textContent = '';
+          }
+        }
+      });
+    }
+
     const pChk = document.getElementById('auth-privacy-check');
     if (pChk) {
       pChk.checked = localStorage.getItem('eclipse_privacy_accepted') === '1';
@@ -362,10 +396,16 @@ window.GameAuth = (function () {
           if (data.uid) { uid = Number(data.uid) || 0; localStorage.setItem(UID_KEY, String(uid)); }
           localStorage.setItem(USER_KEY, username);
           if (data.saveData) GameStorage.applyCloudSave(data.saveData);
-          if (data.nickname && (!GameStorage.get().nickname || GameStorage.get().nickname === '特工-001')) {
+          const localNick = GameStorage.get().nickname;
+          if (localNick && window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(localNick)) {
+            GameStorage.get().nickname = GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000));
+            GameStorage.save();
+            scheduleCloudSync();
+          } else if (data.nickname && (!localNick || localNick === '特工-001' || /^行者-\d+$/.test(localNick))) {
             GameStorage.get().nickname = (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(data.nickname))
-              ? ('特工-' + (uid || '001'))
+              ? (GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000)))
               : data.nickname;
+            GameStorage.save();
           }
           const nickInput = document.getElementById('mp-nickname');
           if (nickInput) nickInput.value = getDisplayName();

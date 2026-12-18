@@ -1,13 +1,70 @@
 ﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 246,
+  APP_BUILD: 247,
   CURRENT_SEASON: 'S1',
 
+  makeViolationNickname() {
+    return '违规昵称' + Math.floor(10000 + Math.random() * 90000);
+  },
+
+  stripEmoji(str) {
+    return String(str == null ? '' : str).replace(
+      /[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}\u200D\uFE0E\uFE0F\u20E3\u{1F000}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\u3297\u3299]/gu,
+      ''
+    );
+  },
+
+  getNicknameBlockReason(name) {
+    const rawStr = String(name == null ? '' : name);
+    if (/[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}\u200D\uFE0E\uFE0F\u20E3\u{1F000}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\u3297\u3299]/u.test(rawStr)) {
+      return '昵称严禁包含任何 Emoji 或表情符号！';
+    }
+    if (/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF]/.test(rawStr)) {
+      return '昵称包含非法不可见字符，请更换名称。';
+    }
+    const trimmed = rawStr.trim();
+    if (!trimmed) return '';
+    if (!/^[\p{Script=Han}A-Za-z0-9_\-· ]+$/u.test(trimmed)) {
+      return '昵称仅允许使用中英文、数字及 _ - ·，禁止特殊符号或表情！';
+    }
+    const norm = trimmed.normalize('NFKC');
+    const hanCompact = norm.replace(/[\s0-9`~!@#$%^&*()\-_=+\[\]{}\\|;:'",.<>/?·—…A-Za-z]+/g, '');
+    let hanRecomposed = hanCompact;
+    const SPLIT_PAIRS = [
+      ['月巴', '肥'], ['月半', '胖'], ['米田共', '粪'], ['春虫虫', '蠢'], ['土立土及', '垃圾'],
+      ['女表', '婊'], ['女干', '奸'], ['女马', '妈'], ['犭句', '狗'], ['豕者', '猪'],
+      ['贝戋', '贱'], ['貝戔', '賤'], ['尸比', '逼'], ['穴比', '逼'], ['口区', '呕'],
+      ['歹匕', '死'], ['月卤', '脑'], ['氵衮', '滚'], ['尸匕', '屁'], ['尸尿', '尿']
+    ];
+    for (let i = 0; i < SPLIT_PAIRS.length; i++) {
+      hanRecomposed = hanRecomposed.split(SPLIT_PAIRS[i][0]).join(SPLIT_PAIRS[i][1]);
+    }
+    const compactNoSep = norm.replace(/[\s`~!@#$%^&*()\-_=+\[\]{}\\|;:'",.<>/?·—…]+/g, '');
+    const BAD_HAN_RE = /(?:周.*永.*明|月巴|月半|越巴|粤巴|岳巴|阅巴|月吧|月爸|月霸|越半|粤半|岳半|阅半|月伴|月扮|米田共|春虫虫|土立土及|[肥胖猪豬婊贱賤蠢笨垃圾粪糞妓奸醜丑]|[飞飛费費腓淝][猪豬竹珠株宅]|[庞龐旁螃][子仔猪豬竹逼比]|[傻沙砂纱鲨啥煞厦][逼比笔币哔壁屄批雕屌叼吊鸟Bｂ2]|[脑腦恼惱][残殘蚕蠶惨慘瘫癱痰]|老[残殘瘫癱]|智[障账杖]|治障|滞障|弱[智质制至滞]|若[智质至滞]|白[痴癡吃]|[废廢肺沸][物务雾柴豺伍]|垃[圾级基鸡雞]|拉[圾级基鸡雞]|腊[鸡雞基]|辣[鸡雞基]|[贱賤剑劍建健见見][人货貨逼比婢]|[婊表标標裱][子仔姐]|畜[生牲]|初生|处生|[杂雜砸][种種肿]|[狗苟][屎使死逼比日杂崽腿]|[去趣趋蛆][死四]|死[妈媽全家爹娘鬼狗猪豬胖肥蠢]|[四思私司][妈媽]|全家[死四]|户口本|骨灰盒|[草艹操肏糙曹槽][你尼泥拟][妈媽马馬麻玛瑪]|[尼你泥拟][玛瑪妈媽麻马馬][的逼比哔批死]|操你|干你|日你|[妈媽][的逼比哔批]|[麻马馬]勒[戈个][壁逼比]|麻[痹痺批逼比]|[王忘亡]八|[滚滾棍][蛋淡粗]|娘炮|矮子|瘸子|秃驴|外[挂掛瓜]|歪[挂掛]|作[弊币]|坐弊|开[挂掛])/i;
+    if (BAD_HAN_RE.test(hanCompact) || BAD_HAN_RE.test(hanRecomposed) || BAD_HAN_RE.test(compactNoSep)) {
+      return '昵称包含系统禁用的负面词汇、拆字或谐音变体，请更换其他名称。';
+    }
+    const alphaOnly = norm.toLowerCase().replace(/[^a-z]/g, '');
+    const leetNorm = norm.toLowerCase().replace(/[^a-z0-9@$]/g, '')
+      .replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e')
+      .replace(/4/g, 'a').replace(/5/g, 's').replace(/@/g, 'a').replace(/\$/g, 's');
+    const PINYIN_BAD_RE = /(?:zhou.*yong.*ming|yueba|yueban|feizhu|feizhai|feipo|feilao|feizai|feigou|feibi|pangzi|pangzhu|pangbi|sifei|sipang|chunzhu|benzhu|zhutou|zhunao|choubi|choubaguai|shabi|dashabi|shadiao|shadia|shaluan|caonima|nimabi|nimasile|siquanjia|quanjiasi|simama|naocan|naotan|ruozhi|zhizhang|feiwu|laji|goushi|goubi|gouzazhong|zazhong|chusheng|biaozi|jianren|jianhuo|jianbi|chunhuo|baichi|biantai|wangbadan|gunnima|gundan|waigua|zuobi|kaigua|malegobi|malegebi|nmsl|wdnmd|mlgb|cnmd|qnmd|rnmb|fuck|fck|shit|bitch|asshole|bastard|dickhead|pussy|cunt|whore|slut|nigger|faggot|retard|fatso|fatty)/;
+    if (PINYIN_BAD_RE.test(alphaOnly) || PINYIN_BAD_RE.test(leetNorm)) {
+      return '昵称包含系统禁用的拼音或负面谐音词汇，请更换其他名称。';
+    }
+    const SHORT_BAD = new Set(['sb', '2b', 'jb', 'cnm', 'nmb', 'tmd', 'nmd', 'mmp', 'fk', 'fuq', 'pig', 'ugly', 'fat', 'scum', 'idiot', 'moron', 'loser', 'nima', 'mabi', 'qusi', 'nmsl', 'mlgb', 'wdnmd', 'fw', 'nc']);
+    const tokens = norm.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const alphaTokens = norm.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    const alnumWhole = norm.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (SHORT_BAD.has(alnumWhole) || tokens.some(t => SHORT_BAD.has(t)) || alphaTokens.some(t => SHORT_BAD.has(t))) {
+      return '昵称包含系统禁用的负面缩写词汇，请更换其他名称。';
+    }
+    return '';
+  },
+
   isBlockedNickname(name) {
-    const raw = String(name || '').normalize('NFKC');
-    const compact = raw.replace(/[\s\u200B-\u200D\uFEFF`~!@#$%^&*()\-_=+\[\]{}\\|;:'",.<>/?·—…]+/g, '');
-    return /(?:周|zhou).*?(?:永|yong).*?(?:明|ming)/i.test(compact);
+    return !!this.getNicknameBlockReason(name);
   },
 
   // Seasonal Safe Container Tiers (Dual Path: Free Season Milestones OR Season 蚀晶 Pass Lease)
@@ -853,7 +910,7 @@ window.GameData = {
   NPCS: {
     zero:  { id: 'zero',  name: '情报官 · 零点', role: '断层侦察部', icon: '👩‍💻', color: '#2cf4ff', quote: '“断层里每多消灭一名敌对目标，我们的信号就更清晰一分。”' },
     anvil: { id: 'anvil', name: '军械商 · 铁砧', role: '黑市军工坊', icon: '🧔‍♂️', color: '#ffd038', quote: '“别光顾着打架，去交易行倒腾几笔好货，星尘币才会滚滚来！”' },
-    orbit: { id: 'orbit', name: '赛季特使 · 星轨', role: 'S1 手册总署', icon: '🕵️‍♀️', color: '#ff5ca8', quote: '“完成手册专属任务可拿海量手册积分，免费肝满 25 级拿全套金色皮肤！”' }
+    orbit: { id: 'orbit', name: '赛季特使 · 辰枢', role: 'S1 手册总署', icon: '🕵️‍♀️', color: '#ff5ca8', quote: '“完成手册专属任务可拿海量手册积分，免费肝满 25 级拿全套金色皮肤！”' }
   },
   // Gear Ticket System (战备券: 基础每5小时自动补发1张，精锐/至尊靠任务与赛季手册获得；每次提供4套不同枪械方案并支持花钱刷新！)
   GEAR_TICKETS: {
@@ -894,7 +951,7 @@ window.GameData = {
       ],
       legend: [
         { role: '👑 满改星蚀步枪神装', weapons: ['m4a1', 'ak47'], mags: ['mag_quantum', 'mag_drum'], armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv4', 'helmet_lv5'], bags: ['bag_lv3'], ammos: ['ammo_lv4', 'ammo_lv5'], ammoAmt: 180, med: 4, sh: 4, modLv: 3 },
-        { role: '☄️ 苍穹光束狙神套',   weapons: ['m24'],          mags: ['mag_quantum', 'mag_fast'], armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv5', 'helmet_lv4'], bags: ['bag_lv3'], ammos: ['ammo_lv5', 'ammo_lv4'], ammoAmt: 120, med: 4, sh: 4, modLv: 3 },
+        { role: '☄️ 天璇光束狙神套',   weapons: ['m24'],          mags: ['mag_quantum', 'mag_fast'], armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv5', 'helmet_lv4'], bags: ['bag_lv3'], ammos: ['ammo_lv5', 'ammo_lv4'], ammoAmt: 120, med: 4, sh: 4, modLv: 3 },
         { role: '⚡ 裂空重火弹鼓套',   weapons: ['mp5', 'm870'],  mags: ['mag_drum', 'mag_quantum'], armors: ['armor_lv5', 'armor_lv4'], helmets: ['helmet_lv4', 'helmet_lv5'], bags: ['bag_lv3'], ammos: ['ammo_lv4', 'ammo_lv5'], ammoAmt: 200, med: 5, sh: 4, modLv: 3 },
         { role: '🔥 断层全能特战套',   weapons: ['ak47', 'm4a1'], mags: ['mag_quantum', 'mag_ext'],  armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv4', 'helmet_lv5'], bags: ['bag_lv3'], ammos: ['ammo_lv4', 'ammo_lv5'], ammoAmt: 180, med: 4, sh: 5, modLv: 3 }
       ]
@@ -962,8 +1019,8 @@ window.GameData = {
     { name: '微尘行者', icon: '✦', minRp: 0,    color: '#9db4cc' },
     { name: '星辉斥候', icon: '✧', minRp: 300,  color: '#4de8a8' },
     { name: '裂隙猎手', icon: '🔷', minRp: 700,  color: '#38c8ff' },
-    { name: '曜石卫士', icon: '🛡️', minRp: 1200, color: '#6b8cff' },
-    { name: '苍穹裁决', icon: '⚔️', minRp: 1800, color: '#c070ff' },
+    { name: '玄岩卫士', icon: '🛡️', minRp: 1200, color: '#6b8cff' },
+    { name: '天穹裁决', icon: '⚔️', minRp: 1800, color: '#c070ff' },
     { name: '星蚀统帅', icon: '👑', minRp: 2600, color: '#ffd038' },
     { name: '虚界执政', icon: '☄️', minRp: 3600, color: '#ff6b35' },
     { name: '永恒星尊', icon: '🌌', minRp: 5000, color: '#ff3b6b' }
@@ -1065,19 +1122,19 @@ window.GameData = {
     { lv: 1,  free: { label: '🎟️ 基础战备券 ×1', type: 'ticket', tier: 'basic', amt: 1 },        paid: { label: '🎟️ 精锐战备券 ×1', type: 'ticket', tier: 'elite', amt: 1 } },
     { lv: 2,  free: { label: '✦ 1,000 断层币', type: 'credits', amt: 1000 },                     paid: { label: '🔫 Lv2 钢芯穿甲弹 ×60', type: 'ammo', id: 'ammo_lv2', amt: 60 } },
     { lv: 3,  free: { label: '💉 星能愈合剂 ×2', type: 'supply', id: 'medkit', amt: 2 },         paid: { label: '📦 Lv2 碳纤快拔弹匣', type: 'magazine', id: 'mag_fast' } },
-    { lv: 4,  free: { label: '🔫 Lv1 动能弹 ×45', type: 'ammo', id: 'ammo_lv1', amt: 45 },       paid: { label: '⛑️ Lv2 棱镜战术盔', type: 'helmet', id: 'helmet_lv2' } },
+    { lv: 4,  free: { label: '🔫 Lv1 动能弹 ×45', type: 'ammo', id: 'ammo_lv1', amt: 45 },       paid: { label: '⛑️ Lv2 折光战术盔', type: 'helmet', id: 'helmet_lv2' } },
     { lv: 5,  free: { label: '🟢 枪皮 · 丛林迷彩', type: 'skin', id: 'green_jungle' },           paid: { label: '🟡 行者皮肤 · 炽弧·耀金流光', type: 'op_skin', id: 'op_vanguard_gold' } },
     { lv: 6,  free: { label: '🔋 力场充能芯 ×2', type: 'supply', id: 'shield_cell', amt: 2 },    paid: { label: '◈ 120 蚀晶', type: 'diamonds', amt: 120 } },
     { lv: 7,  free: { label: '🎟️ 基础战备券 ×1', type: 'ticket', tier: 'basic', amt: 1 },        paid: { label: '🔫 Lv3 钨金破甲弹 ×60', type: 'ammo', id: 'ammo_lv3', amt: 60 } },
     { lv: 8,  free: { label: '✦ 1,500 断层币', type: 'credits', amt: 1500 },                     paid: { label: '🏷️ 改名卡 ×1', type: 'rename_card', amt: 1 } },
     { lv: 9,  free: { label: '💣 高爆手雷 ×2', type: 'supply', id: 'frag', amt: 2 },             paid: { label: '✦ 8,000 断层币', type: 'credits', amt: 8000 } },
-    { lv: 10, free: { label: '🎟️ 精锐战备券 ×1', type: 'ticket', tier: 'elite', amt: 1 },        paid: { label: '🟡 行者皮肤 · 聆渊·黄金星轨', type: 'op_skin', id: 'op_phantom_gold' } },
+    { lv: 10, free: { label: '🎟️ 精锐战备券 ×1', type: 'ticket', tier: 'elite', amt: 1 },        paid: { label: '🟡 行者皮肤 · 聆渊·暗金辰轨', type: 'op_skin', id: 'op_phantom_gold' } },
     { lv: 11, free: { label: '☁️ 战术烟雾弹 ×2', type: 'supply', id: 'smoke', amt: 2 },          paid: { label: '🎒 折跃扩容舱 (5×4)', type: 'backpack', id: 'bag_lv2' } },
     { lv: 12, free: { label: '🔫 Lv2 穿甲弹 ×45', type: 'ammo', id: 'ammo_lv2', amt: 45 },       paid: { label: '◈ 150 蚀晶', type: 'diamonds', amt: 150 } },
     { lv: 13, free: { label: '✦ 2,000 断层币', type: 'credits', amt: 2000 },                     paid: { label: '📦 Lv3 战术扩容弹匣', type: 'magazine', id: 'mag_ext' } },
-    { lv: 14, free: { label: '⚡ 致盲闪光弹 ×2', type: 'supply', id: 'flash', amt: 2 },          paid: { label: '⛑️ Lv3 苍穹面罩盔', type: 'helmet', id: 'helmet_lv3' } },
+    { lv: 14, free: { label: '⚡ 致盲闪光弹 ×2', type: 'supply', id: 'flash', amt: 2 },          paid: { label: '⛑️ Lv3 穹幕面罩盔', type: 'helmet', id: 'helmet_lv3' } },
     { lv: 15, free: { label: '🟢 枪皮 · 沙暴行者', type: 'skin', id: 'green_desert' },           paid: { label: '🎟️ 精锐战备券 ×2', type: 'ticket', tier: 'elite', amt: 2 } },
-    { lv: 16, free: { label: '💉 星能愈合剂 ×2', type: 'supply', id: 'medkit', amt: 2 },         paid: { label: '🛡️ Lv3 苍穹战术甲', type: 'armor', id: 'armor_lv3' } },
+    { lv: 16, free: { label: '💉 星能愈合剂 ×2', type: 'supply', id: 'medkit', amt: 2 },         paid: { label: '🛡️ Lv3 断层重甲', type: 'armor', id: 'armor_lv3' } },
     { lv: 17, free: { label: '🎟️ 基础战备券 ×1', type: 'ticket', tier: 'basic', amt: 1 },        paid: { label: '🔫 Lv4 等离子弹 ×60', type: 'ammo', id: 'ammo_lv4', amt: 60 } },
     { lv: 18, free: { label: '✦ 2,500 断层币', type: 'credits', amt: 2500 },                     paid: { label: '◈ 180 蚀晶', type: 'diamonds', amt: 180 } },
     { lv: 19, free: { label: '🔫 Lv2 穿甲弹 ×60', type: 'ammo', id: 'ammo_lv2', amt: 60 },       paid: { label: '✦ 12,000 断层币', type: 'credits', amt: 12000 } },
@@ -1085,7 +1142,7 @@ window.GameData = {
     { lv: 21, free: { label: '🔋 力场充能芯 ×2', type: 'supply', id: 'shield_cell', amt: 2 },    paid: { label: '📦 Lv4 重型双鼓弹鼓', type: 'magazine', id: 'mag_drum' } },
     { lv: 22, free: { label: '✦ 3,000 断层币', type: 'credits', amt: 3000 },                     paid: { label: '🔫 Lv4 等离子弹 ×90', type: 'ammo', id: 'ammo_lv4', amt: 90 } },
     { lv: 23, free: { label: '💣 高爆手雷 ×3', type: 'supply', id: 'frag', amt: 3 },             paid: { label: '◈ 200 蚀晶', type: 'diamonds', amt: 200 } },
-    { lv: 24, free: { label: '🔫 Lv3 钨金弹 ×45', type: 'ammo', id: 'ammo_lv3', amt: 45 },       paid: { label: '🛡️ Lv4 苍穹动力甲', type: 'armor', id: 'armor_lv4' } },
+    { lv: 24, free: { label: '🔫 Lv3 钨金弹 ×45', type: 'ammo', id: 'ammo_lv3', amt: 45 },       paid: { label: '🛡️ Lv4 磐岳动力甲', type: 'armor', id: 'armor_lv4' } },
     { lv: 25, free: { label: '🔵 枪皮 · 冰蓝钴影', type: 'skin', id: 'blue_cobalt' },            paid: { label: '🎟️ 至尊战备券 ×1', type: 'ticket', tier: 'legend', amt: 1 } },
     { lv: 26, free: { label: '✦ 3,500 断层币', type: 'credits', amt: 3500 },                     paid: { label: '🎒 虚空重型背匣 (6×5)', type: 'backpack', id: 'bag_lv3' } },
     { lv: 27, free: { label: '🎟️ 基础战备券 ×2', type: 'ticket', tier: 'basic', amt: 2 },        paid: { label: '✦ 18,000 断层币', type: 'credits', amt: 18000 } },
@@ -1107,7 +1164,7 @@ window.GameData = {
     { lv: 43, free: { label: '📦 Lv3 战术扩容弹匣', type: 'magazine', id: 'mag_ext' },           paid: { label: '◈ 300 蚀晶', type: 'diamonds', amt: 300 } },
     { lv: 44, free: { label: '🔫 Lv4 等离子弹 ×60', type: 'ammo', id: 'ammo_lv4', amt: 60 },     paid: { label: '✦ 40,000 断层币', type: 'credits', amt: 40000 } },
     { lv: 45, free: { label: '🎟️ 精锐战备券 ×2', type: 'ticket', tier: 'elite', amt: 2 },        paid: { label: '🎟️ 至尊战备券 ×2', type: 'ticket', tier: 'legend', amt: 2 } },
-    { lv: 46, free: { label: '✦ 6,000 断层币', type: 'credits', amt: 6000 },                     paid: { label: '⛑️ Lv5 零号星穹战盔', type: 'helmet', id: 'helmet_lv5' } },
+    { lv: 46, free: { label: '✦ 6,000 断层币', type: 'credits', amt: 6000 },                     paid: { label: '⛑️ Lv5 蚀冕神谕盔', type: 'helmet', id: 'helmet_lv5' } },
     { lv: 47, free: { label: '🔋 力场充能芯 ×4', type: 'supply', id: 'shield_cell', amt: 4 },    paid: { label: '◈ 350 蚀晶', type: 'diamonds', amt: 350 } },
     { lv: 48, free: { label: '🔫 Lv4 等离子弹 ×90', type: 'ammo', id: 'ammo_lv4', amt: 90 },     paid: { label: '✦ 55,000 断层币', type: 'credits', amt: 55000 } },
     { lv: 49, free: { label: '✦ 8,000 断层币', type: 'credits', amt: 8000 },                     paid: { label: '🔫 Lv5 星蚀裂界弹 ×180', type: 'ammo', id: 'ammo_lv5', amt: 180 } },
@@ -1169,10 +1226,10 @@ window.GameData = {
     },
     // 📡 聆渊 (phantom) — 幽影双刃刺客形态
     op_phantom_gold: {
-      id: 'op_phantom_gold', walkerId: 'phantom', tier: 'gold', name: '暗金星轨', battlePassOnly: true, bpLv: 10, diamondPrice: 0,
+      id: 'op_phantom_gold', walkerId: 'phantom', tier: 'gold', name: '暗金辰轨', battlePassOnly: true, bpLv: 10, diamondPrice: 0,
       body: 0x3b2f10, accent: 0xffc82e, bodyHex: '#574416', accentHex: '#ffc82e', visorHex: '#ffe985',
       swatch: 'linear-gradient(135deg, #4a3a10, #ffd447)',
-      desc: '【聆渊 · 赛季手册 Lv.10 专属】暗金星轨潜行战甲，光学披风流淌黄金脉络。'
+      desc: '【聆渊 · 赛季手册 Lv.10 专属】暗金辰轨潜行战甲，光学披风流淌黄金脉络。'
     },
     op_phantom_red: {
       id: 'op_phantom_red', walkerId: 'phantom', tier: 'red', name: '绯红蚀影', diamondPrice: 2380,
@@ -1198,7 +1255,7 @@ window.GameData = {
       id: 'op_bastion_gold', walkerId: 'bastion', tier: 'gold', name: '鎏金统帅', battlePassOnly: true, bpLv: 25, diamondPrice: 0,
       body: 0x423310, accent: 0xffbf24, bodyHex: '#5e4816', accentHex: '#ffbf24', visorHex: '#ffe680',
       swatch: 'linear-gradient(135deg, #3d3012, #ffc838)',
-      desc: '【穹盾 · 赛季手册 Lv.25 终极奖励】鎏金统帅泰坦重甲，六边形巨盾镀满圣金。'
+      desc: '【穹盾 · 赛季手册 Lv.25 终极奖励】鎏金统帅巨盾重甲，六边形巨盾镀满圣金。'
     },
     op_bastion_red: {
       id: 'op_bastion_red', walkerId: 'bastion', tier: 'red', name: '血焰星皇', diamondPrice: 2880,
@@ -1362,17 +1419,17 @@ window.GameData = {
     knife_scythe: {
       id: 'knife_scythe',
       tier: 'red',
-      name: '星穹裂界镰 · 终焉',
+      name: '冥渊裂界镰 · 寂灭',
       diamondPrice: 3280,
       damage: 205,
       range: 4.25,
       combo: [
         { name: '裂界横刈', style: 'slash_r', dmgMult: 1.05, rangeMult: 1.02, cd: 0.40 },
-        { name: '终焉重斩', style: 'overhead', dmgMult: 1.48, rangeMult: 1.16, cd: 0.58 }
+        { name: '寂灭重斩', style: 'overhead', dmgMult: 1.48, rangeMult: 1.16, cd: 0.58 }
       ],
-      heavy: { name: '终焉星核重镰', style: 'overhead', dmgMult: 1.68, rangeMult: 1.22, cd: 0.70 },
+      heavy: { name: '寂灭星核重镰', style: 'overhead', dmgMult: 1.68, rangeMult: 1.22, cd: 0.70 },
       inspectType: 'scythe',
-      inspectName: '终焉星核 · 裂界回旋',
+      inspectName: '寂灭星核 · 裂界回旋',
       body: 0x1c0812,
       accent: 0xff2a55,
       emissive: 0xff4080,
@@ -1735,7 +1792,7 @@ window.GameData = {
       soldierWeapons: ['m4a1', 'm870', 'm24'],
       soldierSkins: ['purple_amethyst', 'purple_neon'],
       soldierMods: { optic: 'red_dot', muzzle: 'suppressor', grip: 'laser', mag: 'extended' },
-      bossName: '👑 首领 · 断层主宰「终焉」',
+      bossName: '👑 首领 · 断层主宰「冥寂」',
       bossArchetype: 'void_sovereign',
       bossSkillName: '星蚀瞬移+虚空EMP',
       bossAccent: '#c066ff',
@@ -1777,7 +1834,7 @@ window.GameData = {
     },
     m4a1: {
       id: 'm4a1',
-      name: '流光-M9 磁轨卡宾',
+      name: '流光-19 磁轨卡宾',
       type: 'AR',
       price: 9500,
       damage: 24,
@@ -1803,7 +1860,7 @@ window.GameData = {
     },
     mp5: {
       id: 'mp5',
-      name: '蜂群-X 粒子冲锋',
+      name: '蛰影-X7 粒子冲锋',
       type: 'SMG',
       price: 8000,
       damage: 19,
@@ -1829,7 +1886,7 @@ window.GameData = {
     },
     revolver357: {
       id: 'revolver357',
-      name: '裁决者 · 磁爆左轮',
+      name: '断罪-VI 磁爆左轮',
       type: 'REVOLVER',
       price: 11500,
       damage: 64,
@@ -1881,7 +1938,7 @@ window.GameData = {
     },
     m24: {
       id: 'm24',
-      name: '苍穹-99 光束狙击',
+      name: '天璇-99 光束狙击',
       type: 'SNIPER',
       price: 25000,
       damage: 102,
@@ -1908,7 +1965,7 @@ window.GameData = {
     },
     vector: {
       id: 'vector',
-      name: '苍穹-V9 矢量冲锋',
+      name: '疾电-V8 矢量冲锋',
       type: 'SMG',
       price: 11500,
       damage: 24,
@@ -1934,7 +1991,7 @@ window.GameData = {
     },
     p90: {
       id: 'p90',
-      name: '星环-P90 顶置冲锋',
+      name: '旋穹-50 顶置冲锋',
       type: 'SMG',
       price: 15800,
       damage: 26,
@@ -1960,7 +2017,7 @@ window.GameData = {
     },
     scar: {
       id: 'scar',
-      name: '曜石-H 重型战步',
+      name: '焚城-H2 重型战步',
       type: 'AR',
       price: 21500,
       damage: 46,
@@ -1986,7 +2043,7 @@ window.GameData = {
     },
     m249: {
       id: 'm249',
-      name: '泰坦-249 星穹机枪',
+      name: '巨阙-L6 聚变机枪',
       type: 'LMG',
       price: 32000,
       damage: 34,
@@ -2075,13 +2132,13 @@ window.GameData = {
   ATTACHMENTS: {
     optic: {
       none: { id: 'none', name: '原厂机械瞄具', price: 0, adsSpreadMult: 1.0, adsFovDelta: 0, desc: '标准机械照门准星。' },
-      reflex_coyote: { id: 'reflex_coyote', name: '土狼开放式反射镜', price: 2600, adsSpreadMult: 0.78, adsFovDelta: -3, desc: '超宽无框视野，开镜散射 -22%。' },
+      reflex_coyote: { id: 'reflex_coyote', name: '鹰眼开放式反射镜', price: 2600, adsSpreadMult: 0.78, adsFovDelta: -3, desc: '超宽无框视野，开镜散射 -22%。' },
       red_dot: { id: 'red_dot', name: '全息红点瞄具', price: 3200, adsSpreadMult: 0.72, adsFovDelta: -5, desc: '开镜散射 -28%，近战视野清晰。' },
-      holo_2x: { id: 'holo_2x', name: '2倍棱镜全息镜', price: 4800, adsSpreadMult: 0.60, adsFovDelta: -10, desc: '开镜散射 -40%，中距点射稳健。' },
+      holo_2x: { id: 'holo_2x', name: '2倍衍射全息镜', price: 4800, adsSpreadMult: 0.60, adsFovDelta: -10, desc: '开镜散射 -40%，中距点射稳健。' },
       acog_4x: { id: 'acog_4x', name: '4倍星穹光学镜', price: 6800, adsSpreadMult: 0.48, adsFovDelta: -16, hasScope: true, desc: '高倍精准缩放，开镜散射 -52%。' },
       lpvo_6x: { id: 'lpvo_6x', name: '1-6x 可变倍战术镜', price: 8900, adsSpreadMult: 0.40, adsFovDelta: -21, hasScope: true, desc: '中远距通吃光学管，开镜散射 -60%。' },
       thermal_8x: { id: 'thermal_8x', name: '8倍星蚀热感镜', price: 11500, adsSpreadMult: 0.32, adsFovDelta: -26, hasScope: true, desc: '顶级远距高倍镜，开镜散射 -68%！' },
-      holo_prism_3x: { id: 'holo_prism_3x', name: '3倍星蚀全息棱镜', price: 7600, reqLv: 3, adsSpreadMult: 0.44, adsFovDelta: -13, desc: '【枪械 Lv.3 解锁】广角棱镜红点，开镜散射 -56%！' },
+      holo_prism_3x: { id: 'holo_prism_3x', name: '3倍晶格全息镜', price: 7600, reqLv: 3, adsSpreadMult: 0.44, adsFovDelta: -13, desc: '【枪械 Lv.3 解锁】广角晶格红点，开镜散射 -56%！' },
       smart_target_6x: { id: 'smart_target_6x', name: '智能锁敌热感镜', price: 14800, reqLv: 6, adsSpreadMult: 0.28, adsFovDelta: -24, hasScope: true, desc: '【枪械 Lv.6 解锁】AI 辅助热成像，开镜散射 -72%！' }
     },
     muzzle: {
@@ -2092,12 +2149,12 @@ window.GameData = {
       heavy_brake: { id: 'heavy_brake', name: '双室坦克制退器', price: 6800, recoilMult: 0.56, dmgMult: 1.06, silenced: false, desc: '双侧泄压室，后坐力暴降 -44%！' },
       plasma_amp: { id: 'plasma_amp', name: '星能增压枪口', price: 8200, recoilMult: 0.72, dmgMult: 1.16, silenced: false, desc: '单发伤害 +16%，后坐力 -28%！' },
       quantum_sil: { id: 'quantum_sil', name: '量子消音穿甲管', price: 12000, recoilMult: 0.58, dmgMult: 1.14, silenced: true, desc: '满级神管！消音 + 后坐力 -42% + 伤害 +14%。' },
-      titan_brake: { id: 'titan_brake', name: '泰坦三室稳压制退', price: 9600, reqLv: 2, recoilMult: 0.50, dmgMult: 1.10, silenced: false, desc: '【枪械 Lv.2 解锁】后坐力暴降 -50% + 伤害 +10%！' },
+      titan_brake: { id: 'titan_brake', name: '巨锤三室稳压制退', price: 9600, reqLv: 2, recoilMult: 0.50, dmgMult: 1.10, silenced: false, desc: '【枪械 Lv.2 解锁】后坐力暴降 -50% + 伤害 +10%！' },
       void_suppressor: { id: 'void_suppressor', name: '虚空零噪消音管', price: 15500, reqLv: 5, recoilMult: 0.52, dmgMult: 1.18, silenced: true, desc: '【枪械 Lv.5 解锁】完全消音 + 伤害 +18% + 后坐力 -48%！' }
     },
     barrel: {
       none: { id: 'none', name: '原厂标准枪管', price: 0, dmgMult: 1.0, rangeMult: 1.0, recoilMult: 1.0, mobilityDelta: 0, desc: '均衡标准长度枪管。' },
-      short_cqb: { id: 'short_cqb', name: 'CQB 短突击枪管', price: 3800, dmgMult: 0.98, rangeMult: 0.88, recoilMult: 0.94, mobilityDelta: 12, desc: '机动性 +12，巷战极速举枪。' },
+      short_cqb: { id: 'short_cqb', name: '近战短突击枪管', price: 3800, dmgMult: 0.98, rangeMult: 0.88, recoilMult: 0.94, mobilityDelta: 12, desc: '机动性 +12，巷战极速举枪。' },
       heavy_fluted: { id: 'heavy_fluted', name: '重型凹槽精密管', price: 6400, dmgMult: 1.05, rangeMult: 1.18, recoilMult: 0.84, mobilityDelta: -4, desc: '射程 +18% · 后坐力 -16% · 伤害 +5%。' },
       carbon_match: { id: 'carbon_match', name: '碳纤维竞赛长管', price: 9800, dmgMult: 1.09, rangeMult: 1.26, recoilMult: 0.80, mobilityDelta: 6, desc: '伤害 +9% · 射程 +26% · 轻量机动 +6！' },
       rail_overdrive: { id: 'rail_overdrive', name: '电磁超频加速管', price: 16200, reqLv: 7, dmgMult: 1.16, rangeMult: 1.35, recoilMult: 0.74, mobilityDelta: 4, desc: '【枪械 Lv.7 解锁】伤害 +16% · 射程 +35% · 后坐力 -26%！' }
@@ -2114,10 +2171,10 @@ window.GameData = {
       stubby_ergo: { id: 'stubby_ergo', name: '短直人体工学握把', price: 3200, spreadMult: 0.84, recoilMult: 0.86, mobilityDelta: 5, desc: '短小精悍，机动 +5 · 后坐力 -14%。' },
       vertical: { id: 'vertical', name: '垂直战术握把', price: 3800, spreadMult: 0.78, recoilMult: 0.80, mobilityDelta: 0, desc: '后坐力 -20%，腰射散射 -22%。' },
       angled: { id: 'angled', name: '轻量化斜握把', price: 4200, spreadMult: 0.70, recoilMult: 0.85, mobilityDelta: 6, desc: '极速举枪，腰射散射 -30%。' },
-      laser: { id: 'laser', name: '侧挂 PEQ 绿光镭射', price: 5200, spreadMult: 0.52, recoilMult: 0.90, mobilityDelta: 2, desc: '安装于侧导轨！腰射散射 -48%。' },
+      laser: { id: 'laser', name: '侧挂绿芒战术镭射', price: 5200, spreadMult: 0.52, recoilMult: 0.90, mobilityDelta: 2, desc: '安装于侧导轨！腰射散射 -48%。' },
       bipod_grip: { id: 'bipod_grip', name: '折叠战术两脚架', price: 6900, spreadMult: 0.68, recoilMult: 0.68, mobilityDelta: -3, desc: '重型架枪支架，后坐力暴降 -32%！' },
       gyro_stab: { id: 'gyro_stab', name: '磁悬浮陀螺稳枪器', price: 9600, spreadMult: 0.45, recoilMult: 0.62, mobilityDelta: 2, desc: '顶级稳枪器！后坐力 -38%，散射 -55%。' },
-      apex_vert: { id: 'apex_vert', name: '巅峰碳纤防滑垂握', price: 11800, reqLv: 5, spreadMult: 0.42, recoilMult: 0.56, mobilityDelta: 6, desc: '【枪械 Lv.5 解锁】后坐力 -44% · 散射 -58% · 机动 +6！' }
+      apex_vert: { id: 'apex_vert', name: '极峰碳纤防滑垂握', price: 11800, reqLv: 5, spreadMult: 0.42, recoilMult: 0.56, mobilityDelta: 6, desc: '【枪械 Lv.5 解锁】后坐力 -44% · 散射 -58% · 机动 +6！' }
     },
     mag: {
       none: { id: 'none', name: '标准弹匣', price: 0, magMult: 1.0, reloadMult: 1.0, desc: '原厂标准弹匣容量。' },
@@ -2357,7 +2414,7 @@ window.GameData = {
 
     // 🟡 GOLD / YELLOW (隐秘级)
     gold_protocol: {
-      id: 'gold_protocol', tier: 'gold', name: '黄金协议', diamondPrice: 1180,
+      id: 'gold_protocol', tier: 'gold', name: '鎏金圣约', diamondPrice: 1180,
       body: 0xd4a024, accent: 0x18181f, wood: 0x996d10, emissive: 0xffe066,
       swatch: 'linear-gradient(135deg, #ffd700, #3a2a00)',
       desc: '24K 镀金机匣与黑曜碳纤维拼接，尊贵象征。'
@@ -2371,7 +2428,7 @@ window.GameData = {
 
     // 🔴 RED (典藏级)
     red_skynet: {
-      id: 'red_skynet', tier: 'red', name: '猩红天网', diamondPrice: 2180,
+      id: 'red_skynet', tier: 'red', name: '猩红渊网', diamondPrice: 2180,
       body: 0x1c080e, accent: 0xd90429, wood: 0x3b0a14, emissive: 0xff2a44,
       swatch: 'linear-gradient(135deg, #ff1e42, #24040a)',
       desc: '顶级红色典藏涂装，暗黑合金与猩红量子核心共鸣。'
@@ -2386,18 +2443,18 @@ window.GameData = {
 
   HELMETS: {
     helmet_lv1: { id: 'helmet_lv1', lv: 1, name: 'Lv1 轻型星钢盔', shield: 25, headDr: 0.20, price: 2500, color: 0x38d986, desc: '头部减伤 20%，额外提供 +25 护盾。' },
-    helmet_lv2: { id: 'helmet_lv2', lv: 2, name: 'Lv2 棱镜战术盔', shield: 45, headDr: 0.34, price: 7500, color: 0x38a8ff, desc: '头部减伤 34%，额外提供 +45 护盾。' },
-    helmet_lv3: { id: 'helmet_lv3', lv: 3, name: 'Lv3 苍穹面罩盔', shield: 70, headDr: 0.48, price: 16500, color: 0xb86bff, desc: '头部减伤 48%，额外提供 +70 护盾。' },
-    helmet_lv4: { id: 'helmet_lv4', lv: 4, name: 'Lv4 曜石重装盔', shield: 100, headDr: 0.62, price: 34000, color: 0xffd038, desc: '头部减伤 62%，额外提供 +100 护盾，有效抵御爆头。' },
-    helmet_lv5: { id: 'helmet_lv5', lv: 5, name: 'Lv5 星蚀神谕盔', shield: 140, headDr: 0.74, price: 62000, color: 0xff3b4e, desc: '顶级 5 级防爆头神盔！头部减伤 74% + 140 护盾。' }
+    helmet_lv2: { id: 'helmet_lv2', lv: 2, name: 'Lv2 折光战术盔', shield: 45, headDr: 0.34, price: 7500, color: 0x38a8ff, desc: '头部减伤 34%，额外提供 +45 护盾。' },
+    helmet_lv3: { id: 'helmet_lv3', lv: 3, name: 'Lv3 穹幕面罩盔', shield: 70, headDr: 0.48, price: 16500, color: 0xb86bff, desc: '头部减伤 48%，额外提供 +70 护盾。' },
+    helmet_lv4: { id: 'helmet_lv4', lv: 4, name: 'Lv4 玄武重装盔', shield: 100, headDr: 0.62, price: 34000, color: 0xffd038, desc: '头部减伤 62%，额外提供 +100 护盾，有效抵御爆头。' },
+    helmet_lv5: { id: 'helmet_lv5', lv: 5, name: 'Lv5 蚀冕神谕盔', shield: 140, headDr: 0.74, price: 62000, color: 0xff3b4e, desc: '顶级 5 级防爆头神盔！头部减伤 74% + 140 护盾。' }
   },
 
   ARMORS: {
     armor_lv1: { id: 'armor_lv1', lv: 1, name: 'Lv1 织维轻甲', shield: 50, dr: 0.15, price: 3500, color: 0x38d986, desc: '提供 50 点护盾与 15% 躯干减伤。' },
     armor_lv2: { id: 'armor_lv2', lv: 2, name: 'Lv2 磁偏防弹甲', shield: 95, dr: 0.25, price: 11000, color: 0x38a8ff, desc: '提供 95 点护盾与 25% 躯干减伤。' },
     armor_lv3: { id: 'armor_lv3', lv: 3, name: 'Lv3 断层重甲', shield: 145, dr: 0.35, price: 26000, color: 0xb86bff, desc: '提供 145 点护盾与 35% 躯干减伤。' },
-    armor_lv4: { id: 'armor_lv4', lv: 4, name: 'Lv4 苍穹动力甲', shield: 210, dr: 0.45, price: 54000, color: 0xffd038, desc: '提供 210 点护盾与 45% 躯干减伤，中深层断层主力护甲。' },
-    armor_lv5: { id: 'armor_lv5', lv: 5, name: 'Lv5 星蚀圣甲', shield: 290, dr: 0.55, price: 98000, color: 0xff3b4e, desc: '最高级 5 级圣甲！提供 290 点护盾与 55% 躯干减伤，亦可击败观测塔首领摸取！' }
+    armor_lv4: { id: 'armor_lv4', lv: 4, name: 'Lv4 磐岳动力甲', shield: 210, dr: 0.45, price: 54000, color: 0xffd038, desc: '提供 210 点护盾与 45% 躯干减伤，中深层断层主力护甲。' },
+    armor_lv5: { id: 'armor_lv5', lv: 5, name: 'Lv5 蚀日圣甲', shield: 290, dr: 0.55, price: 98000, color: 0xff3b4e, desc: '最高级 5 级圣甲！提供 290 点护盾与 55% 躯干减伤，亦可击败观测塔首领摸取！' }
   },
 
   BACKPACKS: {
@@ -2440,11 +2497,11 @@ window.GameData = {
     { id: 'cyber_eye', name: '赛博义眼原型', icon: '👁️', w: 1, h: 1, value: 19500, rarity: 'epic', weight: 7 },
     { id: 'gpu', name: '算力显卡阵列', icon: '🖥️', w: 2, h: 1, value: 24000, rarity: 'epic', weight: 6 },
     { id: 'gyro', name: '量子陀螺仪', icon: '🧭', w: 2, h: 2, value: 28500, rarity: 'epic', weight: 5 },
-    { id: 'gold_chip', name: '黄金协议芯片', icon: '🪙', w: 1, h: 1, value: 36000, rarity: 'gold', weight: 3.5 },
-    { id: 'blueprint', name: '零号机密蓝图', icon: '📜', w: 2, h: 1, value: 48000, rarity: 'gold', weight: 2.8 },
+    { id: 'gold_chip', name: '金辉密钥芯片', icon: '🪙', w: 1, h: 1, value: 36000, rarity: 'gold', weight: 3.5 },
+    { id: 'blueprint', name: '断层绝密蓝图', icon: '📜', w: 2, h: 1, value: 48000, rarity: 'gold', weight: 2.8 },
     { id: 'fusion_core', name: '聚变微型反应核', icon: '☢️', w: 2, h: 2, value: 65000, rarity: 'gold', weight: 2.2 },
-    { id: 'skynet_matrix', name: '天网核心矩阵', icon: '🟥', w: 2, h: 2, value: 118000, rarity: 'red', weight: 1.0 },
-    { id: 'star_heart', name: '零号协议·星核', icon: '💎', w: 2, h: 2, value: 168000, rarity: 'red', weight: 0.6 },
+    { id: 'skynet_matrix', name: '渊网中枢矩阵', icon: '🟥', w: 2, h: 2, value: 118000, rarity: 'red', weight: 1.0 },
+    { id: 'star_heart', name: '源初协议·星核', icon: '💎', w: 2, h: 2, value: 168000, rarity: 'red', weight: 0.6 },
     // 18 Brand-New Extraction Loot Items (Common -> Red Jackpots, each with bespoke 3D model!)
     { id: 'bolts',          name: '高强钛螺栓盒',   icon: '🔩', w: 1, h: 1, value: 1250,   rarity: 'common',   weight: 24 },
     { id: 'tape',           name: '军规绝缘胶卷',   icon: '🎞️', w: 1, h: 1, value: 1600,   rarity: 'common',   weight: 22 },
@@ -2453,7 +2510,7 @@ window.GameData = {
     { id: 'fuel_cell',      name: '高能氢燃料罐',   icon: '⛽', w: 1, h: 2, value: 4900,   rarity: 'uncommon', weight: 16 },
     { id: 'drone_core',     name: '侦察机飞控芯',   icon: '🛸', w: 1, h: 1, value: 8200,   rarity: 'rare',     weight: 12 },
     { id: 'thermo_cam',     name: '微型热成像仪',   icon: '📷', w: 2, h: 1, value: 11200,  rarity: 'rare',     weight: 10 },
-    { id: 'gold_watch',     name: '星轨机械腕表',   icon: '⌚', w: 1, h: 1, value: 14500,  rarity: 'rare',     weight: 9 },
+    { id: 'gold_watch',     name: '寰宇陀飞轮腕表',   icon: '⌚', w: 1, h: 1, value: 14500,  rarity: 'rare',     weight: 9 },
     { id: 'plasma_coil',    name: '磁轨加速线圈',   icon: '🌀', w: 2, h: 1, value: 15800,  rarity: 'rare',     weight: 8.5 },
     { id: 'laptop',         name: '军用战术笔记本', icon: '💻', w: 2, h: 2, value: 22500,  rarity: 'epic',     weight: 6.5 },
     { id: 'gold_bar',       name: '高纯度星金锭',   icon: '🧱', w: 2, h: 1, value: 27000,  rarity: 'epic',     weight: 5.5 },
@@ -2461,7 +2518,7 @@ window.GameData = {
     { id: 'server_blade',   name: '量子刀片服务器', icon: '🗄️', w: 3, h: 1, value: 34000,  rarity: 'epic',     weight: 4.2 },
     { id: 'wine_bottle',    name: '星际典藏陈酿',   icon: '🍾', w: 1, h: 2, value: 46000,  rarity: 'gold',     weight: 2.8 },
     { id: 'gold_lion',      name: '鎏金星狮雕像',   icon: '🦁', w: 2, h: 2, value: 58000,  rarity: 'gold',     weight: 2.2 },
-    { id: 'quantum_cpu',    name: '零号量子处理器', icon: '💠', w: 2, h: 2, value: 74000,  rarity: 'gold',     weight: 1.8 },
+    { id: 'quantum_cpu',    name: '源初量子处理器', icon: '💠', w: 2, h: 2, value: 74000,  rarity: 'gold',     weight: 1.8 },
     { id: 'eclipse_crown',  name: '星蚀皇冠遗物',   icon: '👑', w: 2, h: 2, value: 148000, rarity: 'red',      weight: 0.75 },
     { id: 'antimatter_orb', name: '反物质奇点容器', icon: '⚛️', w: 2, h: 3, value: 228000, rarity: 'red',      weight: 0.45 },
     // 21 Brand-New Sci-Fi Extraction Loot Items (Total 60 Items, Common -> Red!)
@@ -2481,8 +2538,8 @@ window.GameData = {
     { id: 'chrono_core',    name: '时空校准谐振器', icon: '⏱️', w: 2, h: 1, value: 29500,  rarity: 'epic',     weight: 5.0 },
     { id: 'mech_heart',     name: '机甲钛能动力炉', icon: '⚙️', w: 2, h: 2, value: 33500,  rarity: 'epic',     weight: 4.3 },
     { id: 'solar_prism',    name: '恒星折射棱镜',   icon: '🔶', w: 2, h: 2, value: 52000,  rarity: 'gold',     weight: 2.6 },
-    { id: 'aegis_relic',    name: '零号圣盾全息玺', icon: '🛡️', w: 2, h: 2, value: 64000,  rarity: 'gold',     weight: 2.1 },
-    { id: 'star_astrolabe', name: '星轨鎏金浑天仪', icon: '🌐', w: 2, h: 2, value: 79000,  rarity: 'gold',     weight: 1.7 },
+    { id: 'aegis_relic',    name: '圣御全息玉玺', icon: '🛡️', w: 2, h: 2, value: 64000,  rarity: 'gold',     weight: 2.1 },
+    { id: 'star_astrolabe', name: '天枢鎏金浑天仪', icon: '🌐', w: 2, h: 2, value: 79000,  rarity: 'gold',     weight: 1.7 },
     { id: 'void_scepter',   name: '虚空断层权杖',   icon: '🔱', w: 1, h: 3, value: 138000, rarity: 'red',      weight: 0.85 },
     { id: 'nebula_chalice', name: '星云圣杯奇物',   icon: '🏆', w: 2, h: 2, value: 186000, rarity: 'red',      weight: 0.60 },
     { id: 'rift_tesseract', name: '断层四维超立方', icon: '💠', w: 2, h: 2, value: 268000, rarity: 'red',      weight: 0.40 }
@@ -2568,7 +2625,7 @@ window.GameData = {
       desc: '军规银灰闪光柱，引爆释放冰蓝强光脉冲。'
     },
     flash_prism: {
-      id: 'flash_prism', gadgetType: 'flash', name: '棱镜霓虹闪光弹', tier: 'blue', diamondPrice: 100,
+      id: 'flash_prism', gadgetType: 'flash', name: '晶虹霓光闪光弹', tier: 'blue', diamondPrice: 100,
       body: 0x162b44, accent: 0x2cf4ff, emissive: 0x18ffa8, fxColor: 0x2cf4ff, shape: 'hex', behavior: 'standard',
       swatch: 'linear-gradient(135deg,#162b44,#2cf4ff,#18ffa8)',
       desc: '六棱光学晶体柱，展开青碧折射星环致盲强光。'

@@ -29,8 +29,8 @@ window.GameI18n = (function () {
      '廢舊電路板銅芯線束鋰電池壓縮糧光學鏡片高能容組醫用奈米凝膠備用芯加密據神經口可攜示波微型雷達陣列軍硬碟賽博義眼原型算力卡陀螺儀黃金晶片機密藍圖聚變反應天網矩陣高強鈦螺栓盒軍規絕緣膠卷對講核充電寶氫燃料罐偵察飛控熱成像星軌機械腕錶磁軌加速線圈筆記本純度星金錠液氮提純瓶刀片伺服器典藏陳釀鎏金獅雕像量子處理器皇冠奇點容器回收商交易行行情買賣掛單撤單成交歷史持倉槓桿強平保證金利息破產'],
     ['枪管握把枪托弹鼓制退消焰补偿反射全息红点棱镜热感锁敌穿甲虚空零噪碳纤维竞赛电磁超频折叠轻量重型狙击步枪冲锋霰弹左轮轻机枪太刀武士苦无镰刀皮肤涂装外观饰品商城特惠礼包免费领取邮寄附件未读已读清空发送广播全服公告频道昵称密码注册账号同步云端登出切换账号语言简体繁体英文画面质量低中高极清目标帧率不限显示实时帧数恢复默认教程新手引导跳过上一步下一步靶场练习生涯统计总击杀总撤离最高价值带出响与',
      '槍管握把槍托彈鼓制退消焰補償反射全息紅點稜鏡熱感鎖敵穿甲虛空零噪碳纖維競賽電磁超頻摺疊輕量重型狙擊步槍衝鋒霰彈左輪輕機槍太刀武士苦無鐮刀皮膚塗裝外觀飾品商城特惠禮包免費領取郵寄附件未讀已讀清空發送廣播全服公告頻道暱稱密碼註冊帳號同步雲端登出切換帳號語言簡體繁體英文畫面品質低中高極清目標幀率不限顯示即時幀數恢復預設教學新手引導跳過上一步下一步靶場練習生涯統計總擊殺總撤離最高價值帶出響與'],
-    ['阁库剑锋阵归览阅辞诸戏荡宝锻筹账币赏斩颅尽寻罢阖枢灵铠枪铳劲载军营义驿敌师书',
-     '閣庫劍鋒陣歸覽閱辭諸戲蕩寶鍛籌賬幣賞斬顱盡尋罷闔樞靈鎧槍銃勁載軍營義驛敵師書']
+    ['阁库剑锋阵归览阅辞诸戏荡宝锻筹账币赏斩颅尽寻罢阖枢灵铠枪铳劲载军营义驿敌师书蛰阙澜鸮蝎枭钴',
+     '閣庫劍鋒陣歸覽閱辭諸戲蕩寶鍛籌賬幣賞斬顱盡尋罷闔樞靈鎧槍銃勁載軍營義驛敵師書蟄闕瀾鴞蠍梟鈷']
   ];
 
   const S2T_MAP = {};
@@ -92,7 +92,7 @@ window.GameI18n = (function () {
     ['星尘币', 'Credits'],
     ['信用点', 'Credits'],
     ['蚀晶', 'Shards'],
-    ['零号点券', 'Shards'],
+    ['蚀晶点券', 'Shards'],
     ['仓库总值', 'Stash Value'],
     ['撤离 / 击杀', 'Extracts / Kills'],
     ['功能中心', 'Menu Hub'],
@@ -278,8 +278,12 @@ window.GameI18n = (function () {
     ['微尘行者', 'Dust Walker'],
     ['星辉斥候', 'Star Scout'],
     ['裂隙猎手', 'Rift Hunter'],
-    ['曜石卫士', 'Obsidian Guard'],
-    ['苍穹裁决', 'Sky Arbiter'],
+    ['玄岩卫士', 'Obsidian Guard'],
+    ['天穹裁决', 'Sky Arbiter'],
+    ['星蚀猎场', 'Eclipse Hunt'],
+    ['星蚀猎场排位', 'Eclipse Hunt Rank'],
+    ['猎场大厅', 'Hunt Lobby'],
+    ['猎场排行', 'Hunt Rank'],
     ['星蚀统帅', 'Eclipse Marshal'],
     ['虚界执政', 'Void Archon'],
     ['永恒星尊', 'Eternal Apex'],
@@ -307,14 +311,15 @@ window.GameI18n = (function () {
     ['医用纳米凝胶', 'Nano Med-Gel'], ['备用护盾芯', 'Spare Shield Core'], ['加密数据U盘', 'Encrypted USB'],
     ['神经接口模块', 'Neural Module'], ['便携示波器', 'Mini Oscilloscope'], ['微型雷达阵列', 'Micro Radar Array'],
     ['军用加密硬盘', 'Military Encrypted HDD'], ['赛博义眼原型', 'Cyber Eye Prototype'], ['算力显卡阵列', 'Compute GPU Rig'],
-    ['量子陀螺仪', 'Quantum Gyroscope'], ['黄金协议芯片', 'Gold Protocol Chip'], ['零号机密蓝图', 'Classified Blueprint'],
-    ['聚变微型反应核', 'Micro Fusion Core'], ['天网核心矩阵', 'Skynet Core Matrix'], ['零号协议·星核', 'Star Heart Core'],
+    ['量子陀螺仪', 'Quantum Gyroscope'], ['金辉密钥芯片', 'Gold Protocol Chip'], ['断层绝密蓝图', 'Classified Blueprint'],
+    ['聚变微型反应核', 'Micro Fusion Core'], ['渊网中枢矩阵', 'AbyssNet Core Matrix'], ['源初协议·星核', 'Origin Core Heart'],
     ['高强钛螺栓盒', 'Titanium Bolt Kit'], ['军规绝缘胶卷', 'Mil-Spec Tape'], ['加密对讲机', 'Encrypted Radio'],
     ['核能充电宝', 'Nuclear Powerbank'], ['高能氢燃料罐', 'Hydrogen Fuel Cell'], ['侦察机飞控芯', 'Drone Flight Core'],
-    ['微型热成像仪', 'Micro Thermal Cam'], ['星轨机械腕表', 'Star-Orbit Watch'], ['磁轨加速线圈', 'Railgun Plasma Coil'],
+    ['微型热成像仪', 'Micro Thermal Cam'], ['寰宇陀飞轮腕表', 'Tourbillon Watch'], ['磁轨加速线圈', 'Railgun Plasma Coil'],
     ['军用战术笔记本', 'Tactical Laptop'], ['高纯度星金锭', 'Star Gold Bullion'], ['液氮星尘提纯瓶', 'Cryo Stardust Flask'],
     ['量子刀片服务器', 'Quantum Server Blade'], ['星际典藏陈酿', 'Galactic Vintage Wine'], ['鎏金星狮雕像', 'Gilded Star Lion'],
-    ['零号量子处理器', 'Quantum Processor'], ['星蚀皇冠遗物', 'Eclipse Crown Relic'], ['反物质奇点容器', 'Antimatter Singularity'],
+    ['源初量子处理器', 'Origin Processor'], ['星蚀皇冠遗物', 'Eclipse Crown Relic'], ['反物质奇点容器', 'Antimatter Singularity'],
+    ['圣御全息玉玺', 'Sacred Hologram Seal'], ['天枢鎏金浑天仪', 'Celestial Armillary'],
 
     // Common UI Buttons & Words (safe multi-char only!)
     ['确认', 'Confirm'], ['取消', 'Cancel'], ['关闭', 'Close'], ['刷新', 'Refresh'],

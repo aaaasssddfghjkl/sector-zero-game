@@ -621,7 +621,7 @@ window.GameEngine = (function () {
       [f('buyMenu', 'B'), '爆破回合商店'],
       ['T', '开麦 / 闭麦语音'],
       ['Enter', '文字聊天'],
-      canUseThirdPerson() ? ['K / F5', '切换 第一/第三人称 (吃鸡)'] : null,
+      canUseThirdPerson() ? ['K / F5', '切换 第一/第三人称 (猎场)'] : null,
       [f('unstuck', 'U'), '紧急脱困传送'],
       [f('pause', 'P'), '暂停菜单'],
       ['ESC', '关闭背包 / 弹窗']
@@ -3097,7 +3097,7 @@ window.GameEngine = (function () {
     const fillNeed = Math.max(0, sqSize - 1 - humanAllies);
     if (fillNeed <= 0) return;
     const fillWalkers = ['vanguard', 'aegis', 'bastion', 'phantom', 'solis', 'nova', 'vulcan', 'umbra'];
-    const fillNames = ['AI补位·星轨', 'AI补位·零度', 'AI补位·铁幕'];
+    const fillNames = ['协战体·辰枢', '协战体·霜澈', '协战体·铁壁'];
     for (let i = 0; i < fillNeed; i++) {
       const ang = (i / Math.max(1, fillNeed)) * Math.PI * 2 + 0.6;
       const sp = findClearPos(player.pos.x + Math.cos(ang) * 4.5, player.pos.z + Math.sin(ang) * 4.5, 0.9);
@@ -3222,7 +3222,7 @@ window.GameEngine = (function () {
         : (isMega
           ? [{ x: -195, z: 0 }, { x: 195, z: 0 }, { x: 0, z: -195 }, { x: 0, z: 195 }]
           : [{ x: -50, z: -48 }, { x: 50, z: -48 }, { x: -50, z: 48 }, { x: 50, z: 48 }]);
-      const rivalNames = ['夜风_07', 'KiroX', '暮色行者', '林间白雾', 'Vortex99', '阿泽不空枪', '霜影K', '零度狙神', '苍穹猎手', '绯红幽灵', '暗影领主', '星轨破壁者'];
+      const rivalNames = ['夜澜_07', '烬羽K', '暮影游猎', '林雾白鸮', '涡流V9', '阿泽锁头', '霜刃澈', '零点狙影', '天璇猎手', '绯焰幽影', '暗潮领主', '破壁行者'];
       for (let sq = 2; sq <= rivalSquadCount + 1; sq++) {
         const rawSp = squadSpawns[(sq - 2) % squadSpawns.length];
         const squadMembers = isMega ? (isMultiplayer ? 2 : 3) : 2;
@@ -3291,8 +3291,8 @@ window.GameEngine = (function () {
       const mpCount = isMultiplayer ? Object.keys(remotePlayers).length : 0;
       const bombPol = getActiveRankAiPolicy('bomb');
       const { needAllies, needEnemies } = getTeamModeAiCounts(4, 5, mpCount, isMultiplayer, bombPol);
-      const allyPool = ['夜风_07', '林间白雾', '阿泽不空枪', '霜影K'];
-      const enemyPool = ['KiroX', '星轨狙神', 'Vortex99', '暮色行者', 'ZeroPulse'];
+      const allyPool = ['青锋_11', '寒鸦渡', '星火不熄', '北辰岚'];
+      const enemyPool = ['赤蝎_X', '断弦狙客', '裂影99', '残月行者', '虚脉冲'];
       for (let i = 0; i < needAllies; i++) {
         const bArm = (bombPol.armors && bombPol.armors[i % bombPol.armors.length]) || 'armor_lv2';
         createBot('ally', false, allyPool[i % allyPool.length], -15 + i * 10, 64, {
@@ -3330,7 +3330,7 @@ window.GameEngine = (function () {
         if (duelPol.ranked && !duelPol.allowAiMatch) {
           showToast('👑 高段位单挑不匹人机，请创建或加入真人单挑房！');
         } else {
-          const pick = { name: 'KiroX_09', weaponId: 'm4a1', skinId: 'purple_neon' };
+          const pick = { name: '孤鸿_09', weaponId: 'm4a1', skinId: 'purple_neon' };
           createBot('enemy', false, pick.name, 0, -34, {
             armorId: 'armor_lv3', weaponId: pick.weaponId, skinId: pick.skinId, mods: { optic: 'red_dot', grip: 'vertical' },
             hpOverride: 130, tagText: `${pick.name} · 1v1`
@@ -3350,14 +3350,14 @@ window.GameEngine = (function () {
       const brAiCfg = getBrRankAiConfig(brRp, mpAlive, !!devBots.isLowEnd, !!mobileMode, brRankedOn);
       const needBots = brAiCfg.count;
       const brNames = [
-        'KiroX_BR', 'Phantom7', 'Vortex_CN', '夜风_S1', '霜影K',
-        'ZeroPulse', '星轨狙神', 'Shadow猫', 'TacticalAce', '猎隼X',
-        'Aegis_Pro', '孤狼Nine', 'Eclipse09', 'NovaStriker', 'RiftWalker',
-        'ApexDelta', 'HyperIon', 'Specter_88', 'CyberWolf', 'Valkyrie',
-        'Orion_99', 'TitanCore', 'BlazeUnit', 'MiragePro',
-        'Pulse_V9', 'GhostLine', 'IronFang', 'Solaris7', 'VoidStrider',
-        'Kestrel_04', 'NeonViper', 'ArcticFox', 'CobaltEdge', 'StarBreaker',
-        'AetherX', 'NightHawk', 'Prism_02', 'ZenithPro'
+        '荒星猎手', '幽影Seven', '裂隙追猎', '夜枭_S1', '寒霜零度',
+        '脉冲先驱', '天璇神射', '影猫Nine', '战术王牌', '苍隼X',
+        '圣盾先锋', '孤狼十一', '蚀日09', '新星突袭', '断层浪客',
+        '极点三角', '高能离子', '幻影_88', '赛博苍狼', '女武神V',
+        '猎户_99', '星核重装', '炽焰小队', '蜃楼特工',
+        '电弧_V8', '幽灵航线', '铁牙猎人', '日冕Seven', '虚空漫步',
+        '红隼_04', '霓虹毒蛇', '极地银狐', '钴蓝锋刃', '碎星破阵',
+        '以太行者', '夜鹰突击', '折光_02', '天顶精英'
       ];
       const brWeapons = ['ak47', 'm4a1', 'mp5', 'scar', 'p90', 'vector', 'm870', 'm24'];
       const lim = (mapData && mapData.mapHalfSize ? mapData.mapHalfSize : 900) - 55;
@@ -3394,17 +3394,17 @@ window.GameEngine = (function () {
       brTotalContestants = 1 + bots.length + mpAlive;
       const brRk = (GameData.getRankInfo ? GameData.getRankInfo(brRp).cur : null) || { icon: '✦', name: '微尘行者' };
       if (needBots === 0) {
-        showToast(`👑 星蚀吃鸡 · ${brRk.icon}${brRk.name}(${brRp}RP) · 纯净真人局（0 人机 / 真人 ${1 + mpAlive}）`);
+        showToast(`👑 星蚀猎场 · ${brRk.icon}${brRk.name}(${brRp}RP) · 纯净真人局（0 人机 / 真人 ${1 + mpAlive}）`);
       } else {
-        showToast(`🪂 星蚀吃鸡 · ${brRk.icon}${brRk.name}(${brRp}RP) · 共 ${brTotalContestants} 人（真人 ${1 + mpAlive} / AI ${needBots}）`);
+        showToast(`🪂 星蚀猎场 · ${brRk.icon}${brRk.name}(${brRp}RP) · 共 ${brTotalContestants} 人（真人 ${1 + mpAlive} / AI ${needBots}）`);
       }
     } else {
       // Arena 4v4: rank-aware scaling (higher rank => fewer bots, 0 when peak ranked)
       const mpCount = isMultiplayer ? Object.keys(remotePlayers).length : 0;
       const arenaPol = getActiveRankAiPolicy('arena');
       const { needAllies, needEnemies } = getTeamModeAiCounts(3, 4, mpCount, isMultiplayer, arenaPol);
-      const allyPool = ['夜风_07', '林间白雾', '阿泽不空枪'];
-      const enemyPool = ['KiroX', '星轨狙神', 'Vortex99', '暮色行者'];
+      const allyPool = ['银翼_03', '听风客', '追光者'];
+      const enemyPool = ['黑曜枭', '碎星客', '霓虹猎犬', '深渊渡鸦'];
       for (let i = 0; i < needAllies; i++) {
         const aArm = (arenaPol.armors && arenaPol.armors[i % arenaPol.armors.length]) || 'armor_lv2';
         createBot('ally', false, allyPool[i % allyPool.length], -12 + i * 12, 52, {
@@ -7242,13 +7242,13 @@ window.GameEngine = (function () {
     if (window.GameUI) {
       GameUI.showResult({
         success: win,
-        badge: win ? '🏆 星蚀吃鸡冠军 (#1)' : `🪂 吃鸡淘汰 · 第 #${placement} 名`,
-        title: win ? '大吉大利 · 决胜星蚀战区！' : `本局名次：#${placement} / ${brTotalContestants}`,
+        badge: win ? '🏆 星蚀猎场冠军 (#1)' : `🪂 猎场淘汰 · 第 #${placement} 名`,
+        title: win ? '制霸终环 · 独掌星冕！' : `本局名次：#${placement} / ${brTotalContestants}`,
         stats: [
           { label: '最终排名', value: `#${placement} / ${brTotalContestants}` },
           { label: '本局淘汰', value: player.kills },
-          { label: rankedOn ? '吃鸡独立排位分' : '吃鸡排位 (未开排位)', value: `${rpDelta >= 0 ? '+' : ''}${rpDelta} 分 (${rankInfo.icon} ${rankInfo.name} · ${save.stats.rankByMode.br} 分)` },
-          { label: '吃鸡累计战绩', value: `吃鸡 ${ms.wins} 次 · 淘汰 ${ms.kills} 人 · 共 ${ms.matches} 场` },
+          { label: rankedOn ? '猎场独立排位分' : '猎场排位 (未开排位)', value: `${rpDelta >= 0 ? '+' : ''}${rpDelta} 分 (${rankInfo.icon} ${rankInfo.name} · ${save.stats.rankByMode.br} 分)` },
+          { label: '猎场累计战绩', value: `夺冠 ${ms.wins} 次 · 淘汰 ${ms.kills} 人 · 共 ${ms.matches} 场` },
           { label: '本局手册积分', value: `+${bpGain} BP XP` }
         ],
         items: []
@@ -10376,7 +10376,7 @@ window.GameEngine = (function () {
       _hudTxt('brR', E.brRadius, phaseTxt);
       _hudTxt('cmp', E.compass, outOfZone
         ? (mob ? `⚠️ 毒圈外!` : `☣️ 警告！你正处于第 ${br ? br.phase : 1} 阶毒圈外，请立即前往白色安全区！`)
-        : (mob ? `存活 ${aliveCnt} · ${phaseTxt}` : `🪂 星蚀吃鸡 · 存活 ${aliveCnt} 人 · ${phaseTxt} · [E] 驾驶载具 · [K] 3P/1P`));
+        : (mob ? `存活 ${aliveCnt} · ${phaseTxt}` : `🪂 星蚀猎场 · 存活 ${aliveCnt} 人 · ${phaseTxt} · [E] 驾驶载具 · [K] 3P/1P`));
     } else {
       _hudTxt('bSc', E.blueSc, blueScore);
       _hudTxt('rSc', E.redSc, redScore);

@@ -217,7 +217,7 @@ window.GameStorage = (function () {
       opacity: 0.85,
       positions: {} // elementId -> { leftPct, topPct }
     },
-    nickname: '特工-' + Math.floor(100 + Math.random() * 900),
+    nickname: '行者-' + Math.floor(100 + Math.random() * 900),
     serverUrl: ''
   };
 
@@ -248,7 +248,7 @@ window.GameStorage = (function () {
     if (!next.stockHoldings || typeof next.stockHoldings !== 'object') next.stockHoldings = {};
     if (!next.bankDeposits || typeof next.bankDeposits !== 'object') next.bankDeposits = {};
     if (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(next.nickname)) {
-      next.nickname = '特工-001';
+      next.nickname = GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000));
     }
     if (typeof next.stashRows !== 'number' || next.stashRows < 10) next.stashRows = 10;
     if (!next.stats.rankByMode || typeof next.stats.rankByMode !== 'object') {
@@ -776,7 +776,12 @@ window.GameStorage = (function () {
 
   function resetForNewAccount(nickname) {
     state = JSON.parse(JSON.stringify(DEFAULT_SAVE));
-    if (nickname) state.nickname = String(nickname).slice(0, 14);
+    if (nickname) {
+      const clean = String(nickname).slice(0, 14);
+      state.nickname = (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(clean))
+        ? (GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000)))
+        : clean;
+    }
     save(false);
     return state;
   }

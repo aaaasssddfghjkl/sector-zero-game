@@ -1236,3 +1236,71 @@ html body .stash-grid-item.rarity-red::after {
   background: var(--rar-c);
   clip-path: polygon(0 0, 100% 0, 100% 100%);
 }
+
+/* ==================== UI SYMMETRY & GRID ALIGNMENT POLISH (#247) ==================== */
+html body .lobby-header .res-pill,
+html body .lobby-header .header-action-btn,
+html body .lobby-header .account-pill {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+}
+
+html body .lobby-nav .nav-btn {
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+}
+
+html body .lobby-gear-toggle-btn {
+  top: 12px;
+  left: 12px;
+  right: auto;
+}
+
+html body #operator-selector-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+html body #operator-selector-row .op-card,
+html body #operator-selector-row > button {
+  min-height: 54px;
+  align-items: center;
+}
+
+html body #selected-walker-detail .ee-skill-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+html body .mp-squad-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 921px) {
+  html body #lobby-squad-dock,
+  html body #lobby-deploy-corner {
+    right: 20px;
+    width: 288px;
+  }
+  html body #lobby-squad-dock {
+    top: 14px;
+  }
+  html body #lobby-deploy-corner {
+    bottom: 16px;
+  }
+  html body .key-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}

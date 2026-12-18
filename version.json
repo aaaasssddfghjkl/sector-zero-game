@@ -1,8 +1,8 @@
 {
   "version": "1.0.0",
-  "build": 246,
+  "build": 247,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "二次元三渲二硬派機甲重構：MeshToon三至四階著色、#181a24反向殼描邊合批、自然A-Pose、V型臉五官、菱形髮束與雙層硬甲"
+  "notes": "全遊戲獨創無重複命名重構、對稱式UI排版精修、嚴格暱稱過濾（封鎖Emoji/拆字/拼音/諧音，違規舊號重置為違規暱稱+隨機數且不送改名卡）"
 }

@@ -2550,10 +2550,10 @@ window.GameUI = (function () {
     document.getElementById('btn-mp-connect').addEventListener('click', () => {
       GameAudio.uiClick();
       if (nickEl) {
-        const cand = nickEl.value.trim() || '特工-001';
+        const cand = nickEl.value.trim() || '行者-001';
         if (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(cand)) {
-          alert('⚠️ 该昵称包含系统屏蔽词，请更换其他昵称！');
-          nickEl.value = GameStorage.get().nickname || '特工-001';
+          alert('⚠️ ' + ((GameData.getNicknameBlockReason && GameData.getNicknameBlockReason(cand)) || '该昵称包含系统屏蔽词或表情符号，请更换其他昵称！'));
+          nickEl.value = GameStorage.get().nickname || '行者-001';
           return;
         }
         GameStorage.get().nickname = cand;
@@ -2800,11 +2800,11 @@ window.GameUI = (function () {
         if (publicRooms.length === 0) {
           roomsList.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:12px 0;">当前暂无在线房间，点左侧「创建私人房间」或「快速匹配」即可秒开新房！</div>`;
         } else {
-          const modeLbl = { extraction: '断层突袭', arena: '4v4 演武', bomb: '5v5 爆破', br: '星蚀吃鸡', duel: '1v1 单挑' };
+          const modeLbl = { extraction: '断层突袭', arena: '4v4 演武', bomb: '5v5 爆破', br: '星蚀猎场', duel: '1v1 单挑' };
           roomsList.innerHTML = publicRooms.map(r => {
             const mInfo = (GameData.MAPS && GameData.MAPS[r.mapId]) || GameData.MAPS.cargo_bay;
             const mTag = modeLbl[r.mode] || '联机';
-            const subMeta = r.mode === 'duel' ? '1v1 单挑决斗' : (r.mode === 'br' ? `${mInfo.name} · 16人吃鸡` : `${mInfo.name} · ${r.squadCount || 3}队/${r.squadSize || 4}排`);
+            const subMeta = r.mode === 'duel' ? '1v1 单挑决斗' : (r.mode === 'br' ? `${mInfo.name} · 16人猎场` : `${mInfo.name} · ${r.squadCount || 3}队/${r.squadSize || 4}排`);
             return `
             <div class="mp-room-item">
               <div class="mp-room-meta">
@@ -2899,7 +2899,7 @@ window.GameUI = (function () {
         rankEl.style.color = '#d08cff';
       } else {
         const rMap = (save.stats && save.stats.rankByMode) || { extraction: (save.stats && save.stats.rankPoints) || 100, arena: 100, bomb: 100, br: 100 };
-        const zoneNames = { extraction: '断层突袭', arena: '死斗', bomb: '爆破', br: '星蚀吃鸡' };
+        const zoneNames = { extraction: '断层突袭', arena: '死斗', bomb: '爆破', br: '星蚀猎场' };
         const rp = rMap[activeHubZone] != null ? rMap[activeHubZone] : 100;
         const rkInfo = GameData.getRankInfo(rp);
         const rk = rkInfo.cur || rkInfo;
@@ -4089,7 +4089,7 @@ window.GameUI = (function () {
       vanguard: '“全速突破，谁也别想挡在星蚀断层之前！”',
       phantom:  '“在阴影锁定你的那一刻，胜负已经分晓。”',
       aegis:    '“放心冲锋吧，圣光力场会一直守护着你！”',
-      bastion:  '“有我的泰坦巨盾在，谁也休想越雷池一步。”',
+      bastion:  '“有我的重装巨盾在，谁也休想越雷池一步。”',
       nova:     '“耳机音量调到最大——这一局的节拍，由我来打！”',
       umbra:    '“……月亮升起来了。安静点，跟紧我。”',
       solis:    '“天总会亮的。大家，跟着晨光前进吧！”',
@@ -5096,13 +5096,12 @@ window.GameUI = (function () {
     const modal = document.getElementById('rename-modal');
     const inp = document.getElementById('rename-new-input');
 
-    if (cancelBtn) cancelBtn.addEventListener('click', () => { GameAudio.uiClick(); if (modal) modal.classList.add('hidden'); });
     if (confirmBtn) {
       confirmBtn.addEventListener('click', async () => {
         const newName = (inp ? inp.value : '').trim().slice(0, 14);
         if (!newName) return alert('请输入有效的新昵称（1~14个字符）！');
         if (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(newName)) {
-          return alert('⚠️ 该昵称包含系统屏蔽词，请更换其他昵称！');
+          return alert('⚠️ ' + ((GameData.getNicknameBlockReason && GameData.getNicknameBlockReason(newName)) || '该昵称包含系统屏蔽词，请更换其他昵称！'));
         }
         const save = GameStorage.get();
         if (newName === save.nickname) return alert('新昵称与当前昵称相同，无需修改！');
@@ -5129,9 +5128,9 @@ window.GameUI = (function () {
           save.renameCards -= 1;
         } else {
           if ((save.diamonds || 0) < RENAME_CARD_DIAMONDS) {
-            return alert(`你当前没有改名卡，且零号点券不足（需要 💎 ${RENAME_CARD_DIAMONDS} 点券，约¥1.5）。\n可前往「💳 充值与手册」领取测试点券。`);
+            return alert(`你当前没有改名卡，且蚀晶点券不足（需要 💎 ${RENAME_CARD_DIAMONDS} 点券，约¥1.5）。\n可前往「💳 充值与手册」领取测试点券。`);
           }
-          const ok = await showUiConfirm(`你当前没有改名卡，是否花费 💎 ${RENAME_CARD_DIAMONDS} 零号点券（约 ¥1.5）购买并立即改名为「${newName}」？`, { title: '购买改名卡并改名', confirmText: '确认购买' });
+          const ok = await showUiConfirm(`你当前没有改名卡，是否花费 💎 ${RENAME_CARD_DIAMONDS} 蚀晶点券（约 ¥1.5）购买并立即改名为「${newName}」？`, { title: '购买改名卡并改名', confirmText: '确认购买' });
           if (!ok) return;
           save.diamonds -= RENAME_CARD_DIAMONDS;
         }
@@ -5153,7 +5152,7 @@ window.GameUI = (function () {
     const save = GameStorage.get();
     if (type === 'rename_card') {
       if ((save.diamonds || 0) < RENAME_CARD_DIAMONDS) {
-        return alert(`零号点券不足！特工改名卡需 💎 ${RENAME_CARD_DIAMONDS} 点券（约¥1.5），可前往「💳 充值与手册」领取。`);
+        return alert(`蚀晶点券不足！特工改名卡需 💎 ${RENAME_CARD_DIAMONDS} 点券（约¥1.5），可前往「💳 充值与手册」领取。`);
       }
       save.diamonds -= RENAME_CARD_DIAMONDS;
       save.renameCards = (save.renameCards || 0) + 1;
@@ -5414,12 +5413,12 @@ window.GameUI = (function () {
           <span>场次 <b>${m.matches || 0}</b></span>`
       },
       br: {
-        title: '星蚀吃鸡排位',
+        title: '星蚀猎场排位',
         accent: '#f59e0b',
         ms: msAll.br || { kills: 0, wins: 0, matches: 0 },
         statHtml: (m) => `
           <span>击杀 <b>${m.kills || 0}</b></span>
-          <span>吃鸡 <b>${m.wins || 0}</b></span>
+          <span>夺冠 <b>${m.wins || 0}</b></span>
           <span>场次 <b>${m.matches || 0}</b></span>`
       }
     }[modeKey];
@@ -5669,7 +5668,7 @@ window.GameUI = (function () {
     const fmtSub = (r) => {
       if (currentLbTab === 'arena') return `<b style="color:var(--cyan)">${r.arenaWins || 0} 胜场</b> · 击杀 ${r.arenaKills || 0}`;
       if (currentLbTab === 'bomb') return `<b style="color:#ff5ca8">${r.bombWins || 0} 胜场</b> · 击杀 ${r.bombKills || 0}`;
-      if (currentLbTab === 'br') return `<b style="color:#f59e0b">${r.brWins || 0} 吃鸡</b> · 击杀 ${r.brKills || 0}`;
+      if (currentLbTab === 'br') return `<b style="color:#f59e0b">${r.brWins || 0} 夺冠</b> · 击杀 ${r.brKills || 0}`;
       if (currentLbTab === 'kills') return `<b style="color:var(--green)">${r.extractions || 0} 次撤离</b> · 胜场 ${(r.arenaWins || 0) + (r.bombWins || 0) + (r.brWins || 0)}`;
       if (currentLbTab === 'wealth') return `断层突袭 ${fmtRk(r.extRank)}`;
       return `<b style="color:var(--green)">${r.extractions || 0} 次撤离</b> · 击杀 ${r.extKills != null ? r.extKills : (r.kills || 0)}`;
@@ -6703,9 +6702,9 @@ window.GameUI = (function () {
         <div style="width:100%;font-size:11.5px;color:#d08cff;font-weight:800;margin-bottom:2px;">🤺 1v1 单挑独立枪械与弹药配置（纯娱乐切磋 · 无排位）</div>
         <label>⚔️ 单挑武器规则
           <select class="cyber-select dl-sel-preset">
-            <option value="evolution" ${(dl.preset || 'evolution') === 'evolution' ? 'selected' : ''}>🔄 经典 5 阶进化（AK→MP5→M870→左轮→M24）</option>
+            <option value="evolution" ${(dl.preset || 'evolution') === 'evolution' ? 'selected' : ''}>🔄 经典 5 阶进化（碎星→蛰影→裂空→断罪→天璇）</option>
             <option value="rifle_duel" ${dl.preset === 'rifle_duel' ? 'selected' : ''}>🔫 全程自选枪械对枪</option>
-            <option value="sniper_duel" ${dl.preset === 'sniper_duel' ? 'selected' : ''}>🎯 狙霰硬核决斗（M24 / M870）</option>
+            <option value="sniper_duel" ${dl.preset === 'sniper_duel' ? 'selected' : ''}>🎯 狙霰硬核决斗（天璇-99 / 裂空-12）</option>
           </select>
         </label>
         <label>🔫 单挑自选枪械<select class="cyber-select dl-sel-weapon">${mkWeaponOpts(dl.weaponId || 'ak47')}</select></label>
@@ -6973,7 +6972,7 @@ window.GameUI = (function () {
         items: [
           { id: 'evolution', name: '🔄 经典 5 阶进化', desc: '每击杀自动换枪：步枪→冲锋→霰弹→左轮→狙击' },
           { id: 'rifle_duel', name: '🔫 全程自选对枪', desc: '始终使用下方选定的主战武器与弹药决斗' },
-          { id: 'sniper_duel', name: '🎯 狙霰硬核决斗', desc: '苍穹-99 光束狙 / 裂空-12 霰弹硬核对决' }
+          { id: 'sniper_duel', name: '🎯 狙霰硬核决斗', desc: '天璇-99 光束狙 / 裂空-12 霰弹硬核对决' }
         ]
       }
     };
@@ -7146,7 +7145,7 @@ window.GameUI = (function () {
       extraction: '突袭大厅',
       arena: '演武大厅',
       bomb: '爆破大厅',
-      br: '吃鸡大厅',
+      br: '猎场大厅',
       duel: '单挑大厅'
     };
     const multiBtn = document.querySelector('.nav-btn[data-tab="multi"]');
@@ -7176,7 +7175,7 @@ window.GameUI = (function () {
       extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
       arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=234' },
       bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=234' },
-      br:         { tag: '大型战区 · 生存', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=234' },
+      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: 'icons/art_arena.jpg?v=234' },
       duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=234' }
     }[z];
     if (zoneVisualMeta && heroBox) {
@@ -7213,7 +7212,7 @@ window.GameUI = (function () {
     // Duel has no ranked leaderboard; Bomb/Arena/BR show mode-named Leaderboard tab
     const lbBtn = document.querySelector('.nav-btn[data-tab="leaderboard"]');
     const mhubLbBtn = document.getElementById('mhub-btn-leaderboard');
-    const lbLabels = { extraction: '排行', bomb: '爆破排行', arena: '演武排行', br: '吃鸡排行', duel: '排行' };
+    const lbLabels = { extraction: '排行', bomb: '爆破排行', arena: '演武排行', br: '猎场排行', duel: '排行' };
     if (lbBtn) {
       lbBtn.classList.toggle('hidden', isDuel);
       lbBtn.textContent = lbLabels[z] || '排行';
@@ -7252,7 +7251,7 @@ window.GameUI = (function () {
       extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
       arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=234' },
       bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=234' },
-      br:         { tag: '大型战区 · 生存', title: '星蚀吃鸡', img: 'icons/art_arena.jpg?v=234' },
+      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: 'icons/art_arena.jpg?v=234' },
       duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=234' }
     };
     const m = metaMap[z] || metaMap.extraction;
@@ -7877,7 +7876,7 @@ window.GameUI = (function () {
       }
       const sysListings = [
         { id: 'sys_' + id + '_1', itemId: id, name, price: Math.round(p * 0.98), sellerName: '断层做市商' },
-        { id: 'sys_' + id + '_2', itemId: id, name, price: Math.round(p * 1.04), sellerName: '星轨商行' }
+        { id: 'sys_' + id + '_2', itemId: id, name, price: Math.round(p * 1.04), sellerName: '天枢商行' }
       ];
       out.push({ id, name, category, icon, rarity: rarity || 'common', w: 1, h: 1, basePrice: basePrice || 2000, currentPrice: p, minPrice: Math.max(80, Math.round(p * 0.8)), maxPrice: Math.round(p * 1.25), changePct: 0, lowestPrice: sysListings[0].price, listingsCount: sysListings.length, topListings: sysListings, candles, ...extra });
     };
@@ -8075,7 +8074,7 @@ window.GameUI = (function () {
 
   const SECTOR_INDEX_DEFS = [
     { id: 'IDX_WEAPON', stockId: 'STK_ARM', stockName: '碎星军工 (枪械股)', idxName: '🔫 枪械指数期货', cat: 'weapon' },
-    { id: 'IDX_ARMOR',  stockId: 'STK_DEF', stockName: '苍穹重工 (护甲股)', idxName: '🛡️ 护甲指数期货', cat: 'armor' },
+    { id: 'IDX_ARMOR',  stockId: 'STK_DEF', stockName: '磐岳重工 (护甲股)', idxName: '🛡️ 护甲指数期货', cat: 'armor' },
     { id: 'IDX_ATT',    stockId: 'STK_MOD', stockName: '光轨精工 (配件股)', idxName: '🔧 配件指数期货', cat: 'attachment' },
     { id: 'IDX_BAG',    stockId: 'STK_LOG', stockName: '虚空物流 (背包股)', idxName: '🎒 背包指数期货', cat: 'backpack' },
     { id: 'IDX_LOOT',   stockId: 'STK_REL', stockName: '星蚀矿业 (遗物股)', idxName: '💎 战利品指数期货', cat: 'loot' },
@@ -9643,7 +9642,7 @@ window.GameUI = (function () {
         const sid = btn.dataset.skinAction;
         const sk = GameData.SKINS[sid];
         if (!save.ownedSkins.includes(sid)) {
-          if ((save.diamonds || 0) < sk.diamondPrice) return alert('💎 零号点券不足！请先去「💳 充值与手册」免费领取点券。');
+          if ((save.diamonds || 0) < sk.diamondPrice) return alert('💎 蚀晶点券不足！请先去「💳 充值与手册」免费领取点券。');
           save.diamonds -= sk.diamondPrice;
           save.ownedSkins.push(sid);
           GameAudio.lootReveal('gold');

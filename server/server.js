@@ -78,31 +78,104 @@ try {
 
 let lastSupabaseError = '';
 
+function stripEmoji(value) {
+  return String(value == null ? '' : value).replace(
+    /[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}\u200D\uFE0E\uFE0F\u20E3\u{1F000}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\u3297\u3299]/gu,
+    ''
+  );
+}
+
+function getNicknameBlockReason(name) {
+  const rawStr = String(name == null ? '' : name);
+  if (/[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}\u200D\uFE0E\uFE0F\u20E3\u{1F000}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\u3297\u3299]/u.test(rawStr)) {
+    return '昵称严禁包含任何 Emoji 或表情符号！';
+  }
+  if (/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF]/.test(rawStr)) {
+    return '昵称包含非法不可见字符，请更换名称。';
+  }
+  const trimmed = rawStr.trim();
+  if (!trimmed) return '';
+  if (!/^[\p{Script=Han}A-Za-z0-9_\-· ]+$/u.test(trimmed)) {
+    return '昵称仅允许使用中英文、数字及 _ - ·，禁止特殊符号或表情！';
+  }
+  const norm = trimmed.normalize('NFKC');
+  const hanCompact = norm.replace(/[\s0-9`~!@#$%^&*()\-_=+\[\]{}\\|;:'",.<>/?·—…A-Za-z]+/g, '');
+  let hanRecomposed = hanCompact;
+  const SPLIT_PAIRS = [
+    ['月巴', '肥'], ['月半', '胖'], ['米田共', '粪'], ['春虫虫', '蠢'], ['土立土及', '垃圾'],
+    ['女表', '婊'], ['女干', '奸'], ['女马', '妈'], ['犭句', '狗'], ['豕者', '猪'],
+    ['贝戋', '贱'], ['貝戔', '賤'], ['尸比', '逼'], ['穴比', '逼'], ['口区', '呕'],
+    ['歹匕', '死'], ['月卤', '脑'], ['氵衮', '滚'], ['尸匕', '屁'], ['尸尿', '尿']
+  ];
+  for (let i = 0; i < SPLIT_PAIRS.length; i++) {
+    hanRecomposed = hanRecomposed.split(SPLIT_PAIRS[i][0]).join(SPLIT_PAIRS[i][1]);
+  }
+  const compactNoSep = norm.replace(/[\s`~!@#$%^&*()\-_=+\[\]{}\\|;:'",.<>/?·—…]+/g, '');
+  const BAD_HAN_RE = /(?:周.*永.*明|月巴|月半|越巴|粤巴|岳巴|阅巴|月吧|月爸|月霸|越半|粤半|岳半|阅半|月伴|月扮|米田共|春虫虫|土立土及|[肥胖猪豬婊贱賤蠢笨垃圾粪糞妓奸醜丑]|[飞飛费費腓淝][猪豬竹珠株宅]|[庞龐旁螃][子仔猪豬竹逼比]|[傻沙砂纱鲨啥煞厦][逼比笔币哔壁屄批雕屌叼吊鸟Bｂ2]|[脑腦恼惱][残殘蚕蠶惨慘瘫癱痰]|老[残殘瘫癱]|智[障账杖]|治障|滞障|弱[智质制至滞]|若[智质至滞]|白[痴癡吃]|[废廢肺沸][物务雾柴豺伍]|垃[圾级基鸡雞]|拉[圾级基鸡雞]|腊[鸡雞基]|辣[鸡雞基]|[贱賤剑劍建健见見][人货貨逼比婢]|[婊表标標裱][子仔姐]|畜[生牲]|初生|处生|[杂雜砸][种種肿]|[狗苟][屎使死逼比日杂崽腿]|[去趣趋蛆][死四]|死[妈媽全家爹娘鬼狗猪豬胖肥蠢]|[四思私司][妈媽]|全家[死四]|户口本|骨灰盒|[草艹操肏糙曹槽][你尼泥拟][妈媽马馬麻玛瑪]|[尼你泥拟][玛瑪妈媽麻马馬][的逼比哔批死]|操你|干你|日你|[妈媽][的逼比哔批]|[麻马馬]勒[戈个][壁逼比]|麻[痹痺批逼比]|[王忘亡]八|[滚滾棍][蛋淡粗]|娘炮|矮子|瘸子|秃驴|外[挂掛瓜]|歪[挂掛]|作[弊币]|坐弊|开[挂掛])/i;
+  if (BAD_HAN_RE.test(hanCompact) || BAD_HAN_RE.test(hanRecomposed) || BAD_HAN_RE.test(compactNoSep)) {
+    return '昵称包含系统禁用的负面词汇、拆字或谐音变体，请更换其他名称。';
+  }
+  const alphaOnly = norm.toLowerCase().replace(/[^a-z]/g, '');
+  const leetNorm = norm.toLowerCase().replace(/[^a-z0-9@$]/g, '')
+    .replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e')
+    .replace(/4/g, 'a').replace(/5/g, 's').replace(/@/g, 'a').replace(/\$/g, 's');
+  const PINYIN_BAD_RE = /(?:zhou.*yong.*ming|yueba|yueban|feizhu|feizhai|feipo|feilao|feizai|feigou|feibi|pangzi|pangzhu|pangbi|sifei|sipang|chunzhu|benzhu|zhutou|zhunao|choubi|choubaguai|shabi|dashabi|shadiao|shadia|shaluan|caonima|nimabi|nimasile|siquanjia|quanjiasi|simama|naocan|naotan|ruozhi|zhizhang|feiwu|laji|goushi|goubi|gouzazhong|zazhong|chusheng|biaozi|jianren|jianhuo|jianbi|chunhuo|baichi|biantai|wangbadan|gunnima|gundan|waigua|zuobi|kaigua|malegobi|malegebi|nmsl|wdnmd|mlgb|cnmd|qnmd|rnmb|fuck|fck|shit|bitch|asshole|bastard|dickhead|pussy|cunt|whore|slut|nigger|faggot|retard|fatso|fatty)/;
+  if (PINYIN_BAD_RE.test(alphaOnly) || PINYIN_BAD_RE.test(leetNorm)) {
+    return '昵称包含系统禁用的拼音或负面谐音词汇，请更换其他名称。';
+  }
+  const SHORT_BAD = new Set(['sb', '2b', 'jb', 'cnm', 'nmb', 'tmd', 'nmd', 'mmp', 'fk', 'fuq', 'pig', 'ugly', 'fat', 'scum', 'idiot', 'moron', 'loser', 'nima', 'mabi', 'qusi', 'nmsl', 'mlgb', 'wdnmd', 'fw', 'nc']);
+  const tokens = norm.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const alphaTokens = norm.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const alnumWhole = norm.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (SHORT_BAD.has(alnumWhole) || tokens.some(t => SHORT_BAD.has(t)) || alphaTokens.some(t => SHORT_BAD.has(t))) {
+    return '昵称包含系统禁用的负面缩写词汇，请更换其他名称。';
+  }
+  return '';
+}
+
 function isBlockedNickname(name) {
-  const raw = String(name || '').normalize('NFKC');
-  const compact = raw.replace(/[\s\u200B-\u200D\uFEFF`~!@#$%^&*()\-_=+\[\]{}\\|;:'",.<>/?·—…]+/g, '');
-  return /(?:周|zhou).*?(?:永|yong).*?(?:明|ming)/i.test(compact);
+  return !!getNicknameBlockReason(name);
+}
+
+function makeViolationNickname(excludeUsername = '') {
+  for (let i = 0; i < 20; i++) {
+    const cand = '违规昵称' + Math.floor(10000 + Math.random() * 90000);
+    if (typeof isNicknameTaken !== 'function' || !isNicknameTaken(cand, excludeUsername)) return cand;
+  }
+  return '违规昵称' + (10000 + (Date.now() % 90000));
+}
+
+function ensureSafeUserNickname(uname, rec, shouldPersist = true) {
+  if (!rec || typeof rec !== 'object') return false;
+  let changed = false;
+  if (typeof rec.nickname === 'string' && rec.nickname) {
+    const cleaned = cleanText(rec.nickname).trim().slice(0, 14);
+    if (!cleaned || isBlockedNickname(cleaned) || cleaned !== rec.nickname) {
+      rec.nickname = (!cleaned || isBlockedNickname(cleaned)) ? makeViolationNickname(uname) : cleaned;
+      changed = true;
+    }
+  } else if (isBlockedNickname(uname)) {
+    rec.nickname = makeViolationNickname(uname);
+    changed = true;
+  }
+  if (rec.saveData && typeof rec.saveData === 'object') {
+    const sn = rec.saveData.nickname;
+    if (changed && rec.nickname) {
+      rec.saveData.nickname = rec.nickname;
+    } else if (typeof sn === 'string' && sn && isBlockedNickname(sn)) {
+      const safe = (rec.nickname && !isBlockedNickname(rec.nickname)) ? rec.nickname : makeViolationNickname(uname);
+      rec.nickname = safe;
+      rec.saveData.nickname = safe;
+      changed = true;
+    }
+  }
+  if (changed && shouldPersist) persistUsers(uname);
+  return changed;
 }
 
 function sanitizeBlockedNicknames() {
   for (const [uname, rec] of Object.entries(usersDb)) {
-    if (!rec) continue;
-    let changed = false;
-    const fallback = '行者-' + (rec.uid || uname.slice(0, 6));
-    if (typeof rec.nickname === 'string' && rec.nickname !== cleanText(rec.nickname)) {
-      rec.nickname = cleanText(rec.nickname).trim() || fallback;
-      if (rec.saveData && typeof rec.saveData === 'object') rec.saveData.nickname = rec.nickname;
-      changed = true;
-    }
-    if (isBlockedNickname(rec.nickname)) {
-      rec.nickname = fallback;
-      changed = true;
-    }
-    if (rec.saveData && typeof rec.saveData === 'object' && isBlockedNickname(rec.saveData.nickname)) {
-      rec.saveData.nickname = fallback;
-      changed = true;
-    }
-    if (changed) persistUsers(uname);
+    ensureSafeUserNickname(uname, rec, true);
   }
 }
 
@@ -149,6 +222,7 @@ async function fetchUserFromSupabase(username) {
     if (Array.isArray(rows) && rows[0] && rows[0].payload) {
       const key = String(rows[0].username || username).toLowerCase();
       usersDb[key] = rows[0].payload;
+      ensureSafeUserNickname(key, usersDb[key], true);
       return rows[0].payload;
     }
   } catch { }
@@ -160,33 +234,33 @@ const EXCHANGE_COMMISSION = 0.08; // 8% 交易行佣金
 const exchangeItems = {
   // 🔫 武器枪械与典藏星刃 (10 枪 + 7 星刃 = 17)
   ak47: {"id":"ak47","category":"weapon","name":"碎星-07 脉冲步枪","icon":"🔫","rarity":"rare","gearType":"weapon","gearId":"ak47","w":4,"h":2,"basePrice":4500,"currentPrice":4500},
-  m4a1: {"id":"m4a1","category":"weapon","name":"流光-M9 磁轨卡宾","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"m4a1","w":4,"h":2,"basePrice":9500,"currentPrice":9500},
-  mp5: {"id":"mp5","category":"weapon","name":"蜂群-X 粒子冲锋","icon":"🔫","rarity":"rare","gearType":"weapon","gearId":"mp5","w":3,"h":1,"basePrice":8000,"currentPrice":8000},
-  revolver357: {"id":"revolver357","category":"weapon","name":"裁决者 · 磁爆左轮","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"revolver357","w":2,"h":1,"basePrice":11500,"currentPrice":11500},
+  m4a1: {"id":"m4a1","category":"weapon","name":"流光-19 磁轨卡宾","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"m4a1","w":4,"h":2,"basePrice":9500,"currentPrice":9500},
+  mp5: {"id":"mp5","category":"weapon","name":"蛰影-X7 粒子冲锋","icon":"🔫","rarity":"rare","gearType":"weapon","gearId":"mp5","w":3,"h":1,"basePrice":8000,"currentPrice":8000},
+  revolver357: {"id":"revolver357","category":"weapon","name":"断罪-VI 磁爆左轮","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"revolver357","w":2,"h":1,"basePrice":11500,"currentPrice":11500},
   m870: {"id":"m870","category":"weapon","name":"裂空-12 霰弹炮","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"m870","w":4,"h":2,"basePrice":15000,"currentPrice":15000},
-  m24: {"id":"m24","category":"weapon","name":"苍穹-99 光束狙击","icon":"🎯","rarity":"gold","gearType":"weapon","gearId":"m24","w":5,"h":2,"basePrice":25000,"currentPrice":25000},
-  vector: {"id":"vector","category":"weapon","name":"苍穹-V9 矢量冲锋","icon":"🔫","rarity":"rare","gearType":"weapon","gearId":"vector","w":3,"h":2,"basePrice":11500,"currentPrice":11500},
-  p90: {"id":"p90","category":"weapon","name":"星环-P90 顶置冲锋","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"p90","w":3,"h":2,"basePrice":15800,"currentPrice":15800},
-  scar: {"id":"scar","category":"weapon","name":"曜石-H 重型战步","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"scar","w":4,"h":2,"basePrice":21500,"currentPrice":21500},
-  m249: {"id":"m249","category":"weapon","name":"泰坦-249 星穹机枪","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"m249","w":5,"h":2,"basePrice":32000,"currentPrice":32000},
+  m24: {"id":"m24","category":"weapon","name":"天璇-99 光束狙击","icon":"🎯","rarity":"gold","gearType":"weapon","gearId":"m24","w":5,"h":2,"basePrice":25000,"currentPrice":25000},
+  vector: {"id":"vector","category":"weapon","name":"疾电-V8 矢量冲锋","icon":"🔫","rarity":"rare","gearType":"weapon","gearId":"vector","w":3,"h":2,"basePrice":11500,"currentPrice":11500},
+  p90: {"id":"p90","category":"weapon","name":"旋穹-50 顶置冲锋","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"p90","w":3,"h":2,"basePrice":15800,"currentPrice":15800},
+  scar: {"id":"scar","category":"weapon","name":"焚城-H2 重型战步","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"scar","w":4,"h":2,"basePrice":21500,"currentPrice":21500},
+  m249: {"id":"m249","category":"weapon","name":"巨阙-L6 聚变机枪","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"m249","w":5,"h":2,"basePrice":32000,"currentPrice":32000},
   knife_butterfly: {"id":"knife_butterfly","category":"weapon","name":"双翼折光刃 · 蝶影","icon":"🗡️","rarity":"epic","gearType":"knife","gearId":"knife_butterfly","w":2,"h":1,"basePrice":28560,"currentPrice":28560},
   knife_karambit: {"id":"knife_karambit","category":"weapon","name":"新月弧刃 · 蚀月","icon":"🗡️","rarity":"gold","gearType":"knife","gearId":"knife_karambit","w":2,"h":1,"basePrice":62160,"currentPrice":62160},
   knife_dragon: {"id":"knife_dragon","category":"weapon","name":"赤星断界刃 · 典藏","icon":"🗡️","rarity":"red","gearType":"knife","gearId":"knife_dragon","w":3,"h":1,"basePrice":120960,"currentPrice":120960},
   knife_tanto: {"id":"knife_tanto","category":"weapon","name":"霜刃短太刀 · 寒芒","icon":"🗡️","rarity":"rare","gearType":"knife","gearId":"knife_tanto","w":2,"h":1,"basePrice":15960,"currentPrice":15960},
   knife_katana: {"id":"knife_katana","category":"weapon","name":"星蚀打刀 · 居合","icon":"🗡️","rarity":"epic","gearType":"knife","gearId":"knife_katana","w":3,"h":1,"basePrice":36960,"currentPrice":36960},
   knife_kunai: {"id":"knife_kunai","category":"weapon","name":"虚空苦无 · 瞬影","icon":"🗡️","rarity":"gold","gearType":"knife","gearId":"knife_kunai","w":2,"h":1,"basePrice":70560,"currentPrice":70560},
-  knife_scythe: {"id":"knife_scythe","category":"weapon","name":"星穹裂界镰 · 终焉","icon":"🗡️","rarity":"red","gearType":"knife","gearId":"knife_scythe","w":3,"h":2,"basePrice":137760,"currentPrice":137760},
+  knife_scythe: {"id":"knife_scythe","category":"weapon","name":"冥渊裂界镰 · 寂灭","icon":"🗡️","rarity":"red","gearType":"knife","gearId":"knife_scythe","w":3,"h":2,"basePrice":137760,"currentPrice":137760},
   // 🛡️ 全 5 级头盔与全 5 级护甲 (10)
   helmet_lv1: {"id":"helmet_lv1","category":"armor","name":"Lv1 轻型星钢盔","icon":"⛑️","rarity":"common","gearType":"helmet","gearId":"helmet_lv1","w":2,"h":2,"basePrice":2500,"currentPrice":2500},
-  helmet_lv2: {"id":"helmet_lv2","category":"armor","name":"Lv2 棱镜战术盔","icon":"⛑️","rarity":"uncommon","gearType":"helmet","gearId":"helmet_lv2","w":2,"h":2,"basePrice":7500,"currentPrice":7500},
-  helmet_lv3: {"id":"helmet_lv3","category":"armor","name":"Lv3 苍穹面罩盔","icon":"⛑️","rarity":"rare","gearType":"helmet","gearId":"helmet_lv3","w":2,"h":2,"basePrice":16500,"currentPrice":16500},
-  helmet_lv4: {"id":"helmet_lv4","category":"armor","name":"Lv4 曜石重装盔","icon":"⛑️","rarity":"epic","gearType":"helmet","gearId":"helmet_lv4","w":2,"h":2,"basePrice":34000,"currentPrice":34000},
-  helmet_lv5: {"id":"helmet_lv5","category":"armor","name":"Lv5 星蚀神谕盔","icon":"⛑️","rarity":"gold","gearType":"helmet","gearId":"helmet_lv5","w":2,"h":2,"basePrice":62000,"currentPrice":62000},
+  helmet_lv2: {"id":"helmet_lv2","category":"armor","name":"Lv2 折光战术盔","icon":"⛑️","rarity":"uncommon","gearType":"helmet","gearId":"helmet_lv2","w":2,"h":2,"basePrice":7500,"currentPrice":7500},
+  helmet_lv3: {"id":"helmet_lv3","category":"armor","name":"Lv3 穹幕面罩盔","icon":"⛑️","rarity":"rare","gearType":"helmet","gearId":"helmet_lv3","w":2,"h":2,"basePrice":16500,"currentPrice":16500},
+  helmet_lv4: {"id":"helmet_lv4","category":"armor","name":"Lv4 玄武重装盔","icon":"⛑️","rarity":"epic","gearType":"helmet","gearId":"helmet_lv4","w":2,"h":2,"basePrice":34000,"currentPrice":34000},
+  helmet_lv5: {"id":"helmet_lv5","category":"armor","name":"Lv5 蚀冕神谕盔","icon":"⛑️","rarity":"gold","gearType":"helmet","gearId":"helmet_lv5","w":2,"h":2,"basePrice":62000,"currentPrice":62000},
   armor_lv1: {"id":"armor_lv1","category":"armor","name":"Lv1 织维轻甲","icon":"🛡️","rarity":"common","gearType":"armor","gearId":"armor_lv1","w":2,"h":2,"basePrice":3500,"currentPrice":3500},
   armor_lv2: {"id":"armor_lv2","category":"armor","name":"Lv2 磁偏防弹甲","icon":"🛡️","rarity":"uncommon","gearType":"armor","gearId":"armor_lv2","w":2,"h":3,"basePrice":11000,"currentPrice":11000},
   armor_lv3: {"id":"armor_lv3","category":"armor","name":"Lv3 断层重甲","icon":"🛡️","rarity":"rare","gearType":"armor","gearId":"armor_lv3","w":3,"h":3,"basePrice":26000,"currentPrice":26000},
-  armor_lv4: {"id":"armor_lv4","category":"armor","name":"Lv4 苍穹动力甲","icon":"🛡️","rarity":"epic","gearType":"armor","gearId":"armor_lv4","w":3,"h":3,"basePrice":54000,"currentPrice":54000},
-  armor_lv5: {"id":"armor_lv5","category":"armor","name":"Lv5 星蚀圣甲","icon":"🛡️","rarity":"gold","gearType":"armor","gearId":"armor_lv5","w":3,"h":4,"basePrice":98000,"currentPrice":98000},
+  armor_lv4: {"id":"armor_lv4","category":"armor","name":"Lv4 磐岳动力甲","icon":"🛡️","rarity":"epic","gearType":"armor","gearId":"armor_lv4","w":3,"h":3,"basePrice":54000,"currentPrice":54000},
+  armor_lv5: {"id":"armor_lv5","category":"armor","name":"Lv5 蚀日圣甲","icon":"🛡️","rarity":"gold","gearType":"armor","gearId":"armor_lv5","w":3,"h":4,"basePrice":98000,"currentPrice":98000},
   // 🎒 全 3 级战术背包 (3)
   bag_lv1: {"id":"bag_lv1","category":"backpack","name":"星旅轻囊 (4×4)","icon":"🎒","rarity":"common","gearType":"backpack","gearId":"bag_lv1","w":2,"h":2,"basePrice":2000,"currentPrice":2000},
   bag_lv2: {"id":"bag_lv2","category":"backpack","name":"折跃扩容舱 (5×4)","icon":"🎒","rarity":"uncommon","gearType":"backpack","gearId":"bag_lv2","w":3,"h":3,"basePrice":9500,"currentPrice":9500},
@@ -210,13 +284,13 @@ const exchangeItems = {
   flash: {"id":"flash","category":"supply","name":"⚡ 致盲闪光弹","icon":"⚡","rarity":"rare","gearType":"supply","gearId":"flash","w":1,"h":1,"basePrice":1500,"currentPrice":1500},
   smoke: {"id":"smoke","category":"supply","name":"☁️ 战术烟雾弹","icon":"☁️","rarity":"uncommon","gearType":"supply","gearId":"smoke","w":1,"h":1,"basePrice":1400,"currentPrice":1400},
   // 🔧 全 7 槽位 41 款改枪配件 (41)
-  att_reflex_coyote: {"id":"att_reflex_coyote","category":"attachment","name":"土狼开放式反射镜","icon":"🎯","rarity":"uncommon","attSlot":"optic","attId":"reflex_coyote","w":1,"h":1,"basePrice":2600,"currentPrice":2600},
+  att_reflex_coyote: {"id":"att_reflex_coyote","category":"attachment","name":"鹰眼开放式反射镜","icon":"🎯","rarity":"uncommon","attSlot":"optic","attId":"reflex_coyote","w":1,"h":1,"basePrice":2600,"currentPrice":2600},
   att_red_dot: {"id":"att_red_dot","category":"attachment","name":"全息红点瞄具","icon":"🎯","rarity":"uncommon","attSlot":"optic","attId":"red_dot","w":1,"h":1,"basePrice":3200,"currentPrice":3200},
-  att_holo_2x: {"id":"att_holo_2x","category":"attachment","name":"2倍棱镜全息镜","icon":"🎯","rarity":"rare","attSlot":"optic","attId":"holo_2x","w":1,"h":1,"basePrice":4800,"currentPrice":4800},
+  att_holo_2x: {"id":"att_holo_2x","category":"attachment","name":"2倍衍射全息镜","icon":"🎯","rarity":"rare","attSlot":"optic","attId":"holo_2x","w":1,"h":1,"basePrice":4800,"currentPrice":4800},
   att_acog_4x: {"id":"att_acog_4x","category":"attachment","name":"4倍星穹光学镜","icon":"🎯","rarity":"rare","attSlot":"optic","attId":"acog_4x","w":2,"h":1,"basePrice":6800,"currentPrice":6800},
   att_lpvo_6x: {"id":"att_lpvo_6x","category":"attachment","name":"1-6x 可变倍战术镜","icon":"🎯","rarity":"epic","attSlot":"optic","attId":"lpvo_6x","w":2,"h":1,"basePrice":8900,"currentPrice":8900},
   att_thermal_8x: {"id":"att_thermal_8x","category":"attachment","name":"8倍星蚀热感镜","icon":"🎯","rarity":"epic","attSlot":"optic","attId":"thermal_8x","w":2,"h":1,"basePrice":11500,"currentPrice":11500},
-  att_holo_prism_3x: {"id":"att_holo_prism_3x","category":"attachment","name":"3倍星蚀全息棱镜","icon":"🎯","rarity":"epic","attSlot":"optic","attId":"holo_prism_3x","w":2,"h":1,"basePrice":7600,"currentPrice":7600},
+  att_holo_prism_3x: {"id":"att_holo_prism_3x","category":"attachment","name":"3倍晶格全息镜","icon":"🎯","rarity":"epic","attSlot":"optic","attId":"holo_prism_3x","w":2,"h":1,"basePrice":7600,"currentPrice":7600},
   att_smart_target_6x: {"id":"att_smart_target_6x","category":"attachment","name":"智能锁敌热感镜","icon":"🎯","rarity":"gold","attSlot":"optic","attId":"smart_target_6x","w":2,"h":1,"basePrice":14800,"currentPrice":14800},
   att_flash_hider: {"id":"att_flash_hider","category":"attachment","name":"三叉战术消焰器","icon":"🔇","rarity":"uncommon","attSlot":"muzzle","attId":"flash_hider","w":1,"h":1,"basePrice":2900,"currentPrice":2900},
   att_suppressor: {"id":"att_suppressor","category":"attachment","name":"战术消音器","icon":"🔇","rarity":"rare","attSlot":"muzzle","attId":"suppressor","w":1,"h":1,"basePrice":4500,"currentPrice":4500},
@@ -224,9 +298,9 @@ const exchangeItems = {
   att_heavy_brake: {"id":"att_heavy_brake","category":"attachment","name":"双室坦克制退器","icon":"🔇","rarity":"rare","attSlot":"muzzle","attId":"heavy_brake","w":2,"h":1,"basePrice":6800,"currentPrice":6800},
   att_plasma_amp: {"id":"att_plasma_amp","category":"attachment","name":"星能增压枪口","icon":"🔇","rarity":"epic","attSlot":"muzzle","attId":"plasma_amp","w":2,"h":1,"basePrice":8200,"currentPrice":8200},
   att_quantum_sil: {"id":"att_quantum_sil","category":"attachment","name":"量子消音穿甲管","icon":"🔇","rarity":"gold","attSlot":"muzzle","attId":"quantum_sil","w":2,"h":1,"basePrice":12000,"currentPrice":12000},
-  att_titan_brake: {"id":"att_titan_brake","category":"attachment","name":"泰坦三室稳压制退","icon":"🔇","rarity":"epic","attSlot":"muzzle","attId":"titan_brake","w":2,"h":1,"basePrice":9600,"currentPrice":9600},
+  att_titan_brake: {"id":"att_titan_brake","category":"attachment","name":"巨锤三室稳压制退","icon":"🔇","rarity":"epic","attSlot":"muzzle","attId":"titan_brake","w":2,"h":1,"basePrice":9600,"currentPrice":9600},
   att_void_suppressor: {"id":"att_void_suppressor","category":"attachment","name":"虚空零噪消音管","icon":"🔇","rarity":"gold","attSlot":"muzzle","attId":"void_suppressor","w":2,"h":1,"basePrice":15500,"currentPrice":15500},
-  att_short_cqb: {"id":"att_short_cqb","category":"attachment","name":"CQB 短突击枪管","icon":"🔩","rarity":"uncommon","attSlot":"barrel","attId":"short_cqb","w":1,"h":1,"basePrice":3800,"currentPrice":3800},
+  att_short_cqb: {"id":"att_short_cqb","category":"attachment","name":"近战短突击枪管","icon":"🔩","rarity":"uncommon","attSlot":"barrel","attId":"short_cqb","w":1,"h":1,"basePrice":3800,"currentPrice":3800},
   att_heavy_fluted: {"id":"att_heavy_fluted","category":"attachment","name":"重型凹槽精密管","icon":"🔩","rarity":"rare","attSlot":"barrel","attId":"heavy_fluted","w":2,"h":1,"basePrice":6400,"currentPrice":6400},
   att_carbon_match: {"id":"att_carbon_match","category":"attachment","name":"碳纤维竞赛长管","icon":"🔩","rarity":"epic","attSlot":"barrel","attId":"carbon_match","w":2,"h":1,"basePrice":9800,"currentPrice":9800},
   att_rail_overdrive: {"id":"att_rail_overdrive","category":"attachment","name":"电磁超频加速管","icon":"🔩","rarity":"gold","attSlot":"barrel","attId":"rail_overdrive","w":2,"h":1,"basePrice":16200,"currentPrice":16200},
@@ -237,10 +311,10 @@ const exchangeItems = {
   att_stubby_ergo: {"id":"att_stubby_ergo","category":"attachment","name":"短直人体工学握把","icon":"✊","rarity":"uncommon","attSlot":"grip","attId":"stubby_ergo","w":1,"h":1,"basePrice":3200,"currentPrice":3200},
   att_vertical: {"id":"att_vertical","category":"attachment","name":"垂直战术握把","icon":"✊","rarity":"uncommon","attSlot":"grip","attId":"vertical","w":1,"h":1,"basePrice":3800,"currentPrice":3800},
   att_angled: {"id":"att_angled","category":"attachment","name":"轻量化斜握把","icon":"✊","rarity":"uncommon","attSlot":"grip","attId":"angled","w":1,"h":1,"basePrice":4200,"currentPrice":4200},
-  att_laser: {"id":"att_laser","category":"attachment","name":"侧挂 PEQ 绿光镭射","icon":"✊","rarity":"rare","attSlot":"grip","attId":"laser","w":1,"h":1,"basePrice":5200,"currentPrice":5200},
+  att_laser: {"id":"att_laser","category":"attachment","name":"侧挂绿芒战术镭射","icon":"✊","rarity":"rare","attSlot":"grip","attId":"laser","w":1,"h":1,"basePrice":5200,"currentPrice":5200},
   att_bipod_grip: {"id":"att_bipod_grip","category":"attachment","name":"折叠战术两脚架","icon":"✊","rarity":"rare","attSlot":"grip","attId":"bipod_grip","w":2,"h":1,"basePrice":6900,"currentPrice":6900},
   att_gyro_stab: {"id":"att_gyro_stab","category":"attachment","name":"磁悬浮陀螺稳枪器","icon":"✊","rarity":"epic","attSlot":"grip","attId":"gyro_stab","w":2,"h":1,"basePrice":9600,"currentPrice":9600},
-  att_apex_vert: {"id":"att_apex_vert","category":"attachment","name":"巅峰碳纤防滑垂握","icon":"✊","rarity":"epic","attSlot":"grip","attId":"apex_vert","w":2,"h":1,"basePrice":11800,"currentPrice":11800},
+  att_apex_vert: {"id":"att_apex_vert","category":"attachment","name":"极峰碳纤防滑垂握","icon":"✊","rarity":"epic","attSlot":"grip","attId":"apex_vert","w":2,"h":1,"basePrice":11800,"currentPrice":11800},
   att_fast_pull: {"id":"att_fast_pull","category":"attachment","name":"快拔环碳纤弹匣","icon":"🔋","rarity":"uncommon","attSlot":"mag","attId":"fast_pull","w":1,"h":1,"basePrice":4200,"currentPrice":4200},
   att_extended: {"id":"att_extended","category":"attachment","name":"快速扩容弹匣","icon":"🔋","rarity":"rare","attSlot":"mag","attId":"extended","w":1,"h":1,"basePrice":5500,"currentPrice":5500},
   att_transparent_45: {"id":"att_transparent_45","category":"attachment","name":"透明可视45发长匣","icon":"🔋","rarity":"epic","attSlot":"mag","attId":"transparent_45","w":2,"h":1,"basePrice":7200,"currentPrice":7200},
@@ -268,11 +342,11 @@ const exchangeItems = {
   cyber_eye: {"id":"cyber_eye","category":"loot","name":"赛博义眼原型","icon":"👁️","rarity":"epic","w":1,"h":1,"basePrice":19500,"currentPrice":19500},
   gpu: {"id":"gpu","category":"loot","name":"算力显卡阵列","icon":"🖥️","rarity":"epic","w":2,"h":1,"basePrice":24000,"currentPrice":24000},
   gyro: {"id":"gyro","category":"loot","name":"量子陀螺仪","icon":"🧭","rarity":"epic","w":2,"h":2,"basePrice":28500,"currentPrice":28500},
-  gold_chip: {"id":"gold_chip","category":"loot","name":"黄金协议芯片","icon":"🪙","rarity":"gold","w":1,"h":1,"basePrice":36000,"currentPrice":36000},
-  blueprint: {"id":"blueprint","category":"loot","name":"零号机密蓝图","icon":"📜","rarity":"gold","w":2,"h":1,"basePrice":48000,"currentPrice":48000},
+  gold_chip: {"id":"gold_chip","category":"loot","name":"金辉密钥芯片","icon":"🪙","rarity":"gold","w":1,"h":1,"basePrice":36000,"currentPrice":36000},
+  blueprint: {"id":"blueprint","category":"loot","name":"断层绝密蓝图","icon":"📜","rarity":"gold","w":2,"h":1,"basePrice":48000,"currentPrice":48000},
   fusion_core: {"id":"fusion_core","category":"loot","name":"聚变微型反应核","icon":"☢️","rarity":"gold","w":2,"h":2,"basePrice":65000,"currentPrice":65000},
-  skynet_matrix: {"id":"skynet_matrix","category":"loot","name":"天网核心矩阵","icon":"🟥","rarity":"red","w":2,"h":2,"basePrice":118000,"currentPrice":118000},
-  star_heart: {"id":"star_heart","category":"loot","name":"零号协议·星核","icon":"💎","rarity":"red","w":2,"h":2,"basePrice":168000,"currentPrice":168000},
+  skynet_matrix: {"id":"skynet_matrix","category":"loot","name":"渊网中枢矩阵","icon":"🟥","rarity":"red","w":2,"h":2,"basePrice":118000,"currentPrice":118000},
+  star_heart: {"id":"star_heart","category":"loot","name":"源初协议·星核","icon":"💎","rarity":"red","w":2,"h":2,"basePrice":168000,"currentPrice":168000},
   bolts: {"id":"bolts","category":"loot","name":"高强钛螺栓盒","icon":"🔩","rarity":"common","w":1,"h":1,"basePrice":1250,"currentPrice":1250},
   tape: {"id":"tape","category":"loot","name":"军规绝缘胶卷","icon":"🎞️","rarity":"common","w":1,"h":1,"basePrice":1600,"currentPrice":1600},
   radio: {"id":"radio","category":"loot","name":"加密对讲机","icon":"📻","rarity":"uncommon","w":1,"h":2,"basePrice":3400,"currentPrice":3400},
@@ -280,7 +354,7 @@ const exchangeItems = {
   fuel_cell: {"id":"fuel_cell","category":"loot","name":"高能氢燃料罐","icon":"⛽","rarity":"uncommon","w":1,"h":2,"basePrice":4900,"currentPrice":4900},
   drone_core: {"id":"drone_core","category":"loot","name":"侦察机飞控芯","icon":"🛸","rarity":"rare","w":1,"h":1,"basePrice":8200,"currentPrice":8200},
   thermo_cam: {"id":"thermo_cam","category":"loot","name":"微型热成像仪","icon":"📷","rarity":"rare","w":2,"h":1,"basePrice":11200,"currentPrice":11200},
-  gold_watch: {"id":"gold_watch","category":"loot","name":"星轨机械腕表","icon":"⌚","rarity":"rare","w":1,"h":1,"basePrice":14500,"currentPrice":14500},
+  gold_watch: {"id":"gold_watch","category":"loot","name":"寰宇陀飞轮腕表","icon":"⌚","rarity":"rare","w":1,"h":1,"basePrice":14500,"currentPrice":14500},
   plasma_coil: {"id":"plasma_coil","category":"loot","name":"磁轨加速线圈","icon":"🌀","rarity":"rare","w":2,"h":1,"basePrice":15800,"currentPrice":15800},
   laptop: {"id":"laptop","category":"loot","name":"军用战术笔记本","icon":"💻","rarity":"epic","w":2,"h":2,"basePrice":22500,"currentPrice":22500},
   gold_bar: {"id":"gold_bar","category":"loot","name":"高纯度星金锭","icon":"🧱","rarity":"epic","w":2,"h":1,"basePrice":27000,"currentPrice":27000},
@@ -288,7 +362,7 @@ const exchangeItems = {
   server_blade: {"id":"server_blade","category":"loot","name":"量子刀片服务器","icon":"🗄️","rarity":"epic","w":3,"h":1,"basePrice":34000,"currentPrice":34000},
   wine_bottle: {"id":"wine_bottle","category":"loot","name":"星际典藏陈酿","icon":"🍾","rarity":"gold","w":1,"h":2,"basePrice":46000,"currentPrice":46000},
   gold_lion: {"id":"gold_lion","category":"loot","name":"鎏金星狮雕像","icon":"🦁","rarity":"gold","w":2,"h":2,"basePrice":58000,"currentPrice":58000},
-  quantum_cpu: {"id":"quantum_cpu","category":"loot","name":"零号量子处理器","icon":"💠","rarity":"gold","w":2,"h":2,"basePrice":74000,"currentPrice":74000},
+  quantum_cpu: {"id":"quantum_cpu","category":"loot","name":"源初量子处理器","icon":"💠","rarity":"gold","w":2,"h":2,"basePrice":74000,"currentPrice":74000},
   eclipse_crown: {"id":"eclipse_crown","category":"loot","name":"星蚀皇冠遗物","icon":"👑","rarity":"red","w":2,"h":2,"basePrice":148000,"currentPrice":148000},
   antimatter_orb: {"id":"antimatter_orb","category":"loot","name":"反物质奇点容器","icon":"⚛️","rarity":"red","w":2,"h":3,"basePrice":228000,"currentPrice":228000},
   nano_alloy: {"id":"nano_alloy","category":"loot","name":"纳米钛合金片","icon":"🔩","rarity":"common","w":1,"h":1,"basePrice":1150,"currentPrice":1150},
@@ -307,8 +381,8 @@ const exchangeItems = {
   chrono_core: {"id":"chrono_core","category":"loot","name":"时空校准谐振器","icon":"⏱️","rarity":"epic","w":2,"h":1,"basePrice":29500,"currentPrice":29500},
   mech_heart: {"id":"mech_heart","category":"loot","name":"机甲钛能动力炉","icon":"⚙️","rarity":"epic","w":2,"h":2,"basePrice":33500,"currentPrice":33500},
   solar_prism: {"id":"solar_prism","category":"loot","name":"恒星折射棱镜","icon":"🔶","rarity":"gold","w":2,"h":2,"basePrice":52000,"currentPrice":52000},
-  aegis_relic: {"id":"aegis_relic","category":"loot","name":"零号圣盾全息玺","icon":"🛡️","rarity":"gold","w":2,"h":2,"basePrice":64000,"currentPrice":64000},
-  star_astrolabe: {"id":"star_astrolabe","category":"loot","name":"星轨鎏金浑天仪","icon":"🌐","rarity":"gold","w":2,"h":2,"basePrice":79000,"currentPrice":79000},
+  aegis_relic: {"id":"aegis_relic","category":"loot","name":"圣御全息玉玺","icon":"🛡️","rarity":"gold","w":2,"h":2,"basePrice":64000,"currentPrice":64000},
+  star_astrolabe: {"id":"star_astrolabe","category":"loot","name":"天枢鎏金浑天仪","icon":"🌐","rarity":"gold","w":2,"h":2,"basePrice":79000,"currentPrice":79000},
   void_scepter: {"id":"void_scepter","category":"loot","name":"虚空断层权杖","icon":"🔱","rarity":"red","w":1,"h":3,"basePrice":138000,"currentPrice":138000},
   nebula_chalice: {"id":"nebula_chalice","category":"loot","name":"星云圣杯奇物","icon":"🏆","rarity":"red","w":2,"h":2,"basePrice":186000,"currentPrice":186000},
   rift_tesseract: {"id":"rift_tesseract","category":"loot","name":"断层四维超立方","icon":"💠","rarity":"red","w":2,"h":2,"basePrice":268000,"currentPrice":268000}
@@ -337,8 +411,9 @@ initCandles();
 
 const exchangeListings = [];
 const MARKET_SELLERS = [
-  '夜风_07', 'KiroX', '星轨商人', '暮色行者', '林间白雾', 'Vortex99', '阿泽不空枪', '霜影K',
-  '霓虹猎手', '零度狙神', '赤红幽灵', '量子贩子', '铁砧军工', '断层拾荒者', '幽影小队', '白银枪客', '星蚀投行', '黑曜石商队'
+  '星港行商·陆离', '断层商会·白鸦', '极光货栈·寒川', '熔炉军工·赤铁', '沙海驼铃·金隼', '黑塔秘商·墨渊',
+  '折跃物流·青蚨', '磁轨兵坊·重锤', '深空典当·银狐', '霓虹黑匣·紫电', '量子柜台·沈默', '星尘洋行·琥珀',
+  '轨道仓栈·铁锚', '晶格工坊·微光', '虚界钱庄·暗星', '裂谷行脚·孤鸿', '霜港贸易·雪鸮', '天枢军需·苍玉'
 ];
 
 const EXCHANGE_CYCLE_MS = 24 * 60 * 60 * 1000; // 24-hour trading cycle refresh
@@ -346,10 +421,10 @@ let exchangeCycleStart = Date.now();
 let marketNews = [];
 
 const BALANCE_EVENT_POOL = [
-  { type: 'nerf', cat: 'weapon', targetId: 'ak47', delta: -0.055, title: '📉【削弱快讯】裂隙步枪 AK-47 垂直后坐力上调 → 抛压增加，AK 个股回落！' },
-  { type: 'buff', cat: 'weapon', targetId: 'm4a1', delta: 0.062, title: '📈【加强快讯】星穹卡宾枪 M4A1 射速与稳定度加强 → 实战 K/D 走高，M4 个股稳步拉升！' },
-  { type: 'buff', cat: 'weapon', targetId: 'm24', delta: 0.068, title: '📈【加强快讯】虚空狙击 M24 穿甲倍率上调 → 高端狙击需求回暖，带动枪械板块上行！' },
-  { type: 'nerf', cat: 'weapon', targetId: 'mp5', delta: -0.048, title: '📉【削弱快讯】光弧冲锋枪 MP5 远距离衰减加大 → 枪械板块承压回调！' },
+  { type: 'nerf', cat: 'weapon', targetId: 'ak47', delta: -0.055, title: '📉【削弱快讯】碎星-07 脉冲步枪垂直后坐力上调 → 抛压增加，个股回落！' },
+  { type: 'buff', cat: 'weapon', targetId: 'm4a1', delta: 0.062, title: '📈【加强快讯】流光-19 磁轨卡宾射速与稳定度加强 → 实战走高，稳步拉升！' },
+  { type: 'buff', cat: 'weapon', targetId: 'm24', delta: 0.068, title: '📈【加强快讯】天璇-99 光束狙击穿甲倍率上调 → 高端需求回暖，带动板块上行！' },
+  { type: 'nerf', cat: 'weapon', targetId: 'mp5', delta: -0.048, title: '📉【削弱快讯】蛰影-X7 粒子冲锋远距离衰减加大 → 枪械板块承压回调！' },
   { type: 'buff', cat: 'armor', targetId: null, delta: 0.052, title: '📈【加强快讯】重型护甲抗爆系数加强 → 护甲板块个股集体走强！' },
   { type: 'nerf', cat: 'armor', targetId: null, delta: -0.045, title: '📉【削弱快讯】防弹护甲移速惩罚微调 → 护甲板块温和回调！' },
   { type: 'buff', cat: 'attachment', targetId: null, delta: 0.048, title: '📈【加强快讯】战术配件开镜收益提升 → 配件板块稳步上扬！' },
@@ -372,9 +447,9 @@ const marketBanks = [
 ];
 
 const CHALLENGER_BANK_POOL = [
-  { name: '🛰️ 苍穹清算银行', ratePerMin: 0.0022, riskLabel: '低风险',   baseHealth: 86, baseStockPrice: 2250 },
+  { name: '🏛️ 银汉清算银行', ratePerMin: 0.0022, riskLabel: '低风险',   baseHealth: 86, baseStockPrice: 2250 },
   { name: '⚙️ 脉冲联合金库', ratePerMin: 0.0042, riskLabel: '中等风险', baseHealth: 72, baseStockPrice: 1680 },
-  { name: '🔷 曜石储蓄银行', ratePerMin: 0.0018, riskLabel: '极低风险', baseHealth: 90, baseStockPrice: 2480 },
+  { name: '🔷 玄晶储蓄银行', ratePerMin: 0.0018, riskLabel: '极低风险', baseHealth: 90, baseStockPrice: 2480 },
   { name: '🌐 星环资本银行', ratePerMin: 0.0064, riskLabel: '中高风险', baseHealth: 58, baseStockPrice: 1320 },
   { name: '🛡️ 零点信用金库', ratePerMin: 0.0034, riskLabel: '中低风险', baseHealth: 76, baseStockPrice: 1850 },
   { name: '📡 天穹储备银行', ratePerMin: 0.0015, riskLabel: '极低风险', baseHealth: 92, baseStockPrice: 2620 },
@@ -1054,6 +1129,7 @@ function getUserRedCount(rec) {
 }
 
 function summarizeUserCard(uname, rec, viewerRec = null) {
+  ensureSafeUserNickname(uname, rec, true);
   ensureSocialFields(rec);
   const livePlayers = getOnlineSocketsForUser(uname);
   let inHallRoomId = '';
@@ -1205,7 +1281,8 @@ function kickUserSessions(username, reason) {
       return sendJson(res, 400, { ok: false, message: '请输入有效的游戏内昵称。' });
     }
     if (isBlockedNickname(nickname) || isBlockedNickname(username)) {
-      return sendJson(res, 400, { ok: false, message: '该昵称或账号包含系统屏蔽词，请更换其他名称。' });
+      const reason = getNicknameBlockReason(nickname) || getNicknameBlockReason(username) || '该昵称或账号包含系统屏蔽词，请更换其他名称。';
+      return sendJson(res, 400, { ok: false, message: reason });
     }
     if (password.length < 4) {
       return sendJson(res, 400, { ok: false, message: '密码至少需要 4 位字符。' });
@@ -1270,6 +1347,7 @@ function kickUserSessions(username, reason) {
     rec.lastLoginIp = getClientIp(req);
     rec.lastLoginAt = Date.now();
     const uid = ensureUserUid(username);
+    ensureSafeUserNickname(username, rec, true);
     await persistUsers(username);
     sessions.set(token, username);
     return sendJson(res, 200, { ok: true, token, username, uid, nickname: rec.nickname, saveData: rec.saveData });
@@ -1287,7 +1365,7 @@ function kickUserSessions(username, reason) {
       return sendJson(res, 400, { ok: false, message: '请输入有效的新昵称（1~14个字符）。' });
     }
     if (isBlockedNickname(newNick)) {
-      return sendJson(res, 400, { ok: false, message: '该昵称包含系统屏蔽词，请更换其他昵称。' });
+      return sendJson(res, 400, { ok: false, message: getNicknameBlockReason(newNick) || '该昵称包含系统屏蔽词，请更换其他昵称。' });
     }
     if (isNicknameTaken(newNick, uname)) {
       return sendJson(res, 409, { ok: false, message: '该昵称已被其他玩家使用，全服昵称不可重复！' });
@@ -1323,7 +1401,7 @@ function kickUserSessions(username, reason) {
         if (!cleanNick || isBlockedNickname(cleanNick) || isNicknameTaken(cleanNick, uname)) {
           const safeNick = (usersDb[uname].nickname && !isBlockedNickname(usersDb[uname].nickname) && !isNicknameTaken(usersDb[uname].nickname, uname))
             ? usersDb[uname].nickname
-            : ('行者-' + (usersDb[uname].uid || '001'));
+            : makeViolationNickname(uname);
           body.saveData.nickname = safeNick;
           usersDb[uname].nickname = safeNick;
         } else {
@@ -1346,6 +1424,7 @@ function kickUserSessions(username, reason) {
       return sendJson(res, 401, { ok: false, kicked: !!kick, message: kick ? kick.reason : '登录已过期，请重新登录。' });
     }
     const uid = ensureUserUid(uname);
+    ensureSafeUserNickname(uname, usersDb[uname], true);
     const curIp = getClientIp(req);
     if (curIp && curIp !== 'unknown' && usersDb[uname].lastLoginIp !== curIp) {
       usersDb[uname].lastLoginIp = curIp;
@@ -1687,7 +1766,7 @@ function kickUserSessions(username, reason) {
       return sendJson(res, 400, { ok: false, message: '新昵称不能为空（1~14 个字符）。' });
     }
     if (isBlockedNickname(newNickname)) {
-      return sendJson(res, 400, { ok: false, message: '该昵称包含系统屏蔽词，禁止设置。' });
+      return sendJson(res, 400, { ok: false, message: getNicknameBlockReason(newNickname) || '该昵称包含系统屏蔽词，禁止设置。' });
     }
     const hit = findUserByUidOrName(body.uid || '');
     if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
@@ -2232,7 +2311,8 @@ function kickUserSessions(username, reason) {
     const weaponBoards = {};
     ALL_WEAPON_IDS.forEach(wid => { weaponBoards[wid] = []; });
 
-    const rows = Object.values(usersDb).map(u => {
+    const rows = Object.entries(usersDb).map(([uname, u]) => {
+      ensureSafeUserNickname(uname, u, true);
       const sd = u.saveData || {};
       const st = sd.stats || {};
       const rbm = st.rankByMode || {};
@@ -2582,6 +2662,7 @@ wss.on('connection', (ws, req) => {
         if (uname && usersDb[uname]) {
           player.authUsername = uname;
           player.authUid = ensureUserUid(uname);
+          if (ensureSafeUserNickname(uname, usersDb[uname], true)) persistUsers(uname);
           player.name = usersDb[uname].nickname || player.name;
           send(ws, { type: 'auth_identity_ok', uid: player.authUid, nickname: player.name });
         }
@@ -2599,7 +2680,10 @@ wss.on('connection', (ws, req) => {
       case 'queue_match': {
         leaveCurrentRoom(player);
         removeFromQueue(player);
-        if (msg.name) player.name = cleanText(msg.name).slice(0, 14);
+        if (msg.name) {
+          const qn = cleanText(msg.name).trim().slice(0, 14);
+          if (qn) player.name = isBlockedNickname(qn) ? (isBlockedNickname(player.name) ? makeViolationNickname() : player.name) : qn;
+        }
         player.weaponId = msg.weaponId || 'ak47';
         player.skinId = msg.skinId || 'default';
         player.operatorId = msg.operatorId || 'phantom';
@@ -2627,7 +2711,10 @@ wss.on('connection', (ws, req) => {
       case 'create_room': {
         removeFromQueue(player); // otherwise a later match drags this player into a second room
         leaveCurrentRoom(player);
-        if (msg.name) player.name = cleanText(msg.name).slice(0, 14);
+        if (msg.name) {
+          const cn = cleanText(msg.name).trim().slice(0, 14);
+          if (cn) player.name = isBlockedNickname(cn) ? (isBlockedNickname(player.name) ? makeViolationNickname() : player.name) : cn;
+        }
         player.weaponId = msg.weaponId || 'ak47';
         player.skinId = msg.skinId || 'default';
         player.operatorId = msg.operatorId || 'phantom';
@@ -2640,7 +2727,7 @@ wss.on('connection', (ws, req) => {
         const squadCount = isHallMode ? 1 : (mode === 'br' ? 16 : ((mode === 'duel' || mode === 'arena' || mode === 'bomb') ? 2 : (MAP_SQUAD_COUNTS[mapId] || 3)));
         const room = {
           id: code,
-          name: cleanText(msg.roomName || (isHallMode ? `${player.name}的红色收藏大厅` : (mode === 'br' ? `${player.name}的吃鸡房` : `${player.name}${mode === 'duel' ? '的单挑房' : '的小队'}`))).slice(0, 24),
+          name: cleanText(msg.roomName || (isHallMode ? `${player.name}的红色收藏大厅` : (mode === 'br' ? `${player.name}的猎场房` : `${player.name}${mode === 'duel' ? '的单挑房' : '的小队'}`))).slice(0, 24),
           mode,
           mapId,
           squadSize,
@@ -2661,7 +2748,10 @@ wss.on('connection', (ws, req) => {
       case 'join_room': {
         removeFromQueue(player);
         leaveCurrentRoom(player);
-        if (msg.name) player.name = cleanText(msg.name).slice(0, 14);
+        if (msg.name) {
+          const jn = cleanText(msg.name).trim().slice(0, 14);
+          if (jn) player.name = isBlockedNickname(jn) ? (isBlockedNickname(player.name) ? makeViolationNickname() : player.name) : jn;
+        }
         player.weaponId = msg.weaponId || 'ak47';
         player.skinId = msg.skinId || 'default';
         player.operatorId = msg.operatorId || 'phantom';

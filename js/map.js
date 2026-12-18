@@ -2000,8 +2000,8 @@ window.GameMap = (function () {
         { x: 12, z: -34, tier: 2, name: '北道量子加密箱' },
         { x: -12, z: 34, tier: 2, name: '南道量子加密箱' },
         { x: 0, z: 11, tier: 2, name: '聚变备用金库箱' },
-        { x: -48, z: -36, tier: 1, name: '工业维护箱' },
-        { x: 48, z: 36, tier: 1, name: '工业维护箱' }
+        { x: -48, z: -36, tier: 1, name: '西北工业维护箱' },
+        { x: 48, z: 36, tier: 1, name: '东南工业维护箱' }
       ];
 
       zoneFn = (x, z) => {
@@ -2165,12 +2165,12 @@ window.GameMap = (function () {
         { x: -38, z: -17, tier: 2, name: '院长加密保险柜' },
         { x: 39, z: -27, tier: 1, name: '军用武器补给箱' },
         { x: 38, z: -17, tier: 2, name: '军械库高级保险柜' },
-        { x: -32, z: 22, tier: 0, name: '货运集装物资箱' },
+        { x: -32, z: 22, tier: 0, name: '西港货运集装物资箱' },
         { x: -26, z: 26, tier: 1, name: '走私电子元件箱' },
-        { x: 32, z: 22, tier: 0, name: '货运集装物资箱' },
+        { x: 32, z: 22, tier: 0, name: '东港货运集装物资箱' },
         { x: 26, z: 26, tier: 1, name: '高能芯片运输箱' },
-        { x: -48, z: -4, tier: 0, name: '外围巡逻物资箱' },
-        { x: 48, z: 4, tier: 0, name: '外围巡逻物资箱' },
+        { x: -48, z: -4, tier: 0, name: '西侧外围巡逻物资箱' },
+        { x: 48, z: 4, tier: 0, name: '东侧外围巡逻物资箱' },
         { x: 0, z: 9, tier: 2, name: '金库南翼加密箱' },
         { x: -24, z: -4, tier: 1, name: '西广场星蚀物资箱' },
         { x: 24, z: 4, tier: 1, name: '东广场星蚀物资箱' },
@@ -2676,10 +2676,10 @@ window.GameMap = (function () {
         { x: 76,  z: 3.2, tier: 1, name: '🧰 东翼战术补给箱' },
         { x: 0,   z: -72, tier: 1, name: '🧰 北翼战术补给箱' },
         { x: 0,   z: 72,  tier: 1, name: '🧰 南翼战术补给箱' },
-        { x: -38, z: -38, tier: 2, name: '🛡️ 内环重甲补给箱' },
-        { x: 38,  z: -38, tier: 2, name: '🛡️ 内环重甲补给箱' },
-        { x: -38, z: 40.5, tier: 1, name: '🧰 内环战术补给箱' },
-        { x: 38,  z: 40.5, tier: 1, name: '🧰 内环战术补给箱' }
+        { x: -38, z: -38, tier: 2, name: '🛡️ 内环西北重甲箱' },
+        { x: 38,  z: -38, tier: 2, name: '🛡️ 内环东北重甲箱' },
+        { x: -38, z: 40.5, tier: 1, name: '🧰 内环西南战术箱' },
+        { x: 38,  z: 40.5, tier: 1, name: '🧰 内环东南战术箱' }
       ].concat(brExtraCrates);
       brCrateDefs.forEach((def, idx) => {
         const mesh = GameModels.createCrateModel(def.tier, def.name);
