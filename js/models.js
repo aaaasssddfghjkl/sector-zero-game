@@ -208,31 +208,246 @@ window.GameModels = (function () {
     g.add(bevelBox(0.022, 0.006, len, railMat, 0, y, midZ, 0.001));
   }
 
-  // Smooth Rounded-Arc Tactical Housing (true quadratic-curve filleted corners + 3-seg bevels, zero boxy Lego edges!)
+  // ==================== 硬表面強化器（Build 246 去抱枕 Anti-Pillow / Hard-Surface Pass） ====================
+  // 1) 平滑原型（球／圓柱／圓錐／環／車削／多面體）降為 6・8・12 邊切面並轉非索引 → computeVertexNormals 得逐面硬邊法線；
+  // 2) 頂點色烘焙：整體底部與朝下面壓暗（藏污 AO）、各零件下緣壓暗（接縫）、45° 斜切面提亮（Edge Wear）；
+  // 3) PBR 二分：金屬 metalness 0.78~0.90／roughness 0.26~0.44；烤漆／工程塑料 0.06~0.14／0.58~0.78。
+  // 發光、透明、MeshBasic 與二次元角色材質（szAnime）一律不動；有 onBeforeRender 或共用幾何者只補頂點色、不換幾何。
+  const HS_METAL = { mMin: 0.78, mMax: 0.90, rMin: 0.26, rMax: 0.44 };
+  const HS_PAINT = { mMin: 0.06, mMax: 0.14, rMin: 0.58, rMax: 0.78 };
+  const hsClamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const hsSmooth = (a, b, v) => { const t = hsClamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  function polyExtent(pts) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return Math.max(1e-4, Math.min(x1 - x0, y1 - y0));
+  }
+  function hsFacetCount(n) { return n <= 8 ? Math.max(3, n) : (n <= 10 ? 8 : 12); }
+  function hsIsHardMaterial(m) {
+    if (!m || Array.isArray(m) || !m.isMeshStandardMaterial || m.transparent) return false;
+    if (m.userData && (m.userData.szAnime || m.userData.keepSmooth)) return false;
+    if (m.emissiveMap) return false;
+    const e = m.emissive ? Math.max(m.emissive.r, m.emissive.g, m.emissive.b) * (m.emissiveIntensity || 0) : 0;
+    return e < 0.25;
+  }
+  function hsTunePBR(m) {
+    const z = m.metalness >= 0.6 ? HS_METAL : HS_PAINT;
+    m.metalness = hsClamp(m.metalness, z.mMin, z.mMax);
+    m.roughness = hsClamp(m.roughness, z.rMin, z.rMax);
+    return m;
+  }
+  // 回傳切面化後的新幾何；不需處理（盒、擠出、合批、管線）回傳 null。
+  function hsFacetGeometry(geo, organic) {
+    const p = geo.parameters || {};
+    let g = null;
+    switch (geo.type) {
+      case 'SphereGeometry': case 'SphereBufferGeometry': {
+        if (organic) return null;
+        const pl = p.phiLength != null ? p.phiLength : Math.PI * 2, tl = p.thetaLength != null ? p.thetaLength : Math.PI;
+        g = new THREE.SphereGeometry(p.radius, Math.max(3, Math.min(p.widthSegments || 8, Math.ceil(8 * pl / (Math.PI * 2)))),
+          Math.max(2, Math.min(p.heightSegments || 6, Math.ceil(6 * tl / Math.PI))), p.phiStart || 0, pl, p.thetaStart || 0, tl);
+        break;
+      }
+      case 'CylinderGeometry': case 'CylinderBufferGeometry':
+        g = new THREE.CylinderGeometry(p.radiusTop, p.radiusBottom, p.height, hsFacetCount(p.radialSegments || 8), 1, !!p.openEnded,
+          p.thetaStart || 0, p.thetaLength != null ? p.thetaLength : Math.PI * 2);
+        break;
+      case 'ConeGeometry': case 'ConeBufferGeometry':
+        g = new THREE.ConeGeometry(p.radius, p.height, hsFacetCount(p.radialSegments || 8), 1, !!p.openEnded,
+          p.thetaStart || 0, p.thetaLength != null ? p.thetaLength : Math.PI * 2);
+        break;
+      case 'TorusGeometry': case 'TorusBufferGeometry':
+        // 4 段截面＝菱形稜脊（機加工環），管向最多 16 折。
+        g = new THREE.TorusGeometry(p.radius, p.tube, 4, Math.min(16, p.tubularSegments || 16), p.arc != null ? p.arc : Math.PI * 2);
+        break;
+      case 'LatheGeometry': case 'LatheBufferGeometry':
+        if (organic) return null;
+        g = new THREE.LatheGeometry(p.points, Math.min(12, p.segments || 12), p.phiStart || 0, p.phiLength != null ? p.phiLength : Math.PI * 2);
+        break;
+      case 'TubeGeometry': case 'TubeBufferGeometry':
+        // 線纜：保留 6 角截面、逐面硬邊（與機甲管線同調）。
+        g = geo.clone();
+        break;
+      case 'IcosahedronGeometry': case 'OctahedronGeometry': case 'DodecahedronGeometry': case 'TetrahedronGeometry':
+      case 'IcosahedronBufferGeometry': case 'OctahedronBufferGeometry':
+        if (organic && p.detail > 0) return null;
+        g = geo.clone();
+        break;
+      default:
+        return null;
+    }
+    const flat = g.index ? g.toNonIndexed() : g;
+    if (flat !== g) g.dispose();
+    flat.computeVertexNormals();
+    flat.userData = Object.assign({}, geo.userData, { hsFaceted: true });
+    return flat;
+  }
+  const _hsV = new THREE.Vector3(), _hsN = new THREE.Vector3(), _hsNM = new THREE.Matrix3();
+  // 以 root 空間（toRoot 矩陣）判斷整體高度與朝向，寫入灰階頂點色。wear＝是否對 45° 斜切面做磨損提亮（切面化圓體不做，避免雜點）。
+  function hsBakeColors(geo, toRoot, rootBox, wear) {
+    const pos = geo.attributes.position, nor = geo.attributes.normal;
+    if (!pos || !nor) return;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const lb = geo.boundingBox, lh = Math.max(1e-5, lb.max.y - lb.min.y);
+    const rh = Math.max(1e-5, rootBox.max.y - rootBox.min.y);
+    _hsNM.getNormalMatrix(toRoot);
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      _hsV.fromBufferAttribute(pos, i);
+      const hl = (_hsV.y - lb.min.y) / lh;
+      _hsV.applyMatrix4(toRoot);
+      _hsN.fromBufferAttribute(nor, i).applyMatrix3(_hsNM).normalize();
+      const h = (_hsV.y - rootBox.min.y) / rh;
+      let c = 0.66 + 0.34 * hsSmooth(0, 0.34, h);          // 整體底部藏污 AO
+      c *= 0.84 + 0.16 * hsSmooth(0, 0.22, hl);            // 零件下緣接縫壓暗
+      if (_hsN.y < -0.45) c *= 0.74;                         // 朝下底面
+      else if (_hsN.y > 0.6) c *= 1.05;                      // 朝天面微亮
+      if (wear) {
+        const ax = Math.abs(_hsN.x), ay = Math.abs(_hsN.y), az = Math.abs(_hsN.z);
+        const mid = ax + ay + az - Math.max(ax, ay, az) - Math.min(ax, ay, az);
+        if (mid > 0.32) c *= 1.18;                           // 45° 斜切稜角磨損高光
+      }
+      c = hsClamp(c, 0.42, 1.24);
+      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = c;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  // 對整組硬表面物件做切面化＋頂點色 AO／磨損＋PBR 二分（就地改，材質均為各建構函式當次新建，不跨物件共用）。
+  function hardenSurfaceGroup(root, opts = {}) {
+    if (!root) return root;
+    const organic = !!opts.organic;
+    root.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    const list = [], facetCache = new Map();
+    const noopRender = THREE.Object3D.prototype.onBeforeRender;
+    root.traverse(o => {
+      if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || !hsIsHardMaterial(o.material)) return;
+      list.push(o);
+    });
+    for (const o of list) {
+      const src = o.geometry;
+      const lock = o.userData.sharedGeo || (src.userData && src.userData.sharedGeo) || o.onBeforeRender !== noopRender || o.userData.keepSmooth;
+      if (!lock) {
+        if (!facetCache.has(src)) facetCache.set(src, hsFacetGeometry(src, organic));
+        const f = facetCache.get(src);
+        if (f) o.geometry = f;
+      }
+    }
+    // 同一幾何被多個網格共用時各自複製，避免 root 空間頂點色互相覆寫。
+    const seen = new Set();
+    for (const o of list) {
+      if (o.geometry.attributes.color) continue;
+      if (seen.has(o.geometry)) o.geometry = o.geometry.clone();
+      seen.add(o.geometry);
+    }
+    const box = new THREE.Box3(), tmp = new THREE.Box3();
+    const toRoot = list.map(o => new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    list.forEach((o, i) => {
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box.union(tmp.copy(o.geometry.boundingBox).applyMatrix4(toRoot[i]));
+    });
+    if (box.isEmpty()) box.set(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 1, 1));
+    list.forEach((o, i) => {
+      const g = o.geometry;
+      if (!g.attributes.color) hsBakeColors(g, toRoot[i], box, !(g.userData && g.userData.hsFaceted) && !/^Tube/.test(g.type));
+      const m = o.material;
+      if (m.userData.hsHard) return;
+      m.vertexColors = true;
+      hsTunePBR(m);
+      m.userData.hsHard = true;
+      m.needsUpdate = true;
+    });
+    root.userData.hsHardened = true;
+    return root;
+  }
+
+  // Build 246 硬表面殼體：「內縮 6% 深色骨架 + 外掛斜切面板（縫隙）+ 邊角鐵件 + 加強筋 + 百葉散熱 + 卡扣 + 鉚釘 + 底座法蘭」。
+  // (cx, y0) 為底面中心；回傳頂面 y。faces：要掛面板的側面。
+  function hardCase(g, w, h, d, cx, y0, M, o = {}) {
+    const inset = o.inset || 0.06;
+    const flangeH = Math.min(0.06, h * 0.08);
+    // 底座法蘭（階梯外擴）＋內縮深色骨架（縫隙底色）
+    g.add(bevelBox(w * 1.04, flangeH, d * 1.04, M.metal, cx, y0 + flangeH / 2, 0, 0.012));
+    const coreH = h - flangeH;
+    g.add(bevelBox(w * (1 - inset), coreH, d * (1 - inset), M.dark, cx, y0 + flangeH + coreH / 2, 0, 0.01));
+    const rows = o.rows || 2, gap = Math.max(0.012, h * 0.022), panT = Math.max(0.018, Math.min(w, d) * 0.03);
+    const pH = (coreH - gap * (rows + 1)) / rows;
+    for (let r = 0; r < rows; r++) {
+      const py = y0 + flangeH + gap + pH / 2 + r * (pH + gap);
+      // 前後面板：內縮後外凸，四周露出深色骨架形成物理接縫
+      for (const s of [-1, 1]) {
+        g.add(bevelBox(w * 0.86, pH, panT, M.body, cx, py, s * (d * (1 - inset) / 2 + panT * 0.35), 0.01));
+        g.add(bevelBox(panT, pH, d * 0.82, M.body, cx + s * (w * (1 - inset) / 2 + panT * 0.35), py, 0, 0.01));
+      }
+    }
+    // 頂蓋：兩段階梯（主蓋＋內縮上蓋）
+    const top = y0 + h;
+    g.add(bevelBox(w * 0.98, 0.05, d * 0.98, M.body, cx, top + 0.025, 0, 0.01));
+    g.add(bevelBox(w * 0.78, 0.035, d * 0.70, M.accent, cx, top + 0.0675, 0, 0.008));
+    // 頂蓋加強筋
+    const ribN = o.ribs || 3;
+    for (let i = 0; i < ribN; i++) {
+      const rx = cx + (ribN > 1 ? (i / (ribN - 1) - 0.5) * w * 0.68 : 0);
+      g.add(bevelBox(0.035, 0.028, d * 0.74, M.metal, rx, top + 0.098, 0, 0.006));
+    }
+    // 邊角加固 L 型鐵件（上下各一）
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const yy of [y0 + flangeH + 0.05, top - 0.02]) {
+      const ex = cx + sx * (w / 2 - 0.02), ez = sz * (d / 2 - 0.02);
+      g.add(bevelBox(0.10, 0.10, 0.022, M.metal, ex - sx * 0.035, yy, ez + sz * 0.012, 0.004));
+      g.add(bevelBox(0.022, 0.10, 0.10, M.metal, ex + sx * 0.012, yy, ez - sz * 0.035, 0.004));
+      // 鉚釘（六角）
+      const rv = cyl(0.011, 0.011, 0.012, 6, M.metal, ex - sx * 0.05, yy, ez + sz * 0.026, Math.PI / 2);
+      g.add(rv);
+    }
+    // 側面百葉散熱柵（45° 斜片）
+    if (o.louver !== false) {
+      for (const s of [-1, 1]) {
+        const lx = cx + s * (w * (1 - inset) / 2 + panT * 0.9);
+        for (let i = 0; i < 5; i++) {
+          const fin = bevelBox(0.012, 0.022, d * 0.36, M.dark, lx, y0 + flangeH + coreH * 0.55 + i * 0.034, 0, 0.002);
+          fin.rotation.z = s * 0.78;
+          g.add(fin);
+        }
+      }
+    }
+    // 前面卡扣鎖頭（座＋扣舌＋轉軸）
+    const latchN = o.latches || 2;
+    for (let i = 0; i < latchN; i++) {
+      const lx = cx + (latchN === 1 ? 0 : (i / (latchN - 1) - 0.5) * w * 0.56);
+      const lz = d * (1 - inset) / 2 + panT;
+      g.add(bevelBox(0.11, 0.075, 0.03, M.metal, lx, top - 0.06, lz + 0.012, 0.004));
+      const tongue = bevelBox(0.07, 0.11, 0.018, M.accent, lx, top - 0.03, lz + 0.032, 0.003);
+      tongue.rotation.x = -0.12;
+      g.add(tongue);
+      g.add(cyl(0.009, 0.009, 0.12, 8, M.metal, lx, top - 0.098, lz + 0.03, 0, Math.PI / 2));
+    }
+    return { top: top + 0.112, seamY: y0 + flangeH + gap + pH + gap / 2, frontZ: d * (1 - inset) / 2 + panT * 0.85 };
+  }
+
+  // Build 246 去抱枕：45° 直線微倒角（≤ 最短邊 4.5%、單段 bevelSegments:1），取代二次曲線圓角＋三段倒角的肥皂邊。
   function bevelBox(w, h, d, material, x = 0, y = 0, z = 0, b = 0.012) {
-    const bw = Math.max(0.005, w - b * 2);
-    const bh = Math.max(0.005, h - b * 2);
-    const hw = bw / 2, hh = bh / 2;
-    const r = Math.min(hw * 0.48, hh * 0.48, Math.max(b * 1.45, 0.0035));
+    const minDim = Math.max(0.0015, Math.min(w, h, d));
+    const c = Math.max(0.0003, Math.min(b, minDim * 0.045));
+    const hw = Math.max(0.0005, w / 2 - c), hh = Math.max(0.0005, h / 2 - c);
+    const k = Math.min(c, hw * 0.5, hh * 0.5);
     const shape = new THREE.Shape();
-    shape.moveTo(-hw + r, -hh);
-    shape.lineTo(hw - r, -hh);
-    shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
-    shape.lineTo(hw, hh - r);
-    shape.quadraticCurveTo(hw, hh, hw - r, hh);
-    shape.lineTo(-hw + r, hh);
-    shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
-    shape.lineTo(-hw, -hh + r);
-    shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+    shape.moveTo(-hw + k, -hh);
+    shape.lineTo(hw - k, -hh);
+    shape.lineTo(hw, -hh + k);
+    shape.lineTo(hw, hh - k);
+    shape.lineTo(hw - k, hh);
+    shape.lineTo(-hw + k, hh);
+    shape.lineTo(-hw, hh - k);
+    shape.lineTo(-hw, -hh + k);
     shape.closePath();
 
     const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: Math.max(0.005, d - b * 2),
+      depth: Math.max(0.0003, d - c * 2),
       bevelEnabled: true,
-      bevelThickness: b,
-      bevelSize: b,
-      bevelSegments: 3,
-      curveSegments: 8
+      bevelThickness: c,
+      bevelSize: c,
+      bevelSegments: 1,
+      curveSegments: 1
     });
     geo.center();
     // Normalize ExtrudeGeometry UVs cleanly to [0..1] so circuit/metal textures map crisply on every weapon & armor piece!
@@ -639,6 +854,8 @@ window.GameModels = (function () {
     const positions = new Float32Array(vertices * 3);
     const normals = new Float32Array(vertices * 3);
     const uvs = new Float32Array(vertices * 2);
+    // Build 246：保留硬表面頂點色（AO／磨損）；缺色零件補 1.0。
+    const colors = pieces.some(p => p.geometry.attributes.color) ? new Float32Array(vertices * 3).fill(1) : null;
     const surface = slots && new Uint8Array(vertices);
     const indices = vertices >= 65536 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
     let start = 0, cursor = 0;
@@ -659,6 +876,7 @@ window.GameModels = (function () {
       positions.set(src.attributes.position.array, start * 3);
       normals.set(src.attributes.normal.array, start * 3);
       if (src.attributes.uv) uvs.set(src.attributes.uv.array, start * 2);
+      if (colors && src.attributes.color && src.attributes.color.itemSize === 3) colors.set(src.attributes.color.array, start * 3);
       const count = src.index ? src.index.count : src.attributes.position.count;
       for (let i = 0; i < count; i++) indices[cursor++] = start + (src.index ? src.index.array[i] : i);
       start += src.attributes.position.count;
@@ -667,6 +885,7 @@ window.GameModels = (function () {
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    if (colors) geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     if (surface) geo.setAttribute('walkerSurface', new THREE.BufferAttribute(surface, 1));
     geo.setIndex(new THREE.BufferAttribute(indices, 1));
     return geo;
@@ -858,7 +1077,9 @@ window.GameModels = (function () {
     function extrudeSideProfile(buildFn, thicknessX, matRef, bev = 0.0028) {
       const s = new THREE.Shape();
       buildFn(s);
-      const geo = new THREE.ExtrudeGeometry(s, { depth: thicknessX, bevelEnabled: true, bevelThickness: bev, bevelSize: bev * 0.85, bevelSegments: 3, curveSegments: 10 });
+      // Build 246：單段 45° 微倒角（≤ 厚度 8%）、曲線 4 折，側輪廓呈明確折面。
+      const cb = Math.min(bev, thicknessX * 0.08);
+      const geo = new THREE.ExtrudeGeometry(s, { depth: thicknessX, bevelEnabled: true, bevelThickness: cb, bevelSize: cb, bevelSegments: 1, curveSegments: 4 });
       geo.translate(0, 0, -thicknessX / 2);
       const m = new THREE.Mesh(geo, matRef);
       m.rotation.y = Math.PI / 2;
@@ -999,7 +1220,7 @@ window.GameModels = (function () {
         if (mn.includes('Mat_Wep_Body')) {
           if (!isDefaultSk) {
             o.material.color.lerp(cBody, 0.85);
-            if (isHighTier) { o.material.metalness = 0.88; o.material.roughness = 0.18; }
+            if (isHighTier) { o.material.metalness = 0.88; o.material.roughness = 0.28; } // Build 246：金屬區間 0.26~0.44
           }
           if (o.material.emissiveMap) {
             o.material.emissive.copy(isDefaultSk ? new THREE.Color(0xffffff) : cGlow);
@@ -2369,7 +2590,8 @@ window.GameModels = (function () {
       const sh = new THREE.Shape();
       pts.forEach(([x, y], i) => { if (i === 0) sh.moveTo(x, y); else sh.lineTo(x, y); });
       sh.closePath();
-      const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 });
+      const cb = Math.min(bevel, depth * 0.25, polyExtent(pts) * 0.05);
+      const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: cb > 0, bevelThickness: cb, bevelSize: cb, bevelSegments: 1, curveSegments: 1 });
       geo.center();
       return new THREE.Mesh(geo, matRef);
     }
@@ -2788,16 +3010,38 @@ window.GameModels = (function () {
   function walkerPalette(materials) {
     const mat = materials[0].clone();
     mat.color.setHex(0xffffff);
+    if (mat.isMeshToonMaterial) {
+      const palette = new Float32Array(16 * 3);
+      // Build 247：clone() 會丟掉三渲二 defines／onBeforeCompile；重新套用並把暗階／邊光／色溫改為逐表面參數（髮、布、甲共用同一張 4 階色階）。
+      const toonA = new Float32Array(16 * 3);
+      materials.forEach((m, i) => {
+        m.color.toArray(palette, 3 * i);
+        const a = (m.userData && m.userData.szAnime) || {};
+        toonA.set([a.floor != null ? a.floor : 0.4, a.rim != null ? a.rim : 0.3, a.warm || 0], 3 * i);
+      });
+      const toonBase = mat.userData.szToon && window.GameGLB && GameGLB.applyAnimeLook ? (GameGLB.applyAnimeLook(mat), mat.onBeforeCompile) : null;
+      if (toonBase) Object.assign(mat.defines, { SZ_TOON_FLOOR: 'vToonA.x', SZ_TOON_RIM: 'vToonA.y', SZ_TOON_WARM: 'vToonA.z' });
+      mat.onBeforeCompile = shader => {
+        if (toonBase) toonBase(shader);
+        shader.uniforms.walkerTints = { value: palette };
+        shader.uniforms.walkerToonA = { value: toonA };
+        shader.vertexShader = 'attribute float walkerSurface; uniform vec3 walkerTints[16]; uniform vec3 walkerToonA[16]; varying vec3 vTint; varying vec3 vToonA;\n' +
+          shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = walkerTints[int(walkerSurface)];\nvToonA = walkerToonA[int(walkerSurface)];');
+        shader.fragmentShader = 'varying vec3 vTint; varying vec3 vToonA;\n' +
+          shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vTint;');
+      };
+      return mat;
+    }
     mat.emissive.setHex(0);
     mat.emissiveIntensity = 0.85;
     const base = new Float32Array(16 * 4);
     const glow = new Float32Array(16 * 4);
     const power = new Float32Array(16);
     // 合批會換掉各表面原本的 onBeforeCompile，動漫著色（暗部下限／輪廓光／發光補償）改成逐表面參數帶入。
-    const anime = new Float32Array(16 * 3);
+    const anime = new Float32Array(16 * 4);
     materials.forEach((m, i) => {
       const look = m.userData && m.userData.szAnime;
-      if (look) anime.set([look.floor, look.rim, look.pop], 3 * i);
+      if (look) anime.set([look.floor, look.rim, look.pop, look.warm || 0], 4 * i);
       m.color.toArray(base, 4 * i);
       base[4 * i + 3] = m.roughness;
       m.emissive.toArray(glow, 4 * i);
@@ -2809,13 +3053,13 @@ window.GameModels = (function () {
       shader.uniforms.walkerGlow = { value: glow };
       shader.uniforms.walkerPower = { value: power };
       shader.uniforms.walkerAnime = { value: anime };
-      const varyings = 'varying vec4 vWalkerBase;\nvarying vec4 vWalkerGlow;\nvarying vec3 vWalkerAnime;\n';
+      const varyings = 'varying vec4 vWalkerBase;\nvarying vec4 vWalkerGlow;\nvarying vec4 vWalkerAnime;\n';
       // 首領狂暴時由引擎覆寫發光色，仍沿用各表面的原始亮度下限。
       shader.vertexShader = varyings + `
         attribute float walkerSurface;
         uniform vec4 walkerBase[16], walkerGlow[16];
         uniform float walkerPower[16];
-        uniform vec3 walkerAnime[16];
+        uniform vec4 walkerAnime[16];
         uniform vec3 emissive;
       ` + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
@@ -2827,17 +3071,19 @@ window.GameModels = (function () {
         vWalkerGlow.rgb = dot(emissive, emissive) > 0.0
           ? emissive * max(1.0, power / 0.85) : vWalkerGlow.rgb * power;
       `);
+      const celGLSL = (window.GameGLB && window.GameGLB.ANIME_CEL_GLSL) || '';
       shader.fragmentShader = varyings + shader.fragmentShader
+        .replace('void main() {', celGLSL + '\nvoid main() {')
         .replace('#include <map_fragment>', 'diffuseColor.rgb *= vWalkerBase.rgb;\n#include <map_fragment>')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vWalkerBase.a;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vWalkerGlow.a;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vWalkerGlow.rgb;\n#include <emissivemap_fragment>')
         .replace('#include <tonemapping_fragment>', `
-          if (vWalkerAnime.x + vWalkerAnime.y > 0.0) {
-            vec3 szBase = diffuseColor.rgb;
-            gl_FragColor.rgb = max(gl_FragColor.rgb, szBase * vWalkerAnime.x * (1.0 - 0.5 * metalnessFactor) + totalEmissiveRadiance);
-            gl_FragColor.rgb += szBase * pow(1.0 - saturate(dot(geometry.normal, geometry.viewDir)), 3.0) * vWalkerAnime.y;
-          }
+          ${celGLSL ? `if (vWalkerAnime.x > 0.0) {
+            gl_FragColor.rgb = szAnimeCel(diffuseColor.rgb, metalnessFactor, roughnessFactor, gl_FragColor.rgb, reflectedLight.directDiffuse,
+              reflectedLight.directSpecular, reflectedLight.indirectSpecular, totalEmissiveRadiance,
+              normal, geometry.viewDir, vWalkerAnime.x, vWalkerAnime.y, vWalkerAnime.w);
+          }` : ''}
           #include <tonemapping_fragment>
           gl_FragColor.rgb += totalEmissiveRadiance * vWalkerAnime.z;
         `);
@@ -2845,7 +3091,7 @@ window.GameModels = (function () {
     return mat;
   }
 
-  function batchWalkerJoints(glb) {
+  function batchWalkerJoints(glb, preview = false) {
     const batches = new Map();
     const lodBatches = [];
     glb.updateMatrixWorld(true);
@@ -2854,7 +3100,9 @@ window.GameModels = (function () {
       if (!part.isMesh || !(ud.isGlbAsset || ud.isEquippedGear) || !ud.hitbox ||
           part.isSkinnedMesh || part.morphTargetInfluences || part.children.length) return;
       const m = part.material;
-      if (!m || m.type !== 'MeshStandardMaterial' || m.transparent || m.vertexColors ||
+      // 分離冰晶在同一關節內互不重疊，可按外殼和翼尖分開合批。
+      if (!m || !(m.isMeshStandardMaterial || m.isMeshToonMaterial) ||
+          (m.transparent && !/^Mat_Wing(_Tip)?$/.test(m.name)) || m.vertexColors ||
           m.roughnessMap || m.metalnessMap || m.normalMap || m.alphaMap || m.aoMap) return;
       // 只收集固定外殼，保留彈簧、手肘、掛載點及各裝備的獨立座標系。
       let joint = part.parent;
@@ -2862,7 +3110,7 @@ window.GameModels = (function () {
         joint = joint.parent;
       }
       if (!joint || joint === glb) return;
-      const key = [joint.id, ud.hitbox, m.side, m.map?.id, m.emissiveMap?.id,
+      const key = [joint.id, ud.hitbox, m.type, m.transparent ? m.name : null, m.gradientMap?.id, m.side, m.map?.id, m.emissiveMap?.id,
         m.bumpMap?.id, m.bumpScale, part.layers.mask, !!ud.isGlbAsset].join(':');
       if (!batches.has(key)) batches.set(key, { joint, parts: [] });
       batches.get(key).parts.push(part);
@@ -2899,7 +3147,8 @@ window.GameModels = (function () {
         geometry = mergeDetailGeometry(parts, joint, palette ? slots : null);
       }
       const mesh = new THREE.Mesh(geometry, palette ? walkerPalette(materials) : first.material);
-      if (select) lodBatches.push({ mesh, select });
+      if (select && !preview) lodBatches.push({ mesh, select });
+      if (preview) mesh.name = first.parent.name + '_Batch';
       mesh.userData = { ...first.userData, sharedGeo: shared };
       mesh.layers.mask = first.layers.mask;
       mesh.castShadow = first.castShadow;
@@ -2911,13 +3160,122 @@ window.GameModels = (function () {
           const parent = node.parent;
           parent.remove(node);
           node = parent;
-        } while (node !== joint && !node.children.length);
+        } while (!preview && node !== joint && !node.children.length);
       }
     }
     setupWalkerLod(glb, lodBatches);
   }
 
   let _botAnimeIdx = 0;
+  // 描邊獨立合批。只對反向殼平均同座標法線，原甲片保留折線。
+  const outlineCache = new WeakMap();
+  let outlineInk;
+  function addWalkerOutlines(glb) {
+    outlineInk ||= new THREE.MeshBasicMaterial({ name: 'SZ_Outline', color: 0x181a24,
+      side: THREE.BackSide, toneMapped: false });
+    const groups = new Map();
+    glb.traverseVisible(o => {
+      const m = o.material;
+      if (!o.isMesh || !m?.isMeshToonMaterial || !o.geometry.attributes.normal ||
+          /Lash|Eye|Mouth|Brow|Blush|Skin_Shade|Hair_Band/i.test(m.name) ||
+          /Nose|Pins|Halo|Wing|Hand/.test(o.parent.name)) return;
+      let pivot = o.parent;
+      while (pivot !== glb && !/^(Pivot_|Spring_|Elbow_|Walker_)/.test(pivot.name)) pivot = pivot.parent;
+      if (!groups.has(pivot)) groups.set(pivot, []);
+      groups.get(pivot).push(o);
+    });
+    for (const [pivot, parts] of groups) {
+      const shared = parts.every(p => p.userData.sharedGeo);
+      const key = parts.map(p => p.geometry.id).join(',');
+      const first = parts[0].geometry;
+      let cache = outlineCache.get(first);
+      if (!cache && shared) outlineCache.set(first, cache = new Map());
+      let shell = cache?.get(key);
+      if (!shell) {
+        shell = mergeDetailGeometry(parts, pivot);
+        const { position: pos, normal } = shell.attributes;
+        let start = 0;
+        const v = new THREE.Vector3();
+        for (const part of parts) {
+          const end = start + part.geometry.attributes.position.count;
+          const sums = new Map(), dirs = [];
+          for (let i = start; i < end; ++i) {
+            const id = [pos.getX(i),pos.getY(i),pos.getZ(i)].map(x => Math.round(x*100000)).join(',');
+            if (!sums.has(id)) sums.set(id, new THREE.Vector3());
+            const dir = sums.get(id);
+            dir.add(v.fromBufferAttribute(normal, i));
+            dirs.push(dir);
+          }
+          const width = /Face|Skin/.test(part.material.name) ? .006 : .008;
+          for (let i = start; i < end; ++i) {
+            v.fromBufferAttribute(pos, i).addScaledVector(dirs[i-start].normalize(), width);
+            pos.setXYZ(i, v.x, v.y, v.z);
+          }
+          start = end;
+        }
+        shell.deleteAttribute('normal'); shell.deleteAttribute('uv');
+        cache?.set(key, shell);
+      }
+      const ink = new THREE.Mesh(shell, outlineInk);
+      ink.userData = { szOutline: true, ignoreHit: true, sharedGeo: shared };
+      ink.layers.mask = parts[0].layers.mask;
+      ink.raycast = () => {};
+      pivot.add(ink);
+    }
+  }
+
+  // 僅展示時補償髖部外展造成的鞋底傾角，原 GLB 與持槍用幾何保持不動。
+  const stanceBoots = new WeakMap();
+  function levelWalkerBoot(leg) {
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(leg.quaternion.clone().invert());
+    const rot = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+    leg.traverse(o => {
+      if (!o.isMesh || !o.parent.name.startsWith('Lower_Leg')) return;
+      const src = o.geometry;
+      let leveled = stanceBoots.get(src);
+      if (!leveled) {
+        leveled = src.clone();
+        const {position,normal} = leveled.attributes;
+        const p = new THREE.Vector3(), n = new THREE.Vector3();
+        for (let i = 0; i < position.count; ++i) {
+          p.fromBufferAttribute(position,i);
+          const weight = 1 - THREE.MathUtils.smoothstep(p.y + leg.position.y, .12, .32);
+          if (!weight) continue;
+          position.setY(i, p.y + weight * (p.y - p.dot(up)) / up.y);
+          n.fromBufferAttribute(normal,i);
+          n.lerp(n.clone().applyQuaternion(rot),weight).normalize();
+          normal.setXYZ(i,n.x,n.y,n.z);
+        }
+        leveled.computeBoundingBox();
+        leveled.computeBoundingSphere();
+        stanceBoots.set(src,leveled);
+      }
+      o.geometry = leveled;
+    });
+  }
+
+  function walkerStance(glb, heavy) {
+    const rad = THREE.MathUtils.degToRad;
+    for (const [side, sign] of [['L',-1],['R',1]]) {
+      const arm = glb.getObjectByName('Pivot_Arm' + side);
+      const elbow = glb.getObjectByName('Elbow_' + side);
+      // 先抵銷綁定姿勢自帶的外展和前臂前傾，再設定肩臂夾角。
+      const delta = sign * rad(15) - Math.atan2(elbow.position.x, -elbow.position.y);
+      arm.rotation.z = delta;
+      const palm = new THREE.Vector3(side === 'L' ? (heavy ? -.010 : -.011) : (heavy ? -.012 : -.010),
+        heavy ? -.283 : -.268, side === 'L' ? (heavy ? .080 : .078) : (heavy ? .120 : .118));
+      const target = new THREE.Vector3(sign * Math.sin(rad(15)), -Math.cos(rad(15)), Math.tan(rad(10)));
+      target.applyAxisAngle(new THREE.Vector3(0,0,1), -delta);
+      elbow.quaternion.setFromUnitVectors(palm.normalize(), target.normalize());
+      const leg = glb.getObjectByName('Pivot_Leg' + side);
+      if (leg) {
+        const spread = (heavy ? .194 : .134) - Math.abs(leg.position.x) - .015;
+        leg.rotation.set(0,sign * rad(9),sign * Math.atan2(spread,leg.position.y),'ZXY');
+        levelWalkerBoot(leg);
+      }
+    }
+  }
+
   function buildBlenderAnimeWalker(walkerId, bodyHex, accentHex, visorHex, tier, equippedLoadout, isDefaultSkin = true, teamRingHex = null, poseMode = 'combat') {
     if (!window.GameGLB || !GameGLB.getRawClone) return null;
     const allIds = (GameData.WALKER_IDS || ['vanguard', 'phantom', 'aegis', 'bastion']);
@@ -2946,6 +3304,7 @@ window.GameModels = (function () {
     const tintAccent = !isDefaultSkin && accentHex != null ? new THREE.Color(accentHex) : null;
     const tintGlow = !isDefaultSkin && (visorHex != null || accentHex != null) ? new THREE.Color(visorHex != null ? visorHex : accentHex) : null;
 
+    const tinted = new Set();
     glb.traverse(o => {
       if (!o.isMesh) return;
       const n = (o.name || (o.parent && o.parent.name) || '');
@@ -2955,24 +3314,28 @@ window.GameModels = (function () {
 
       const m = o.material;
       if (!m) return;
+      if (tinted.has(m)) return;
+      tinted.add(m);
       const mn = m.name || '';
       if (mn.includes('Mat_Face') || mn.includes('Mat_Skin') || mn.includes('Mat_Hair') || mn.includes('Mat_Eye') || mn.includes('Mat_Lash') || mn.includes('Mat_Blush') || mn.includes('Mat_Mouth')) {
         if (mn.includes('Mat_Face')) {
           m.roughness = 0.84;
           m.metalness = 0.0;
           if (m.emissiveMap) m.emissiveIntensity = 0.65;
-          else if (m.emissive) { m.emissive.setHex(0x3a241d); m.emissiveIntensity = 0.14; }
+          // Build 245：賽璐璐臉膚已由暖粉寬柔階（floor 0.72）補暗部，不再疊暖棕自發光（會浮成灰霧）。
+          else if (m.emissive) { m.emissive.setHex(m.userData.szAnime ? 0 : 0x3a241d); m.emissiveIntensity = m.userData.szAnime ? 0 : 0.14; }
         }
         if (mn.includes('Mat_Skin')) {
           m.roughness = 0.84;
           m.metalness = 0.0;
           if (m.emissive) {
-            m.emissive.setHex(0x3a241d);
-            m.emissiveIntensity = 0.14;
+            m.emissive.setHex(m.userData.szAnime ? 0 : 0x3a241d);
+            m.emissiveIntensity = m.userData.szAnime ? 0 : 0.14;
           }
         }
         if (mn.includes('Mat_Hair')) {
-          m.roughness = 0.36; m.metalness = 0.04;
+          // 賽璐璐髮檔：粗糙度 0.5 → 硬切高光半強度，留天使環但不出全頭閃粉。
+          m.roughness = m.userData.szAnime ? 0.5 : 0.36; m.metalness = m.userData.szAnime ? 0.0 : 0.04;
           if (lookTint) { m.color.copy(lookTint.hair); if (m.map) m.color.multiplyScalar(1.15); }
         }
         if (lookTint && mn.includes('Mat_Eye') && !m.map) m.color.lerp(lookTint.iris, 0.85);
@@ -2999,6 +3362,7 @@ window.GameModels = (function () {
         }
       }
     });
+    const displayPose = poseMode === 'apose';
     g.add(glb);
 
     // Insert articulated Elbow_L / Elbow_R pivots inside Pivot_ArmL / Pivot_ArmR so two-handed gun grips bend naturally!
@@ -3028,11 +3392,13 @@ window.GameModels = (function () {
     const sKey = (equippedLoadout && equippedLoadout.skinId) || 'default';
     const wMods = (equippedLoadout && equippedLoadout.mods) || null;
     const isKatana = wKey === 'melee_katana';
-    g.userData.twoHandedGun = !isKatana;
+    g.userData.twoHandedGun = !isKatana && !displayPose;
 
     const headObj = glb.getObjectByName('Pivot_Head');
     if (armRObj && armLObj && elbowRObj && elbowLObj && upperObj) {
-      if (isKatana) {
+      if (displayPose) {
+        walkerStance(glb, isHeavy);
+      } else if (isKatana) {
         // Natural relaxed low-ready side grip (looks athletic in 3P & remote views!)
         armRObj.rotation.set(-0.14, 0.08, 0.14);
         elbowRObj.rotation.set(-0.42, 0.10, 0);
@@ -3055,7 +3421,7 @@ window.GameModels = (function () {
       }
       // 沿原槍軸反解左肩與左肘，掌距依護木位置及槍身縮放調整，保留右手與瞄準方向。
       const shortGrip = wKey === 'revolver357' ? 0 : (wKey === 'vector' || wKey === 'p90') ? 1 : wKey === 'mp5' ? 2 : -1;
-      if (shortGrip >= 0) {
+      if (!displayPose && shortGrip >= 0) {
         const poses = poseMode === 'lobby' ? (isHeavy ? [
           [-.6584,.5625,.5128,-.8124,.3887,.1134], [-.3388,.5254,.2803,-.978,.3326,.0458], [-.2114,.4401,.186,-.9945,.3083,.0044]
         ] : [
@@ -3086,7 +3452,7 @@ window.GameModels = (function () {
     g.userData.animParts = animParts;
 
     // Attach equipped 3D weapon aligned cleanly between RightHand (pistol grip) and LeftHand (foregrip), or tactical Knife in right hand!
-    try {
+    if (!displayPose) try {
       const kId = (equippedLoadout && equippedLoadout.knifeId) || 'knife_default';
       const KNIFE_3P_FIT = {
         knife_butterfly: { scale: 0.44, handleZ: 0.15 },
@@ -3167,8 +3533,8 @@ window.GameModels = (function () {
 
     setupSecondarySpringParts(g, glb);
     attachEquippedGearToWalker(g, glb, headObj, upperObj, equippedLoadout, isHeavy, wId, teamRingHex != null);
-    // 等手肘、髮束及裝備定位完成再合批；展示室仍需原始具名節點。
-    if (teamRingHex != null) batchWalkerJoints(glb);
+    if (teamRingHex == null && !window.SZ_DEVICE?.isLowEnd) addWalkerOutlines(glb);
+    batchWalkerJoints(glb, teamRingHex == null);
 
     return g;
   }
@@ -3179,21 +3545,24 @@ window.GameModels = (function () {
     pts.forEach(([x, y], i) => { if (i === 0) sh.moveTo(x, y); else sh.lineTo(x, y); });
     sh.closePath();
     const lowEndPoly = !!(typeof window !== 'undefined' && window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd);
-    const useBevel = !lowEndPoly && bevel > 0;
+    // Build 246：45° 單段微倒角，半徑壓在輪廓最短跨距 5% 與厚度 25% 以內。
+    const cb = Math.min(bevel, depth * 0.25, polyExtent(pts) * 0.05);
+    const useBevel = !lowEndPoly && cb > 0.0002;
     const geo = new THREE.ExtrudeGeometry(sh, {
       depth,
       bevelEnabled: useBevel,
-      bevelThickness: useBevel ? bevel : 0,
-      bevelSize: useBevel ? bevel : 0,
-      bevelSegments: useBevel ? 2 : 1,
-      curveSegments: lowEndPoly ? 3 : 6
+      bevelThickness: useBevel ? cb : 0,
+      bevelSize: useBevel ? cb : 0,
+      bevelSegments: 1,
+      curveSegments: 1
     });
     geo.translate(0, 0, -depth * 0.5);
     return new THREE.Mesh(geo, material);
   }
 
   // 僅用於剛建好的裝備和物資箱，各零件獨佔幾何體。保留透明排序與具名互動節點。
-  function batchStaticGear(group) {
+  function batchStaticGear(group, opts) {
+    hardenSurfaceGroup(group, opts);
     const batches = new Map();
     for (const part of group.children) {
       if (!part.isMesh || part.name || !part.visible || part.material.transparent) continue;
@@ -3211,9 +3580,10 @@ window.GameModels = (function () {
   function makeCyberGearPalette(hexColor) {
     const col = hexColor || 0x2cf4ff;
     return {
-      carbonM: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.48, metalness: 0.52, bumpMap: getMetalBump(), bumpScale: 0.008 }),
-      alloyM: new THREE.MeshStandardMaterial({ color: col, roughness: 0.28, metalness: 0.76, bumpMap: getMetalBump(), bumpScale: 0.008 }),
-      titaniumM: new THREE.MeshStandardMaterial({ color: 0x9db2c8, roughness: 0.24, metalness: 0.86 }),
+      // Build 246 PBR 二分：碳纖／工程塑料（啞光）對比 陽極合金／鈦件（金屬）。
+      carbonM: new THREE.MeshStandardMaterial({ color: 0x151c2a, roughness: 0.68, metalness: 0.10, bumpMap: getMetalBump(), bumpScale: 0.008 }),
+      alloyM: new THREE.MeshStandardMaterial({ color: col, roughness: 0.36, metalness: 0.80, bumpMap: getMetalBump(), bumpScale: 0.008 }),
+      titaniumM: new THREE.MeshStandardMaterial({ color: 0x9db2c8, roughness: 0.30, metalness: 0.86 }),
       neonM: new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.25, roughness: 0.16, metalness: 0.20 }),
       visorM: new THREE.MeshStandardMaterial({ color: 0x0b1626, roughness: 0.12, metalness: 0.90, transparent: true, opacity: 0.82, side: THREE.DoubleSide })
     };
@@ -3225,10 +3595,24 @@ window.GameModels = (function () {
     const grp = new THREE.Group();
     grp.name = 'Gear_Helmet';
 
-    // 1) Low-profile aerodynamic cranium dome + form-fitting carbon inner collar rim
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(baseR, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.54), pal.alloyM);
-    dome.scale.set(1.01, 0.87, 1.13);
-    grp.add(dome);
+    // 1) Build 246 去抱枕：10 折面階梯頭殼（下殼＋上蓋分件）＋內縮 6% 深色碳纖骨架露出環形接縫，取代 20×14 平滑球殼。
+    const R = baseR;
+    const shellPhi = Math.PI / 10; // 正前方落在平面中央，不是稜線
+    const lowerShell = new THREE.Mesh(new THREE.LatheGeometry(
+      [[R * 0.99, -R * 0.13], [R * 1.01, R * 0.06], [R * 0.985, R * 0.30], [R * 0.95, R * 0.36]].map(([r, y]) => new THREE.Vector2(r, y)), 10, shellPhi), pal.alloyM);
+    const upperShell = new THREE.Mesh(new THREE.LatheGeometry(
+      [[R * 0.925, R * 0.41], [R * 0.90, R * 0.47], [R * 0.76, R * 0.71], [R * 0.50, R * 0.90], [R * 0.20, R * 0.985], [0.0001, R * 1.0]].map(([r, y]) => new THREE.Vector2(r, y)), 10, shellPhi), pal.alloyM);
+    const seamCore = new THREE.Mesh(new THREE.LatheGeometry(
+      [[R * 0.94, R * 0.20], [R * 0.90, R * 0.46], [R * 0.80, R * 0.62]].map(([r, y]) => new THREE.Vector2(r, y)), 10, shellPhi), pal.carbonM);
+    for (const part of [lowerShell, upperShell, seamCore]) { part.scale.set(1.01, 0.87, 1.13); grp.add(part); }
+    // 頭頂縱向加強筋 + 兩側鉚釘
+    grp.add(bevelBox(0.014, 0.010, R * 1.30, pal.titaniumM, 0, R * 0.87, -0.004, 0.002));
+    [-1, 1].forEach(s => {
+      for (let i = 0; i < 3; i++) {
+        const a = -0.55 + i * 0.55;
+        grp.add(cyl(0.0042, 0.0042, 0.004, 6, pal.titaniumM, s * R * 0.99 * Math.cos(a) * 1.01, R * 0.13, R * 0.99 * Math.sin(a) * 1.13, 0, Math.PI / 2));
+      }
+    });
 
     const rim = new THREE.Mesh(new THREE.TorusGeometry(baseR * 0.99, 0.008, 8, 24), pal.carbonM);
     rim.rotation.x = Math.PI / 2;
@@ -3358,6 +3742,17 @@ window.GameModels = (function () {
       pec.rotation.y = s * 0.18;
       pec.position.set(0, 0, fZ);
       grp.add(pec);
+      // Build 246：胸板下方內縮深色底層（外擴 6%）露出接縫陰影＋四角六角鉚釘
+      const pecPts = [[0.008 * s, tH * 0.34], [tW * 0.45 * s, tH * 0.38], [tW * 0.47 * s, tH * 0.06], [tW * 0.32 * s, -tH * 0.06], [0.010 * s, -tH * 0.03]];
+      const cxp = tW * 0.25 * s, cyp = tH * 0.16;
+      const under = makeBeveledPoly(pecPts.map(([x, y]) => [cxp + (x - cxp) * 1.06, cyp + (y - cyp) * 1.08]), 0.010, pal.carbonM, 0.002);
+      under.rotation.y = s * 0.18;
+      under.position.set(0, 0, fZ - 0.008);
+      grp.add(under);
+      [[tW * 0.40 * s, tH * 0.33], [tW * 0.42 * s, tH * 0.08], [tW * 0.06 * s, tH * 0.30]].forEach(([rx, ry]) => {
+        const rv = cyl(0.0045, 0.0045, 0.004, 6, pal.titaniumM, rx, ry, fZ + 0.011 + Math.abs(rx) * Math.sin(0.18) * -1, Math.PI / 2);
+        grp.add(rv);
+      });
     });
 
     // Central hexagonal sternum plate + slim neon V-chevron
@@ -3431,15 +3826,18 @@ window.GameModels = (function () {
       collarGlow.position.set(0, tH * 0.456, 0.016);
       grp.add(collarGlow);
 
+      // Build 246：六角錐台雙層階梯肩甲（外殼＋內縮深色底層），取代平滑球面殼。
       [-1, 1].forEach(s => {
-        const sh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.068, 14, 10, s > 0 ? -Math.PI * 0.38 : Math.PI * 0.62, Math.PI * 0.76, 0.18, Math.PI * 0.56),
-          pal.alloyM
-        );
-        sh.scale.set(0.76, 1.08, 1.18);
-        sh.rotation.z = -s * 0.24;
-        sh.position.set(s * (tW * 0.50), tH * 0.32, 0);
-        grp.add(sh);
+        const a0 = s > 0 ? Math.PI * 0.5 - Math.PI * 0.40 : -Math.PI * 0.5 - Math.PI * 0.40;
+        const under = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.064, 0.050, 6, 1, true, a0, Math.PI * 0.80), pal.carbonM);
+        const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.070, 0.040, 6, 1, true, a0, Math.PI * 0.80), pal.alloyM);
+        for (const [m, yOff] of [[under, -0.012], [outer, 0.006]]) {
+          m.scale.set(0.82, 1.0, 1.16);
+          m.rotation.z = -s * 0.24;
+          m.position.set(s * (tW * 0.50), tH * 0.32 + yOff, 0);
+          grp.add(m);
+        }
+        grp.add(bevelBox(0.040, 0.006, 0.060, pal.titaniumM, s * (tW * 0.50 + 0.012), tH * 0.32 + 0.024, 0, 0.0015));
       });
     }
 
@@ -3523,6 +3921,22 @@ window.GameModels = (function () {
     );
     lid.position.set(0, 0, -depth - 0.008 * s);
     grp.add(lid);
+
+    // Build 246 硬表面分件：底座法蘭、側加強筋、下背 45° 百葉散熱柵、上蓋四角鉚釘
+    grp.add(bevelBox(0.150 * s, 0.016 * s, depth * 0.92, pal.titaniumM, 0, -0.150 * s, shellZ, 0.002));
+    [-1, 1].forEach(side => {
+      const rib = bevelBox(0.012 * s, 0.200 * s, 0.014 * s, pal.alloyM, side * 0.100 * s, 0.010 * s, -depth - 0.003 * s, 0.002);
+      rib.rotation.z = side * 0.10;
+      grp.add(rib);
+    });
+    for (let i = 0; i < 4; i++) {
+      const fin = bevelBox(0.090 * s, 0.010 * s, 0.006 * s, pal.titaniumM, 0, (-0.118 + i * 0.018) * s, -depth - 0.006 * s, 0.001);
+      fin.rotation.x = -0.70;
+      grp.add(fin);
+    }
+    [[-0.070, 0.130], [0.070, 0.130], [-0.088, 0.065], [0.088, 0.065]].forEach(([rx, ry]) => {
+      grp.add(cyl(0.0042 * s, 0.0042 * s, 0.004 * s, 6, pal.titaniumM, rx * s, ry * s, -depth - 0.0205 * s, Math.PI / 2));
+    });
 
     [-1, 1].forEach(side => {
       const chev = bevelBox(0.072 * s, 0.009 * s, 0.010 * s, pal.neonM, side * 0.036 * s, 0.028 * s, -depth - 0.014 * s, 0.002);
@@ -4167,7 +4581,7 @@ window.GameModels = (function () {
     const lv = tier === 'red' ? 5 : (tier === 'gold' ? 4 : (tier === 'purple' ? 3 : 2));
     const ld = equippedLoadout || { weaponId: 'm4a1', skinId: 'default' };
     const isDefaultSkin = (opSkinId === 'op_default');
-    const poseMode = (ld && ld.poseMode) || 'lobby';
+    const poseMode = ld.poseMode || (ld.weaponId ? 'lobby' : 'apose');
     const blenderModel = buildBlenderAnimeWalker(wId, sk.body, sk.accent, sk.visor, tier, ld, isDefaultSkin, null, poseMode);
     const g = blenderModel || buildCyberHumanoid(sk.body, sk.accent, lv, tier === 'red', ld, wId);
 
@@ -4293,69 +4707,69 @@ window.GameModels = (function () {
     const darkM = new THREE.MeshStandardMaterial({ color: 0x182230, roughness: 0.50, metalness: 0.30 });
     const trimM = new THREE.MeshStandardMaterial({ color: c.trim, emissive: c.trim, emissiveIntensity: 1.0, roughness: 0.2, metalness: 0.2 });
 
-    if (tier >= 3) {
-      // Mythic Relic Vault Chest (chamfered obsidian-crimson chest + golden corner armor + floating holo lock-ring)
-      g.add(bevelBox(1.24, 0.88, 0.96, bodyM, 0, 0.44, 0, 0.07));
-      g.add(bevelBox(1.28, 0.24, 1.00, accM, 0, 0.96, 0, 0.05));
-      g.add(bevelBox(1.30, 0.07, 1.02, trimM, 0, 0.82, 0, 0.015));
-      [-0.56, 0.56].forEach(cx => {
-        g.add(bevelBox(0.14, 0.96, 0.98, darkM, cx, 0.48, 0, 0.02));
-      });
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 8, 24), trimM);
-      halo.position.set(0, 1.28, 0);
+    // Build 246 硬表面重構：內縮 6% 深色骨架＋外掛面板縫隙＋L 型護角＋鉚釘＋百葉＋卡扣＋底座法蘭（外輪廓與舊版同寬同高）。
+    const metalM = new THREE.MeshStandardMaterial({ color: [0x8d9aab, 0x7f8c84, 0xc9a24a, 0xb8954a][rank], roughness: 0.34, metalness: 0.84 });
+    const M = { body: bodyM, accent: accM, dark: darkM, metal: metalM };
+    const [halfW,halfD,top] = [[0.5,0.41,0.72],[0.67,0.37,0.68],[0.59,0.48,1.3],[0.64,0.5,1.08]][rank];
+    const spec = [
+      { rows: 2, ribs: 3, latches: 2 },
+      { rows: 2, ribs: 4, latches: 2 },
+      { rows: 3, ribs: 3, latches: 1, louver: false },
+      { rows: 2, ribs: 5, latches: 2 }
+    ][rank];
+    const cs = hardCase(g, halfW * 2, top - 0.112, halfD * 2, 0, 0, M, spec);
+    const fz = cs.frontZ;
+    if (rank === 0) {
+      // 生物辨識扣鎖：八角座＋發光環
+      g.add(cyl(0.085, 0.095, 0.03, 8, metalM, 0, cs.seamY, fz + 0.012, Math.PI / 2));
+      g.add(cyl(0.060, 0.060, 0.034, 8, trimM, 0, cs.seamY, fz + 0.016, Math.PI / 2));
+    } else if (rank === 1) {
+      // 長型槍箱：前面兩道橫向加強筋
+      for (const yy of [0.17, 0.43]) g.add(bevelBox(halfW * 1.7, 0.03, 0.03, metalM, 0, yy, fz + 0.01, 0.006));
+    } else if (rank === 2) {
+      // 保險庫門：內縮門框＋外凸門板＋八角轉盤＋十字鎖桿
+      g.add(bevelBox(0.96, 0.98, 0.03, darkM, 0, 0.62, fz + 0.012, 0.006));
+      g.add(bevelBox(0.88, 0.90, 0.05, accM, 0, 0.62, fz + 0.035, 0.01));
+      for (const sx of [-1, 1]) for (const yy of [0.26, 0.98]) g.add(cyl(0.022, 0.022, 0.03, 6, metalM, sx * 0.38, yy, fz + 0.065, Math.PI / 2));
+      for (const yy of [0.36, 0.88]) g.add(bevelBox(0.10, 0.12, 0.05, metalM, -0.47, yy, fz + 0.04, 0.008)); // 門鉸鏈
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.026, 4, 8), trimM);
+      wheel.position.set(0, 0.64, fz + 0.09);
+      g.add(wheel);
+      g.add(bevelBox(0.36, 0.04, 0.04, metalM, 0, 0.64, fz + 0.09, 0.006));
+      g.add(bevelBox(0.04, 0.36, 0.04, metalM, 0, 0.64, fz + 0.09, 0.006));
+      g.add(cyl(0.05, 0.05, 0.05, 8, metalM, 0, 0.64, fz + 0.09, Math.PI / 2));
+    } else {
+      // 神話遺物箱：兩側直立護甲柱（六角）＋發光封條＋八折全息鎖環
+      for (const sx of [-1, 1]) {
+        g.add(bevelBox(0.12, top - 0.06, halfD * 2 + 0.06, darkM, sx * (halfW - 0.02), (top - 0.06) / 2, 0, 0.012));
+        for (const sz of [-1, 1]) g.add(cyl(0.035, 0.035, top - 0.02, 6, metalM, sx * (halfW + 0.03), (top - 0.02) / 2, sz * (halfD + 0.03)));
+      }
+      g.add(bevelBox(halfW * 2 + 0.04, 0.05, halfD * 2 + 0.04, trimM, 0, cs.seamY, 0, 0.01));
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 4, 8), trimM);
+      halo.position.set(0, top + 0.2, 0);
       halo.rotation.x = Math.PI / 2;
       g.add(halo);
-    } else if (tier === 2) {
-      // Heavy Brushed-Gold Encrypted Vault Safe (upright armored safe + 3D vault wheel dial + glowing lock bars!)
-      g.add(bevelBox(1.14, 1.24, 0.92, bodyM, 0, 0.62, 0, 0.06));
-      g.add(bevelBox(1.18, 0.16, 0.96, darkM, 0, 1.22, 0, 0.03));
-      g.add(bevelBox(0.92, 0.96, 0.08, accM, 0, 0.60, 0.46, 0.02));
-      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.028, 8, 18), trimM);
-      wheel.position.set(0, 0.64, 0.52);
-      g.add(wheel);
-      g.add(bevelBox(0.36, 0.04, 0.04, trimM, 0, 0.64, 0.52, 0.008));
-      g.add(bevelBox(0.04, 0.36, 0.04, trimM, 0, 0.64, 0.52, 0.008));
-    } else if (tier === 1) {
-      // Long Military Armory Weapon Case (wide low-profile gun trunk + dual latches + emerald strip)
-      g.add(bevelBox(1.32, 0.56, 0.72, bodyM, 0, 0.28, 0, 0.05));
-      g.add(bevelBox(1.34, 0.16, 0.74, darkM, 0, 0.60, 0, 0.03));
-      g.add(bevelBox(1.36, 0.045, 0.76, trimM, 0, 0.50, 0, 0.01));
-      [-0.36, 0.36].forEach(lx => g.add(bevelBox(0.14, 0.22, 0.06, accM, lx, 0.44, 0.37, 0.01)));
-    } else {
-      // Standard Titanium Supply Case (compact beveled tactical case + biometric clasp)
-      g.add(bevelBox(0.98, 0.60, 0.80, bodyM, 0, 0.30, 0, 0.05));
-      g.add(bevelBox(1.00, 0.16, 0.82, darkM, 0, 0.64, 0, 0.03));
-      g.add(bevelBox(1.02, 0.045, 0.84, trimM, 0, 0.54, 0, 0.01));
-      g.add(cyl(0.10, 0.10, 0.05, 8, trimM, 0, 0.42, 0.41, Math.PI / 2));
     }
-
-    const [halfW,halfD,top,seam] = [[0.5,0.41,0.72,0.54],[0.67,0.37,0.68,0.50],[0.59,0.48,1.3,1.14],[0.64,0.5,1.08,0.82]][rank];
-    for (const side of [-1,1]) {
-      for (const end of [-1,1]) {
-        for (const h of [0.068,top-0.068]) {
-          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.098,0.098,0.136,8),accM);
-          cap.position.set(side*(halfW-0.065),h,end*(halfD-0.065));
-          cap.rotation.y = Math.PI/8;
-          g.add(cap);
-        }
-      }
-      const x = side*halfW*0.56;
-      g.add(bevelBox(0.10,0.21,0.068,darkM,x,seam,halfD+0.024,0.012));
-      g.add(cyl(0.026,0.026,0.14,10,darkM,x,seam+0.064,halfD+0.058,0,Math.PI/2));
-      g.add(bevelBox(0.057,0.018,0.009,trimM,x,seam-0.035,halfD+0.061,0.002));
-    }
+    // 前方接縫發光斜紋條（嵌在面板縫隙內）
     for (let i = -5; i <= 5; i++) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.019,0.022,0.009),trimM);
-      bar.position.set(i*0.033,seam,halfD+0.035);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.016, 0.008), trimM);
+      bar.position.set(i * 0.033, cs.seamY, fz - 0.004);
       bar.rotation.z = -0.3;
-      g.add(bar);
+      if (rank !== 0 || Math.abs(i) > 3) g.add(bar);
     }
     g.add(createScanBeacon(c.trim, rank, halfW, halfD, top));
     return batchStaticGear(g);
   }
 
   // ==================== 3D THROWABLE SKIN MODELS & DEPLOYED FORMS ====================
+  // Build 246：投擲物整組硬表面化（造型皮膚 duck／cat／jelly 保留圓潤球體，僅補 AO 與 PBR 二分）。
   function createThrowableModel(type = 'frag', skinId = 'throw_default') {
+    const g = createThrowableModelRaw(type, skinId);
+    const sid = (skinId === 'throw_default' && type !== 'frag') ? type + '_default' : skinId;
+    const sk = GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[sid];
+    return hardenSurfaceGroup(g, { organic: !!(sk && /^(duck|cat|jelly)$/.test(sk.shape || '')) });
+  }
+  function createThrowableModelRaw(type = 'frag', skinId = 'throw_default') {
     if (skinId === 'throw_default' && type !== 'frag') skinId = type + '_default';
     const sk = (GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[skinId]) || {
       body: 0x263448, accent: 0x627a96, emissive: 0x2cf4ff, shape: 'canister'
@@ -4700,7 +5114,11 @@ window.GameModels = (function () {
   }
 
   // ==================== BESPOKE 3D MODELS FOR EVERY ITEM (21 LOOT + ALL GEAR/SUPPLIES) ====================
+  // Build 246：物品／遺物整組硬表面化（spinParts 只換幾何與材質屬性，網格參照不變）。
   function createItem3DModel(item) {
+    return hardenSurfaceGroup(createItem3DModelRaw(item));
+  }
+  function createItem3DModelRaw(item) {
     const body = new THREE.Group();
     body.name = 'itemBody';
     const spinParts = [];
@@ -5822,7 +6240,11 @@ window.GameModels = (function () {
   }
 
   // ==================== 6 SCULPTED CYBERPUNK 3D VEHICLES (ATV / LUNAR / TRUCK / MOTO / HELI / JET) ====================
+  // Build 246：載具整組硬表面化（輪胎 12 邊、旋翼／艙罩透明件不動）。
   function createCyberVehicleModel(type = 'atv') {
+    return hardenSurfaceGroup(createCyberVehicleModelRaw(type));
+  }
+  function createCyberVehicleModelRaw(type = 'atv') {
     const typeColors = {
       atv: 0x2cf4ff,
       lunar: 0xffd038,

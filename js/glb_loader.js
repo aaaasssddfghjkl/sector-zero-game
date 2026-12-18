@@ -65,45 +65,231 @@ window.GameGLB = (function () {
   }
 
   // Minimal Binary glTF 2.0 (.glb) Parser supporting meshes, normals, UVs, PBR colors & embedded textures
-  // 二次元角色與霓虹部件的著色調整：floor＝暗部亮度下限（不讓寫實陰影與 AO 把動漫臉打髒）、
-  // rim＝柔和輪廓光、pop＝色調映射後補回的自發光，避免 ACES 把光環／浮翼／槍身霓虹壓灰。
+  // 二次元角色賽璐璐著色（Build 243 去抱枕）：以實際受光比例 L 三階硬切色階
+  //（亮 1.0／中 0.74／冷暗底 floor），取代舊版「暗部下限＋360° 菲涅爾白邊＋全身自發光」的充氣枕觀感。
+  // floor＝冷暗底亮度、rim＝側後 135° 窄邊光強度、pop＝色調映射後補回的霓虹自發光、flat＝臉部法線朝鏡頭柔化比例。
+  // Build 245：髮自臉拆出獨立檔位；warm＝暗部色溫（0 冷藍灰、1 暖粉 0.97/0.88/0.90，並放寬臉部明暗交界、減弱側緣壓暗，去臉頰灰黑線）。
   const ANIME_LOOK = {
-    face: { floor: 0.56, rim: 0.16, pop: 0.30 },
-    outfit: { floor: 0.36, rim: 0.22, pop: 0.38 },
-    glow: { floor: 0.0, rim: 0.0, pop: 0.45 }
+    face: { floor: 0.60, rim: 0.10, pop: 0.0, flat: 0.68, warm: 1.0 },
+    hair: { floor: 0.50, rim: 0.22, pop: 0.0, flat: 0.0, warm: 0.35 },
+    outfit: { floor: 0.34, rim: 0.38, pop: 0.30, flat: 0.0, warm: 0.0 },
+    glow: { floor: 0.0, rim: 0.0, pop: 0.45, flat: 0.0, warm: 0.0 }
   };
+  // 共用 GLSL：models.js 合批材質亦注入同一段，確保單件與合批外觀一致。
+  // Build 244：舊版 k＝直射漫射÷底色÷環境光，主光一強即整身 >1 鎖死亮階（95% 面積 band=1.0 → 抱枕感）。
+  // 改以「直射漫射÷(底色×主光亮度)」還原真實受光 NdotL·陰影（0~1，與燈光強度無關），三階切在 0.38／0.84；
+  // 法線改傳貼圖擾動後 normal（衣褶／硬甲凹凸生效），補回硬切直射高光＋環境反射，側面掠射壓暗至 0.82。
+  // 須插在 void main() 前才讀得到燈光 uniform。
+  const ANIME_CEL_GLSL = `
+    vec3 szAnimeCel(vec3 base, float metal, float rough, vec3 lit, vec3 dDiff, vec3 dSpec, vec3 iSpec, vec3 emis, vec3 N, vec3 V, float floorV, float rimK, float warmK) {
+      const vec3 SZ_LUMA = vec3(0.299, 0.587, 0.114);
+      vec3 amb = ambientLightColor;
+      #if NUM_HEMI_LIGHTS > 0
+        for (int i = 0; i < NUM_HEMI_LIGHTS; i++) amb += 0.5 * (hemisphereLights[i].skyColor + hemisphereLights[i].groundColor);
+      #endif
+      vec3 dirSum = vec3(0.0);
+      #if NUM_DIR_LIGHTS > 0
+        for (int i = 0; i < NUM_DIR_LIGHTS; i++) dirSum += directionalLights[i].color;
+      #endif
+      float ambL = dot(amb, SZ_LUMA);
+      float dirL = dot(dirSum, SZ_LUMA);
+      float bl = dot(base, SZ_LUMA) * (1.0 - metal);
+      float nl = (bl > 0.02 && dirL > 0.02) ? clamp(dot(dDiff, SZ_LUMA) / (bl * dirL), 0.0, 1.5) : 0.6;
+      float mid = smoothstep(0.36 - 0.08 * warmK, 0.40 + 0.04 * warmK, nl);
+      float hi = smoothstep(0.82, 0.86, nl);
+      float band = mix(floorV, mix(max(0.74, floorV), 1.0, hi), mid);
+      vec3 tint = mix(mix(vec3(0.80, 0.86, 1.04), vec3(1.00, 0.86, 0.80), warmK), vec3(1.0), mid);
+      float E = clamp(ambL + 0.55 * dirL, 0.35, 1.15);
+      vec3 col = base * band * tint * E;
+      col = mix(col, lit - emis, 0.25 * metal);
+      float nv = saturate(dot(N, V));
+      col *= mix(mix(0.82, 0.95, warmK), 1.0, smoothstep(0.16, 0.34, nv));
+      float sp = dot(dSpec, SZ_LUMA) / max(dirL, 0.05);
+      vec3 specTint = mix(vec3(1.0), base, metal);
+      // 硬切高光只給硬甲（低粗糙度），布料／髮絲（粗糙）不出亮斑，避免法線細節變成閃粉雜點。
+      float hard = 1.0 - smoothstep(0.38, 0.62, rough);
+      col += specTint * smoothstep(0.45, 0.52, sp) * (0.30 + 0.45 * metal) * hard * mid * E;
+      col += iSpec * 0.6;
+      float fres = 1.0 - nv;
+      float rimMask = smoothstep(0.62, 0.70, fres) * smoothstep(0.05, 0.35, dot(N, normalize(vec3(0.7071, 0.18, -0.7071))));
+      col += mix(base, vec3(1.0), 0.4) * rimMask * rimK * E;
+      return col + emis;
+    }
+  `;
   function animeLookOf(name, hasEmissiveMap) {
     if (/Mat_Wep_(Glow|Pulse|Signal)/i.test(name) || (/Mat_Wep_Body/i.test(name) && hasEmissiveMap)) return 'glow';
     if (/Mat_Wep_/i.test(name)) return null;
-    if (/skin|face|hair|eye|lash|blush|mouth/i.test(name)) return 'face';
-    if (/^Mat_(Pulse|Glow)$/i.test(name)) return 'glow';
+    if (/^Mat_(Outfit_)?(Pulse|Glow)$/i.test(name) || /^Mat_(Core|Wing|Halo_?Glow|Neon)/i.test(name)) return 'glow';
+    if (/hair/i.test(name)) return 'hair';
+    if (/skin|face|eye|lash|blush|mouth/i.test(name)) return 'face';
     // 角色其餘 Mat_ 表面（Gold／Lining／Snow 及原創新配件如護目鏡、目鏡、紡錘、塔盾）一律套服裝著色，避免逆光暗處發黑。
     if (/^Mat_/i.test(name)) return 'outfit';
     return null;
   }
+  // Build 246 硬表面 PBR 二分（去塑膠／橡膠感）：武器與角色硬甲純係數表面強制落入兩區間；
+  // 有 metallicRoughness 貼圖者由貼圖主導不動；臉／膚／髮與布料（Lining、Outfit）維持賽璐璐設定。
+  const HARD_PBR = { metal: [0.78, 0.90, 0.26, 0.44], paint: [0.06, 0.14, 0.58, 0.78] };
+  function hardSurfaceZoneOf(name) {
+    if (/Mat_Wep_(Glow|Pulse|Signal|Body|Prism)/i.test(name)) return null;
+    if (/Mat_Wep_(Steel|Accent|Metal|Barrel|Bolt|Chrome)/i.test(name)) return 'metal';
+    if (/Mat_Wep_/i.test(name)) return 'paint';
+    if (/^Mat_(Armor|Edge|Gold|Metal|Steel|Plate)$/i.test(name)) return 'metal';
+    return null;
+  }
+  function applyHardSurfacePBR(mat) {
+    const zone = hardSurfaceZoneOf(mat.name || '');
+    if (!zone || mat.metalnessMap || mat.roughnessMap) return mat;
+    const [m0, m1, r0, r1] = HARD_PBR[zone];
+    mat.metalness = Math.max(m0, Math.min(m1, mat.metalness));
+    mat.roughness = Math.max(r0, Math.min(r1, mat.roughness));
+    mat.userData.hsZone = zone;
+    return mat;
+  }
   function animeLookCompile(shader) {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <tonemapping_fragment>', `
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', ANIME_CEL_GLSL + '\nvoid main() {')
+      .replace('#include <lights_fragment_begin>', `
+        #ifdef SZ_ANIME_FLAT
+          normal = normalize(mix(normal, normalize(vViewPosition), SZ_ANIME_FLAT));
+        #endif
+        #include <lights_fragment_begin>
+      `)
+      .replace('#include <tonemapping_fragment>', `
+        #ifdef SZ_ANIME_CEL
+          gl_FragColor.rgb = szAnimeCel(diffuseColor.rgb, metalnessFactor, roughnessFactor, gl_FragColor.rgb, reflectedLight.directDiffuse,
+            reflectedLight.directSpecular, reflectedLight.indirectSpecular, totalEmissiveRadiance,
+            normal, geometry.viewDir, SZ_ANIME_FLOOR, SZ_ANIME_RIM, SZ_ANIME_WARM);
+        #endif
+        #include <tonemapping_fragment>
+        gl_FragColor.rgb += totalEmissiveRadiance * SZ_ANIME_POP;
+      `);
+  }
+  // ==================== Build 247 三渲二色階（MeshToonMaterial + 共用 DataTexture gradientMap） ====================
+  // 皮膚 3 階、頭髮／布料／硬甲 4 階。色階值落在各自格內（0／.35／.70／1），合成多燈後可再取樣一次「吸附」回乾淨色塊。
+  // floor＝最暗階亮度、rim＝側後窄邊光、warm＝暗部色溫（1 暖粉、0 冷藍灰）、flat＝臉部法線朝鏡頭柔化、outline＝反向殼描邊厚度（公尺）。
+  const TOON_LOOK = {
+    face:  { steps: [0.0, 0.5, 1.0], floor: 0.62, rim: 0.10, warm: 1.0, flat: 0.62, outline: 0.006 },
+    hair:  { steps: [0.0, 0.35, 0.70, 1.0], floor: 0.46, rim: 0.24, warm: 0.35, flat: 0.0, outline: 0.012 },
+    cloth: { steps: [0.0, 0.35, 0.70, 1.0], floor: 0.40, rim: 0.30, warm: 0.0, flat: 0.0, outline: 0.010 },
+    armor: { steps: [0.0, 0.35, 0.70, 1.0], floor: 0.32, rim: 0.40, warm: 0.0, flat: 0.0, outline: 0.011 }
+  };
+  const toonGradients = new Map();
+  function toonGradient(steps) {
+    const key = steps.join(',');
+    let tex = toonGradients.get(key);
+    if (tex) return tex;
+    const data = new Uint8Array(steps.length * 4);
+    steps.forEach((v, i) => { const b = Math.round(v * 255); data.set([b, b, b, 255], i * 4); });
+    tex = new THREE.DataTexture(data, steps.length, 1, THREE.RGBAFormat);
+    tex.minFilter = tex.magFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    tex.name = 'SZ_ToonRamp_' + steps.length;
+    toonGradients.set(key, tex);
+    return tex;
+  }
+  // 金屬鑲邊（Gold／Edge／Metal）、發光、寶石／光翼維持 MeshStandardMaterial；其餘角色表面走 Toon。
+  function toonLookOf(name) {
+    if (!/^Mat_/i.test(name) || /^Mat_Wep_/i.test(name)) return null;
+    if (/glow|pulse|signal|core|wing|gem|neon|halo_?glow|hair_?band/i.test(name)) return null;
+    if (/^Mat_(Gold|Edge|Metal|Steel|Chrome)/i.test(name)) return null;
+    if (/hair|vermilion|crimson/i.test(name)) return 'hair';
+    if (/skin|face|eye|lash|blush|mouth|brow|iris|nose/i.test(name)) return 'face';
+    if (/^Mat_(Armor|Plate|Snow|Outfit_Accent|Accent)/i.test(name)) return 'armor';
+    return 'cloth';
+  }
+  // 以「直射漫射÷(底色×主光亮度)」還原受光比例 g（＝各燈 gradient 值加權），再取樣同一張 gradientMap 吸附回 3~4 階，
+  // 亮度以環境＋主光總量夾在 0.35~1.15，與場景燈光強度無關（大廳／展示間／戰場同一觀感）；不含高光 → 零塑膠反光。
+  const TOON_CEL_GLSL = `
+    vec3 szToonCel(vec3 base, vec3 dDiff, vec3 N, vec3 V, float floorV, float rimK, float warmK) {
+      const vec3 SZ_LU = vec3(0.299, 0.587, 0.114);
+      vec3 amb = ambientLightColor;
+      #if NUM_HEMI_LIGHTS > 0
+        for (int i = 0; i < NUM_HEMI_LIGHTS; i++) amb += 0.5 * (hemisphereLights[i].skyColor + hemisphereLights[i].groundColor);
+      #endif
+      vec3 dirSum = vec3(0.0);
+      #if NUM_DIR_LIGHTS > 0
+        for (int i = 0; i < NUM_DIR_LIGHTS; i++) dirSum += directionalLights[i].color;
+      #endif
+      float ambL = dot(amb, SZ_LU);
+      float dirL = dot(dirSum, SZ_LU);
+      float bl = max(dot(base, SZ_LU), 0.01);
+      float g = dirL > 0.02 ? clamp(dot(dDiff, SZ_LU) / (bl * dirL), 0.0, 1.0) : 0.7;
+      #ifdef USE_GRADIENTMAP
+        float shade = texture2D(gradientMap, vec2(g, 0.5)).r;
+      #else
+        float shade = g < 0.5 ? 0.35 : 1.0;
+      #endif
+      vec3 tint = mix(mix(vec3(0.80, 0.86, 1.04), vec3(1.00, 0.88, 0.86), warmK), vec3(1.0), shade);
+      float E = clamp(ambL + 0.55 * dirL, 0.35, 1.15);
+      vec3 col = base * mix(floorV, 1.0, shade) * tint * E;
+      float nv = clamp(dot(N, V), 0.0, 1.0);
+      float rimMask = smoothstep(0.62, 0.70, 1.0 - nv) * smoothstep(0.05, 0.35, dot(N, normalize(vec3(0.7071, 0.18, -0.7071))));
+      return col + mix(base, vec3(1.0), 0.4) * rimMask * rimK * E;
+    }
+  `;
+  function toonCompile(shader) {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', TOON_CEL_GLSL + '\nvoid main() {')
+      .replace('#include <lights_fragment_begin>', `
+        #ifdef SZ_TOON_FLAT
+          normal = normalize(mix(normal, normalize(vViewPosition), SZ_TOON_FLAT));
+        #endif
+        #include <lights_fragment_begin>
+      `)
+      .replace('#include <tonemapping_fragment>', `
+        gl_FragColor.rgb = szToonCel(diffuseColor.rgb, reflectedLight.directDiffuse, normal, geometry.viewDir, SZ_TOON_FLOOR, SZ_TOON_RIM, SZ_TOON_WARM);
+        #ifdef USE_AOMAP
+          gl_FragColor.rgb *= mix(1.0, ambientOcclusion, 0.5);
+        #endif
+        gl_FragColor.rgb += totalEmissiveRadiance;
+        #include <tonemapping_fragment>
+      `);
+  }
+  // 發光核心雙層感：正對鏡頭的中心往高亮白收、掠射邊緣保留主色（胸口核心／光翼／能量條／光環）。
+  function glowCoreCompile(shader) {
+    animeLookCompile(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
       {
-        vec3 szBase = diffuseColor.rgb;
-        float szFloor = SZ_ANIME_FLOOR * (1.0 - 0.5 * metalnessFactor);
-        gl_FragColor.rgb = max(gl_FragColor.rgb, szBase * szFloor + totalEmissiveRadiance);
-        float szRim = pow(1.0 - saturate(dot(geometry.normal, geometry.viewDir)), 3.0);
-        gl_FragColor.rgb += szBase * szRim * SZ_ANIME_RIM;
+        float szNv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        float szPeak = max(max(totalEmissiveRadiance.r, totalEmissiveRadiance.g), totalEmissiveRadiance.b);
+        totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(szPeak), smoothstep(0.45, 0.95, szNv) * SZ_GLOW_CORE);
       }
-      #include <tonemapping_fragment>
-      gl_FragColor.rgb += totalEmissiveRadiance * SZ_ANIME_POP;
     `);
   }
+  function applyToonLook(mat) {
+    const t = TOON_LOOK[mat.userData.szToon];
+    if (!t) return mat;
+    const defs = Object.assign({}, mat.defines, {
+      SZ_TOON_FLOOR: t.floor.toFixed(3), SZ_TOON_RIM: t.rim.toFixed(3), SZ_TOON_WARM: t.warm.toFixed(3)
+    });
+    delete defs.SZ_TOON_FLAT;
+    if (t.flat > 0) defs.SZ_TOON_FLAT = t.flat.toFixed(3);
+    mat.defines = defs;
+    mat.onBeforeCompile = toonCompile;
+    mat.needsUpdate = true;
+    return mat;
+  }
+
   // 材質 clone() 不會帶走 defines／onBeforeCompile，複製後必須重新套用。
   function applyAnimeLook(mat) {
+    if (mat && mat.isMeshToonMaterial && mat.userData && mat.userData.szToon) return applyToonLook(mat);
     const cfg = mat && mat.userData && mat.userData.szAnime;
     if (!cfg || !mat.isMeshStandardMaterial) return mat;
-    mat.defines = Object.assign({}, mat.defines, {
+    const defs = Object.assign({}, mat.defines, {
       SZ_ANIME_FLOOR: cfg.floor.toFixed(3),
       SZ_ANIME_RIM: cfg.rim.toFixed(3),
-      SZ_ANIME_POP: cfg.pop.toFixed(3)
+      SZ_ANIME_POP: cfg.pop.toFixed(3),
+      SZ_ANIME_WARM: (cfg.warm || 0).toFixed(3)
     });
-    mat.onBeforeCompile = animeLookCompile;
+    delete defs.SZ_ANIME_CEL; delete defs.SZ_ANIME_FLAT;
+    if (cfg.floor > 0) defs.SZ_ANIME_CEL = '';
+    if (cfg.flat > 0) defs.SZ_ANIME_FLAT = cfg.flat.toFixed(3);
+    delete defs.SZ_GLOW_CORE;
+    if (cfg.core > 0) defs.SZ_GLOW_CORE = cfg.core.toFixed(3);
+    mat.defines = defs;
+    mat.onBeforeCompile = cfg.core > 0 ? glowCoreCompile : animeLookCompile;
     mat.needsUpdate = true;
     return mat;
   }
@@ -174,7 +360,8 @@ window.GameGLB = (function () {
 
     const useSrgbOutput = !!(typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT);
     const colorEncoding = useSrgbOutput ? THREE.sRGBEncoding : THREE.LinearEncoding;
-    const toSRGB = c => Math.pow(Math.max(0, Math.min(1, c)), 1 / 2.2);
+    const toSRGB = useSrgbOutput ? c => Math.max(0, Math.min(1, c)) : c => Math.pow(Math.max(0, Math.min(1, c)), 1 / 2.2);
+    const texSource = ti => (json.textures[ti] ? json.textures[ti].source : -1);
     const materials = (json.materials || []).map(m => {
       const pbr = m.pbrMetallicRoughness || {};
       const hasTex = !!(pbr.baseColorTexture && textures[pbr.baseColorTexture.index]);
@@ -187,6 +374,13 @@ window.GameGLB = (function () {
         envMapIntensity: 1.15,
         side: m.doubleSided ? THREE.DoubleSide : THREE.FrontSide
       };
+      // Build 247：解析半透明（冰晶光翼／琺瑯寶石）。BLEND 或 baseColor alpha<0.99 → 透明不寫深度；MASK → alphaTest。
+      const alpha = bc[3] != null ? bc[3] : 1;
+      if (m.alphaMode === 'BLEND' || (m.alphaMode !== 'MASK' && alpha < 0.99)) {
+        opts.transparent = true; opts.opacity = Math.max(0.05, Math.min(1, alpha)); opts.depthWrite = false;
+      } else if (m.alphaMode === 'MASK') {
+        opts.alphaTest = m.alphaCutoff != null ? m.alphaCutoff : 0.5;
+      }
       if (hasTex) {
         const baseTex = textures[pbr.baseColorTexture.index];
         baseTex.encoding = colorEncoding;
@@ -226,9 +420,48 @@ window.GameGLB = (function () {
         opts.emissive = new THREE.Color(toSRGB(m.emissiveFactor[0]), toSRGB(m.emissiveFactor[1]), toSRGB(m.emissiveFactor[2]));
         opts.emissiveIntensity = emStrength != null ? emStrength : 1.25;
       }
+      // 角色底圖直連 Emission（自發光貼圖與底色貼圖同源）會把明暗整片糊平成抱枕感：臉／服裝直接拔除。
+      const preLook = animeLookOf(m.name || '', !!opts.emissiveMap);
+      if ((preLook === 'face' || preLook === 'outfit') && opts.emissiveMap && hasTex &&
+          texSource(m.emissiveTexture.index) === texSource(pbr.baseColorTexture.index)) {
+        delete opts.emissiveMap; delete opts.emissive; delete opts.emissiveIntensity;
+      }
+      // Build 245：非霓虹純色表面的微弱 emissiveFactor（Skin/Accent/Gold/Snow 0.07~0.22）經 toSRGB×1.25 放大成全身灰霧，線性 <0.35 直接清除。
+      if (preLook && preLook !== 'glow' && !opts.emissiveMap && opts.emissive && m.emissiveFactor &&
+          Math.max(m.emissiveFactor[0], m.emissiveFactor[1], m.emissiveFactor[2]) * (emStrength != null ? emStrength : 1) < 0.35) {
+        delete opts.emissive; delete opts.emissiveIntensity;
+      }
+      // Build 247 三渲二：皮膚／頭髮／布料／硬甲（不透明）改 MeshToonMaterial＋共用色階；金屬鑲邊、發光、半透明件留 Standard。
+      const toonLook = opts.transparent ? null : toonLookOf(m.name || '');
+      if (toonLook) {
+        const t = TOON_LOOK[toonLook];
+        const topts = { color: opts.color, side: opts.side, gradientMap: toonGradient(t.steps) };
+        ['map', 'normalMap', 'normalScale', 'aoMap', 'aoMapIntensity', 'emissive', 'emissiveMap', 'emissiveIntensity', 'alphaTest']
+          .forEach(k => { if (opts[k] !== undefined) topts[k] = opts[k]; });
+        if (toonLook === 'face' && topts.normalScale) topts.normalScale.multiplyScalar(0.4);
+        if (topts.aoMap) topts.aoMapIntensity = Math.min(topts.aoMapIntensity, toonLook === 'face' ? 0.35 : 0.6);
+        const toon = new THREE.MeshToonMaterial(topts);
+        toon.name = m.name || '';
+        if (toonLook === 'face' && toon.color) toon.color.multiply(new THREE.Color(0xfff0e4));
+        toon.userData.szToon = toonLook;
+        // 相容舊判斷（models.js 以 szAnime 判定「不疊暖棕自發光」等）；Toon 不走 Standard 賽璐璐 shader。
+        toon.userData.szAnime = { floor: t.floor, rim: t.rim, pop: 0, flat: t.flat, warm: t.warm, toon: 1 };
+        toon.userData.szOutlineW = t.outline;
+        return applyToonLook(toon);
+      }
       const matObj = new THREE.MeshStandardMaterial(opts);
       matObj.name = m.name || '';
       const look = animeLookOf(matObj.name, !!matObj.emissiveMap);
+      if (/^Mat_Hair_?Band/i.test(matObj.name)) {
+        // 天使環高光帶：維持 Standard 髮檔，補微亮自發光讓頭頂一圈在暗部也看得到。
+        matObj.metalness = 0.0; matObj.roughness = 0.42;
+        matObj.emissive = matObj.color.clone(); matObj.emissiveIntensity = 0.28;
+      }
+      if (/^Mat_Gem/i.test(matObj.name)) {
+        // 薄荷綠琺瑯寶石：低粗糙度半透明＋微自發光，金色包邊由 Mat_Gold 負責。
+        matObj.metalness = 0.12; matObj.roughness = 0.16; matObj.envMapIntensity = 1.4;
+        if (!matObj.emissive || matObj.emissive.getHex() === 0) { matObj.emissive = matObj.color.clone(); matObj.emissiveIntensity = 0.35; }
+      }
       if (look === 'face') {
         matObj.metalness = 0.0;
         matObj.roughness = Math.max(matObj.roughness || 0.62, 0.62);
@@ -237,15 +470,29 @@ window.GameGLB = (function () {
         if (matObj.normalMap) matObj.normalScale.multiplyScalar(0.4);
         if (matObj.aoMap) matObj.aoMapIntensity = Math.min(matObj.aoMapIntensity, 0.35);
         if (matObj.color) matObj.color.multiply(new THREE.Color(0xfff0e4));
+      } else if (look === 'hair') {
+        // 髮絲保留法線層次（天使環），粗糙度維持不出硬切高光，避免髮絲閃粉。
+        matObj.metalness = 0.0;
+        matObj.roughness = Math.max(matObj.roughness || 0.62, 0.62);
+        matObj.envMapIntensity = 0.5;
+        if (matObj.normalMap) matObj.normalScale.multiplyScalar(0.7);
+        if (matObj.aoMap) matObj.aoMapIntensity = Math.min(matObj.aoMapIntensity, 0.5);
       } else if (look === 'outfit') {
         matObj.envMapIntensity = 0.9;
         if (matObj.aoMap) matObj.aoMapIntensity = Math.min(matObj.aoMapIntensity, 0.6);
-        if (matObj.emissiveMap && emStrength == null) matObj.emissiveIntensity = 1.3;
+      } else if (look === 'glow' && /^Mat_/i.test(matObj.name) && !/^Mat_Wep_/i.test(matObj.name)) {
+        // Build 247 角色發光核心：亮度拉到 1.8~2.6；Core_White 為純白內芯，光翼帶色外殼。
+        if (!matObj.emissive || matObj.emissive.getHex() === 0) matObj.emissive = matObj.color.clone();
+        if (/^Mat_Core/i.test(matObj.name)) { matObj.emissive.setHex(0xffffff); matObj.emissiveIntensity = 2.6; }
+        else matObj.emissiveIntensity = Math.min(2.6, Math.max(matObj.emissiveIntensity || 0, 1.9));
+        matObj.toneMapped = true;
       } else if (look === 'glow' && emStrength == null) {
         matObj.emissiveIntensity = Math.max(matObj.emissiveIntensity, 1.3);
       }
+      applyHardSurfacePBR(matObj);
       if (look) {
-        matObj.userData.szAnime = ANIME_LOOK[look];
+        const charGlow = look === 'glow' && /^Mat_/i.test(matObj.name) && !/^Mat_Wep_/i.test(matObj.name);
+        matObj.userData.szAnime = charGlow ? Object.assign({}, ANIME_LOOK.glow, { core: /^Mat_Core/i.test(matObj.name) ? 0.0 : 0.55 }) : ANIME_LOOK[look];
         applyAnimeLook(matObj);
       }
       return matObj;
@@ -459,14 +706,31 @@ window.GameGLB = (function () {
     const cloudBase = fastOrigin.replace(/\/+$/, '') + '/models/';
 
     const verTag = '?v=' + ((window.GameData && GameData.APP_BUILD) || 195);
+    // file:// 下 fetch 會被瀏覽器擋，改用 XHR 讀本地檔（WebView／本機直開皆可）。
+    async function fetchBuffer(u) {
+      if (isFile && !/^https?:/i.test(u)) {
+        return new Promise(res => {
+          try {
+            const x = new XMLHttpRequest();
+            x.open('GET', u, true);
+            x.responseType = 'arraybuffer';
+            x.onload = () => res((x.status === 200 || x.status === 0) && x.response && x.response.byteLength > 20 ? x.response : null);
+            x.onerror = () => res(null);
+            x.send();
+          } catch { res(null); }
+        });
+      }
+      const resp = await fetch(u, { cache: 'default' });
+      return resp.ok ? resp.arrayBuffer() : null;
+    }
     async function fetchModel(key, fileName, evtName) {
       if (memCache[key]) return;
-      const urls = isFile ? [cloudBase + fileName + verTag] : ['models/' + fileName + verTag, cloudBase + fileName + verTag];
+      // Build 244：一律本地 models/ 優先（file:// 亦先試本地，避免抓到雲端舊模），失敗才回退雲端。
+      const urls = ['models/' + fileName + verTag, cloudBase + fileName + verTag];
       for (const u of urls) {
         try {
-          const resp = await fetch(u, { cache: 'default' });
-          if (!resp.ok) continue;
-          const buf = await resp.arrayBuffer();
+          const buf = await fetchBuffer(u);
+          if (!buf) continue;
           const grp = parseGLB(buf);
           if (grp) {
             memCache[key] = grp;
@@ -538,5 +802,5 @@ window.GameGLB = (function () {
     });
   }
 
-  return { importFile, deleteRaw, hasCustom, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, sampleClip };
+  return { importFile, deleteRaw, hasCustom, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook };
 })();

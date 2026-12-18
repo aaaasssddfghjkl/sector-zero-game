@@ -2376,10 +2376,69 @@ html, body {
 
 /* ==================== OPERATORS, SQUAD PILLS & RAID CONTRACT ==================== */
 .op-selector-bar { margin-bottom: 12px; }
-.operator-selector-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+#lobby-hero-showcase {
+  min-height: 55vh !important;
+}
+/* 直向裝置旋轉大廳後，展台高度以旋轉前的螢幕寬度計算。 */
+body.virtual-landscape #lobby-hero-showcase {
+  min-height: 55vw !important;
+}
+#tab-multi .aaa-center-stage {
+  min-width: 0;
+  overflow-y: auto !important;
+}
+#operator-selector-row {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  min-width: 0;
+  gap: 6px;
+  padding: 8px 4px 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 4px;
+  scrollbar-width: thin;
+}
+#operator-selector-row > .op-card {
+  box-sizing: border-box;
+  flex: 0 0 68px;
+  min-width: 0;
+  min-height: 54px !important;
+  padding: 3px 4px !important;
+  display: flex !important;
+  flex-direction: column-reverse !important;
+  justify-content: center !important;
+  align-items: center !important;
+  gap: 2px !important;
+  scroll-snap-align: start;
+}
+#operator-selector-row .op-idx-tag { display: none; }
+#operator-selector-row .op-tile-avatar {
+  width: 30px !important;
+  height: 30px !important;
+}
+#operator-selector-row .op-tile-name {
+  margin: 0;
+  font-size: 11px !important;
+  line-height: 14px;
+}
+#operator-selector-row > .op-card.selected {
+  transform: translateY(-4px) !important;
+  border-color: #52ebff !important;
+  box-shadow: 0 0 7px #28dfff99, inset 0 0 10px #28dfff44 !important;
+}
+/* 短橫屏把姓名排在頭像旁，保留展台和完整觸控區。 */
+@media (max-height: 375px), (max-width: 375px) {
+  #tab-multi .aaa-center-stage { gap: 0 !important; }
+  #operator-selector-row {
+    padding-block: 6px 0;
+    scrollbar-width: none;
+  }
+  #operator-selector-row > .op-card {
+    flex-direction: row-reverse !important;
+    min-height: 44px !important;
+  }
 }
 .op-card {
   background: var(--bg-card);
@@ -2447,10 +2506,6 @@ html, body {
   background: rgba(4, 28, 20, 0.9);
   border-color: var(--green);
   color: var(--green);
-}
-
-@media (max-width: 900px) {
-  .operator-selector-row { grid-template-columns: repeat(2, 1fr); }
 }
 
 
@@ -4944,11 +4999,6 @@ body.virtual-landscape #hero3d-stage { min-height: 220px; }
   line-height: 1.35 !important;
   opacity: 0.85;
 }
-.operator-selector-row {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-  gap: 6px !important;
-}
 .operator-selector-row .op-card,
 .operator-selector-row button {
   padding: 6px 6px !important;
@@ -6716,11 +6766,6 @@ h1, h2, h3, h4, .brand h1, .mz-title, .aaa-card-title {
     padding: 0 !important;
     flex-shrink: 0 !important;
   }
-  #operator-selector-row {
-    display: grid !important;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-  }
   .op-tile-clean {
     display: flex !important;
     flex-direction: row !important;
@@ -7510,11 +7555,6 @@ body.mobile-mode .hud-chat-wrap .hud-chat-input {
     min-height: 220px !important;
     height: 100% !important;
   }
-  #operator-selector-row {
-    display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 6px !important;
-  }
   .zone-top-cta-row .btn-primary-glow {
     min-height: 44px !important;
     font-size: 14px !important;
@@ -7578,11 +7618,6 @@ body.virtual-landscape .aaa-hero-pedestal-box,
 body.virtual-landscape .aaa-hero-3d-main {
   min-height: 175px !important;
   height: 185px !important;
-}
-body.virtual-landscape #operator-selector-row {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-  gap: 5px !important;
 }
 body.virtual-landscape .modal-card {
   width: min(560px, 92%) !important;
@@ -10298,17 +10333,6 @@ body.virtual-landscape .ee-tab-hero-title {
   .aaa-hero-overlay-meta .hero-quote {
     display: none !important;
   }
-  #operator-selector-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 4px !important;
-  }
-  .op-chip {
-    padding: 5px 4px !important;
-    min-height: 44px !important;
-  }
-  .op-chip .op-name {
-    font-size: 11px !important;
-  }
   .selected-walker-detail {
     display: none !important;
   }
@@ -10974,18 +10998,6 @@ body.virtual-landscape .ee-tab-hero-title {
     max-width: 100% !important;
     flex-shrink: 0 !important;
   }
-  body #operator-selector-row {
-    display: grid !important;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 4px !important;
-  }
-  body .op-chip {
-    min-height: 32px !important;
-    padding: 3px 4px !important;
-  }
-  body .op-chip .op-name {
-    font-size: 10px !important;
-  }
   body .selected-walker-detail {
     display: none !important;
   }
@@ -11473,18 +11485,6 @@ body.virtual-landscape .aaa-center-stage .op-selector-bar {
   width: 100% !important;
   max-width: 100% !important;
   flex-shrink: 0 !important;
-}
-body.virtual-landscape #operator-selector-row {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-  gap: 4px !important;
-}
-body.virtual-landscape .op-chip {
-  min-height: 32px !important;
-  padding: 3px 4px !important;
-}
-body.virtual-landscape .op-chip .op-name {
-  font-size: 10px !important;
 }
 body.virtual-landscape .selected-walker-detail {
   display: none !important;
