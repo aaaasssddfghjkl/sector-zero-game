@@ -5489,6 +5489,7 @@ window.GameUI = (function () {
     try {
       const resp = await fetch(base + '/api/leaderboard');
       const data = await resp.json();
+      GameData.sanitizePayload(data);
       if (resp.ok && data.ok) cachedLbData = data;
     } catch { }
     renderLeaderboardTable();
@@ -5923,9 +5924,13 @@ window.GameUI = (function () {
         const curN = GameData.getWeaponDisplayName ? GameData.getWeaponDisplayName(skinWeaponId, s) : skinWeaponId;
         const nextN = await showUiPrompt(usedFree ? '输入新的枪械专属名称（最多 12 字，花费 ✦8,000）：' : '🎁 Lv.5 免费专属冠名（仅此 1 次！最多 12 字）：', curN, { title: '枪械专属冠名', maxLength: 12 });
         if (!nextN || !nextN.trim()) return;
+        const cleanWeaponName = nextN.trim().slice(0, 12);
+        if (window.GameData && ((GameData.isBlockedNickname && GameData.isBlockedNickname(cleanWeaponName)) || (GameData.containsSensitiveWord && GameData.containsSensitiveWord(cleanWeaponName)))) {
+          return alert('⚠️ 枪械名称包含系统敏感或违规词汇，请更换其他名称！（本次未扣除任何货币或改名机会）');
+        }
         if (usedFree) s.credits -= 8000;
         else s.weaponFreeRenameUsed[skinWeaponId] = true;
-        s.weaponCustomNames[skinWeaponId] = nextN.trim().slice(0, 12);
+        s.weaponCustomNames[skinWeaponId] = cleanWeaponName;
         GameStorage.save();
         GameAudio.lootReveal('gold');
         refreshLobby();
@@ -7484,7 +7489,8 @@ window.GameUI = (function () {
     const tEl = document.getElementById('mega-banner-text');
     if (!el) return;
     if (sEl) sEl.textContent = `[${sender || '行者'}]`;
-    if (tEl) tEl.textContent = text;
+    const safeMegaText = (window.GameData && GameData.filterSensitiveText) ? GameData.filterSensitiveText(text) : text;
+    if (tEl) tEl.textContent = safeMegaText;
     el.classList.remove('hidden');
     if (window.GameAudio && GameAudio.cyberMegaphone) GameAudio.cyberMegaphone();
     clearTimeout(megaphoneBannerTimer);
@@ -7635,6 +7641,9 @@ window.GameUI = (function () {
           const inp = document.getElementById('mega-msg-input');
           const txt = inp ? inp.value.trim() : '';
           if (!txt) return alert('请输入要广播的内容！');
+          if (window.GameData && GameData.containsSensitiveWord && GameData.containsSensitiveWord(txt)) {
+            return alert('⚠️ 全服广播包含敏感或违规词汇，请修改后再发送！');
+          }
           const sender = (window.GameAuth && GameAuth.getDisplayName) ? GameAuth.getDisplayName() : (GameStorage.get().nickname || '行者');
           const sent = (window.GameNet && GameNet.sendMegaphone) ? GameNet.sendMegaphone(txt, sender) : false;
           if (!sent) showCyberMegaphoneBanner(sender, txt);
@@ -7663,6 +7672,7 @@ window.GameUI = (function () {
       const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
       const r = await fetch(base + '/api/mail?token=' + encodeURIComponent(token));
       const d = await r.json();
+      GameData.sanitizePayload(d);
       if (r.ok && d.ok && Array.isArray(d.mailbox)) {
         const s = GameStorage.get();
         if (!Array.isArray(s.mailbox)) s.mailbox = [];
@@ -7962,6 +7972,7 @@ window.GameUI = (function () {
     try {
       const r = await fetch(base + '/api/exchange' + qTok);
       const d = await r.json();
+      GameData.sanitizePayload(d);
       if (r.ok && d.ok && Array.isArray(d.items)) {
         cachedExchangeItems = d.items;
         if (Array.isArray(d.myListings)) cachedMyListings = d.myListings;
@@ -8609,6 +8620,7 @@ window.GameUI = (function () {
     try {
       const r = await fetch(base + '/api/market/column');
       const d = await r.json();
+      GameData.sanitizePayload(d);
       if (r.ok && d.ok) data = d;
     } catch { }
     if (!data) {
@@ -8681,6 +8693,9 @@ window.GameUI = (function () {
         const sector = document.getElementById('col-art-sector')?.value || 'weapon';
         const stance = document.getElementById('col-art-stance')?.value || 'bull';
         if (!title || !content) return alert('请填写文章标题和正文内容！');
+        if (window.GameData && GameData.containsSensitiveWord && (GameData.containsSensitiveWord(title) || GameData.containsSensitiveWord(content))) {
+          return alert('⚠️ 文章标题或正文包含敏感词汇，请修改后再发布！');
+        }
         try {
           const r = await fetch(base + '/api/market/article', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -11025,6 +11040,7 @@ window.GameUI = (function () {
     try {
       const resp = await fetch(_apiOrigin() + '/api/friends/list?token=' + encodeURIComponent(tok));
       const data = await resp.json().catch(() => null);
+      GameData.sanitizePayload(data);
       if (resp.ok && data && data.ok) {
         _friendsCache = {
           myUid: data.myUid,

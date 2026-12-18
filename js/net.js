@@ -256,6 +256,7 @@ window.GameNet = (function () {
     ws.onmessage = evt => {
       let msg;
       try { msg = JSON.parse(evt.data); } catch { return; }
+      if (window.GameData && GameData.sanitizePayload) GameData.sanitizePayload(msg);
 
       switch (msg.type) {
         case 'welcome':
@@ -443,12 +444,15 @@ window.GameNet = (function () {
 
   function createRoom(mode, roomName, mapId = 'cargo_bay', squadSize = 4, extra = null) {
     const save = GameStorage.get();
+    const safeRoomName = (roomName && window.GameData && GameData.filterSensitiveText)
+      ? GameData.filterSensitiveText(String(roomName))
+      : roomName;
     send({
       type: 'create_room',
       mode,
       mapId,
       squadSize,
-      roomName,
+      roomName: safeRoomName,
       name: save.nickname,
       operatorId: save.equippedOperator || 'phantom',
       weaponId: save.equippedWeapon,
@@ -544,7 +548,9 @@ window.GameNet = (function () {
   function sendChat(text, channel = 'team') {
     if (!text || !text.trim()) return;
     if (!connected || !currentRoom) return;
-    send({ type: 'chat', text: text.trim().slice(0, 80), channel: channel === 'all' ? 'all' : 'team' });
+    const raw = text.trim().slice(0, 80);
+    const safe = (window.GameData && GameData.filterSensitiveText) ? GameData.filterSensitiveText(raw) : raw;
+    send({ type: 'chat', text: safe, channel: channel === 'all' ? 'all' : 'team' });
   }
 
   function sendVoiceChunk(pcm, sr = 16000, channel = 'team') {
@@ -559,7 +565,9 @@ window.GameNet = (function () {
 
   function sendMegaphone(text, fromName) {
     if (!connected || !text || !text.trim()) return false;
-    send({ type: 'megaphone', text: text.trim().slice(0, 64), from: String(fromName || '').slice(0, 14) });
+    const raw = text.trim().slice(0, 64);
+    const safe = (window.GameData && GameData.filterSensitiveText) ? GameData.filterSensitiveText(raw) : raw;
+    send({ type: 'megaphone', text: safe, from: String(fromName || '').slice(0, 14) });
     return true;
   }
 

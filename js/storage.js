@@ -250,6 +250,12 @@ window.GameStorage = (function () {
     if (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(next.nickname)) {
       next.nickname = GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000));
     }
+    // 雲端／本機舊存檔的槍械冠名：違規者移除，回到預設槍名
+    if (window.GameData && GameData.containsSensitiveWord && next.weaponCustomNames) {
+      for (const [wid, nm] of Object.entries(next.weaponCustomNames)) {
+        if (GameData.isBlockedNickname(nm) || GameData.containsSensitiveWord(nm)) delete next.weaponCustomNames[wid];
+      }
+    }
     if (typeof next.stashRows !== 'number' || next.stashRows < 10) next.stashRows = 10;
     if (!next.stats.rankByMode || typeof next.stats.rankByMode !== 'object') {
       next.stats.rankByMode = { extraction: next.stats.rankPoints || 100, arena: 100, bomb: 100, br: 100 };

@@ -1,8 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 247,
+  "build": 249,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
+  "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
+  "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac_Setup.zip",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "全遊戲獨創無重複命名重構、對稱式UI排版精修、嚴格暱稱過濾（封鎖Emoji/拆字/拼音/諧音，違規舊號重置為違規暱稱+隨機數且不送改名卡）"
+  "notes": "新增蘋果 macOS 原生桌面客戶端下載包 (EclipseEcho_Mac_Setup.zip / 星蝕回響.app)，支援 M1~M4 與 Intel Mac 一鍵安裝；同步嚴格暱稱與獨創命名"
 }

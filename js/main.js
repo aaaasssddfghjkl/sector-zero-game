@@ -154,6 +154,11 @@ async function checkForAppUpdate(manual = false) {
 
 function isRunningInsideInstalledApp() {
   try {
+    if (/[?&]app=(mac|pc|desktop)\b/i.test(location.search || '')) {
+      try { sessionStorage.setItem('sz_desktop_app', '1'); } catch { }
+      return true;
+    }
+    try { if (sessionStorage.getItem('sz_desktop_app') === '1') return true; } catch { }
     const isStandalone = (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) || window.navigator.standalone === true;
     const ua = navigator.userAgent || '';
     const isAndroidApp = /; wv\)/i.test(ua) || location.protocol === 'file:' || (location.hostname === 'localhost' && /Android/i.test(ua)) || !!window.Capacitor || !!window.cordova || !!window.AndroidBridge || (document.referrer && document.referrer.startsWith('android-app://'));
@@ -549,6 +554,12 @@ window.addEventListener('DOMContentLoaded', () => {
     installBtn.addEventListener('click', () => {
       const m = document.getElementById('app-download-modal');
       if (m) {
+        const list = document.getElementById('app-dl-list');
+        const macCard = document.getElementById('dl-card-mac');
+        const isMacDesktop = (/Macintosh|Mac OS X/i.test(navigator.userAgent || '') || navigator.platform === 'MacIntel') && !(navigator.maxTouchPoints > 1);
+        if (isMacDesktop && list && macCard && list.firstElementChild !== macCard) {
+          list.insertBefore(macCard, list.firstElementChild);
+        }
         m.classList.remove('hidden');
         if (window.GameAudio) GameAudio.uiClick();
       } else {

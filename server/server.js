@@ -7,6 +7,7 @@ const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
 const GAME_ROOT = path.resolve(__dirname, '..');
+const GameSensitiveWord = require(path.join(GAME_ROOT, 'js', 'sensitive_word.js'));
 const DB_FILE = process.env.SECTOR_DB_FILE || path.join(__dirname, 'users_db.json');
 
 // Lightweight persistent user store (Local JSON + Optional Supabase Cloud PostgreSQL Sync!)
@@ -130,6 +131,10 @@ function getNicknameBlockReason(name) {
   if (SHORT_BAD.has(alnumWhole) || tokens.some(t => SHORT_BAD.has(t)) || alphaTokens.some(t => SHORT_BAD.has(t))) {
     return '昵称包含系统禁用的负面缩写词汇，请更换其他名称。';
   }
+  const swRes = GameSensitiveWord.validateNickname(trimmed);
+  if (swRes && swRes.blocked) {
+    return swRes.reason || '昵称包含系统禁用的敏感词，请更换其他名称。';
+  }
   return '';
 }
 
@@ -177,6 +182,20 @@ function sanitizeBlockedNicknames() {
   for (const [uname, rec] of Object.entries(usersDb)) {
     ensureSafeUserNickname(uname, rec, true);
   }
+}
+
+// 清理 Lv.5 枪械自定义冠名：旧存档或恶意客户端 bypass 前端校验时，后端兜底拦截
+function sanitizeWeaponCustomNames(names) {
+  if (!names || typeof names !== 'object') return {};
+  const out = {};
+  for (const [wid, val] of Object.entries(names)) {
+    if (!val) continue;
+    const s = String(val).trim();
+    if (!s) continue;
+    if (isBlockedNickname(s)) continue; // 违规冠名直接丢弃，回退默认枪名
+    out[wid] = s.slice(0, 18);
+  }
+  return out;
 }
 
 // Auto-hydrate from Supabase if env vars are configured on Render
@@ -1178,7 +1197,7 @@ const PUBLIC_DIRS = new Set(['css', 'js', 'icons', 'models', 'BigNaiWa']);
 const PUBLIC_ROOT_FILES = new Set([
   'index.html', 'admin.html', 'download.html', 'privacy.html', 'EclipseEcho_Client.html', '星蚀回响_直接玩.html',
   'sw.js', 'manifest.json', 'admin-manifest.json', 'version.json',
-  'SectorZero.apk', '零号扇区.apk', '星蚀回响.apk', 'EclipseEcho_PC_Setup.zip'
+  'SectorZero.apk', '零号扇区.apk', '星蚀回响.apk', 'EclipseEcho_PC_Setup.zip', 'EclipseEcho_Mac_Setup.zip'
 ]);
 
 function isPublicPath(rel) {
@@ -1408,6 +1427,9 @@ function kickUserSessions(username, reason) {
           body.saveData.nickname = cleanNick;
           usersDb[uname].nickname = cleanNick;
         }
+      }
+      if (body.saveData.weaponCustomNames && typeof body.saveData.weaponCustomNames === 'object') {
+        body.saveData.weaponCustomNames = sanitizeWeaponCustomNames(body.saveData.weaponCustomNames);
       }
       await persistUsers(uname);
     }
@@ -2073,6 +2095,9 @@ function kickUserSessions(username, reason) {
   if (urlPath === '/api/market/profit' && req.method === 'POST') {
     const body = await readJsonBody(req);
     const nick = cleanText(body.nickname || '匿名行者').trim().slice(0, 14) || '匿名行者';
+    if (isBlockedNickname(nick)) {
+      return sendJson(res, 400, { ok: false, message: getNicknameBlockReason(nick) || '收益榜昵称包含系统屏蔽词，请更换昵称。' });
+    }
     const key = (body.token && resolveSession(body.token)) || ('nick_' + nick);
     const delta = Math.round(Number(body.delta) || 0);
     if (!Number.isFinite(delta)) return sendJson(res, 400, { ok: false, message: '收益数值无效。' });
@@ -2143,12 +2168,18 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/market/article' && req.method === 'POST') {
     const body = await readJsonBody(req);
-    const nick = String(body.nickname || '').trim().slice(0, 14);
+    const nick = String(body.nickname || '').trim().slice(0, 14) || '匿名行者';
     const title = String(body.title || '').trim().slice(0, 48);
     const content = String(body.content || '').trim().slice(0, 260);
     const sector = ['weapon', 'armor', 'attachment', 'backpack', 'loot'].includes(body.sector) ? body.sector : 'weapon';
     const stance = body.stance === 'bear' ? 'bear' : 'bull';
     if (!title || !content) return sendJson(res, 400, { ok: false, message: '请输入文章标题和正文观点！' });
+    if (isBlockedNickname(nick)) {
+      return sendJson(res, 400, { ok: false, message: getNicknameBlockReason(nick) || '发文作者昵称包含系统屏蔽词，请修改后再发布！' });
+    }
+    if (GameSensitiveWord.contains(title) || GameSensitiveWord.contains(content)) {
+      return sendJson(res, 400, { ok: false, message: '文章标题或正文包含敏感词，请修改后再发布！' });
+    }
 
     const bjHour = (new Date().getUTCHours() + 8) % 24;
     if (bjHour < 12) {
@@ -2338,7 +2369,7 @@ function kickUserSessions(username, reason) {
             uid: u.uid || 0,
             nickname: u.nickname || '行者',
             wid,
-            customName: wNames[wid] ? String(wNames[wid]).slice(0, 18) : '',
+            customName: wNames[wid] ? GameSensitiveWord.replace(String(wNames[wid]).slice(0, 18), '*') : '',
             lv,
             kills: k,
             xp,
@@ -2414,8 +2445,10 @@ function kickUserSessions(username, reason) {
   };
   if (ext === '.apk') {
     headers['Content-Disposition'] = 'attachment; filename="SectorZero.apk"';
+    headers['Cache-Control'] = 'no-cache';
   } else if (ext === '.zip') {
     headers['Content-Disposition'] = `attachment; filename="${path.basename(fullPath)}"`;
+    headers['Cache-Control'] = 'no-cache';
   }
   if (
     rel === 'version.json' ||
@@ -2727,7 +2760,7 @@ wss.on('connection', (ws, req) => {
         const squadCount = isHallMode ? 1 : (mode === 'br' ? 16 : ((mode === 'duel' || mode === 'arena' || mode === 'bomb') ? 2 : (MAP_SQUAD_COUNTS[mapId] || 3)));
         const room = {
           id: code,
-          name: cleanText(msg.roomName || (isHallMode ? `${player.name}的红色收藏大厅` : (mode === 'br' ? `${player.name}的猎场房` : `${player.name}${mode === 'duel' ? '的单挑房' : '的小队'}`))).slice(0, 24),
+          name: GameSensitiveWord.replace(cleanText(msg.roomName || (isHallMode ? `${player.name}的红色收藏大厅` : (mode === 'br' ? `${player.name}的猎场房` : `${player.name}${mode === 'duel' ? '的单挑房' : '的小队'}`))).slice(0, 24), '*'),
           mode,
           mapId,
           squadSize,
@@ -2936,7 +2969,7 @@ wss.on('connection', (ws, req) => {
           fromId: player.id,
           from: player.name,
           channel: ch,
-          text: cleanText(msg.text).slice(0, 80)
+          text: GameSensitiveWord.replace(cleanText(msg.text).slice(0, 80), '*')
         };
         if (ch === 'team') {
           for (const p of room.players.values()) {
@@ -3000,9 +3033,9 @@ wss.on('connection', (ws, req) => {
       }
 
       case 'megaphone': {
-        const text = cleanText(msg.text || '').trim().slice(0, 64);
+        const text = GameSensitiveWord.replace(cleanText(msg.text || '').trim().slice(0, 64), '*');
         if (!text) return;
-        const sender = cleanText(msg.from || player.name || '行者').slice(0, 14);
+        const sender = GameSensitiveWord.replace(cleanText(msg.from || player.name || '行者').slice(0, 14), '*');
         const payload = JSON.stringify({ type: 'megaphone', from: sender, text, ts: Date.now() });
         for (const wsClient of clients.keys()) {
           if (wsClient.readyState === 1) wsClient.send(payload);

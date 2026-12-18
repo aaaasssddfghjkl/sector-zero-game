@@ -855,12 +855,14 @@ window.GameEngine = (function () {
         } else {
           const txt = chatInput.value.trim();
           if (txt) {
+            const safeTxt = (window.GameData && GameData.filterSensitiveText) ? GameData.filterSensitiveText(txt) : txt;
+            if (safeTxt !== txt) showToast('⚠️ 发言含敏感词，已自动过滤为 *');
             const ch = (window.GameVoice && GameVoice.getChannel) ? GameVoice.getChannel() : 'team';
             if (isMultiplayer && window.GameNet && GameNet.isInRoom()) {
-              GameNet.sendChat(txt, ch);
+              GameNet.sendChat(safeTxt, ch);
             } else {
               const myName = (GameStorage.get().nickname || '我');
-              addChatLine(myName, txt, ch);
+              addChatLine(myName, safeTxt, ch);
             }
           }
           chatInput.value = '';
@@ -1582,7 +1584,8 @@ window.GameEngine = (function () {
       ? '<span style="color:#18ffa8;font-weight:800;">[队伍]</span> '
       : '<span style="color:#2cf4ff;font-weight:800;">[全部]</span> ';
     const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    div.innerHTML = `${tag}<b style="color:#ffd038;">${esc(from || '玩家')}:</b> ${esc(text)}`;
+    const safeText = (from !== '系统' && window.GameData && GameData.filterSensitiveText) ? GameData.filterSensitiveText(text) : text;
+    div.innerHTML = `${tag}<b style="color:#ffd038;">${esc(from || '玩家')}:</b> ${esc(safeText)}`;
     log.appendChild(div);
     while (log.children.length > 7) log.firstChild.remove();
     log.scrollTop = log.scrollHeight;

@@ -1,7 +1,7 @@
 ﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 247,
+  APP_BUILD: 249,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -60,12 +60,56 @@ window.GameData = {
     if (SHORT_BAD.has(alnumWhole) || tokens.some(t => SHORT_BAD.has(t)) || alphaTokens.some(t => SHORT_BAD.has(t))) {
       return '昵称包含系统禁用的负面缩写词汇，请更换其他名称。';
     }
+    if (typeof window !== 'undefined' && window.GameSensitiveWord && GameSensitiveWord.validateNickname) {
+      const swRes = GameSensitiveWord.validateNickname(trimmed);
+      if (swRes && swRes.blocked) return swRes.reason || '昵称包含系统禁用的敏感词，请更换其他名称。';
+    }
     return '';
   },
 
   isBlockedNickname(name) {
     return !!this.getNicknameBlockReason(name);
   },
+
+  filterSensitiveText(text, replaceChar = '*') {
+    const raw = String(text == null ? '' : text);
+    if (!raw) return raw;
+    if (typeof window !== 'undefined' && window.GameSensitiveWord && GameSensitiveWord.replace) {
+      return GameSensitiveWord.replace(raw, replaceChar);
+    }
+    return raw;
+  },
+
+  containsSensitiveWord(text) {
+    const raw = String(text == null ? '' : text);
+    if (!raw) return false;
+    if (typeof window !== 'undefined' && window.GameSensitiveWord && GameSensitiveWord.contains) {
+      return GameSensitiveWord.contains(raw);
+    }
+    return false;
+  },
+
+  // 顯示端清洗：他人/雲端舊資料進入 UI 前就地過濾（暱稱類嚴格替換，其餘打 *）
+  sanitizePayload(obj, depth = 0) {
+    if (!obj || typeof obj !== 'object' || depth > 7) return obj;
+    for (const key of Object.keys(obj)) {
+      const v = obj[key];
+      if (v && typeof v === 'object') { this.sanitizePayload(v, depth + 1); continue; }
+      if (typeof v !== 'string' || !v) continue;
+      const strict = /^(nickname|myNickname|hostName|sellerName|ownerName)$/.test(key);
+      if (!strict && !/^(name|roomName|customName|author|title|content|body|text|from|fromName|killerName|victimName)$/.test(key)) continue;
+      const cacheKey = (strict ? '1' : '0') + v;
+      let out = this._safeTextCache.get(cacheKey);
+      if (out === undefined) {
+        out = (strict && this.isBlockedNickname(v)) ? '违规昵称' : this.filterSensitiveText(v);
+        if (this._safeTextCache.size > 800) this._safeTextCache.clear();
+        this._safeTextCache.set(cacheKey, out);
+      }
+      if (out !== v) obj[key] = out;
+    }
+    return obj;
+  },
+  _safeTextCache: new Map(),
 
   // Seasonal Safe Container Tiers (Dual Path: Free Season Milestones OR Season 蚀晶 Pass Lease)
   SAFE_CONTAINERS: {
@@ -2223,7 +2267,7 @@ window.GameData = {
 
   getWeaponDisplayName(weaponId, save = null) {
     const custom = save && save.weaponCustomNames && save.weaponCustomNames[weaponId];
-    if (custom && String(custom).trim()) return String(custom).trim();
+    if (custom && String(custom).trim()) return this.filterSensitiveText(String(custom).trim());
     return (this.WEAPONS && this.WEAPONS[weaponId] && this.WEAPONS[weaponId].name) || weaponId;
   },
 
