@@ -1,7 +1,7 @@
 ﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 249,
+  APP_BUILD: 250,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -49,7 +49,7 @@ window.GameData = {
     const leetNorm = norm.toLowerCase().replace(/[^a-z0-9@$]/g, '')
       .replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e')
       .replace(/4/g, 'a').replace(/5/g, 's').replace(/@/g, 'a').replace(/\$/g, 's');
-    const PINYIN_BAD_RE = /(?:zhou.*yong.*ming|yueba|yueban|feizhu|feizhai|feipo|feilao|feizai|feigou|feibi|pangzi|pangzhu|pangbi|sifei|sipang|chunzhu|benzhu|zhutou|zhunao|choubi|choubaguai|shabi|dashabi|shadiao|shadia|shaluan|caonima|nimabi|nimasile|siquanjia|quanjiasi|simama|naocan|naotan|ruozhi|zhizhang|feiwu|laji|goushi|goubi|gouzazhong|zazhong|chusheng|biaozi|jianren|jianhuo|jianbi|chunhuo|baichi|biantai|wangbadan|gunnima|gundan|waigua|zuobi|kaigua|malegobi|malegebi|nmsl|wdnmd|mlgb|cnmd|qnmd|rnmb|fuck|fck|shit|bitch|asshole|bastard|dickhead|pussy|cunt|whore|slut|nigger|faggot|retard|fatso|fatty)/;
+    const PINYIN_BAD_RE = /(?:zhou.*yong.*ming|yueba|yueban|feizhu|feizhai|feipo|feilao|feizai|feigou|feibi|pangzi|pangzhu|pangbi|sifei|sipang|chunzhu|benzhu|zhutou|zhunao|choubi|choubaguai|shabi|sabi|dasabi|dashabi|shadiao|sadiao|shadia|shaluan|caonima|chaonima|nimabi|limabi|nimasile|limasi|siquanjia|quanjiasi|simama|naocan|laocan|naozang|naotan|ruozhi|ruozi|zhizhang|zizang|zizhang|feiwu|laji|naji|goushi|gousi|goubi|gouzazhong|zazhong|zaizong|zazong|chusheng|cuseng|chusen|biaozi|jianren|jianreng|jianhuo|jianbi|chunhuo|baichi|biantai|wangbadan|wangbadang|gunnima|gundan|gundang|waigua|zuobi|zhuobi|kaigua|malegobi|malegebi|tulu|nubiao|nmsl|wdnmd|mlgb|cnmd|qnmd|rnmb|fuck|fck|shit|bitch|asshole|bastard|dickhead|pussy|cunt|whore|slut|nigger|faggot|retard|fatso|fatty)/;
     if (PINYIN_BAD_RE.test(alphaOnly) || PINYIN_BAD_RE.test(leetNorm)) {
       return '昵称包含系统禁用的拼音或负面谐音词汇，请更换其他名称。';
     }

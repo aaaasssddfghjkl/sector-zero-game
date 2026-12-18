@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 249,
+  "build": 250,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
-  "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac_Setup.zip",
+  "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "新增蘋果 macOS 原生桌面客戶端下載包 (EclipseEcho_Mac_Setup.zip / 星蝕回響.app)，支援 M1~M4 與 Intel Mac 一鍵安裝；同步嚴格暱稱與獨創命名"
+  "notes": "蘋果 MacBook 客戶端升級為標準 macOS 磁碟映像 (EclipseEcho_Mac.dmg)；全端升級四聲變調、平卷舌諧音與插字變體暱稱攔截"
 }

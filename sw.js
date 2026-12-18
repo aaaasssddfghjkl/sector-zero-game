@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'eclipse-echo-v249';
+﻿const CACHE_NAME = 'eclipse-echo-v250';
 const CORE_ASSETS = [
   './manifest.json',
   './icons/icon-192.png',

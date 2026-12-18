@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#06040e" />
-  <link rel="manifest" href="manifest.json?v=249" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=249" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=249" />
+  <link rel="manifest" href="manifest.json?v=250" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=250" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=250" />
   <title>星蚀回响：断层协议 · 官方客户端下载</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,7 +29,7 @@
       min-height: 100vh;
       background:
         linear-gradient(180deg, rgba(6, 4, 14, 0.72) 0%, rgba(10, 6, 22, 0.88) 55%, rgba(6, 4, 14, 0.96) 100%),
-        url('icons/art_intro_hero.jpg?v=249') center/cover no-repeat fixed,
+        url('icons/art_intro_hero.jpg?v=250') center/cover no-repeat fixed,
         var(--bg);
       color: var(--text);
       font-family: 'Space Grotesk', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
@@ -231,12 +231,12 @@
     <div>
       <div class="hero-kicker">星蚀回响 // 全平台客户端中心</div>
       <div class="app-head" style="margin-top:8px;">
-        <img class="app-icon" src="icons/icon-192.png?v=249" alt="星蚀回响" />
+        <img class="app-icon" src="icons/icon-192.png?v=250" alt="星蚀回响" />
         <div class="app-title">
           <h1>星蚀回响 <span>断层协议</span></h1>
           <p>3D 科幻断层夺宝 FPS · 手机 &amp; Windows / Mac 跨平台联机</p>
           <div class="badges">
-            <span id="dl-ver-badge" class="badge amber mono">v1.0.0 #249</span>
+            <span id="dl-ver-badge" class="badge amber mono">v1.0.0 #250</span>
             <span class="badge">Android / iOS / Windows / macOS</span>
             <span class="badge">多节点自动优选</span>
           </div>
@@ -269,10 +269,10 @@
         <span class="arrow">⬇️</span>
       </a>
 
-      <a id="dl-btn-mac" class="dl-btn mac" href="EclipseEcho_Mac_Setup.zip" download="EclipseEcho_Mac_Setup.zip">
+      <a id="dl-btn-mac" class="dl-btn mac" href="EclipseEcho_Mac.dmg" download="EclipseEcho_Mac.dmg">
         <div class="left">
-          <span class="main-t">🍎 苹果 Mac 电脑独立客户端 (.zip · 原生 .app)</span>
-          <span class="sub-t" id="dl-mac-sub">Apple M1~M4 / Intel 通用 · 内含「星蚀回响.app」与一键安装脚本</span>
+          <span class="main-t">🍎 苹果 MacBook 独立安装镜像 (.dmg)</span>
+          <span class="sub-t" id="dl-mac-sub">Apple M1~M4 / Intel 通用 · 打开 .dmg 将「星蚀回响.app」拖入 Applications 即可</span>
         </div>
         <span class="arrow">⬇️</span>
       </a>
@@ -280,7 +280,7 @@
 
     <div class="ios-box">
       <b>🍎 苹果 Mac / 💻 Windows / 📱 iPhone 安装说明</b><br />
-      • <b>苹果 Mac 电脑</b>：下载 <b>EclipseEcho_Mac_Setup.zip</b> 解压后双击 <b>双击一键安装_星蚀回响.command</b>（或将 <b>星蚀回响.app</b> 拖入「应用程序」）；首次打开若提示未验证开发者，请<b>按住 Control 右键点击图标 → 选择「打开」</b>（或去「系统设置 → 隐私与安全性」点「仍要打开」）。<br />
+      • <b>苹果 MacBook</b>：下载 <b>EclipseEcho_Mac.dmg</b> 双击挂载后，直接将 <b>星蚀回响.app</b> 拖入旁边的 <b>Applications</b> 文件夹（或运行镜像内 <b>双击一键安装_星蚀回响.command</b>）；首次打开若提示未验证开发者，请<b>按住 Control 右键点击图标 → 选择「打开」</b>（或去「系统设置 → 隐私与安全性」点「仍要打开」）。<br />
       • <b>Windows 电脑</b>：下载 <b>EclipseEcho_PC_Setup.zip</b> 解压后双击 <b>星蚀回响_一键安装.exe</b>，自选盘符即可生成桌面独立程序。<br />
       • <b>苹果 iPhone</b>：用 <b>Safari 浏览器</b> 打开主页，点底部 <b>分享 ⬆️ →「添加到主屏幕」</b> 生成全屏独立 App。
     </div>
@@ -299,7 +299,7 @@
       if (tip) tip.classList.add('show');
     }
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=249').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=250').catch(() => {});
     }
     fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
@@ -318,7 +318,7 @@
       if (isMac && macBtn && playBtn && playBtn.parentNode) {
         playBtn.parentNode.insertBefore(macBtn, playBtn.nextSibling);
         macBtn.style.boxShadow = '0 0 22px rgba(0, 245, 255, 0.28)';
-        if (macSub) macSub.textContent = '✨ 已自动匹配你的苹果 Mac 电脑 · M1~M4 / Intel 通用 · 解压即可安装';
+        if (macSub) macSub.textContent = '✨ 已自动匹配你的苹果 MacBook · 双击打开 .dmg 拖入 Applications 即可安装';
       }
     })();
 
