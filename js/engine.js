@@ -1652,136 +1652,353 @@ window.GameEngine = (function () {
     if (window.GameVoice) GameVoice.refreshVoiceUI();
   }
 
+  // ── 第三人称移动动画：跑步／跳跃／滑铲（以旁观者观感为准）──
+  // 双腿是无膝关节的整段刚体：用「靴底贴地解算」移动髋枢轴模拟屈伸；步相只由实测位移推进，脚不打滑。
+  const _locoV = new THREE.Vector3();
+  const locoSmooth = t => { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); };
+  const locoClamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+  const locoRamp = (v, on, dt, inT, outT) => on ? Math.min(1, v + dt / inT) : Math.max(0, v - dt / outT);
+
+  function locoSole(leg) {
+    const pts = [];
+    let minY = Infinity;
+    leg.obj.traverse(o => {
+      if (!o.isMesh || !(/^Lower_Leg/.test(o.name) || (o.parent && /^Lower_Leg/.test(o.parent.name)))) return;
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i) + o.position.y;
+        pts.push(p.getX(i) + o.position.x, y, p.getZ(i) + o.position.z);
+        if (y < minY) minY = y;
+      }
+    });
+    if (!pts.length) return { len: leg.y, pts: [new THREE.Vector3(0, -leg.y, -0.08), new THREE.Vector3(0, -leg.y, 0.16)] };
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < pts.length; i += 3) {
+      if (pts[i + 1] > minY + 0.05) continue;
+      x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]);
+      z0 = Math.min(z0, pts[i + 2]); z1 = Math.max(z1, pts[i + 2]);
+    }
+    return {
+      len: -minY,
+      pts: [new THREE.Vector3(x0, minY, z0), new THREE.Vector3(x1, minY, z0), new THREE.Vector3(x0, minY, z1), new THREE.Vector3(x1, minY, z1)]
+    };
+  }
+
+  // 靴底最低点（相对髋枢轴）；yaw／roll 为整身转向与内倾，内倾时外伸的脚会高低不一
+  function locoLowest(obj, sole, yaw, roll) {
+    let low = Infinity;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), tr = Math.tan(roll);
+    for (const c of sole.pts) {
+      const v = _locoV.copy(c).applyEuler(obj.rotation);
+      low = Math.min(low, v.y + ((obj.position.x + v.x) * cy + (obj.position.z + v.z) * sy) * tr);
+    }
+    return low;
+  }
+
+  // 单腿步态：支撑期脚掌相对身体匀速后移（与实际位移抵消），摆动期抬脚前送
+  function locoStep(p, beta, amp, lift) {
+    if (p < beta) return { z: amp * (1 - 2 * p / beta), lift: 0 };
+    const v = (p - beta) / (1 - beta);
+    return { z: -amp * Math.cos(Math.PI * v), lift: lift * Math.pow(Math.sin(Math.PI * v), 0.6) };
+  }
+
+  function updateLocoState(mesh, isCrouching, animExtra) {
+    const now = performance.now() * 0.001;
+    const p = mesh.position, ry = mesh.rotation.y;
+    let st = mesh.userData._loco;
+    const elapsed = st ? now - st.t : 0;
+    const sliding = !!animExtra.sliding, airborne = !!animExtra.airborne && !sliding;
+    if (!st || elapsed > 0.25) {
+      // 首帧或长时间未更新（隐藏／远距剔除）：直接对齐当前状态，避免从旧姿势补间
+      st = mesh.userData._loco = {
+        t: now, x: p.x, y: p.y, z: p.z, yaw: ry, yawVel: 0, vf: 0, vs: 0, dist: 0, dt: 0.016,
+        phase: st ? st.phase : 0, moveW: 0, hipYaw: 0, bank: 0, dir: 1, tilt: null,
+        slideP: sliding ? 1 : 0, crouchP: isCrouching && !sliding ? 1 : 0, airP: airborne ? 1 : 0,
+        air: airborne, airT: 0, minVy: 0, landT: 9, landS: 0, takeT: 9, lead: 0,
+        knifeW: st && animExtra.melee ? 1 : 0, fwdW: 1, slashW: 0,
+        soles: st ? st.soles : null
+      };
+      return st;
+    }
+    st.dist = 0;
+    if (!(elapsed > 0.001)) { st.dt = 0; return st; }
+    const dt = st.dt = Math.min(elapsed, 0.1);
+    const sc = mesh.scale.x || 1;
+    let dx = p.x - st.x, dz = p.z - st.z, dy = p.y - st.y;
+    if (Math.hypot(dx, dz) > elapsed * 30 + 0.1) { dx = 0; dz = 0; dy = 0; }
+    st.x = p.x; st.y = p.y; st.z = p.z; st.t = now;
+    const k = 1 - Math.exp(-14 * dt);
+    const c = Math.cos(ry), s = Math.sin(ry);
+    st.vf += ((dx * s + dz * c) / elapsed / sc - st.vf) * k;
+    st.vs += ((dx * c - dz * s) / elapsed / sc - st.vs) * k;
+    st.dist = Math.hypot(dx, dz) / sc;
+    let dYaw = ry - st.yaw;
+    dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
+    st.yaw = ry;
+    st.yawVel += (locoClamp(dYaw / elapsed, -10, 10) - st.yawVel) * (1 - Math.exp(-9 * dt));
+
+    const velY = animExtra.velY || dy / elapsed;
+    if (airborne) {
+      if (!st.air) {
+        st.airT = 0; st.minVy = 0; st.lead = st.phase < 0.5 ? 0 : 1;
+        if (velY > 1) st.takeT = 0;
+      }
+      st.airT += dt;
+      st.minVy = Math.min(st.minVy, velY);
+    } else if (st.air && !sliding && st.airT > 0.12) {
+      st.landT = 0;
+      st.landS = locoClamp(Math.max(-st.minVy / 11, (animExtra.landDip || 0) / 0.24), 0.3, 1);
+    }
+    st.air = airborne;
+    st.takeT += dt;
+    st.landT += dt;
+    st.slideP = locoRamp(st.slideP, sliding, dt, 0.14, 0.28);
+    st.crouchP = locoRamp(st.crouchP, isCrouching && !sliding && !airborne, dt, 0.16, 0.2);
+    st.airP = locoRamp(st.airP, airborne, dt, 0.12, 0.07);
+    st.knifeW = locoRamp(st.knifeW, !!animExtra.melee && !sliding, dt, 0.18, 0.14);
+    return st;
+  }
+
   function animateBlenderWalker(mesh, speedRatio, walkPhase, isAiming = false, isCrouching = false, animExtra = {}) {
     if (!mesh) return;
     const sw = Math.min(1.0, Math.max(0.0, speedRatio));
     const nowT = performance.now() * 0.001;
     const idleBreath = Math.sin(nowT * 2.3);
     const idleSway = Math.cos(nowT * 1.25);
-    const isMoving = sw >= 0.08;
     const isSliding = !!animExtra.sliding;
     const isInspecting = !!animExtra.inspecting;
     const isReloading = !!animExtra.reloading;
-    const isAirborne = !!animExtra.airborne;
     const isMelee = !!animExtra.melee;
     const slashVal = Math.max(0, Math.min(1, animExtra.slash || 0));
-    const landDip = Math.max(0, Math.min(0.25, animExtra.landDip || 0));
-    const strafe = Math.max(-1, Math.min(1, animExtra.strafe || 0));
     const recoil = Math.max(0, Math.min(1, animExtra.recoil || 0));
     const ap = mesh.userData && mesh.userData.animParts;
     const twoHanded = !!(mesh.userData && mesh.userData.twoHandedGun) && !isMelee;
+    const st = updateLocoState(mesh, isCrouching, animExtra);
 
-    // Smooth vertical drop during slide / crouch + stride bounce + landing compression
+    // 二次物理（发丝／披风／靴底贴地）须读取本帧最终骨架，故在主姿势写完后调用
+    const runSecondary = airborne => {
+      if (window.GameModels && GameModels.updateCharacterSecondaryMotion) {
+        GameModels.updateCharacterSecondaryMotion(mesh, {
+          dt: animExtra.dt,
+          yawVel: animExtra.yawVel,
+          moveSpeed: isSliding ? 0.95 : (sw >= 0.08 ? sw : 0),
+          velY: animExtra.velY || 0,
+          airborne,
+          time: nowT,
+          isLobby: false
+        });
+      }
+    };
+
     const rootChild = mesh.children && mesh.children[0];
-    if (rootChild) {
-      if (rootChild.userData._baseY == null) rootChild.userData._baseY = rootChild.position.y;
-      const runBounce = (!isSliding && !isAirborne && isMoving) ? (Math.abs(Math.sin(walkPhase)) * 0.042 * sw) : 0;
-      const targetOffsetY = (isSliding ? -0.34 : (isCrouching ? -0.20 : 0)) + runBounce - landDip;
-      rootChild.position.y += ((rootChild.userData._baseY + targetOffsetY) - rootChild.position.y) * Math.min(1, (animExtra.dt || 0.016) * 16);
-    }
-
-    if (ap) {
-      const legAmp = isMoving ? (0.68 * sw) : 0;
-      const armAmp = isMoving ? (0.38 * sw) : 0;
-      const sWave = Math.sin(walkPhase);
-      const jLerp = Math.min(1, (animExtra.dt || 0.016) * 15);
-
-      let tLegL = ap.legL ? ap.legL.rx : 0;
-      let tLegR = ap.legR ? ap.legR.rx : 0;
-      if (isSliding) {
-        tLegL -= 1.08;
-        tLegR += 0.58;
-      } else if (isAirborne) {
-        // Clean, natural straight-leg takeoff/landing pose for anime walkers (no awkward wide scissor split!)
-        const rising = (animExtra.velY || 0) > 0.5;
-        tLegL += rising ? -0.10 : 0.04;
-        tLegR += rising ? -0.03 : -0.06;
-      } else if (isMoving) {
-        tLegL += sWave * legAmp + landDip * 1.4;
-        tLegR -= sWave * legAmp - landDip * 1.4;
-      } else {
-        const stanceShift = idleSway * 0.028;
-        tLegL += (isCrouching ? 0.28 : 0.04) + stanceShift + landDip * 1.4;
-        tLegR -= (isCrouching ? 0.22 : 0.04) - stanceShift - landDip * 1.4;
-      }
-      const legLerp = isAirborne ? Math.min(1, (animExtra.dt || 0.016) * 9) : jLerp;
-      if (ap.legL && ap.legL.obj) ap.legL.obj.rotation.x += (tLegL - ap.legL.obj.rotation.x) * legLerp;
-      if (ap.legR && ap.legR.obj) ap.legR.obj.rotation.x += (tLegR - ap.legR.obj.rotation.x) * legLerp;
-
-      if (twoHanded) {
-        const rig = ap.gunRig, elbow = ap.elbowR && ap.elbowR.obj;
-        // 首帧（手臂仍为默认站姿）记录右掌在前臂局部座标的锚点
-        if (rig && rig.obj && elbow && ap.upper && !rig.palm) {
-          ap.upper.obj.updateWorldMatrix(true, true);
-          rig.palm = elbow.worldToLocal(ap.upper.obj.localToWorld(rig.obj.position.clone()));
-        }
-        // Keep BOTH hands and TwoHandGunRig locked onto rifle grip & handguard while running, sliding, inspecting, reloading, or aiming!
-        const aimTilt = isInspecting ? -0.26 : (isReloading ? 0.14 : (isAiming ? -0.14 : (isSliding ? -0.10 : (isMoving ? -0.05 * sw : idleBreath * 0.018)))) - recoil * 0.08;
-        if (ap.armL && ap.armL.obj) ap.armL.obj.rotation.x = ap.armL.rx + aimTilt + (isReloading ? 0.34 : (isInspecting ? -0.18 : 0));
-        if (ap.armR && ap.armR.obj) ap.armR.obj.rotation.x = ap.armR.rx + aimTilt + (isInspecting ? -0.36 : 0);
-        if (ap.gunRig && ap.gunRig.obj) {
-          const inspTwist = isInspecting ? Math.sin(nowT * 2.4) * 0.48 : 0;
-          const inspRoll = isInspecting ? 0.42 : (isReloading ? -0.32 : 0);
-          ap.gunRig.obj.rotation.x = ap.gunRig.rx + aimTilt * 0.85 + (isReloading ? 0.22 : 0) + (isMoving && !isSliding ? Math.sin(walkPhase * 2) * 0.02 * sw : 0) + recoil * 0.10;
-          ap.gunRig.obj.rotation.y = ap.gunRig.ry + inspTwist;
-          ap.gunRig.obj.rotation.z = ap.gunRig.rz + inspRoll;
-          if (rig.palm) {
-            // 槍架原點＝右掌握把：跟隨手掌，僅保留 ≤8 mm 後座位移
-            elbow.updateWorldMatrix(true, false);
-            ap.upper.obj.updateWorldMatrix(true, false);
-            ap.upper.obj.worldToLocal(elbow.localToWorld(rig.obj.position.copy(rig.palm)));
-            rig.obj.position.z -= recoil * 0.008;
-          }
-        }
-      } else {
-        const slashSwing = slashVal > 0 ? Math.sin(slashVal * Math.PI) : 0;
-        const stStyle = animExtra.slashStyle || 'slash_r';
-        let rSlashOff = 0, rSlashYaw = 0;
-        if (slashSwing > 0) {
-          if (stStyle === 'thrust') { rSlashOff = -0.35 - slashSwing * 0.55; }
-          else if (stStyle === 'overhead') { rSlashOff = -1.25 + slashSwing * 1.45; }
-          else if (stStyle === 'slash_l') { rSlashOff = -0.55 - slashSwing * 0.65; rSlashYaw = 0.65 * slashSwing; }
-          else { rSlashOff = -0.65 - slashSwing * 0.85; rSlashYaw = -0.65 * slashSwing; }
-        }
-        if (ap.armL && ap.armL.obj) ap.armL.obj.rotation.x = ap.armL.rx + (isMoving ? -sWave * armAmp : idleBreath * 0.03) + (isInspecting ? -0.25 : 0);
-        if (ap.armR && ap.armR.obj) {
-          ap.armR.obj.rotation.x = ap.armR.rx + (slashSwing ? rSlashOff : (isInspecting ? -0.45 : (isAiming ? -0.58 : (isMoving ? sWave * armAmp * 0.55 : -idleBreath * 0.025))));
-          ap.armR.obj.rotation.y = ap.armR.ry + rSlashYaw;
-        }
-      }
-
-      if (ap.upper && ap.upper.obj) {
-        const stDir = (animExtra.slashStyle === 'slash_l') ? -1 : 1;
-        const slashYaw = slashVal > 0 ? Math.sin(slashVal * Math.PI) * 0.52 * stDir : 0;
-        const strideTwist = (!isSliding && isMoving) ? (Math.sin(walkPhase) * 0.068 * sw) : 0;
-        ap.upper.obj.rotation.z = ap.upper.rz + (isSliding ? 0.16 : (isMoving ? Math.cos(walkPhase) * (twoHanded ? 0.032 : 0.045) * sw : idleSway * 0.016)) - strafe * 0.085;
-        const risingAir = isAirborne && (animExtra.velY || 0) > 0.5;
-        ap.upper.obj.rotation.x = ap.upper.rx + (isSliding ? -0.30 : (isCrouching ? 0.16 : (isAirborne ? (risingAir ? 0.04 : 0.09) : (isMoving ? 0.10 * sw : idleBreath * 0.025)))) + landDip * 0.35 - recoil * 0.09;
-        ap.upper.obj.rotation.y = ap.upper.ry + slashYaw + strideTwist;
-      }
-      if (ap.head && ap.head.obj) {
-        ap.head.obj.rotation.x = ap.head.rx + (isInspecting ? 0.14 : (isSliding ? 0.12 : 0));
-        ap.head.obj.rotation.z = ap.head.rz + (isInspecting ? Math.sin(nowT * 1.9) * 0.10 : 0);
-      }
-    } else {
+    if (!ap || !ap.legL || !ap.legR || !rootChild) {
+      // 旧版程序化人形：仅保留基础摆腿（二次物理的步幅先算，再由下面覆盖）
+      runSecondary(st.air);
       const legL = mesh.getObjectByName('legL');
       const legR = mesh.getObjectByName('legR');
       if (legL && legR) {
-        legL.rotation.x = isSliding ? -1.0 : (isMoving ? Math.sin(walkPhase) * 0.55 * sw : idleSway * 0.03);
-        legR.rotation.x = isSliding ? 0.6 : (isMoving ? -Math.sin(walkPhase) * 0.55 * sw : -idleSway * 0.03);
+        const sn = sw >= 0.08 ? Math.sin(walkPhase) * 0.55 * sw : idleSway * 0.03;
+        legL.rotation.x = isSliding ? -1.0 : sn;
+        legR.rotation.x = isSliding ? 0.6 : -sn;
       }
+      return;
+    }
+    const base = rootChild.userData;
+    if (base._baseY == null) {
+      base._baseY = rootChild.position.y;
+      base._baseRY = rootChild.rotation.y;
+      base._baseRZ = rootChild.rotation.z;
+    }
+    if (!st.soles) st.soles = [locoSole(ap.legL), locoSole(ap.legR)];
+    const dt = st.dt;
+    const legs = [ap.legL, ap.legR];
+    const H = ap.legL.y, L = st.soles[0].len;
+
+    // ── 状态权重 ──
+    const slide = locoSmooth(st.slideP);
+    const air = locoSmooth(st.airP) * (1 - slide);
+    const crouch = locoSmooth(st.crouchP) * (1 - slide);
+    const getUp = (!isSliding && st.slideP > 0) ? Math.sin(Math.PI * (1 - st.slideP)) : 0;
+    const take = st.takeT < 0.2 ? Math.sin(Math.PI * st.takeT / 0.2) : 0;
+    let land = 0;
+    if (st.landT < 0.08) land = st.landS * Math.sin(st.landT / 0.08 * Math.PI / 2);
+    else if (st.landT < 0.42) {
+      const u = (st.landT - 0.08) / 0.34;
+      land = st.landS * (1 - locoSmooth(u / 0.8)) - (u > 0.8 ? st.landS * 0.07 * Math.sin((u - 0.8) / 0.2 * Math.PI) : 0);
+    }
+    land *= (1 - slide) * (1 - air);
+    const vyN = locoClamp((animExtra.velY || 0) / 6, -1, 1);
+    const up = Math.max(0, vyN), fall = Math.max(0, -vyN), apex = 1 - Math.abs(vyN);
+
+    // ── 步态（相位由实测位移推进）──
+    const speed = Math.hypot(st.vf, st.vs);
+    st.moveW += (locoSmooth((speed - 0.25) / 1.6) - st.moveW) * (1 - Math.exp(-11 * dt));
+    if (speed > 0.3) st.dir = st.vf < -0.35 * speed ? -1 : 1;
+    const dirAng = speed > 0.3 ? Math.atan2(st.vs * st.dir, st.vf * st.dir) : 0;
+    st.hipYaw += (locoClamp(dirAng, -0.85, 0.85) * st.moveW - st.hipYaw) * (1 - Math.exp(-10 * dt));
+    const res = locoClamp(dirAng - st.hipYaw, -1.2, 1.2);
+    const kSpd = locoSmooth((speed - 1.5) / 7);
+    // 持刀奔跑：仅前进／横移时压低重心、反手后掠；后退维持身前戒备。出刀／格挡时持刀臂让位
+    st.fwdW += ((st.dir > 0 ? 1 : 0) - st.fwdW) * (1 - Math.exp(-9 * dt));
+    st.slashW = slashVal > 0 ? 1 : locoRamp(st.slashW, isAiming || isInspecting, dt, 0.08, 0.2);
+    const knife = locoSmooth(st.knifeW) * st.fwdW * st.moveW * (1 - slide);
+    const knifeArm = knife * (1 - locoSmooth(st.slashW));
+    const beta = 0.58 - 0.28 * kSpd;
+    const amp = L * Math.sin((0.36 + 0.26 * kSpd) * (1 + 0.10 * knife) * (1 - 0.22 * Math.abs(Math.sin(res))));
+    if (!st.air && !isSliding && st.moveW > 0.02) {
+      st.phase = ((st.phase + st.dir * st.dist * beta / (2 * amp)) % 1 + 1) % 1;
+    }
+    const liftMax = 0.03 + 0.075 * kSpd;
+    const steps = [locoStep(st.phase, beta, amp, liftMax), locoStep((st.phase + 0.5) % 1, beta, amp, liftMax)];
+    const gait = st.moveW * (1 - slide) * (1 - air);
+    const sLeg = locoClamp((steps[0].z - steps[1].z) / (2 * amp), -1, 1);
+
+    // 跑步重心：着地压缩、腾空上浮
+    const q = (st.phase * 2) % 1, duty = Math.min(0.96, beta * 2);
+    const bounce = q < duty ? -Math.sin(Math.PI * q / duty) : 0.7 * Math.sin(Math.PI * (q - duty) / (1 - duty));
+    let drop = gait * (-(0.025 + 0.035 * kSpd) + bounce * (0.018 + 0.024 * kSpd) * (1 - 0.35 * knife))
+      - 0.05 * knife * (1 - air) - 0.22 * crouch - (H - 0.27) * slide - 0.20 * land - 0.12 * take;
+
+    // ── 双腿 ──
+    const airLift = [];
+    for (let i = 0; i < 2; i++) {
+      const leg = legs[i], out = i === 0 ? -1 : 1, side = i === 0 ? -1 : 1;
+      let tx = gait * -Math.asin(locoClamp(steps[i].z * Math.cos(res) / L, -0.9, 0.9));
+      let tz = gait * Math.asin(locoClamp(steps[i].z * Math.sin(res) / L, -0.7, 0.7));
+      tx += side * (0.04 * (1 - st.moveW) + 0.55 * crouch * (1 - 0.7 * st.moveW));
+      tx += land * (i === 0 ? -0.38 : 0.32);
+      tz += out * 0.11 * land;
+      // 滑铲：脚先行，前腿贴地直伸、另一腿略屈外展垫在侧边
+      tx += ((i === 0 ? -1.33 : -1.08) - tx) * slide;
+      tz += (out * (i === 0 ? 0.06 : 0.50) - tz) * slide;
+      // 跳跃：领先腿上提收膝、后腿蹬直拖尾；下落时双脚前探备地
+      const lead = i === st.lead;
+      const ax = lead ? (-0.52 * up - 0.58 * apex - 0.26 * fall) : (0.44 * up + 0.24 * apex - 0.02 * fall);
+      tx += (ax - tx) * air;
+      tz += (out * (0.05 + 0.09 * apex) - tz) * air;
+      airLift[i] = lead ? (0.16 * up + 0.18 * apex + 0.04 * fall) : (0.10 * apex);
+      leg.obj.rotation.set(leg.rx + tx, leg.ry, leg.rz + tz);
+    }
+    // ── 全身：髋部朝移动方向、转弯与横移内倾 ──
+    const bankT = locoClamp(-st.yawVel * speed * 0.004 - st.vs * 0.016, -0.17, 0.17) * st.moveW * (1 - 0.5 * air);
+    st.bank += (bankT - st.bank) * (1 - Math.exp(-9 * dt));
+    const hip = st.hipYaw * (1 - slide) * (1 - 0.6 * air) + 0.48 * slide;
+    const roll = st.bank * (1 - slide);
+    const hipTwist = 0.09 * knife * (1 - air) * sLeg;
+    const low = [0, 1].map(i => locoLowest(legs[i].obj, st.soles[i], base._baseRY + hip + hipTwist, base._baseRZ + roll));
+    const lift = [steps[0].lift * gait, steps[1].lift * gait];
+    const reach = Math.min(0.07 - H - low[0] + lift[0], 0.07 - H - low[1] + lift[1]);
+    if (reach < drop) drop += (reach - drop) * (1 - air);
+    for (let i = 0; i < 2; i++) {
+      const ground = locoClamp(lift[i] - H - drop - low[i], -0.075, st.slideP > 0 ? 0.34 : 0.18);
+      legs[i].obj.position.y = legs[i].y + ground * (1 - air) + (airLift[i] + 0.05 * take) * air;
     }
 
-    if (window.GameModels && GameModels.updateCharacterSecondaryMotion) {
-      GameModels.updateCharacterSecondaryMotion(mesh, {
-        dt: animExtra.dt,
-        yawVel: animExtra.yawVel,
-        moveSpeed: isSliding ? 0.95 : (isMoving ? sw : 0),
-        velY: animExtra.velY || 0,
-        time: nowT,
-        isLobby: false
-      });
+    rootChild.position.y = base._baseY + drop;
+    rootChild.rotation.order = 'ZXY';
+    rootChild.rotation.y = base._baseRY + hip + hipTwist;
+    rootChild.rotation.z = base._baseRZ + roll;
+
+    // ── 躯干与头部 ──
+    const lean = gait * (0.08 + 0.15 * kSpd) * (st.dir > 0 ? 1 : -0.35) + 0.18 * crouch
+      + air * (0.16 * up + 0.04 * apex + 0.18 * fall) + 0.40 * land + 0.24 * take + 0.30 * getUp
+      - 0.56 * slide + idleBreath * 0.022 * (1 - st.moveW) + knife * (0.16 + 0.12 * kSpd);
+    const stDir = (animExtra.slashStyle === 'slash_l') ? -1 : 1;
+    const slashYaw = slashVal > 0 ? Math.sin(slashVal * Math.PI) * 0.52 * stDir : 0;
+    // 肩胯反扭：肩线随步伐对向扭转，持刀肩略后收
+    const chestYaw = 0.14 * knifeArm - (0.13 * gait + 0.09 * knife * (1 - air)) * sLeg;
+    if (ap.upper && ap.upper.obj) {
+      ap.upper.obj.rotation.order = 'YXZ';
+      ap.upper.obj.rotation.set(
+        ap.upper.rx + lean - recoil * 0.09,
+        ap.upper.ry - hip - hipTwist + 0.10 * slide + slashYaw + chestYaw + air * 0.12 * (st.lead === 0 ? -1 : 1),
+        ap.upper.rz + 0.15 * slide + gait * 0.045 * sLeg + idleSway * 0.016 * (1 - st.moveW)
+      );
     }
+    if (ap.head && ap.head.obj) {
+      ap.head.obj.rotation.x = ap.head.rx - lean * (0.6 + 0.25 * knife) + (isInspecting ? 0.14 : 0);
+      ap.head.obj.rotation.y = ap.head.ry - chestYaw * 0.8 * knife;
+      ap.head.obj.rotation.z = ap.head.rz - 0.09 * slide - st.bank * 0.5 + (isInspecting ? Math.sin(nowT * 1.9) * 0.10 : 0);
+    }
+
+    // ── 手臂与武器 ──
+    const tiltT = (isInspecting ? -0.26 : (isReloading ? 0.14 : (isAiming ? -0.14 : -0.05 * st.moveW))) - recoil * 0.08;
+    st.tilt = st.tilt == null ? tiltT : st.tilt + (tiltT - st.tilt) * (1 - Math.exp(-18 * dt));
+    const elbowL = ap.elbowL, elbowR = ap.elbowR;
+    if (twoHanded) {
+      const rig = ap.gunRig, elbow = elbowR && elbowR.obj;
+      // 首帧（手臂仍为默认站姿）记录右掌在前臂局部座标的锚点
+      if (rig && rig.obj && elbow && ap.upper && !rig.palm) {
+        ap.upper.obj.updateWorldMatrix(true, true);
+        rig.palm = elbow.worldToLocal(ap.upper.obj.localToWorld(rig.obj.position.clone()));
+      }
+      // 双臂与枪架同量俯仰（绕同一肩轴刚体旋转），双手始终扣住握把与护木
+      const move = gait * 0.075 * Math.cos(st.phase * Math.PI * 4) + 0.48 * slide
+        + air * (0.14 * fall - 0.20 * up) + 0.18 * land + 0.14 * take;
+      if (ap.armL && ap.armL.obj) ap.armL.obj.rotation.set(ap.armL.rx + st.tilt + move + (isReloading ? 0.34 : (isInspecting ? -0.18 : 0)), ap.armL.ry, ap.armL.rz);
+      if (ap.armR && ap.armR.obj) ap.armR.obj.rotation.set(ap.armR.rx + st.tilt + move + (isInspecting ? -0.36 : 0), ap.armR.ry, ap.armR.rz);
+      if (elbowL && elbowL.obj) elbowL.obj.rotation.x = elbowL.rx;
+      if (elbow) elbow.rotation.x = elbowR.rx;
+      if (rig && rig.obj) {
+        const inspTwist = isInspecting ? Math.sin(nowT * 2.4) * 0.48 : 0;
+        const inspRoll = isInspecting ? 0.42 : (isReloading ? -0.32 : 0);
+        rig.obj.rotation.x = rig.rx + st.tilt * 0.85 + move + (isReloading ? 0.22 : 0) + recoil * 0.10;
+        rig.obj.rotation.y = rig.ry + inspTwist;
+        rig.obj.rotation.z = rig.rz + inspRoll;
+        if (rig.palm) {
+          // 槍架原點＝右掌握把：跟隨手掌，僅保留 ≤8 mm 後座位移
+          elbow.updateWorldMatrix(true, false);
+          ap.upper.obj.updateWorldMatrix(true, false);
+          ap.upper.obj.worldToLocal(elbow.localToWorld(rig.obj.position.copy(rig.palm)));
+          rig.obj.position.z -= recoil * 0.008;
+        }
+      }
+    } else {
+      const slashSwing = slashVal > 0 ? Math.sin(slashVal * Math.PI) : 0;
+      const stStyle = animExtra.slashStyle || 'slash_r';
+      let rSlashOff = 0, rSlashYaw = 0;
+      if (slashSwing > 0) {
+        if (stStyle === 'thrust') { rSlashOff = -0.35 - slashSwing * 0.55; }
+        else if (stStyle === 'overhead') { rSlashOff = -1.25 + slashSwing * 1.45; }
+        else if (stStyle === 'slash_l') { rSlashOff = -0.55 - slashSwing * 0.65; rSlashYaw = 0.65 * slashSwing; }
+        else { rSlashOff = -0.65 - slashSwing * 0.85; rSlashYaw = -0.65 * slashSwing; }
+      }
+      const swing = gait * (0.55 + 0.40 * kSpd) * sLeg;
+      const airArm = air * (-0.55 * up - 0.35 * apex - 0.15 * fall);
+      const extra = airArm + 0.55 * take - 0.35 * land;
+      const spread = 0.55 * air * (apex + fall) + 0.30 * air * up + 0.22 * land;
+      const mix = (v, to, w) => v + (to - v) * w;
+      const pump = gait * sLeg;
+      if (ap.armL && ap.armL.obj) {
+        // 副手：大幅前后摆动保持平衡
+        ap.armL.obj.rotation.set(
+          mix(ap.armL.rx + swing + extra + 0.95 * slide + idleBreath * 0.03 * (1 - st.moveW) + (isInspecting ? -0.25 : 0),
+            ap.armL.rx - 0.20 + (0.80 + 0.30 * kSpd) * pump + 0.6 * airArm, knife),
+          ap.armL.ry,
+          mix(ap.armL.rz - spread - 0.60 * slide, ap.armL.rz - 0.30 - 0.5 * spread, knife)
+        );
+      }
+      if (ap.armR && ap.armR.obj) {
+        // 持刀臂：后掠侧收，随步频小幅起伏
+        ap.armR.obj.rotation.set(
+          mix(ap.armR.rx + (slashSwing ? rSlashOff : (isInspecting ? -0.45 : (isAiming ? -0.58 : -swing * 0.65 + extra - 0.25 * slide - idleBreath * 0.025 * (1 - st.moveW)))),
+            ap.armR.rx + 0.72 + 0.10 * kSpd - 0.12 * pump, knifeArm),
+          ap.armR.ry + rSlashYaw,
+          mix(ap.armR.rz + (slashSwing ? 0 : spread * 0.7 + 0.25 * slide), ap.armR.rz + 0.20, knifeArm)
+        );
+      }
+      const bend = gait * (0.35 + 0.55 * kSpd) + 0.35 * air;
+      if (elbowL && elbowL.obj) elbowL.obj.rotation.x = mix(elbowL.rx - bend, elbowL.rx - 0.80 - 0.35 * Math.max(0, -pump), knife);
+      if (elbowR && elbowR.obj) elbowR.obj.rotation.x = mix(elbowR.rx - (slashSwing ? 0 : bend * 0.6), elbowR.rx + 0.07, knifeArm);
+      // 奔跑时转为反手握刀、刀尖朝后；出刀瞬间回正手
+      if (mesh.userData._knifeRig === undefined) mesh.userData._knifeRig = mesh.getObjectByName('KnifeHandRig') || null;
+      const kr = mesh.userData._knifeRig;
+      if (kr) {
+        if (kr.userData._baseRX == null) kr.userData._baseRX = kr.rotation.x;
+        kr.rotation.x = kr.userData._baseRX + 1.55 * knifeArm;
+      }
+    }
+    runSecondary(st.air);
   }
 
   function canUseThirdPerson() {
@@ -1837,6 +2054,7 @@ window.GameEngine = (function () {
       poseMode: 'combat'
     });
     if (m) {
+      m.scale.setScalar(1); // 预览模型自带 0.68 展示缩放，实战须与队友／敌人同身高
       m.traverse(o => { if (o.isMesh) o.userData.ignoreHit = true; });
       m.userData._wKey = wId;
       m.userData._sKey = sId;
@@ -1965,7 +2183,7 @@ window.GameEngine = (function () {
         rp._hpBarBg = undefined;
         scene.add(rp.mesh);
       }
-      rp.targetPos.set(p.x || 0, Math.max(0, (p.y || 1.7) - 1.7), p.z || 0);
+      rp.targetPos.set(p.x || 0, Math.max(0, (p.y || 1.7) - (p.sliding ? 0.85 : 1.7)), p.z || 0);
       rp.targetYaw = p.yaw || 0;
       rp.hp = p.hp != null ? p.hp : rp.hp;
       const wasAlive = rp.alive;
@@ -2072,7 +2290,9 @@ window.GameEngine = (function () {
       spawnTracer(
         new THREE.Vector3(msg.from[0], msg.from[1], msg.from[2]),
         new THREE.Vector3(msg.to[0], msg.to[1], msg.to[2]),
-        msg.color || 0xff2a75
+        msg.color || 0xff2a75,
+        'green', (remotePlayers[msg.id] && remotePlayers[msg.id].effWeapon) || '', true,
+        remotePlayers[msg.id] ? (remotePlayers[msg.id].skinId || 'default') : null
       );
     });
     GameNet.on('take_damage', msg => {
@@ -3130,7 +3350,7 @@ window.GameEngine = (function () {
         walkerId: fillWalkers[i % fillWalkers.length],
         armorId: 'armor_lv3',
         weaponId: i % 2 === 0 ? 'm4a1' : 'scar',
-        skinId: 'blue_cobalt',
+        skinId: 'blue_arc',
         mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' },
         isElite: true,
         tagText: `🤖 ${nm}`
@@ -3320,7 +3540,7 @@ window.GameEngine = (function () {
       for (let i = 0; i < needAllies; i++) {
         const bArm = (bombPol.armors && bombPol.armors[i % bombPol.armors.length]) || 'armor_lv2';
         createBot('ally', false, allyPool[i % allyPool.length], -15 + i * 10, 64, {
-          armorId: bArm, weaponId: i % 2 === 0 ? 'm4a1' : 'ak47', skinId: 'blue_cobalt', mods: {}, dmgMult: bombPol.dmgMult || 1
+          armorId: bArm, weaponId: i % 2 === 0 ? 'm4a1' : 'ak47', skinId: 'blue_arc', mods: {}, dmgMult: bombPol.dmgMult || 1
         });
       }
       const defSpots = [
@@ -3432,7 +3652,7 @@ window.GameEngine = (function () {
       for (let i = 0; i < needAllies; i++) {
         const aArm = (arenaPol.armors && arenaPol.armors[i % arenaPol.armors.length]) || 'armor_lv2';
         createBot('ally', false, allyPool[i % allyPool.length], -12 + i * 12, 52, {
-          armorId: aArm, weaponId: 'm4a1', skinId: 'blue_cobalt', mods: {}, dmgMult: arenaPol.dmgMult || 1
+          armorId: aArm, weaponId: 'm4a1', skinId: 'blue_arc', mods: {}, dmgMult: arenaPol.dmgMult || 1
         });
       }
       for (let i = 0; i < needEnemies; i++) {
@@ -3676,7 +3896,6 @@ window.GameEngine = (function () {
     if (firstTime) {
       if (!Array.isArray(s.ownedSkins)) s.ownedSkins = ['default'];
       if (!s.ownedSkins.includes('green_jungle')) s.ownedSkins.push('green_jungle');
-      if (!s.ownedSkins.includes('green_desert')) s.ownedSkins.push('green_desert');
       if (!s.gearTickets) s.gearTickets = { basic: 1, elite: 1, legend: 1, lastBasicRefillAt: Date.now() };
       else {
         s.gearTickets.basic = (s.gearTickets.basic || 0) + 1;
@@ -4127,14 +4346,10 @@ window.GameEngine = (function () {
     if (flash && !w.silenced) {
       flash.visible = true;
       flash.rotation.z = Math.random() * Math.PI;
-      let wFlashColor = {
-        ak47: 0xff8c24, m4a1: 0x38e8ff, scar: 0xffd038, mp5: 0xa864ff,
-        vector: 0x18ffa8, p90: 0x48d6ff, m249: 0xff6b2b, m870: 0xff521b,
-        m24: 0x70e8ff, revolver357: 0xffc436
-      }[w.id];
-      const fSkin = GameData.SKINS[player.activeSkinId || (GameStorage.get().weaponSkins || {})[w.id] || 'default'];
-      const fSkinCol = (fSkin && fSkin.tier && fSkin.tier !== 'green' && fSkin.emissive != null) ? fSkin.emissive : null;
-      if (fSkinCol != null) wFlashColor = fSkinCol;
+      const muzzleFx = GameData.getSkinEffect(player.activeSkinId || (GameStorage.get().weaponSkins || {})[w.id]).muzzle;
+      const wFlashColor = muzzleFx.color;
+      if (flash.userData._bs === undefined) flash.userData._bs = flash.scale.x || 1;
+      flash.scale.setScalar(flash.userData._bs * muzzleFx.scale);
       gunSkinFirePulse = 1;
       if (wFlashColor && flash.traverse) {
         flash.traverse(o => { if (o.isMesh && o.material && o.material.color) o.material.color.setHex(wFlashColor); });
@@ -4142,8 +4357,8 @@ window.GameEngine = (function () {
       muzzleTimer = 0.045;
       const gQual = (GameStorage.get && GameStorage.get().graphicsQuality) || 'high';
       if (vmMuzzleLight && !mobileMode && (gQual === 'high' || gQual === 'ultra')) {
-        vmMuzzleLight.color.setHex(wFlashColor || 0xffb454);
-        vmMuzzleLight.intensity = 2.4;
+        vmMuzzleLight.color.setHex(wFlashColor);
+        vmMuzzleLight.intensity = muzzleFx.light;
       }
     }
     if (!zeroRecoilOn) {
@@ -4153,6 +4368,7 @@ window.GameEngine = (function () {
 
     player._hipfireLockTimer = 0.24;
     GameAudio.shoot(w.type, w.silenced, w.id);
+    if (GameAudio.skinShot) GameAudio.skinShot(GameData.getSkinEffect(player.activeSkinId || (GameStorage.get().weaponSkins || {})[w.id]).shotSound, w.silenced);
 
     const activeSpread = computeActiveSpread();
     // Per-weapon unique sustained-fire bloom (only cleared when Zero Spread is ON!) & horizontal recoil (only cleared when Zero Recoil is ON!)
@@ -4198,7 +4414,8 @@ window.GameEngine = (function () {
 
     const muzzleWorld = _shootMuzzleTmp.set(0.18, -0.14, -0.7).applyMatrix4(camera.matrixWorld);
     const skinObj = GameData.SKINS[player.activeSkinId || GameStorage.get().weaponSkins[w.id] || 'default'] || GameData.SKINS.default;
-    const tracerColor = skinObj.emissive;
+    const tracerSkinId = GameData.resolveSkinId(skinObj.id);
+    const tracerColor = GameData.getSkinEffect(tracerSkinId).color;
     const skinTier = skinObj.tier || 'green';
 
     // Anatomical damage multipliers
@@ -4290,10 +4507,7 @@ window.GameEngine = (function () {
         }
       }
 
-      const tierOrder = { green: 0, blue: 1, purple: 2, gold: 3, red: 4 };
-      const reactiveTier = reactiveKillStage >= 4 ? 'red' : (reactiveKillStage >= 3 ? 'gold' : (reactiveKillStage >= 2 ? 'purple' : 'green'));
-      const effectiveTracerTier = (tierOrder[reactiveTier] || 0) > (tierOrder[skinTier] || 0) ? reactiveTier : skinTier;
-      spawnTracer(muzzleWorld, endPt, tracerColor, effectiveTracerTier, w.id, p === 0);
+      spawnTracer(muzzleWorld, endPt, tracerColor, skinTier, w.id, p === 0, tracerSkinId);
       if (isMultiplayer && p === 0) GameNet.sendShoot(muzzleWorld, endPt, tracerColor);
     }
 
@@ -5044,7 +5258,7 @@ window.GameEngine = (function () {
     if (!scene) return;
     const wObj = GameData.WEAPONS[weaponId] || GameData.WEAPONS.m4a1;
     // Preserve the victim's actual weapon skin (or assign a distinct skin if none) so picking up uses THEIR skin, not yours!
-    const allSkinKeys = Object.keys(GameData.SKINS || { default: 1 });
+    const allSkinKeys = Object.keys(GameData.SKINS || { default: 1 }).filter(k => !(GameData.SKINS[k] && GameData.SKINS[k].retired));
     const dropSkinId = (skinId && GameData.SKINS && GameData.SKINS[skinId])
       ? skinId
       : allSkinKeys[Math.floor(Math.random() * allSkinKeys.length)];
@@ -5879,6 +6093,21 @@ window.GameEngine = (function () {
         if (oldest.mats) oldest.mats.forEach(m => m && m.dispose && m.dispose());
       }
     }
+    // 枪械外观：专属终结特效（近战/刀皮沿用下方旧分流）
+    if (skin && GameData.SKINS[skin.id] === skin && window.GameCombatFX && GameCombatFX.buildSkinKill) {
+      const kfx = GameData.getSkinEffect(skin.id).kill;
+      const kx = pos.x - player.pos.x, kz = pos.z - player.pos.z;
+      const built = GameCombatFX.buildSkinKill(THREE, kfx, {
+        isHead, lite: !!mobileMode, scale: Math.hypot(kx, kz) < 3 ? 0.6 : 1
+      });
+      built.grp.position.set(pos.x, Math.max(0.02, pos.y || 0), pos.z);
+      built.grp.rotation.y = Math.atan2(-kx, -kz); // 局部 +Z 朝向玩家
+      scene.add(built.grp);
+      activeFinishers.push({ grp: built.grp, mats: built.mats, tier: skin.tier || 'green', skinId: skin.id, killType: kfx.type,
+        life: kfx.life, maxLife: kfx.life, t: 0, update: built.update });
+      if (GameAudio.playLayers) GameAudio.playLayers(kfx.sound);
+      return;
+    }
     const G = getFinisherGeo();
     const T = getFinisherTextures();
     const wepSk = skin || { tier: 'green', emissive: 0x38d986, accent: 0x2cf4ff };
@@ -6051,6 +6280,7 @@ window.GameEngine = (function () {
       fin.life -= dt;
       fin.t = (fin.t || 0) + dt;
       const t = fin.t;
+      if (fin.update) fin.update(t);
       if (fin.parts) {
         for (let j = 0; j < fin.parts.length; j++) {
           const pt = fin.parts[j], m = pt.mesh;
@@ -6142,7 +6372,120 @@ window.GameEngine = (function () {
     revolver357: { col: 0xffc838, r: 0.015, life: 0.14, shape: 'comet',   impact: 'star' }
   };
 
-  function spawnTracer(from, to, colorHex, tier = 'green', weaponId = '', isPrimaryPellet = true) {
+  // 枪皮弹道：几何与配色全部来自 GameData.SKIN_EFFECTS；枪型只决定弹道粗细与寿命基准
+  const SKIN_TRACER_PATHS = {
+    needle: null,
+    vine:  { seg: 5, amp: 0.035, wave: i => Math.sin(i * 2.1) },
+    arc:   { seg: 6, amp: 0.085, wave: () => (Math.random() - 0.5) * 2 },
+    pixel: { seg: 7, amp: 0.022, wave: i => (i % 2 ? 1 : -1), dash: 0.55, free: true }
+  };
+  const _segA = new THREE.Vector3(), _segB = new THREE.Vector3(), _segSide = new THREE.Vector3();
+  const _segUp = new THREE.Vector3(0, 1, 0);
+
+  function trimEffectPool() {
+    const expCap = mobileMode ? 16 : 32;
+    while (activeExplosions.length >= expCap) {
+      const oldE = activeExplosions.shift();
+      if (oldE && oldE.mesh) {
+        scene.remove(oldE.mesh);
+        disposeTransientObject(oldE.mesh);
+      }
+    }
+  }
+
+  function addFxMesh(geo, color, pos, size, opacity, life, grow, spin = 0, lookAt = null) {
+    trimEffectPool();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
+    mesh.userData.sharedGeo = true;
+    mesh.scale.setScalar(size);
+    mesh.position.copy(pos);
+    if (lookAt) mesh.lookAt(lookAt);
+    scene.add(mesh);
+    activeExplosions.push({ mesh, life, maxLife: life, baseScale: size, maxScale: grow, spinRate: spin });
+  }
+
+  function spawnSkinTracer(from, to, skinId, weaponId, isPrimaryPellet) {
+    const fx = GameData.getSkinEffect(skinId);
+    const vfx = getSharedVfx();
+    const prof = GUN_VFX_PROFILES[weaponId] || null;
+    const dir = _tracerDirTmp.subVectors(to, from);
+    const len = Math.max(0.2, dir.length());
+    const boost = 1 + Math.min(0.15, (reactiveKillStage || 0) * 0.04); // 击杀进化最多 +15%
+    const radius = Math.min(0.022, (prof ? prof.r : 0.011) * fx.tracer.radius * boost);
+    const life = (prof ? prof.life : 0.11) * fx.tracer.life;
+    const mat = new THREE.MeshBasicMaterial({ color: fx.color, transparent: true, opacity: 0.84, blending: THREE.AdditiveBlending, depthWrite: false });
+    const group = new THREE.Group();
+    group.material = mat; // updateWorld 以 line.material 控制淡出
+    const bar = (a, b, r, m = mat) => {
+      const c = new THREE.Mesh(vfx.tracerCylGeo, m);
+      c.userData.sharedGeo = true;
+      c.scale.set(r, r, Math.max(0.01, a.distanceTo(b)));
+      c.position.addVectors(a, b).multiplyScalar(0.5);
+      group.add(c);
+      c.lookAt(b);
+    };
+    const shape = isPrimaryPellet ? fx.tracer.shape : 'needle';
+    const path = SKIN_TRACER_PATHS[shape];
+    _segSide.crossVectors(dir, _segUp).normalize();
+    if (path) {
+      const n = mobileMode ? Math.ceil(path.seg / 2) : path.seg;
+      _segA.copy(from);
+      for (let i = 1; i <= n; i++) {
+        const off = i === n && !path.free ? 0 : path.wave(i) * path.amp;
+        _segB.copy(from).addScaledVector(dir, i / n).addScaledVector(_segSide, off);
+        if (path.dash) {
+          _segA.copy(from).addScaledVector(dir, (i - path.dash) / n).addScaledVector(_segSide, off);
+          bar(_segA, _segB, radius);
+        } else {
+          bar(_segA, _segB, radius);
+          _segA.copy(_segB);
+        }
+      }
+    } else if (shape === 'seal') {
+      for (const side of [-0.022, 0.022]) {
+        _segA.copy(from).addScaledVector(_segSide, side);
+        _segB.copy(to).addScaledVector(_segSide, side);
+        bar(_segA, _segB, radius * 0.7);
+      }
+    } else {
+      bar(from, to, radius);
+    }
+    scene.add(group);
+    const tracerCap = mobileMode ? 18 : 36;
+    tracers.push({ line: group, life, maxLife: life });
+    if (!isPrimaryPellet) return;
+
+    if (!mobileMode && shape !== 'pixel' && tracers.length < Math.min(16, tracerCap)) {
+      const coreMat = new THREE.MeshBasicMaterial({ color: fx.core, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+      const core = new THREE.Mesh(vfx.tracerCylGeo, coreMat);
+      core.userData.sharedGeo = true;
+      const coreR = Math.max(0.0024, radius * 0.32);
+      core.scale.set(coreR, coreR, len);
+      core.position.addVectors(from, to).multiplyScalar(0.5);
+      scene.add(core);
+      core.lookAt(to);
+      tracers.push({ line: core, life: life * 0.7, maxLife: life * 0.7 });
+    }
+    // 沿弹道的专属节点：紫晶碎片 / 渊网索环
+    if (shape === 'shard' || shape === 'net') {
+      for (const frac of (mobileMode ? [0.3] : [0.18, 0.4, 0.62])) {
+        _segA.copy(from).addScaledVector(dir, Math.min(len * frac, 9 * frac + 0.6));
+        addFxMesh(shape === 'net' ? vfx.ringGeo : vfx.octaGeo, shape === 'net' ? fx.secondary : fx.color, _segA,
+          shape === 'net' ? 0.05 : 0.026, 0.8, 0.2, shape === 'net' ? 1.4 : 0.4, 6, shape === 'net' ? to : null);
+      }
+    }
+    // 命中端回馈
+    const imp = fx.impact;
+    const geo = { ring: vfx.ringGeo, octa: vfx.octaGeo, tetra: vfx.tetraGeo, box: vfx.boxGeo }[imp.geo] || vfx.octaGeo;
+    const n = mobileMode ? Math.ceil(imp.count / 2) : imp.count;
+    for (let i = 0; i < n; i++) {
+      _segB.copy(to);
+      if (i) _segB.addScaledVector(_segSide, (Math.random() - 0.5) * 0.3).addScaledVector(_segUp, (Math.random() - 0.5) * 0.3);
+      addFxMesh(geo, i % 2 ? fx.secondary : fx.color, _segB, imp.size * (i ? 0.6 : 1), 0.85, imp.life, imp.grow, imp.geo === 'ring' ? 0 : 5, imp.geo === 'ring' ? from : null);
+    }
+  }
+
+  function spawnTracer(from, to, colorHex, tier = 'green', weaponId = '', isPrimaryPellet = true, skinId = null) {
     if (!scene || !from || !to) return;
     const vfx = getSharedVfx();
     const tracerCap = mobileMode ? 18 : 36;
@@ -6153,6 +6496,7 @@ window.GameEngine = (function () {
         disposeTransientObject(oldT.line);
       }
     }
+    if (skinId) { spawnSkinTracer(from, to, skinId, weaponId, isPrimaryPellet); return; }
     const prof = GUN_VFX_PROFILES[weaponId] || null;
     const isHigh = tier === 'purple' || tier === 'gold' || tier === 'red';
     const vfxColor = isHigh ? colorHex : (prof ? prof.col : colorHex);
@@ -6486,6 +6830,15 @@ window.GameEngine = (function () {
   function showHitmarker(headshot) {
     GameAudio.hit(headshot);
     const hm = document.getElementById('hitmarker');
+    const hitFx = (player.slot !== 2 && player.weaponId) ? GameData.getSkinEffect(player.activeSkinId).hit : null;
+    if (hitFx) {
+      hm.style.setProperty('--hm-color', hitFx.color);
+      hm.style.setProperty('--hm-head', hitFx.head);
+      hm.style.setProperty('--hm-glow', headshot ? hitFx.head : hitFx.color);
+      if (GameAudio.playLayers) GameAudio.playLayers(hitFx.sound);
+    } else {
+      ['--hm-color', '--hm-head', '--hm-glow'].forEach(k => hm.style.removeProperty(k));
+    }
     hm.classList.toggle('headshot', !!headshot);
     hm.classList.add('show');
     clearTimeout(hm._t);
@@ -8193,7 +8546,10 @@ window.GameEngine = (function () {
 
     // Smooth Eye Height (1.7 standing -> 0.85 tactical slide!)
     const targetEye = player.slideTimer > 0 ? 0.85 : 1.7;
+    const _prevEye = player.eyeHeight;
     player.eyeHeight += (targetEye - player.eyeHeight) * Math.min(1, dt * 16);
+    // 脚底锚定：蹲低／起身时眼点随眼高移动，脚不离地
+    if (player.onGround && !player.climbing && player.vel.y <= 0) player.pos.y += player.eyeHeight - _prevEye;
 
     // Gravity + Walkable Obstacle Tops (standing on climbed crates/barriers!)
     if (!player.climbing) {
@@ -9022,7 +9378,7 @@ window.GameEngine = (function () {
 
       if (bot.healTimer > 0) {
         bot.healTimer -= bdt;
-        if (bot.mesh) bot.mesh.scale.y = 0.84;
+        if (bot.mesh) bot.mesh.scale.y = bot.mesh.scale.x;
         if (targetObj) {
           _botAway.subVectors(bot.pos, targetObj.pos);
           _botAway.y = 0;
@@ -9030,7 +9386,7 @@ window.GameEngine = (function () {
         }
         if (bot.healTimer <= 0) {
           bot.hp = Math.min(bot.maxHp, bot.hp + Math.round(bot.maxHp * 0.42 * (isFoe ? BOT_TUNE.heal : 1)));
-          if (bot.mesh) bot.mesh.scale.y = 1.0;
+          if (bot.mesh) bot.mesh.scale.y = bot.mesh.scale.x;
           if (bot.hpFillMesh === undefined) bot.hpFillMesh = (bot.mesh && bot.mesh.getObjectByName('hpBarFill')) || null;
           if (bot.hpFillMesh) {
             const r = Math.max(0, Math.min(1, bot.hp / bot.maxHp));
@@ -9137,15 +9493,7 @@ window.GameEngine = (function () {
             bot.jumpVel = 5.4;
           }
         }
-        if ((bot.jumpVel || 0) !== 0 || (bot.jumpY || 0) > 0) {
-          bot.jumpVel = (bot.jumpVel || 0) - 18.0 * bdt;
-          bot.jumpY = Math.max(0, (bot.jumpY || 0) + bot.jumpVel * bdt);
-          if (bot.jumpY <= 0) bot.jumpVel = 0;
-        }
-        if (bot.mesh) {
-          bot.mesh.scale.y = bot.crouchPeek ? 0.86 : 1.0;
-          bot.mesh.position.y = bot.pos.y + (bot.jumpY || 0);
-        }
+        if (bot.mesh) bot.mesh.scale.y = bot.mesh.scale.x;
 
         const wType = (bot.weaponCfg && bot.weaponCfg.type) || 'AR';
         const idealMax = wType === 'SNIPER' ? 38 : (wType === 'SMG' || wType === 'SHOTGUN' ? 13 : 22);
@@ -9336,7 +9684,7 @@ window.GameEngine = (function () {
       } else if (bot.huntTimer > 0 && bot.lastKnownPos) {
         bot.huntTimer -= bdt;
         bot.grenadeCd = Math.max(0, (bot.grenadeCd || 0) - bdt);
-        if (bot.mesh) bot.mesh.scale.y = 1.0;
+        if (bot.mesh) bot.mesh.scale.y = bot.mesh.scale.x;
         _botToLast.subVectors(bot.lastKnownPos, bot.pos);
         _botToLast.y = 0;
         const distLast = _botToLast.length();
@@ -9353,7 +9701,7 @@ window.GameEngine = (function () {
           bot.huntTimer = 0;
         }
       } else {
-        if (bot.mesh) bot.mesh.scale.y = 1.0;
+        if (bot.mesh) bot.mesh.scale.y = bot.mesh.scale.x;
         _botToWp.subVectors(bot.targetPos, bot.pos);
         _botToWp.y = 0;
         if (_botToWp.lengthSq() < 4.84) {
@@ -9369,12 +9717,18 @@ window.GameEngine = (function () {
         }
       }
 
+      if ((bot.jumpVel || 0) !== 0 || (bot.jumpY || 0) > 0) {
+        bot.jumpVel = (bot.jumpVel || 0) - 18.0 * bdt;
+        bot.jumpY = Math.max(0, (bot.jumpY || 0) + bot.jumpVel * bdt);
+        if (bot.jumpY <= 0) bot.jumpVel = 0;
+      }
       bot.mesh.position.copy(bot.pos);
+      bot.mesh.position.y += bot.jumpY || 0;
       bot.walkCycle += bdt * 7.5;
       if (distSqP <= animSkipSq) {
         if (distSqP <= animThrottleSq || ((bi + fpsFrameCount) % 3 === 0)) {
           const isBotShooting = !!(targetObj && canSee);
-          animateBlenderWalker(bot.mesh, 0.9, bot.walkCycle, isBotShooting, !!bot.crouchPeek, { dt: bdt });
+          animateBlenderWalker(bot.mesh, 0.9, bot.walkCycle, isBotShooting, !!bot.crouchPeek || bot.healTimer > 0, { dt: bdt, airborne: (bot.jumpY || 0) > 0.02, velY: bot.jumpVel || 0 });
         }
       }
     }
@@ -10633,6 +10987,14 @@ window.GameEngine = (function () {
       ctx.beginPath();
       ctx.arc(wx, wy, 4.5, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // 交由 ui.js 在小地圖疊繪 callouts 地名／建築標籤（半透明底襯／描邊／簡易防重疊）。
+    if (typeof window.GameUIOverlayDrawMinimapLabels === 'function') {
+      window.GameUIOverlayDrawMinimapLabels({
+        ctx, W, H, mapData, toMX, toMZ,
+        playerX: player.pos.x, playerZ: player.pos.z
+      });
     }
 
     // Player arrow

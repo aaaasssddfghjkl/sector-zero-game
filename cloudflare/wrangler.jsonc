@@ -12,12 +12,8 @@
       }
     ]
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["EclipseGameHub"]
-    }
-  ],
+  // EclipseGameHub（SQLite 版 Durable Object）線上已建立，勿再宣告 v1 new_sqlite_classes，否則部署報 10074。
+  // 全新帳號首次部署時才需暫時加回：migrations: [{ "tag": "v1", "new_sqlite_classes": ["EclipseGameHub"] }]
   "observability": {
     "enabled": true,
     "traces": {

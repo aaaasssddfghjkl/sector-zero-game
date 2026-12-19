@@ -1,0 +1,247 @@
+/* ============================================================
+   行動端按鍵（大眾化底層 + 賽博龐克外觀）
+   載入順序必須在所有樣式之後。
+   - 熱區：局內一律 ≥48px、間距 ≥8px；大廳頂列 ≥44px
+   - 自訂拖曳位置由 ui.js 以行內樣式寫入，優先於本檔，不受影響
+   - 按壓態用 translate / scale，不覆蓋玩家自訂的行內 transform 縮放
+   ============================================================ */
+
+:root {
+  --mb-bg: #0a1020;          /* 按鍵底色 */
+  --mb-text: #f2fbff;        /* 主文字（對 --mb-bg 約 18:1） */
+  --mb-cyan: #00f0ff;        /* 一般操作 */
+  --mb-magenta: #ff3ea5;     /* 開火／危險 */
+  --mb-acid: #c8ff2e;        /* 焦點／啟用 */
+  --mb-amber: #ffd23f;       /* 開鏡／持刀 */
+  --mb-off-bg: #1a2030;      /* 停用底色 */
+  --mb-off-text: #a9b4c6;    /* 停用文字（對停用底色約 7.8:1） */
+  --mb-hit: 48px;
+  --mb-gap: 8px;
+  --mb-label: clamp(11px, 0.75rem, 14px);
+  --mb-font: "Rajdhani", "Orbitron", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+}
+
+/* ---------- 共用外觀：default ---------- */
+html body #mobile-controls .m-btn {
+  --mb-accent: var(--mb-cyan);
+  min-width: var(--mb-hit);
+  min-height: var(--mb-hit);
+  box-sizing: border-box;
+  color: var(--mb-text) !important;
+  font-family: var(--mb-font);
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 240, 255, 0.05) 0 1px, transparent 1px 4px),
+    rgba(10, 16, 32, 0.92) !important;
+  border: 1.5px solid var(--mb-accent) !important;
+  /* 發光一律內收，切角裁切時仍看得到，也不干擾文字 */
+  box-shadow: inset 0 0 9px color-mix(in srgb, var(--mb-accent) 30%, transparent) !important;
+  text-shadow: 0 1px 2px #000 !important;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: translate 0.06s linear, scale 0.06s linear, filter 0.06s linear;
+}
+html body #mobile-controls .m-btn .tac-lbl,
+html body #mobile-controls .m-btn.sm span {
+  font-size: var(--mb-label);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: inherit;
+}
+
+/* ---------- 頂部功能鍵與消耗品：切角 HUD 框（圖示在上、文字在下） ---------- */
+html body #mobile-controls .mobile-top-actions .m-btn.sm,
+html body #mobile-controls .mobile-consumables .m-btn.mini {
+  width: var(--mb-hit) !important;
+  height: var(--mb-hit) !important;
+  padding: 3px 2px !important;
+  flex-direction: column;
+  gap: 3px;
+  border-radius: 0 !important;
+  clip-path: none;
+  border-radius: 6px !important;
+  border-radius: 6px !important;
+  background:
+    radial-gradient(circle at 8px 8px, var(--mb-accent) 0 2px, transparent 2.5px),
+    rgba(10, 16, 32, 0.92) !important;
+}
+html body #mobile-controls .m-btn.sm .tac-ico,
+html body #mobile-controls .m-btn.mini .tac-ico { width: 20px; height: 20px; }
+html body #mobile-controls .m-btn.hidden,
+html body #mobile-controls .mobile-consumables.hidden { display: none !important; }
+
+/* ---------- 版面：所有主要操作留在螢幕下半部 ---------- */
+html body.mobile-mode #mobile-controls .mobile-top-actions { gap: var(--mb-gap) !important; }
+
+html body.mobile-mode #mobile-controls .mobile-consumables {
+  display: grid;
+  grid-template-columns: repeat(4, var(--mb-hit));
+  gap: var(--mb-gap);
+  left: calc(194px + env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: none;
+}
+html body.mobile-mode #mobile-controls .mobile-combat-cluster {
+  right: calc(14px + env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: 208px;
+  height: 152px;
+  transform: none;
+}
+html body.mobile-mode #mobile-controls .joy-zone {
+  left: calc(16px + env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform-origin: bottom left;
+}
+
+/* ---------- 戰鬥鍵叢：圓形沿用大眾射擊遊戲慣例 ---------- */
+html body #mobile-controls .m-btn.round {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  gap: 2px;
+}
+html body.mobile-mode #mobile-controls .m-btn.round.ads    { --mb-accent: var(--mb-amber); width: 56px; height: 56px; right: 92px; bottom: 16px; }
+html body.mobile-mode #mobile-controls .m-btn.round.jump   { right: 156px; bottom: 0; }
+html body.mobile-mode #mobile-controls .m-btn.round.slide  { --mb-accent: var(--mb-acid); right: 156px; bottom: 60px; }
+html body.mobile-mode #mobile-controls .m-btn.round.reload { right: 92px; bottom: 80px; }
+html body.mobile-mode #mobile-controls .m-btn.round.swap   { right: 20px; bottom: 100px; }
+html body #mobile-controls .m-btn.round.swap.holding-knife { --mb-accent: var(--mb-amber); }
+
+html body #mobile-controls .m-btn.fire {
+  --mb-accent: var(--mb-magenta);
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border-width: 2.5px !important;
+  background: radial-gradient(circle at 50% 42%, #9c1459 0%, #4a0a2c 78%) !important;
+}
+html body.mobile-mode #mobile-controls .m-btn.fire { right: 0; bottom: 8px; }
+html body #mobile-controls .m-btn.fire .fire-lbl { font-size: clamp(12px, 0.85rem, 15px); }
+
+/* ---------- 互動鍵 ---------- */
+html body #mobile-controls .m-btn.interact {
+  --mb-accent: var(--mb-acid);
+  min-width: 144px;
+  padding: 8px 22px;
+  border-radius: 0;
+  font-size: clamp(14px, 0.95rem, 18px);
+  transform: translateX(-50%);
+  clip-path: none;
+  border-radius: 8px !important;
+  border-radius: 8px !important;
+}
+html body.mobile-mode #mobile-controls .m-btn.interact {
+  bottom: max(178px, calc(166px + env(safe-area-inset-bottom)));
+}
+
+/* ---------- 六態 ---------- */
+@media (hover: hover) {
+  html body #mobile-controls .m-btn:hover:not(:disabled):not(.is-disabled) {
+    filter: brightness(1.25);
+  }
+}
+html body #mobile-controls .m-btn:focus-visible {
+  outline: 3px solid var(--mb-acid) !important;
+  outline-offset: -5px; /* 內縮，避免被 clip-path 裁掉 */
+}
+/* pressed：觸控時瀏覽器不會觸發 :active（touchstart 已 preventDefault），由 ui.js 加 .is-pressed */
+html body #mobile-controls .m-btn:active,
+html body #mobile-controls .m-btn.is-pressed {
+  translate: 0 2px;
+  scale: 0.94;
+  filter: brightness(1.3);
+  border-color: #ffffff !important;
+  box-shadow: inset 0 0 18px var(--mb-accent) !important;
+  animation: mb-pulse 0.09s steps(3, end);
+}
+html body #mobile-controls .m-btn:not(.interact):active,
+html body #mobile-controls .m-btn:not(.interact).is-pressed { transform: none; }
+/* active：開鏡等持續啟用狀態（實色反白，不只靠顏色濃淡） */
+html body #mobile-controls .m-btn.active-toggle {
+  color: #06101c !important;
+  background: var(--mb-acid) !important;
+  border-color: #ffffff !important;
+  text-shadow: none !important;
+}
+html body #mobile-controls .m-btn:disabled,
+html body #mobile-controls .m-btn[aria-disabled="true"],
+html body #mobile-controls .m-btn.is-disabled {
+  color: var(--mb-off-text) !important;
+  background: var(--mb-off-bg) !important;
+  border: 1.5px dashed #6b778c !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
+  translate: none;
+  scale: 1;
+  animation: none;
+}
+
+/* glitch：僅按下瞬間 90ms */
+@keyframes mb-pulse {
+  0%   { text-shadow: -2px 0 var(--mb-magenta), 2px 0 var(--mb-cyan); }
+  50%  { text-shadow: 2px 0 var(--mb-magenta), -2px 0 var(--mb-cyan); }
+  100% { text-shadow: 0 1px 2px #000; }
+}
+
+/* ---------- 大廳／分頁共用觸控按鍵 ---------- */
+/* 舊樣式以 !important 鎖高 24px，這裡提高權重覆蓋 */
+html body.is-touch-device .lobby-header .stitch-actions-group button,
+html body.is-touch-device .lobby-header .stitch-actions-group .sm-btn,
+html body.is-touch-device .lobby-header .mobile-hub-trigger#btn-mobile-hub-drawer,
+html body.is-touch-device .lobby-header #btn-toggle-landscape.mobile-landscape-btn {
+  min-width: 44px !important;
+  min-height: 44px !important;
+  height: 44px !important;
+  max-height: none !important;
+}
+html body.is-touch-device .mobile-subtab-backbar .mobile-back-btn,
+html body.is-touch-device .mobile-subtab-backbar .mobile-back-menu-btn,
+html body.is-touch-device #btn-mode-gateway-close,
+html body.is-touch-device #btn-close-mobile-hub {
+  min-width: var(--mb-hit);
+  min-height: var(--mb-hit);
+  font-size: clamp(13px, 0.85rem, 16px);
+}
+html body.is-touch-device .mobile-subtab-backbar button:focus-visible,
+html body.is-touch-device .lobby-header button:focus-visible,
+html body.is-touch-device #btn-mode-gateway-close:focus-visible,
+html body.is-touch-device #btn-close-mobile-hub:focus-visible {
+  outline: 3px solid var(--mb-acid);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body #mobile-controls .m-btn {
+    transition: none !important;
+    animation: none !important;
+  }
+  html body #mobile-controls .m-btn:active,
+  html body #mobile-controls .m-btn.is-pressed {
+    translate: none;
+    scale: 1;
+  }
+}
+
+/* ---------- 頂列讓開中央戰況列（hud-top） ---------- */
+html body.mobile-mode #mobile-controls .mobile-top-actions {
+  top: max(46px, calc(40px + env(safe-area-inset-top))) !important;
+}
+
+/* ---------- 真直向（非虛擬橫屏）：消耗品疊到搖桿與鍵叢上方，避免互蓋 ---------- */
+@media (orientation: portrait) {
+  html body.mobile-mode:not(.virtual-landscape) #mobile-controls .mobile-consumables {
+    left: calc(16px + env(safe-area-inset-left));
+    bottom: calc(204px + env(safe-area-inset-bottom));
+  }
+  html body.mobile-mode:not(.virtual-landscape) #mobile-controls .mobile-top-actions {
+    top: max(170px, calc(160px + env(safe-area-inset-top))) !important;
+    right: 8px !important;
+  }
+  html body.mobile-mode:not(.virtual-landscape) #mobile-controls .m-btn.interact {
+    bottom: calc(328px + env(safe-area-inset-bottom));
+  }
+}

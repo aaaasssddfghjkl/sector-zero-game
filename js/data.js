@@ -1,7 +1,7 @@
 ﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 258,
+  APP_BUILD: 264,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -69,6 +69,13 @@ window.GameData = {
 
   isBlockedNickname(name) {
     return !!this.getNicknameBlockReason(name);
+  },
+
+  hasGmBackendAccess(save) {
+    if (!save || typeof save !== 'object') return false;
+    if (save.gmBackendUnlocked === true) return true;
+    const codes = Array.isArray(save.redeemedCodes) ? save.redeemedCodes : [];
+    return codes.includes('SZ#9K7M-Q4X2-V8PL-3N6W-DEV0') || codes.includes('GM#8V4K-X2Q9-R7TN-5P3L-ADM0');
   },
 
   filterSensitiveText(text, replaceChar = '*') {
@@ -1179,7 +1186,7 @@ window.GameData = {
     { lv: 12, free: { label: '🔫 Lv2 穿甲弹 ×45', type: 'ammo', id: 'ammo_lv2', amt: 45 },       paid: { label: '◈ 150 蚀晶', type: 'diamonds', amt: 150 } },
     { lv: 13, free: { label: '✦ 2,000 断层币', type: 'credits', amt: 2000 },                     paid: { label: '📦 Lv3 战术扩容弹匣', type: 'magazine', id: 'mag_ext' } },
     { lv: 14, free: { label: '⚡ 致盲闪光弹 ×2', type: 'supply', id: 'flash', amt: 2 },          paid: { label: '⛑️ Lv3 穹幕面罩盔', type: 'helmet', id: 'helmet_lv3' } },
-    { lv: 15, free: { label: '🟢 枪皮 · 沙暴行者', type: 'skin', id: 'green_desert' },           paid: { label: '🎟️ 精锐战备券 ×2', type: 'ticket', tier: 'elite', amt: 2 } },
+    { lv: 15, free: { label: '◈ 100 蚀晶', type: 'diamonds', amt: 100 },           paid: { label: '🎟️ 精锐战备券 ×2', type: 'ticket', tier: 'elite', amt: 2 } },
     { lv: 16, free: { label: '💉 星能愈合剂 ×2', type: 'supply', id: 'medkit', amt: 2 },         paid: { label: '🛡️ Lv3 断层重甲', type: 'armor', id: 'armor_lv3' } },
     { lv: 17, free: { label: '🎟️ 基础战备券 ×1', type: 'ticket', tier: 'basic', amt: 1 },        paid: { label: '🔫 Lv4 等离子弹 ×60', type: 'ammo', id: 'ammo_lv4', amt: 60 } },
     { lv: 18, free: { label: '✦ 2,500 断层币', type: 'credits', amt: 2500 },                     paid: { label: '◈ 180 蚀晶', type: 'diamonds', amt: 180 } },
@@ -1189,7 +1196,7 @@ window.GameData = {
     { lv: 22, free: { label: '✦ 3,000 断层币', type: 'credits', amt: 3000 },                     paid: { label: '🔫 Lv4 等离子弹 ×90', type: 'ammo', id: 'ammo_lv4', amt: 90 } },
     { lv: 23, free: { label: '💣 高爆手雷 ×3', type: 'supply', id: 'frag', amt: 3 },             paid: { label: '◈ 200 蚀晶', type: 'diamonds', amt: 200 } },
     { lv: 24, free: { label: '🔫 Lv3 钨金弹 ×45', type: 'ammo', id: 'ammo_lv3', amt: 45 },       paid: { label: '🛡️ Lv4 磐岳动力甲', type: 'armor', id: 'armor_lv4' } },
-    { lv: 25, free: { label: '🔵 枪皮 · 冰蓝钴影', type: 'skin', id: 'blue_cobalt' },            paid: { label: '🎟️ 至尊战备券 ×1', type: 'ticket', tier: 'legend', amt: 1 } },
+    { lv: 25, free: { label: '🔵 枪皮 · 深海电弧', type: 'skin', id: 'blue_arc' },            paid: { label: '🎟️ 至尊战备券 ×1', type: 'ticket', tier: 'legend', amt: 1 } },
     { lv: 26, free: { label: '✦ 3,500 断层币', type: 'credits', amt: 3500 },                     paid: { label: '🎒 虚空重型背匣 (6×5)', type: 'backpack', id: 'bag_lv3' } },
     { lv: 27, free: { label: '🎟️ 基础战备券 ×2', type: 'ticket', tier: 'basic', amt: 2 },        paid: { label: '✦ 18,000 断层币', type: 'credits', amt: 18000 } },
     { lv: 28, free: { label: '💉 星能愈合剂 ×3', type: 'supply', id: 'medkit', amt: 3 },         paid: { label: '🔫 Lv5 星蚀裂界弹 ×60', type: 'ammo', id: 'ammo_lv5', amt: 60 } },
@@ -1245,7 +1252,11 @@ window.GameData = {
     },
     'SZ#9K7M-Q4X2-V8PL-3N6W-DEV0': {
       type: 'dev_unlock_all',
-      desc: '🔧 开发者全权限检修码：全解锁全部武器/头盔/护甲/背包/配件/涂装/星刃/行者外观 + 999,999 星尘币 + 99,999 蚀晶！'
+      desc: '🔧 开发者全权限检修码：全解锁全部武器/头盔/护甲/背包/配件/涂装/星刃/行者外观 + 999,999 星尘币 + 99,999 蚀晶 + 解锁账号管理 GM 后台入口！'
+    },
+    'GM#8V4K-X2Q9-R7TN-5P3L-ADM0': {
+      type: 'gm_backend',
+      desc: '🔐 GM 后台专属通行码：永久解锁【账号管理 → GM 完整后台管理系统 & UID 定向发奖后台】入口（普通用户完全不显示）！'
     }
   },
 
@@ -1743,7 +1754,7 @@ window.GameData = {
       district: { number: '02', sign: '極光中繼', advert: '低溫研究' },
       soldierArmor: 'armor_lv2',
       soldierWeapons: ['mp5', 'ak47', 'm4a1'],
-      soldierSkins: ['blue_cobalt', 'green_jungle'],
+      soldierSkins: ['blue_arc', 'green_jungle'],
       soldierMods: { optic: 'red_dot', muzzle: 'none', grip: 'none', mag: 'none' },
       bossName: '👑 首领 · 极地破冰官「霜陨」',
       bossArchetype: 'cryo_warden',
@@ -1774,7 +1785,7 @@ window.GameData = {
       district: { number: '03', sign: '聚變爐心', advert: '熱能輸送' },
       soldierArmor: 'armor_lv2',
       soldierWeapons: ['ak47', 'm4a1', 'm870'],
-      soldierSkins: ['blue_cobalt', 'blue_arc'],
+      soldierSkins: ['blue_arc', 'purple_neon'],
       soldierMods: { optic: 'red_dot', muzzle: 'none', grip: 'vertical', mag: 'none' },
       bossName: '👑 首领 · 熔炉执行官「烬灭」',
       bossArchetype: 'pyro_exec',
@@ -1782,7 +1793,7 @@ window.GameData = {
       bossAccent: '#ff6b2b',
       bossArmor: 'armor_lv5',
       bossWeapon: 'm4a1',
-      bossSkin: 'gold_lava',
+      bossSkin: 'gold_protocol',
       bossMods: { optic: 'acog_4x', muzzle: 'compensator', grip: 'laser', mag: 'extended' },
       bossHp: 1650
     },
@@ -1805,7 +1816,7 @@ window.GameData = {
       district: { number: '04', sign: '日冕陣列', advert: '儲光電站' },
       soldierArmor: 'armor_lv3',
       soldierWeapons: ['m4a1', 'scar', 'm870'],
-      soldierSkins: ['gold_lava', 'purple_amethyst'],
+      soldierSkins: ['gold_protocol', 'purple_amethyst'],
       soldierMods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'none' },
       bossName: '👑 首领 · 沙海督军「赤隼」',
       bossArchetype: 'sand_warlord',
@@ -1813,7 +1824,7 @@ window.GameData = {
       bossAccent: '#f59e0b',
       bossArmor: 'armor_lv5',
       bossWeapon: 'm249',
-      bossSkin: 'gold_lava',
+      bossSkin: 'gold_protocol',
       bossMods: { optic: 'acog_4x', muzzle: 'compensator', grip: 'vertical', mag: 'extended' },
       bossHp: 2100
     },
@@ -1844,7 +1855,7 @@ window.GameData = {
       bossAccent: '#c066ff',
       bossArmor: 'armor_lv5',
       bossWeapon: 'm24',
-      bossSkin: 'red_dragon',
+      bossSkin: 'red_skynet',
       bossMods: { optic: 'acog_4x', muzzle: 'compensator', grip: 'laser', mag: 'extended' },
       bossHp: 2800
     }
@@ -2401,18 +2412,20 @@ window.GameData = {
     // 🟢 GREEN (军规级)
     default: {
       id: 'default', tier: 'green', name: '原厂军规', diamondPrice: 0,
-      body: 0x2b3340, accent: 0x1b2029, wood: 0x1b2638, emissive: 0x38d986,
-      swatch: 'linear-gradient(135deg, #2b3340, #38d986)',
+      body: 0x202e3d, accent: 0x526c80, wood: 0x1b2638, emissive: 0x6cdeca,
+      legacyPalette: { body: 0x2b3340, accent: 0x1b2029, wood: 0x1b2638, emissive: 0x38d986 },
+      swatch: 'linear-gradient(135deg, #202e3d, #6cdeca)',
       desc: '标准科幻碳钛哑光灰钢涂装。'
     },
     green_jungle: {
       id: 'green_jungle', tier: 'green', name: '丛林迷彩', diamondPrice: 80,
-      body: 0x2e4a34, accent: 0x1e2e20, wood: 0x1c2c24, emissive: 0x4de088,
-      swatch: 'linear-gradient(135deg, #2e4a34, #597a44)',
+      body: 0x102e29, accent: 0x24654f, wood: 0x102e29, emissive: 0x65e6a1,
+      legacyPalette: { body: 0x2e4a34, accent: 0x1e2e20, wood: 0x1c2c24, emissive: 0x4de088 },
+      swatch: 'linear-gradient(135deg, #102e29, #65e6a1)',
       desc: '林地作战军绿色科幻复合涂装。'
     },
     green_desert: {
-      id: 'green_desert', tier: 'green', name: '荒漠沙暴', diamondPrice: 100,
+      id: 'green_desert', tier: 'green', name: '荒漠沙暴', diamondPrice: 100, retired: true, replacedBy: 'green_jungle',
       body: 0x9c8259, accent: 0x4d3f2b, wood: 0x2a313d, emissive: 0x80d696,
       swatch: 'linear-gradient(135deg, #a88f63, #52432c)',
       desc: '经典沙色钛金耐磨科幻涂层。'
@@ -2420,53 +2433,57 @@ window.GameData = {
 
     // 🔵 BLUE (受限级)
     blue_cobalt: {
-      id: 'blue_cobalt', tier: 'blue', name: '钴蓝冰锋', diamondPrice: 220,
+      id: 'blue_cobalt', tier: 'blue', name: '钴蓝冰锋', diamondPrice: 220, retired: true, replacedBy: 'blue_arc',
       body: 0x1d4e89, accent: 0x0f2544, wood: 0x17365e, emissive: 0x38c0ff,
       swatch: 'linear-gradient(135deg, #1d4e89, #38c0ff)',
       desc: '深蓝金属拉丝配冰蓝战术导轨。'
     },
     blue_arctic: {
-      id: 'blue_arctic', tier: 'blue', name: '极地雪狐', diamondPrice: 260,
+      id: 'blue_arctic', tier: 'blue', name: '极地雪狐', diamondPrice: 260, retired: true, replacedBy: 'blue_arc',
       body: 0xdbe7f5, accent: 0x3874b8, wood: 0x8faac7, emissive: 0x00d9ff,
       swatch: 'linear-gradient(135deg, #eef5ff, #3874b8)',
       desc: '纯白雪地迷彩配冷蓝合金件。'
     },
     blue_arc: {
       id: 'blue_arc', tier: 'blue', name: '深海电弧', diamondPrice: 300,
-      body: 0x0d213d, accent: 0x0088cc, wood: 0x102847, emissive: 0x00f0ff,
-      swatch: 'linear-gradient(135deg, #0d213d, #00f0ff)',
+      body: 0x081d36, accent: 0x14649d, wood: 0x081d36, emissive: 0x33deff,
+      legacyPalette: { body: 0x0d213d, accent: 0x0088cc, wood: 0x102847, emissive: 0x00f0ff },
+      swatch: 'linear-gradient(135deg, #081d36, #33deff)',
       desc: '深海蓝黑枪身镶嵌高频青蓝光带。'
     },
 
     // 🟣 PURPLE (保密级)
     purple_neon: {
       id: 'purple_neon', tier: 'purple', name: '霓虹赛博', diamondPrice: 520,
-      body: 0x241442, accent: 0xff2a75, wood: 0x3a1c5e, emissive: 0xc066ff,
-      swatch: 'linear-gradient(135deg, #6222b8, #ff2a75)',
-      desc: '赛博紫霓虹配色，枪身自带紫晶脉络。'
+      body: 0x201638, accent: 0x5240c6, wood: 0x201638, emissive: 0xaf81ff,
+      legacyPalette: { body: 0x241442, accent: 0xff2a75, wood: 0x3a1c5e, emissive: 0xc066ff },
+      swatch: 'linear-gradient(135deg, #5240c6, #af81ff)',
+      desc: '电离蓝紫像素阶梯流光涂装。'
     },
     purple_sakura: {
-      id: 'purple_sakura', tier: 'purple', name: '樱落绯紫', diamondPrice: 580,
+      id: 'purple_sakura', tier: 'purple', name: '樱落绯紫', diamondPrice: 580, retired: true, replacedBy: 'purple_amethyst',
       body: 0xf4e4f2, accent: 0xd966b8, wood: 0xe8a0cf, emissive: 0xff66cc,
       swatch: 'linear-gradient(135deg, #fff0fa, #c855e0)',
       desc: '珍珠粉白与绯紫渐变涂装，优雅凌厉。'
     },
     purple_amethyst: {
       id: 'purple_amethyst', tier: 'purple', name: '暗夜紫晶', diamondPrice: 640,
-      body: 0x190d2e, accent: 0x7b2cbf, wood: 0x2c1452, emissive: 0xd175ff,
-      swatch: 'linear-gradient(135deg, #190d2e, #9d4edd)',
+      body: 0x180e2d, accent: 0x6638a0, wood: 0x180e2d, emissive: 0xcf96ff,
+      legacyPalette: { body: 0x190d2e, accent: 0x7b2cbf, wood: 0x2c1452, emissive: 0xd175ff },
+      swatch: 'linear-gradient(135deg, #180e2d, #cf96ff)',
       desc: '暗黑紫水晶阳极氧化工艺。'
     },
 
     // 🟡 GOLD / YELLOW (隐秘级)
     gold_protocol: {
       id: 'gold_protocol', tier: 'gold', name: '鎏金圣约', diamondPrice: 1180,
-      body: 0xd4a024, accent: 0x18181f, wood: 0x996d10, emissive: 0xffe066,
-      swatch: 'linear-gradient(135deg, #ffd700, #3a2a00)',
-      desc: '24K 镀金机匣与黑曜碳纤维拼接，尊贵象征。'
+      body: 0x1b2940, accent: 0x6783b7, wood: 0x1b2940, emissive: 0xe8f5ff,
+      legacyPalette: { body: 0xd4a024, accent: 0x18181f, wood: 0x996d10, emissive: 0xffe066 },
+      swatch: 'linear-gradient(135deg, #1b2940, #e8f5ff)',
+      desc: '黑曜碳纤维与冷白金细工拼接，尊贵象征。'
     },
     gold_lava: {
-      id: 'gold_lava', tier: 'gold', name: '熔岩流金', diamondPrice: 1380,
+      id: 'gold_lava', tier: 'gold', name: '熔岩流金', diamondPrice: 1380, retired: true, replacedBy: 'gold_protocol',
       body: 0x291c0d, accent: 0xff9900, wood: 0x4a2c0c, emissive: 0xffcc22,
       swatch: 'linear-gradient(135deg, #ffae00, #5c2800)',
       desc: '炽热金橙熔岩纹路在枪身导轨间流淌。'
@@ -2475,16 +2492,216 @@ window.GameData = {
     // 🔴 RED (典藏级)
     red_skynet: {
       id: 'red_skynet', tier: 'red', name: '猩红渊网', diamondPrice: 2180,
-      body: 0x1c080e, accent: 0xd90429, wood: 0x3b0a14, emissive: 0xff2a44,
-      swatch: 'linear-gradient(135deg, #ff1e42, #24040a)',
-      desc: '顶级红色典藏涂装，暗黑合金与猩红量子核心共鸣。'
+      body: 0x160f27, accent: 0x523079, wood: 0x160f27, emissive: 0x9f72e9,
+      legacyPalette: { body: 0x1c080e, accent: 0xd90429, wood: 0x3b0a14, emissive: 0xff2a44 },
+      swatch: 'linear-gradient(135deg, #160f27, #9f72e9 82%, #ff375c)',
+      desc: '腐化深紫网孔机匣，仅故障瞬间闪现一线猩红。'
     },
     red_dragon: {
-      id: 'red_dragon', tier: 'red', name: '赤焰神罚', diamondPrice: 2880,
+      id: 'red_dragon', tier: 'red', name: '赤焰神罚', diamondPrice: 2880, retired: true, replacedBy: 'red_skynet',
       body: 0x9e0b1c, accent: 0xffc83d, wood: 0x5c0712, emissive: 0xff4433,
       swatch: 'linear-gradient(135deg, #ff2a3c, #ffd038)',
       desc: '至臻红金典藏！绯红龙鳞机匣配鎏金能量纹路，全服焦点。'
     }
+  },
+
+
+  // ==================== 枪皮 → 特效 数据驱动映射（切换皮肤即切换，无需额外配置） ====================
+  // tracer.shape: needle | vine | arc | pixel | shard | seal | net　|　音效层：['tone',f0,f1,dur,波形,音量,延迟] / ['noise',dur,频率,音量,滤波,延迟,Q] / ['punch',f0,f1,dur,音量,延迟]
+  SKIN_EFFECTS: {
+    default: {
+      color: 0x6cdeca, secondary: 0x526c80, core: 0xc4f2ea,
+      tracer: { shape: 'needle', radius: 1, life: 1 },
+      muzzle: { color: 0x6cdeca, scale: 0.9, light: 2.0 },
+      impact: { geo: 'octa', size: 0.08, count: 1, grow: 1.3, life: 0.14 },
+      hit: { color: '#c4f2ea', head: '#6cdeca', sound: [['noise', 0.02, 2600, 0.07, 'bandpass', 0, 2.0]] },
+      shotSound: [['noise', 0.018, 3000, 0.04, 'bandpass', 0.012, 2.2]],
+      kill: { type: 'zero_bite', name: '归零咬合', life: 0.42, colors: [0x6cdeca, 0x526c80, 0x202e3d],
+        sound: [['noise', 0.035, 2400, 0.14, 'bandpass', 0, 2.4], ['tone', 300, 290, 0.05, 'triangle', 0.12, 0.09]] }
+    },
+    green_jungle: {
+      color: 0x65e6a1, secondary: 0x24654f, core: 0xc9f7da,
+      tracer: { shape: 'vine', radius: 1.05, life: 1.1 },
+      muzzle: { color: 0x65e6a1, scale: 1.0, light: 2.1 },
+      impact: { geo: 'tetra', size: 0.075, count: 3, grow: 1.5, life: 0.2 },
+      hit: { color: '#65e6a1', head: '#c9f7da', sound: [['tone', 420, 260, 0.05, 'triangle', 0.07, 0]] },
+      shotSound: [['tone', 240, 130, 0.05, 'triangle', 0.05, 0.008]],
+      kill: { type: 'vein_creep', name: '蚀脉蔓延', life: 0.96, colors: [0x65e6a1, 0x24654f, 0x102e29],
+        sound: [['noise', 0.12, 420, 0.14, 'lowpass', 0, 0.8], ['tone', 520, 500, 0.06, 'triangle', 0.11, 0.14], ['tone', 440, 420, 0.06, 'triangle', 0.09, 0.3], ['tone', 370, 350, 0.08, 'triangle', 0.07, 0.48]] }
+    },
+    blue_arc: {
+      color: 0x33deff, secondary: 0x14649d, core: 0xc8f5ff,
+      tracer: { shape: 'arc', radius: 0.9, life: 0.95 },
+      muzzle: { color: 0x33deff, scale: 1.1, light: 2.5 },
+      impact: { geo: 'tetra', size: 0.07, count: 4, grow: 1.9, life: 0.12 },
+      hit: { color: '#33deff', head: '#c8f5ff', sound: [['tone', 1900, 700, 0.04, 'sawtooth', 0.045, 0]] },
+      shotSound: [['tone', 2100, 600, 0.045, 'sawtooth', 0.03, 0.006]],
+      kill: { type: 'deep_breaker', name: '深压跳闸', life: 0.68, colors: [0x33deff, 0x14649d, 0x081d36],
+        sound: [['punch', 120, 42, 0.12, 0.15, 0], ['noise', 0.03, 2800, 0.13, 'bandpass', 0.065, 3], ['noise', 0.03, 2300, 0.11, 'bandpass', 0.13, 3], ['noise', 0.04, 3200, 0.12, 'bandpass', 0.2, 3]] }
+    },
+    purple_neon: {
+      color: 0xaf81ff, secondary: 0x5240c6, core: 0xe2d4ff,
+      tracer: { shape: 'pixel', radius: 1.15, life: 1 },
+      muzzle: { color: 0xaf81ff, scale: 1.05, light: 2.3 },
+      impact: { geo: 'box', size: 0.055, count: 4, grow: 1.6, life: 0.16 },
+      hit: { color: '#af81ff', head: '#e2d4ff', sound: [['tone', 880, 880, 0.022, 'square', 0.04, 0], ['tone', 1320, 1320, 0.022, 'square', 0.03, 0.025]] },
+      shotSound: [['tone', 990, 660, 0.028, 'square', 0.022, 0.006]],
+      kill: { type: 'phase_shear', name: '相位错行', life: 0.6, colors: [0xaf81ff, 0x5240c6, 0x201638],
+        sound: [['noise', 0.09, 1800, 0.14, 'bandpass', 0, 1.6], ['tone', 700, 180, 0.1, 'square', 0.07, 0], ['tone', 740, 190, 0.1, 'square', 0.07, 0.035]] }
+    },
+    purple_amethyst: {
+      color: 0xcf96ff, secondary: 0x6638a0, core: 0xf0ddff,
+      tracer: { shape: 'shard', radius: 1.1, life: 1.15 },
+      muzzle: { color: 0xcf96ff, scale: 1.15, light: 2.3 },
+      impact: { geo: 'octa', size: 0.085, count: 3, grow: 1.6, life: 0.2 },
+      hit: { color: '#cf96ff', head: '#f0ddff', sound: [['tone', 1560, 1540, 0.07, 'sine', 0.06, 0]] },
+      shotSound: [['tone', 1760, 1700, 0.06, 'sine', 0.028, 0.01]],
+      kill: { type: 'crystal_rise', name: '紫晶逆坠', life: 1.04, colors: [0x6638a0, 0xcf96ff, 0x180e2d],
+        sound: [['tone', 660, 660, 0.1, 'sine', 0.09, 0], ['tone', 784, 784, 0.1, 'sine', 0.09, 0.07], ['tone', 932, 932, 0.1, 'sine', 0.09, 0.14], ['tone', 1108, 1108, 0.1, 'sine', 0.08, 0.21], ['tone', 1318, 1318, 0.1, 'sine', 0.08, 0.28], ['tone', 1568, 1568, 0.16, 'sine', 0.08, 0.35]] }
+    },
+    gold_protocol: {
+      color: 0xe8f5ff, secondary: 0x6783b7, core: 0xe8f5ff,
+      tracer: { shape: 'seal', radius: 0.75, life: 1.05 },
+      muzzle: { color: 0xc4d8ff, scale: 0.95, light: 2.0 },
+      impact: { geo: 'ring', size: 0.075, count: 1, grow: 1.4, life: 0.18 },
+      hit: { color: '#e8f5ff', head: '#9bb8f0', sound: [['tone', 2100, 2080, 0.05, 'sine', 0.05, 0]] },
+      shotSound: [['tone', 2300, 2260, 0.035, 'sine', 0.024, 0.012]],
+      kill: { type: 'covenant_seal', name: '圣约封缄', life: 0.88, colors: [0x6783b7, 0xe8f5ff, 0x1b2940],
+        sound: [['punch', 190, 90, 0.1, 0.14, 0], ['tone', 520, 500, 0.14, 'triangle', 0.09, 0.02], ['tone', 2200, 2180, 0.09, 'sine', 0.11, 0.48]] }
+    },
+    red_skynet: {
+      color: 0x9f72e9, secondary: 0x523079, core: 0xd9c4ff, glitch: 0xff375c, glitchMinGapMs: 350,
+      tracer: { shape: 'net', radius: 1.1, life: 1.15 },
+      muzzle: { color: 0x9f72e9, scale: 1.2, light: 2.5 },
+      impact: { geo: 'ring', size: 0.07, count: 2, grow: 1.9, life: 0.18 },
+      hit: { color: '#9f72e9', head: '#ff375c', sound: [['tone', 150, 90, 0.07, 'sawtooth', 0.07, 0]] },
+      shotSound: [['tone', 130, 70, 0.07, 'sawtooth', 0.045, 0.006]],
+      kill: { type: 'net_unmoor', name: '渊网断锚', life: 1.12, colors: [0x523079, 0x9f72e9, 0x160f27], glitch: 0xff375c,
+        sound: [['tone', 110, 82, 0.5, 'sawtooth', 0.1, 0], ['noise', 0.03, 900, 0.12, 'bandpass', 0.52, 4], ['noise', 0.03, 850, 0.11, 'bandpass', 0.57, 4], ['noise', 0.03, 800, 0.1, 'bandpass', 0.63, 4], ['noise', 0.03, 750, 0.09, 'bandpass', 0.72, 4], ['noise', 0.03, 700, 0.08, 'bandpass', 0.83, 4], ['noise', 0.04, 650, 0.07, 'bandpass', 0.96, 4]] }
+    }
+  },
+
+  // 下架款一律沿用替代款；未知款回退原厂（若 SKINS 有配色则套用该色）。皮肤可自带 effect 字段覆盖。
+  resolveSkinId(skinId) {
+    const sk = skinId && Object.prototype.hasOwnProperty.call(this.SKINS, skinId) ? this.SKINS[skinId] : null;
+    if (!sk) return 'default';
+    return sk.retired && this.SKINS[sk.replacedBy] ? sk.replacedBy : skinId;
+  },
+
+  getSkinEffect(skinId) {
+    const id = this.resolveSkinId(skinId);
+    if (!this._skinFxCache) this._skinFxCache = {};
+    if (this._skinFxCache[id]) return this._skinFxCache[id];
+    const sk = this.SKINS[id] || {};
+    let base = this.SKIN_EFFECTS[id];
+    if (!base) {
+      const d = this.SKIN_EFFECTS.default;
+      const color = Number.isFinite(sk.emissive) ? sk.emissive : d.color;
+      base = Object.assign({}, d, { color, muzzle: Object.assign({}, d.muzzle, { color }) });
+    }
+    const fx = Object.assign({ id }, base, sk.effect || {});
+    this._skinFxCache[id] = fx;
+    return fx;
+  },
+
+  // ==================== 枪皮下架 · 转换补偿 ====================
+  // 时程：随 build 260 起生效，无领取期限；离线玩家在下次读档／云端同步时自动补发（直接入账 + 邮件通知）。
+  SKIN_COMPENSATION: {
+    id: 'skin_trim_b260',
+    fromBuild: 260,
+    goodwillRate: 0.1,          // 慰问蚀晶 = 原价 10%
+    creditsPerDiamond: 10,      // 慰问断层币 = 原价 × 10
+    maxDiamonds: 6000,          // 单账号终身上限
+    maxCredits: 60000,
+    maxBalance: 999999999,
+    tutorialGifted: ['green_desert'] // 新手引导赠送款：完成过引导者不退原价，仅发慰问
+  },
+
+  // 纯函数（直接修改传入的存档对象）；可重复执行，同一下架款终身只结算一次。
+  applySkinCompensation(save, now = Date.now()) {
+    const result = { changed: false, settled: [], diamonds: 0, credits: 0 };
+    if (!save || typeof save !== 'object') return result;
+    const cfg = this.SKIN_COMPENSATION;
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    const retiredTo = id => (typeof id === 'string' && has(this.SKINS, id) && this.SKINS[id].retired) ? this.SKINS[id].replacedBy : null;
+    const nonNeg = v => (Number.isFinite(Number(v)) ? Math.max(0, Math.trunc(Number(v))) : 0);
+    // 入账：非法余额视为 0；不超过上限；原余额已超限或为负时只增不减、不抹账
+    const credit = (balance, grant) => {
+      const base = Number.isFinite(Number(balance)) ? Math.trunc(Number(balance)) : 0;
+      return Math.max(base, Math.min(cfg.maxBalance, base + grant));
+    };
+
+    const owned = Array.isArray(save.ownedSkins) ? save.ownedSkins.filter(x => typeof x === 'string') : ['default'];
+    const retiredOwned = [...new Set(owned.filter(id => retiredTo(id)))];
+    if (retiredOwned.length) {
+      const prev = (save.skinCompensation && typeof save.skinCompensation === 'object') ? save.skinCompensation : {};
+      const ledger = {
+        campaign: cfg.id,
+        settled: Object.assign({}, prev.settled),
+        totalDiamonds: nonNeg(prev.totalDiamonds),
+        totalCredits: nonNeg(prev.totalCredits)
+      };
+      const keep = new Set(owned.filter(id => !retiredTo(id)));
+      keep.add('default');
+      // 贵的先结算，使「已拥有替代款」判定与遍历顺序无关
+      retiredOwned.sort((x, y) => nonNeg(this.SKINS[y].diamondPrice) - nonNeg(this.SKINS[x].diamondPrice) || (x < y ? -1 : 1));
+      for (const id of retiredOwned) {
+        const to = retiredTo(id);
+        const hadReplacement = keep.has(to);
+        keep.add(to);
+        if (has(ledger.settled, id)) continue; // 已结算：只清除，不再发放
+        const price = nonNeg(this.SKINS[id].diamondPrice);
+        const gifted = !!save.tutorialDone && cfg.tutorialGifted.includes(id);
+        const refund = gifted ? 0 : (hadReplacement ? price : Math.max(0, price - nonNeg(this.SKINS[to].diamondPrice)));
+        const diamonds = Math.min(refund + Math.ceil(price * cfg.goodwillRate), Math.max(0, cfg.maxDiamonds - ledger.totalDiamonds));
+        const credits = Math.min(price * cfg.creditsPerDiamond, Math.max(0, cfg.maxCredits - ledger.totalCredits));
+        ledger.settled[id] = { at: now, replacedBy: to, diamonds, credits, hadReplacement };
+        ledger.totalDiamonds += diamonds;
+        ledger.totalCredits += credits;
+        result.settled.push({ id, replacedBy: to, diamonds, credits });
+        result.diamonds += diamonds;
+        result.credits += credits;
+      }
+      save.skinCompensation = ledger;
+      save.ownedSkins = [...keep];
+      if (result.diamonds) save.diamonds = credit(save.diamonds, result.diamonds);
+      if (result.credits) save.credits = credit(save.credits, result.credits);
+      result.changed = true;
+    }
+
+    // 装备中与仓库／背包／邮件附件里的旧皮肤引用 → 替代款
+    const swap = (obj, key) => {
+      const to = obj && retiredTo(obj[key]);
+      if (to) { obj[key] = to; result.changed = true; }
+    };
+    for (const map of [save.weaponSkins, save.equippedSkins]) {
+      if (map && typeof map === 'object') Object.keys(map).forEach(k => swap(map, k));
+    }
+    for (const list of [save.stash, save.soloStash, save.backpackItems, save.safeBoxItems]) {
+      if (Array.isArray(list)) list.forEach(it => swap(it, 'skinId'));
+    }
+    if (Array.isArray(save.mailbox)) save.mailbox.forEach(m => m && swap(m.item, 'skinId'));
+
+    if (result.settled.length) this._pushSkinCompMail(save, result, now);
+    return result;
+  },
+
+  _pushSkinCompMail(save, result, now) {
+    if (!Array.isArray(save.mailbox)) save.mailbox = [];
+    const id = 'mail_' + this.SKIN_COMPENSATION.id + '_' + result.settled.map(x => x.id).sort().join('-');
+    if (save.mailbox.some(m => m && m.id === id)) return;
+    if (save.mailbox.length >= 60) { // 只淘汰已领取邮件，绝不挤掉未领附件
+      let i = save.mailbox.length - 1;
+      while (i >= 0 && !(save.mailbox[i] && save.mailbox[i].claimed)) i--;
+      if (i < 0) return;
+      save.mailbox.splice(i, 1);
+    }
+    const lines = result.settled.map(x => '· ' + this.SKINS[x.id].name + ' → ' + this.SKINS[x.replacedBy].name + '（💎' + x.diamonds + '／✦' + x.credits + '）');
+    save.mailbox.unshift({
+      id, title: '枪皮图鉴精简 · 转换补偿已到账', from: '星蚀观测局', createdAt: now,
+      body: '以下枪皮已下架并自动转换，补偿已直接入账（本邮件无需领取附件）：\n' + lines.join('\n') + '\n合计：💎' + result.diamonds + '　✦' + result.credits,
+      credits: 0, diamonds: 0, item: null, claimed: false
+    });
   },
 
   HELMETS: {

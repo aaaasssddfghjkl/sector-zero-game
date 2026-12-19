@@ -146,6 +146,28 @@ window.GameGLB = (function () {
     return mat;
   }
   function animeLookCompile(shader) {
+    // r128 共用 vUv。僅微織紋平鋪，底圖與金屬／粗糙圖維持原圖集座標。
+    if (shader.defines.SZ_WEAVE) {
+      // 1024 圖集最外側兩個像素收回幾何法線，避免相鄰裁片切線不同造成亮縫。
+      const detail = THREE.ShaderChunk.normal_fragment_maps
+        .replace(/texture2D\( normalMap, vUv \)/g, 'texture2D( normalMap, vUv * SZ_WEAVE )')
+        .replace('mapN.xy *= normalScale;', `
+          vec2 hem = min(vUv, 1.0 - vUv);
+          mapN.xy *= normalScale * smoothstep(0.0, 2.0 / 1024.0, min(hem.x, hem.y));
+        `);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', detail);
+    }
+    if (shader.defines.SZ_DYED) {
+      // 以原圖明度染色，留下縫線與亮褶。深色布料直接乘皮膚色會變成黑塊。
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+        vec3 dye = diffuseColor.rgb;
+        diffuseColor.rgb = vec3(1.0);
+        #include <map_fragment>
+        float thread = dot(diffuseColor.rgb, vec3(0.299,0.587,0.114));
+        diffuseColor.rgb = mix(diffuseColor.rgb, dye * (0.28 + 1.45 * thread), 0.80)
+                         + vec3(0.20 * thread * thread);
+      `);
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', ANIME_CEL_GLSL + '\nvoid main() {')
       .replace('#include <lights_fragment_begin>', `
@@ -433,7 +455,14 @@ window.GameGLB = (function () {
         delete opts.emissive; delete opts.emissiveIntensity;
       }
       // Build 247 三渲二：皮膚／頭髮／布料／硬甲（不透明）改 MeshToonMaterial＋共用色階；金屬鑲邊、發光、半透明件留 Standard。
-      const toonLook = opts.transparent ? null : toonLookOf(m.name || '');
+      // 行者主衣料使用 Standard 賽璐璐路徑，保留 GLB 的 G 粗糙度、B 金屬度。
+      const clothPBR = m.name === 'Mat_Outfit_Primary' && hasTex && hasMR && !opts.transparent;
+      if (clothPBR) {
+        for (const tex of [opts.map, opts.roughnessMap]) {
+          tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+        }
+      }
+      const toonLook = opts.transparent || clothPBR ? null : toonLookOf(m.name || '');
       if (toonLook) {
         const t = TOON_LOOK[toonLook];
         const topts = { color: opts.color, side: opts.side, gradientMap: toonGradient(t.steps) };
@@ -494,6 +523,10 @@ window.GameGLB = (function () {
       if (look) {
         const charGlow = look === 'glow' && /^Mat_/i.test(matObj.name) && !/^Mat_Wep_/i.test(matObj.name);
         matObj.userData.szAnime = charGlow ? Object.assign({}, ANIME_LOOK.glow, { core: /^Mat_Core/i.test(matObj.name) ? 0.0 : 0.55 }) : ANIME_LOOK[look];
+        if (clothPBR) {
+          matObj.userData.szClothPBR = true;
+          matObj.userData.szAnime = { ...ANIME_LOOK.outfit, floor: 0.43, rim: 0.24, pop: 0 };
+        }
         applyAnimeLook(matObj);
       }
       return matObj;
@@ -780,7 +813,12 @@ window.GameGLB = (function () {
 
   function ensureWalkerLoaded(id) {
     if (!ANIME_WALKER_IDS.includes(id)) return Promise.resolve(false);
-    return queueModel('walker_' + id, 'walker_' + id + '.glb', 'animeWalkersReady');
+    return Promise.all([
+      // 頭盔 GLB 交付後由 EquipmentVisuals.helmetKits 開啟，避免缺檔時空請求。
+      window.EquipmentVisuals?.helmetKits && queueModel('helmet_' + id, 'helmet_' + id + '.glb', 'walkerArmorReady'),
+      queueModel('armor_' + id, 'armor_' + id + '.glb', 'walkerArmorReady'),
+      queueModel('walker_' + id, 'walker_' + id + '.glb', 'animeWalkersReady')
+    ]).then(results => results[2]);
   }
 
   function ensureWeaponLoaded(id) {

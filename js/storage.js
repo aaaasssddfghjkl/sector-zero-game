@@ -60,6 +60,7 @@ window.GameStorage = (function () {
       lastBasicRefillAt: Date.now()
     },
     redeemedCodes: [],
+    gmBackendUnlocked: false,
     mailbox: [],
     missions: {
       progress: { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 },
@@ -227,6 +228,8 @@ window.GameStorage = (function () {
     return JSON.parse(JSON.stringify(DEFAULT_SAVE));
   }
 
+  let skinCompDirty = false;
+
   function normalizeState(raw) {
     const parsed = (raw && typeof raw === 'object') ? raw : {};
     const next = Object.assign(cloneDefaultSave(), parsed);
@@ -328,6 +331,7 @@ window.GameStorage = (function () {
     if (typeof next.codmNoSpread !== 'boolean') next.codmNoSpread = false;
     if (typeof next.zeroTrackUnlocked !== 'boolean') next.zeroTrackUnlocked = false;
     if (typeof next.zeroTrackEnabled !== 'boolean') next.zeroTrackEnabled = false;
+    if (typeof next.gmBackendUnlocked !== 'boolean') next.gmBackendUnlocked = false;
     next.keybinds = Object.assign({}, DEFAULT_KEYBINDS, parsed.keybinds || {});
     next.crosshair = Object.assign({ color: '#2cf4ff', length: 12, thickness: 2, gap: 6, dot: true, outline: true, dynamic: true }, parsed.crosshair || {});
     if (!next.graphicsQuality) {
@@ -352,6 +356,8 @@ window.GameStorage = (function () {
       if (next.equippedHelmet && !GameData.HELMETS[next.equippedHelmet]) next.equippedHelmet = '';
       if (next.equippedArmor && !GameData.ARMORS[next.equippedArmor]) next.equippedArmor = '';
       if (next.equippedBackpack && !GameData.BACKPACKS[next.equippedBackpack]) next.equippedBackpack = '';
+      // 下架枪皮：转换 + 一次性补偿（读档与云端同步共用入口，离线玩家自动补发）
+      if (GameData.applySkinCompensation && GameData.applySkinCompensation(next).changed) skinCompDirty = true;
     }
     return next;
   }
@@ -373,6 +379,7 @@ window.GameStorage = (function () {
       state.graphicsQuality = dev.isLowEnd ? 'low' : (dev.isMobile ? 'medium' : 'high');
     }
     syncExistingStashToCollection();
+    if (skinCompDirty) { skinCompDirty = false; save(); }
     return state;
   }
 
@@ -391,6 +398,7 @@ window.GameStorage = (function () {
     if (!cloudData || typeof cloudData !== 'object') return;
     state = normalizeState(cloudData);
     syncExistingStashToCollection();
+    skinCompDirty = false;
     save(false);
   }
 

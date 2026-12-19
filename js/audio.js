@@ -433,6 +433,21 @@ window.GameAudio = (function () {
       playTone(392, 523, 0.14, 'triangle', 0.14, 0.08, 1600);
       playTone(523, 659, 0.18, 'sine', 0.14, 0.20, 1800);
     },
+    // 枪皮数据驱动音层：['tone',f0,f1,dur,波形,音量,延迟] / ['noise',dur,频率,音量,滤波,延迟,Q] / ['punch',f0,f1,dur,音量,延迟]
+    playLayers(layers, gainScale = 1) {
+      if (!Array.isArray(layers)) return;
+      for (const [kind, ...a] of layers) {
+        if (kind === 'tone') playTone(a[0], a[1], a[2], a[3], a[4] * gainScale, a[5] || 0);
+        else if (kind === 'noise') playNoise(a[0], a[1], a[2] * gainScale, a[3], a[4] || 0, a[5]);
+        else if (kind === 'punch') playPunch(a[0], a[1], a[2], a[3] * gainScale, a[4] || 0);
+      }
+    },
+    skinShot(layers, silenced = false) {
+      const now = Date.now();
+      if (now - (this._lastSkinShot || 0) < 70) return; // 高射速枪节流，避免叠音爆量
+      this._lastSkinShot = now;
+      this.playLayers(layers, silenced ? 0.4 : 1);
+    },
     skinFinisher(tier) {
       if (tier === 'red') {
         playPunch(110, 30, 0.45, 0.44, 0);

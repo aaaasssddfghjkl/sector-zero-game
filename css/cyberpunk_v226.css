@@ -62,7 +62,9 @@ html body .brand-badge {
   font-family: 'Orbitron', 'Rajdhani', sans-serif !important;
   font-weight: 900 !important;
   border-radius: 0 !important;
-  clip-path: polygon(0 0, 100% 0, 100% 70%, 82% 100%, 0 100%);
+  clip-path: none;
+  border-radius: 6px !important;
+  border-radius: 6px !important;
   box-shadow: 0 0 14px rgba(252,238,10,0.6);
 }
 html body .brand h1 {
@@ -100,7 +102,9 @@ html body .lobby-nav .nav-btn:not(.hidden) {
   color: var(--cp-muted) !important;
   background: rgba(30, 10, 50, 0.7) !important;
   border: 1px solid rgba(255,43,214,0.28) !important;
-  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px) !important;
+  clip-path: none !important;
+  border-radius: 8px !important;
+  border-radius: 8px !important;
 }
 html body .lobby-nav .nav-btn:not(.hidden):hover {
   color: #fff !important;
@@ -122,9 +126,12 @@ html body .lobby-qd-card,
 html body .lobby-squad-panel,
 html body .aaa-hero-pedestal-box {
   background: linear-gradient(160deg, rgba(34,10,58,0.82), rgba(10,4,22,0.9)) !important;
-  border: 1px solid rgba(255,43,214,0.55) !important;
+  border: 1px solid rgba(255,43,214,0.22) !important;
   border-radius: 0 !important;
-  clip-path: polygon(0 0, calc(100% - var(--cp-cut)) 0, 100% var(--cp-cut), 100% 100%, var(--cp-cut) 100%, 0 calc(100% - var(--cp-cut)));
+  clip-path: none;
+  border-radius: 14px !important;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   box-shadow: inset 0 0 28px rgba(255,43,214,0.12), 0 0 18px rgba(122,43,255,0.3) !important;
   transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
 }
@@ -160,7 +167,9 @@ html body .hero-role-pill {
   background: var(--cp-magenta) !important;
   color: #fff !important;
   border-radius: 0 !important;
-  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  clip-path: none;
+  border-radius: 6px !important;
+  border-radius: 6px !important;
   letter-spacing: 0.15em;
   text-shadow: none;
 }
@@ -184,7 +193,10 @@ html body .btn-primary-glow {
   letter-spacing: 0.14em;
   border: 0 !important;
   border-radius: 0 !important;
-  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  clip-path: none;
+  border-radius: 14px !important;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   box-shadow: 0 0 22px rgba(252,238,10,0.55) !important;
   text-shadow: none !important;
 }
@@ -244,7 +256,10 @@ html body .auth-card {
   background: linear-gradient(160deg, rgba(40,10,64,0.94), rgba(8,3,18,0.96)) !important;
   border: 1px solid var(--cp-magenta) !important;
   border-radius: 0 !important;
-  clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px));
+  clip-path: none;
+  border-radius: 14px !important;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   box-shadow: 0 0 40px rgba(255,43,214,0.5) !important;
 }
 html body .auth-crest-top { color: var(--cp-cyan) !important; text-shadow: 0 0 10px rgba(0,246,255,0.8); }
@@ -274,31 +289,88 @@ html body .aaa-hero-pedestal-box::after {
   opacity: 0.75;
 }
 
-/* 左側活動原畫與四張賽博模式原畫皆維持原色高對比，移除舊濾鏡色偏 */
-html body .aaa-card-art,
-html body .lobby-qd-img,
-html body .ee-tab-hero-art,
-html body .ee-mc-art,
-html body .gw-card-bg {
-  filter: saturate(1.10) contrast(1.06) brightness(0.98) !important;
-  transition: transform .32s cubic-bezier(0.22, 1, 0.36, 1), filter .28s ease !important;
+/* 原畫、暗角、反射光與資訊各在獨立圖層。 */
+:is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card) {
+  background: #101827 !important;
+  border: 1px solid #364454 !important;
+  border-radius: 8px !important;
+  box-shadow: 0 6px 16px rgba(0,0,0,.35) !important;
 }
-html body .aaa-rail-card:hover .aaa-card-art,
-html body .lobby-qd-card:hover .lobby-qd-img,
-html body .mode-card:hover .ee-mc-art,
-html body .gw-card:hover .gw-card-bg {
-  filter: saturate(1.22) contrast(1.10) brightness(1.08) !important;
-  transform: scale(1.06);
+
+:is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card)
+  :is(.aaa-card-art, .lobby-qd-img, .gw-card-bg, .ee-mc-art),
+.ee-tab-hero > .ee-tab-hero-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: .9;
+  background-position: var(--art-focus);
+  object-position: var(--art-focus);
+  clip-path: var(--art-edge) !important;
+  animation: none;
+  will-change: auto;
+  pointer-events: none;
+  filter: saturate(1.04);
+  transition: transform .42s cubic-bezier(.22,1,.36,1), opacity .25s ease;
 }
-html body .aaa-card-scrim,
-html body .lobby-qd-scrim {
-  background: linear-gradient(180deg, rgba(16,6,34,0.22) 0%, rgba(18,6,38,0.68) 58%, rgba(8,3,18,0.94) 100%) !important;
+
+:is(.aaa-card-art, #tab-deploy .ee-mc-art, .ee-tab-hero-art)::before,
+:is(.aaa-card-art, #tab-deploy .ee-mc-art, .ee-tab-hero-art, .gw-mode-card, .lobby-qd-card)::after,
+:is(.gw-mode-card, .lobby-qd-card)::before {
+  content: none;
 }
-html body .aaa-rail-card::before,
-html body .lobby-qd-card::before {
-  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 4; pointer-events: none;
-  background: linear-gradient(90deg, var(--cp-magenta), var(--cp-cyan));
-  opacity: 0.85;
+
+:is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card).selected,
+:is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card):is(:hover, :focus-visible) {
+  border-color: var(--art-accent) !important;
+  box-shadow: 0 6px 20px rgba(0,0,0,.48) !important;
+  transform: none;
+}
+
+:is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card)
+  > :is(.aaa-card-scrim, .lobby-qd-scrim, .gw-card-scrim, .ee-mc-scrim)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(118deg, transparent 53%, var(--art-accent) 69%, transparent 84%);
+  clip-path: var(--art-edge);
+  opacity: .10;
+  transform: translateX(9%);
+  transition: transform .45s cubic-bezier(.22,1,.36,1), opacity .28s ease;
+}
+
+:is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card)
+  :is(.aaa-card-body, .lobby-qd-body, .gw-card-body, .ee-mc-body),
+.ee-tab-hero > .ee-tab-hero-inner {
+  z-index: 3;
+}
+
+.aaa-rail-card.ee-art-card .aaa-card-tag,
+.lobby-qd-card .lobby-qd-tag {
+  color: var(--art-accent) !important;
+  letter-spacing: .04em;
+  text-shadow: none;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card):is(:hover, :focus-visible)
+    > :is(.aaa-card-art, .lobby-qd-img, .gw-card-bg, .ee-mc-art) {
+    transform: scale(1.035);
+    opacity: 1;
+  }
+  :is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card):is(:hover, :focus-visible)
+    > :is(.aaa-card-scrim, .lobby-qd-scrim, .gw-card-scrim, .ee-mc-scrim)::after {
+    opacity: .19;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card, .ee-tab-hero),
+  :is(.aaa-card-art, .lobby-qd-img, .gw-card-bg, #tab-deploy .ee-mc-art, .ee-tab-hero-art) {
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 /* 開始匹配大按鈕（.btn-deploy-hero + .btn-primary-glow）高亮警示黃霓虹斜切＋流光 */
@@ -315,7 +387,10 @@ html body #lobby-deploy-corner .btn-primary-glow {
   letter-spacing: 0.16em !important;
   border: 0 !important;
   border-radius: 0 !important;
-  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px) !important;
+  clip-path: none !important;
+  border-radius: 14px !important;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   box-shadow: 0 0 28px rgba(252,238,10,0.65), 0 0 12px rgba(255,43,214,0.35), inset 0 1px 0 rgba(255,255,255,0.7) !important;
   text-shadow: none !important;
   opacity: 1 !important;
@@ -343,7 +418,9 @@ html body .aaa-dock-btn {
   border: 1px solid rgba(0,246,255,0.48) !important;
   color: #f4eaff !important;
   border-radius: 0 !important;
-  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px) !important;
+  clip-path: none !important;
+  border-radius: 6px !important;
+  border-radius: 6px !important;
   box-shadow: inset 0 0 12px rgba(0,246,255,0.12) !important;
   font-weight: 700 !important;
   transition: border-color .16s ease, box-shadow .16s ease, color .16s ease !important;
@@ -361,7 +438,9 @@ html body .op-tile-clean {
   background: linear-gradient(155deg, rgba(28,10,50,0.88), rgba(10,4,22,0.94)) !important;
   border: 1px solid rgba(255,43,214,0.38) !important;
   border-radius: 0 !important;
-  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px) !important;
+  clip-path: none !important;
+  border-radius: 6px !important;
+  border-radius: 6px !important;
 }
 html body .op-card.selected,
 html body .op-tile-clean.selected {
@@ -374,7 +453,9 @@ html body .lobby-squad-toggle {
   border: 1px solid rgba(0,246,255,0.55) !important;
   color: var(--cp-cyan) !important;
   border-radius: 0 !important;
-  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%) !important;
+  clip-path: none !important;
+  border-radius: 6px !important;
+  border-radius: 6px !important;
 }
 html body .sq-pill.active {
   background: var(--cp-yellow) !important;
@@ -467,10 +548,10 @@ html body #crosshair.ch-headshot > div {
   background: var(--cp-magenta) !important;
 }
 html body #hitmarker.show {
-  filter: drop-shadow(0 0 8px rgba(0, 246, 255, 0.92));
+  filter: drop-shadow(0 0 8px var(--hm-glow, rgba(0, 246, 255, 0.92)));
 }
 html body #hitmarker.headshot.show {
-  filter: drop-shadow(0 0 12px rgba(255, 43, 214, 0.98));
+  filter: drop-shadow(0 0 12px var(--hm-glow, rgba(255, 43, 214, 0.98)));
 }
 
 /* 手機橫屏觸控按鈕賽博龐克風格與真機比例微調 */
@@ -634,27 +715,6 @@ html body .op-tile-clean:active,
 html body .btn-deploy-hero:active,
 html body .lobby-qd-ghost:active {
   transform: scale(0.97);
-}
-
-/* 模式卡片懸停全息掃光 */
-html body .mode-card {
-  position: relative;
-  overflow: hidden;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease !important;
-}
-html body .mode-card:hover {
-  transform: translateY(-4px);
-}
-html body .mode-card::after {
-  content: "";
-  position: absolute;
-  top: 0; bottom: 0; left: -75%; width: 45%;
-  background: linear-gradient(105deg, transparent, rgba(0,246,255,0.18), transparent);
-  pointer-events: none;
-  transition: left 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-}
-html body .mode-card:hover::after {
-  left: 135%;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -896,20 +956,20 @@ html body #kill-banner-wrap.show {
 html body #kill-banner-wrap .kill-halo-ring,
 html body #kill-banner-wrap .kill-shockwave-2 { display: none; }
 
-/* 菱形衝擊脈衝（只播一次） */
+/* 圓形衝擊脈衝（只播一次） */
 html body #kill-banner-wrap .kill-shockwave {
   top: 4px;
   width: 40px;
   height: 40px;
-  border-radius: 0;
-  border: 2px solid var(--kill-accent);
+  border-radius: 50%;
+  border: 1.5px solid var(--kill-accent);
   transform: rotate(45deg) scale(0.6);
 }
 html body #kill-banner-wrap.show .kill-shockwave {
   animation: kcWave 0.5s ease-out forwards;
 }
 @keyframes kcWave {
-  0% { opacity: 0.9; transform: rotate(45deg) scale(0.6); }
+  0% { opacity: 0.65; transform: rotate(45deg) scale(0.6); }
   100% { opacity: 0; transform: rotate(45deg) scale(1.9); }
 }
 
@@ -1234,7 +1294,8 @@ html body .stash-grid-item.rarity-red::after {
   z-index: 3;
   pointer-events: none;
   background: var(--rar-c);
-  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  clip-path: circle(100% at 100% 0); /* 視覺校準：三角角標改弧形角標 */
+  opacity: 0.85;
 }
 
 /* ==================== UI SYMMETRY & GRID ALIGNMENT POLISH (#247) ==================== */
@@ -1257,9 +1318,12 @@ html body .lobby-nav .nav-btn {
 }
 
 html body .lobby-gear-toggle-btn {
-  top: 12px;
+  top: auto;
+  bottom: 12px;
   left: 12px;
   right: auto;
+  border-color: rgba(44, 244, 255, 0.22);
+  border-radius: 999px !important;
 }
 
 html body #operator-selector-row {

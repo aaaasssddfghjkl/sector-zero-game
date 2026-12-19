@@ -482,10 +482,227 @@ window.GameUI = (function () {
     });
   }
 
+  // 行動按鍵按壓回饋：engine.js 的 touchstart 會 preventDefault，CSS :active 不會觸發，改由指標事件掛 .is-pressed
+  function bindMobilePressFeedback() {
+    const mc = document.getElementById('mobile-controls');
+    if (!mc) return;
+    const held = new Map();
+    mc.addEventListener('pointerdown', e => {
+      const btn = e.target.closest && e.target.closest('.m-btn');
+      if (!btn || mc.classList.contains('layout-editing')) return;
+      btn.classList.add('is-pressed');
+      held.set(e.pointerId, { btn, at: performance.now() });
+    }, true);
+    const release = e => {
+      const h = held.get(e.pointerId);
+      if (!h) return;
+      held.delete(e.pointerId);
+      // 快速點按也至少亮 90ms
+      setTimeout(() => {
+        if (![...held.values()].some(x => x.btn === h.btn)) h.btn.classList.remove('is-pressed');
+      }, Math.max(0, 90 - (performance.now() - h.at)));
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+  }
+
+  // 在战术小地图顶端同步显示当前所在区域的中文地名。
+  // 地名来源为引擎已更新的 HUD 地标列（引擎以 GameMap.getZoneName 取得），此处仅做显示，不动 engine.js／map.js。
+  function initZoneNameOverlay() {
+    const wrap = document.getElementById('hud-minimap-wrap');
+    if (!wrap || wrap.dataset.zoneOverlayReady) return;
+    wrap.dataset.zoneOverlayReady = '1';
+    const bar = wrap.querySelector('.minimap-top-bar');
+    if (!bar) return;
+    const label = document.createElement('span');
+    label.id = 'minimap-zone-name';
+    label.style.cssText = 'min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#2cf4ff;font-size:10px;font-weight:700;text-shadow:0 0 5px rgba(44,244,255,.45);';
+    label.title = '';
+    label.style.display = 'none';
+    const btn = document.getElementById('btn-minimap-mode');
+    if (btn) bar.insertBefore(label, btn); else bar.appendChild(label);
+    const hudZone = document.getElementById('hud-zone-name');
+    let last = '';
+    const sync = () => {
+      const running = !!(window.GameEngine && typeof GameEngine.isRunning === 'function' && GameEngine.isRunning());
+      const md = running && typeof GameEngine.getMode === 'function' ? GameEngine.getMode() : '';
+      // 僅撤離模式的 HUD 地標列由引擎即時更新；其餘模式該列為預設文案，改取當前地圖名避免顯示錯誤地名
+      let name = (running && md === 'extraction' && hudZone) ? String(hudZone.textContent || '').trim() : '';
+      if (!name && running && typeof GameEngine.getMapId === 'function') {
+        const cfg = window.GameData && GameData.MAPS && GameData.MAPS[GameEngine.getMapId()];
+        if (cfg && cfg.name) name = String(cfg.name).trim();
+      }
+      if (name === last) return;
+      last = name;
+      label.textContent = name ? '📍 ' + name : '';
+      label.title = name;
+      label.style.display = name ? '' : 'none';
+    };
+    setInterval(sync, 160);
+    sync();
+  }
+
+  // 在战术小地图画面内叠加「战区 / 当前位置」标签层，不改动 engine.js／map.js／canvas。
+  // 战区名取自地图配置；当前位置取自引擎即时写入的 #hud-zone-name（GameMap.getZoneName 回传的地标/建筑名）。
+  function initMinimapLabels() {
+    const wrap = document.getElementById('hud-minimap-wrap');
+    if (!wrap || wrap.dataset.mmLabelReady) return;
+    wrap.dataset.mmLabelReady = '1';
+
+    // 一次性注入样式，保持本模块自包含，避免触碰其它样式档。
+    if (!document.getElementById('minimap-label-style')) {
+      const style = document.createElement('style');
+      style.id = 'minimap-label-style';
+      style.textContent = [
+        '#minimap-label-layer{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden;border-radius:inherit;}',
+        '#mm-zone-pill,#mm-place-pill{position:absolute;left:50%;transform:translateX(-50%);max-width:92%;',
+        'padding:2px 7px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
+        'font-size:9px;font-weight:700;letter-spacing:.3px;opacity:0;transition:opacity .25s ease;',
+        'background:linear-gradient(180deg,rgba(6,16,30,.88),rgba(4,10,20,.74));',
+        'border:1px solid rgba(44,244,255,.5);box-shadow:0 0 8px rgba(44,244,255,.25),inset 0 0 6px rgba(44,244,255,.08);',
+        'color:#bfefff;text-shadow:0 0 4px rgba(44,244,255,.5);}',
+        '#mm-zone-pill{top:27px;color:#ffd86b;border-color:rgba(255,216,107,.55);',
+        'box-shadow:0 0 8px rgba(255,216,107,.24),inset 0 0 6px rgba(255,216,107,.08);text-shadow:0 0 4px rgba(255,216,107,.5);}',
+        '#mm-place-pill{bottom:19px;}',
+        '#mm-zone-pill.show,#mm-place-pill.show{opacity:1;}',
+        '@media(pointer:coarse){#mm-zone-pill,#mm-place-pill{font-size:8px;}}'
+      ].join('');
+      document.head.appendChild(style);
+    }
+
+    const layer = document.createElement('div');
+    layer.id = 'minimap-label-layer';
+    const zone = document.createElement('div');
+    zone.id = 'mm-zone-pill';
+    const place = document.createElement('div');
+    place.id = 'mm-place-pill';
+    layer.appendChild(zone);
+    layer.appendChild(place);
+    const canvas = document.getElementById('minimap-canvas');
+    const legend = wrap.querySelector('.minimap-legend');
+    if (legend) wrap.insertBefore(layer, legend); else if (canvas && canvas.nextSibling) wrap.insertBefore(layer, canvas.nextSibling); else wrap.appendChild(layer);
+
+    const hudZone = document.getElementById('hud-zone-name');
+    let lastZone = '', lastPlace = '';
+    const sync = () => {
+      const running = !!(window.GameEngine && typeof GameEngine.isRunning === 'function' && GameEngine.isRunning());
+      let mapName = '';
+      if (running && typeof GameEngine.getMapId === 'function') {
+        const cfg = window.GameData && GameData.MAPS && GameData.MAPS[GameEngine.getMapId()];
+        if (cfg && cfg.name) mapName = String(cfg.name).trim();
+      }
+      const placeName = (running && hudZone) ? String(hudZone.textContent || '').trim() : '';
+      if (mapName !== lastZone) {
+        lastZone = mapName;
+        zone.textContent = mapName ? '◈ ' + mapName : '';
+        zone.title = mapName;
+        zone.classList.toggle('show', !!mapName);
+      }
+      if (placeName !== lastPlace) {
+        lastPlace = placeName;
+        place.textContent = placeName ? '📍 ' + placeName : '';
+        place.title = placeName;
+        place.classList.toggle('show', !!placeName);
+      }
+    };
+    sync();
+    setInterval(sync, 160);
+  }
+
+  // 小地圖 callouts 地名／建築標籤疊繪：由 engine.js 的 drawMinimap 逐幀呼叫，ui.js 僅負責樣式與版面。
+  window.GameUIOverlayDrawMinimapLabels = function (info) {
+    const ctx = info && info.ctx;
+    const mapData = info && info.mapData;
+    if (!ctx || !mapData || typeof info.toMX !== 'function' || typeof info.toMZ !== 'function') return;
+    const W = info.W || ctx.canvas.width;
+    const H = info.H || ctx.canvas.height;
+    const list = Array.isArray(mapData.callouts) ? mapData.callouts : [];
+    if (!list.length) return;
+
+    ctx.save();
+    ctx.font = 'bold 9px system-ui, "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const placed = [];
+    const PAD = 3;
+    const BH = 15;
+    const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+    for (const c of list) {
+      if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
+      const name = String(c.name || '').trim();
+      if (!name) continue;
+      const cx = info.toMX(c.x);
+      const cy = info.toMZ(c.z);
+      if (cx < -40 || cx > W + 40 || cy < -40 || cy > H + 40) continue;
+      let tw = name.length * 9;
+      try { tw = ctx.measureText(name).width; } catch (_) { /* 保留估算值 */ }
+      const bw = Math.min(Math.max(30, W - 8), tw + PAD * 2);
+      const bx = cx - bw / 2;
+      const by = cy - BH / 2;
+      // 簡易防重疊：原位 → 下 → 上 → 右 → 左，取第一個不碰撞位置。
+      const cands = [[bx, by], [bx, by + BH + 2], [bx, by - BH - 2], [bx + bw / 2 + 4, by], [bx - bw / 2 - 4, by]];
+      let box = null;
+      for (const p of cands) {
+        const r = {
+          x: Math.max(3, Math.min(W - bw - 3, p[0])),
+          y: Math.max(3, Math.min(H - BH - 3, p[1])),
+          w: bw, h: BH
+        };
+        if (!placed.some(q => hit(r, q))) { box = r; break; }
+      }
+      if (!box) continue;
+      placed.push(box);
+
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(box.x, box.y, box.w, box.h, 3);
+      else ctx.rect(box.x, box.y, box.w, box.h);
+      ctx.fillStyle = 'rgba(4, 12, 24, 0.68)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(44, 244, 255, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      const tx = box.x + PAD;
+      const ty = box.y + BH / 2;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+      ctx.strokeText(name, tx, ty);
+      ctx.fillStyle = '#dffbff';
+      ctx.fillText(name, tx, ty);
+    }
+    ctx.restore();
+  };
+
+  // 轻量滑鼠视差：把归一化指针位置写入 CSS 变量 --px/--py，驱动图片层与覆层的独立 translate。
+  // 采用事件委派以自动覆盖动态生成的卡片；触屏与减少动态效果设备直接跳过。
+  function initArtTilt() {
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+    const sel = '.ee-tab-hero-art,.ee-mc-art,.aaa-card-art,.gw-card-bg,.lobby-qd-img,.zone-visual-img';
+    let last = null;
+    const reset = el => {
+      if (!el) return;
+      el.style.setProperty('--px', '0px');
+      el.style.setProperty('--py', '0px');
+    };
+    document.addEventListener('pointermove', e => {
+      const el = (e.target && e.target.closest) ? e.target.closest(sel) : null;
+      if (el !== last) { reset(last); last = el; }
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const nx = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
+      const ny = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
+      el.style.setProperty('--px', (nx * 14).toFixed(2) + 'px');
+      el.style.setProperty('--py', (ny * 14).toFixed(2) + 'px');
+    }, { passive: true });
+    document.addEventListener('pointerleave', () => { reset(last); last = null; });
+  }
+
   function init() {
     if (('ontouchstart' in window) || (navigator.maxTouchPoints > 0)) {
       document.body.classList.add('is-touch-device');
     }
+    bindMobilePressFeedback();
     // Mobile Unified Function Hub Modal
     const mHubBtn = document.getElementById('btn-mobile-hub-drawer');
     const mHubModal = document.getElementById('mobile-hub-modal');
@@ -1386,6 +1603,9 @@ window.GameUI = (function () {
 
     initMultiplayerUI();
     refreshLobby();
+    initZoneNameOverlay();
+    initMinimapLabels();
+    initArtTilt();
   }
 
   // ==================== SETTINGS & DRAG-TO-EDIT UNIVERSAL HUD LAYOUT ====================
@@ -1410,30 +1630,30 @@ window.GameUI = (function () {
         'hud-minimap-wrap': { leftPct: 1.5, topPct: 2 },
         'hud-bottom-left': { leftPct: 2, topPct: 21 },
         'hud-chat-wrap': { leftPct: 2, topPct: 37 },
-        'hud-bottom-right': { leftPct: 72, topPct: 16 },
+        'hud-bottom-right': { leftPct: 48, topPct: 14 },
         'joy-zone': { leftPct: 2.5, topPct: 53 },
         'm-btn-fire': { leftPct: 84, topPct: 59 },
         'm-btn-ads': { leftPct: 73, topPct: 52 },
         'm-btn-jump': { leftPct: 89, topPct: 39 },
-        'm-btn-slide': { leftPct: 77, topPct: 75 },
-        'm-btn-reload': { leftPct: 66, topPct: 71 },
-        'm-btn-swap': { leftPct: 70, topPct: 38 },
-        'm-btn-med': { leftPct: 24, topPct: 85 },
-        'm-btn-shield': { leftPct: 30, topPct: 85 },
-        'm-btn-scan': { leftPct: 36, topPct: 85 },
-        'm-btn-frag': { leftPct: 42, topPct: 85 },
-        'm-btn-flash': { leftPct: 48, topPct: 85 },
-        'm-btn-smoke': { leftPct: 54, topPct: 85 },
-        'm-btn-inspect': { leftPct: 60, topPct: 85 },
-        'm-btn-bag': { leftPct: 73, topPct: 2 },
-        'm-btn-map': { leftPct: 79.5, topPct: 2 },
-        'm-btn-unstuck': { leftPct: 86, topPct: 2 },
-        'm-btn-pause': { leftPct: 92.5, topPct: 2 }
+        'm-btn-slide': { leftPct: 74, topPct: 75 },
+        'm-btn-reload': { leftPct: 64, topPct: 71 },
+        'm-btn-swap': { leftPct: 70, topPct: 33 },
+        'm-btn-med': { leftPct: 25, topPct: 70 },
+        'm-btn-shield': { leftPct: 34, topPct: 70 },
+        'm-btn-scan': { leftPct: 43, topPct: 70 },
+        'm-btn-frag': { leftPct: 52, topPct: 70 },
+        'm-btn-flash': { leftPct: 25, topPct: 85 },
+        'm-btn-smoke': { leftPct: 34, topPct: 85 },
+        'm-btn-inspect': { leftPct: 43, topPct: 85 },
+        'm-btn-bag': { leftPct: 66.4, topPct: 12.5 },
+        'm-btn-map': { leftPct: 74.8, topPct: 12.5 },
+        'm-btn-unstuck': { leftPct: 83.2, topPct: 12.5 },
+        'm-btn-pause': { leftPct: 91.6, topPct: 12.5 }
       },
       scales: {
         'joy-zone': 0.92, 'm-btn-fire': 1.08, 'm-btn-ads': 1.0,
-        'm-btn-jump': 0.94, 'm-btn-slide': 0.94, 'm-btn-reload': 0.90,
-        'm-btn-swap': 0.90, 'hud-minimap-wrap': 0.86, 'hud-bottom-left': 0.86,
+        'm-btn-jump': 0.94, 'm-btn-slide': 0.94, 'm-btn-reload': 0.94,
+        'm-btn-swap': 0.94, 'hud-minimap-wrap': 0.86, 'hud-bottom-left': 0.86,
         'hud-chat-wrap': 0.90, 'hud-bottom-right': 0.88
       }
     },
@@ -1444,30 +1664,30 @@ window.GameUI = (function () {
         'm-btn-fire': { leftPct: 2.5, topPct: 11 },
         'joy-zone': { leftPct: 2.5, topPct: 52 },
         'hud-minimap-wrap': { leftPct: 18, topPct: 2 },
-        'hud-bottom-left': { leftPct: 24, topPct: 67 },
-        'hud-chat-wrap': { leftPct: 44, topPct: 67 },
-        'hud-bottom-right': { leftPct: 72, topPct: 16 },
+        'hud-bottom-left': { leftPct: 24, topPct: 50 },
+        'hud-chat-wrap': { leftPct: 44, topPct: 50 },
+        'hud-bottom-right': { leftPct: 48, topPct: 14 },
         'm-btn-ads': { leftPct: 84, topPct: 53 },
         'm-btn-jump': { leftPct: 89, topPct: 34 },
         'm-btn-slide': { leftPct: 78, topPct: 75 },
         'm-btn-reload': { leftPct: 71, topPct: 52 },
         'm-btn-swap': { leftPct: 67, topPct: 73 },
-        'm-btn-med': { leftPct: 24, topPct: 85 },
-        'm-btn-shield': { leftPct: 30, topPct: 85 },
-        'm-btn-scan': { leftPct: 36, topPct: 85 },
-        'm-btn-frag': { leftPct: 42, topPct: 85 },
-        'm-btn-flash': { leftPct: 48, topPct: 85 },
-        'm-btn-smoke': { leftPct: 54, topPct: 85 },
-        'm-btn-inspect': { leftPct: 60, topPct: 85 },
-        'm-btn-bag': { leftPct: 73, topPct: 2 },
-        'm-btn-map': { leftPct: 79.5, topPct: 2 },
-        'm-btn-unstuck': { leftPct: 86, topPct: 2 },
-        'm-btn-pause': { leftPct: 92.5, topPct: 2 }
+        'm-btn-med': { leftPct: 25, topPct: 70 },
+        'm-btn-shield': { leftPct: 34, topPct: 70 },
+        'm-btn-scan': { leftPct: 43, topPct: 70 },
+        'm-btn-frag': { leftPct: 52, topPct: 70 },
+        'm-btn-flash': { leftPct: 25, topPct: 85 },
+        'm-btn-smoke': { leftPct: 34, topPct: 85 },
+        'm-btn-inspect': { leftPct: 43, topPct: 85 },
+        'm-btn-bag': { leftPct: 66.4, topPct: 12.5 },
+        'm-btn-map': { leftPct: 74.8, topPct: 12.5 },
+        'm-btn-unstuck': { leftPct: 83.2, topPct: 12.5 },
+        'm-btn-pause': { leftPct: 91.6, topPct: 12.5 }
       },
       scales: {
         'joy-zone': 0.92, 'm-btn-fire': 1.14, 'm-btn-ads': 1.06,
-        'm-btn-jump': 0.96, 'm-btn-slide': 0.96, 'm-btn-reload': 0.92,
-        'm-btn-swap': 0.92, 'hud-minimap-wrap': 0.80, 'hud-bottom-left': 0.82,
+        'm-btn-jump': 0.96, 'm-btn-slide': 0.96, 'm-btn-reload': 0.94,
+        'm-btn-swap': 0.94, 'hud-minimap-wrap': 0.80, 'hud-bottom-left': 0.82,
         'hud-chat-wrap': 0.88, 'hud-bottom-right': 0.88
       }
     },
@@ -1476,32 +1696,32 @@ window.GameUI = (function () {
       desc: '左上食指开火 + 右上食指开镜/跳铲 + 右拇指 100% 空白拉枪区，硬核竞技满血身法',
       positions: {
         'm-btn-fire': { leftPct: 2.5, topPct: 11 },
-        'm-btn-swap': { leftPct: 14.5, topPct: 14 },
+        'm-btn-swap': { leftPct: 19, topPct: 33 },
         'joy-zone': { leftPct: 2.5, topPct: 52 },
         'hud-minimap-wrap': { leftPct: 22, topPct: 2 },
-        'hud-bottom-left': { leftPct: 24, topPct: 67 },
-        'hud-chat-wrap': { leftPct: 44, topPct: 67 },
+        'hud-bottom-left': { leftPct: 24, topPct: 50 },
+        'hud-chat-wrap': { leftPct: 44, topPct: 50 },
         'hud-bottom-right': { leftPct: 68, topPct: 84 },
-        'm-btn-bag': { leftPct: 53, topPct: 2 },
-        'm-btn-map': { leftPct: 58.5, topPct: 2 },
-        'm-btn-unstuck': { leftPct: 64, topPct: 2 },
-        'm-btn-pause': { leftPct: 69.5, topPct: 2 },
+        'm-btn-bag': { leftPct: 38, topPct: 12.5 },
+        'm-btn-map': { leftPct: 46.5, topPct: 12.5 },
+        'm-btn-unstuck': { leftPct: 55, topPct: 12.5 },
+        'm-btn-pause': { leftPct: 63.5, topPct: 12.5 },
         'm-btn-ads': { leftPct: 86, topPct: 11 },
         'm-btn-jump': { leftPct: 76, topPct: 13 },
         'm-btn-slide': { leftPct: 76, topPct: 32 },
         'm-btn-reload': { leftPct: 87, topPct: 34 },
-        'm-btn-med': { leftPct: 24, topPct: 85 },
-        'm-btn-shield': { leftPct: 30, topPct: 85 },
-        'm-btn-scan': { leftPct: 36, topPct: 85 },
-        'm-btn-frag': { leftPct: 42, topPct: 85 },
-        'm-btn-flash': { leftPct: 48, topPct: 85 },
-        'm-btn-smoke': { leftPct: 54, topPct: 85 },
-        'm-btn-inspect': { leftPct: 60, topPct: 85 }
+        'm-btn-med': { leftPct: 25, topPct: 70 },
+        'm-btn-shield': { leftPct: 34, topPct: 70 },
+        'm-btn-scan': { leftPct: 43, topPct: 70 },
+        'm-btn-frag': { leftPct: 52, topPct: 70 },
+        'm-btn-flash': { leftPct: 25, topPct: 85 },
+        'm-btn-smoke': { leftPct: 34, topPct: 85 },
+        'm-btn-inspect': { leftPct: 43, topPct: 85 }
       },
       scales: {
         'joy-zone': 0.92, 'm-btn-fire': 1.14, 'm-btn-ads': 1.10,
-        'm-btn-jump': 0.95, 'm-btn-slide': 0.95, 'm-btn-reload': 0.92,
-        'm-btn-swap': 0.90, 'hud-minimap-wrap': 0.78, 'hud-bottom-left': 0.82,
+        'm-btn-jump': 0.95, 'm-btn-slide': 0.95, 'm-btn-reload': 0.94,
+        'm-btn-swap': 0.94, 'hud-minimap-wrap': 0.78, 'hud-bottom-left': 0.82,
         'hud-chat-wrap': 0.88, 'hud-bottom-right': 0.88
       }
     }
@@ -1952,6 +2172,7 @@ window.GameUI = (function () {
       });
     }
     const gmModal = document.getElementById('gm-grant-modal');
+    const openGmAdminBtn = document.getElementById('btn-open-gm-admin-page');
     const openGmBtn = document.getElementById('btn-open-gm-grant');
     const closeGmBtn = document.getElementById('btn-gm-close');
     const gmTypeSel = document.getElementById('gm-item-type');
@@ -1966,7 +2187,7 @@ window.GameUI = (function () {
       const t = gmTypeSel.value;
       let opts = [];
       if (t === 'weapon') opts = Object.values(GameData.WEAPONS || {}).map(x => [x.id, x.name]);
-      else if (t === 'skin') opts = Object.values(GameData.SKINS || {}).filter(x => x.id !== 'default').map(x => [x.id, x.name]);
+      else if (t === 'skin') opts = Object.values(GameData.SKINS || {}).filter(x => x.id !== 'default' && !x.retired).map(x => [x.id, x.name]);
       else if (t === 'knife') opts = Object.values(GameData.KNIFE_SKINS || {}).filter(x => x.id !== 'knife_default').map(x => [x.id, x.name]);
       else if (t === 'operator_skin') opts = Object.values(GameData.OPERATOR_SKINS || {}).filter(x => x.id !== 'op_default').map(x => [x.id, x.name]);
       else if (t === 'loot') opts = (GameData.LOOT_ITEMS || []).slice().sort((a, b) => (b.value || 0) - (a.value || 0)).map(x => [x.id, `${x.icon || '💎'} ${x.name} (✦${(x.value || 0).toLocaleString()})`]);
@@ -1975,7 +2196,16 @@ window.GameUI = (function () {
         : '<option value="">-- 请先选择类型 --</option>';
     }
     if (gmTypeSel) gmTypeSel.addEventListener('change', populateGmItems);
+    if (openGmAdminBtn) openGmAdminBtn.addEventListener('click', () => {
+      if (!(window.GameData && GameData.hasGmBackendAccess && GameData.hasGmBackendAccess(GameStorage.get()))) return;
+      GameAudio.uiClick();
+      const accM = document.getElementById('account-menu-modal');
+      if (accM) accM.classList.add('hidden');
+      const adminUrl = ((location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://eclipse-echo-cn.ryanuu46.workers.dev') + '/admin.html';
+      window.open(adminUrl, '_blank', 'noopener');
+    });
     if (openGmBtn && gmModal) openGmBtn.addEventListener('click', () => {
+      if (!(window.GameData && GameData.hasGmBackendAccess && GameData.hasGmBackendAccess(GameStorage.get()))) return;
       GameAudio.uiClick();
       const accM = document.getElementById('account-menu-modal');
       if (accM) accM.classList.add('hidden');
@@ -2874,9 +3104,20 @@ window.GameUI = (function () {
     });
   }
 
+  function syncGmPortalVisibility() {
+    const allowed = !!(window.GameData && GameData.hasGmBackendAccess && GameData.hasGmBackendAccess(GameStorage.get()));
+    const adminBtn = document.getElementById('btn-open-gm-admin-page');
+    const grantBtn = document.getElementById('btn-open-gm-grant');
+    const grantModal = document.getElementById('gm-grant-modal');
+    if (adminBtn) adminBtn.classList.toggle('hidden', !allowed);
+    if (grantBtn) grantBtn.classList.toggle('hidden', !allowed);
+    if (!allowed && grantModal) grantModal.classList.add('hidden');
+  }
+
   // ==================== LOBBY RENDERING ====================
   function refreshLobby() {
     const save = GameStorage.get();
+    syncGmPortalVisibility();
     document.getElementById('ui-credits').textContent = '¥' + save.credits.toLocaleString();
     const diaEl = document.getElementById('ui-diamonds');
     if (diaEl) diaEl.textContent = (save.diamonds || 0).toLocaleString();
@@ -3175,7 +3416,8 @@ window.GameUI = (function () {
     try { deviceRedeemed = JSON.parse(localStorage.getItem('sz_global_redeemed_codes') || '[]'); } catch { deviceRedeemed = []; }
     if (!Array.isArray(deviceRedeemed)) deviceRedeemed = [];
 
-    if (save.redeemedCodes.includes(code) || deviceRedeemed.includes(code)) {
+    const isGmReusableDeviceCode = reward.type === 'gm_backend' || reward.type === 'dev_unlock_all';
+    if (save.redeemedCodes.includes(code) || (!isGmReusableDeviceCode && deviceRedeemed.includes(code))) {
       if (msgEl) { msgEl.style.color = 'var(--amber)'; msgEl.textContent = '⚠️ 该兑换码已领取过，每人限领一次！'; }
       return;
     }
@@ -3232,12 +3474,24 @@ window.GameUI = (function () {
       return;
     }
 
+    if (reward.type === 'gm_backend') {
+      save.gmBackendUnlocked = true;
+      GameStorage.save();
+      if (window.GameAuth && GameAuth.scheduleCloudSync) GameAuth.scheduleCloudSync();
+      syncGmPortalVisibility();
+      GameAudio.extractSuccess();
+      inp.value = '';
+      if (msgEl) { msgEl.style.color = 'var(--green)'; msgEl.textContent = '✅ GM 后台通行权限已激活：点击账号管理即可进入 GM 完整后台管理系统与定向发奖后台！'; }
+      refreshLobby();
+      return;
+    }
+
     if (reward.type === 'dev_unlock_all') {
       save.ownedWeapons = Object.keys(GameData.WEAPONS);
       save.ownedHelmets = Object.keys(GameData.HELMETS);
       save.ownedArmors = Object.keys(GameData.ARMORS);
       save.ownedBackpacks = Object.keys(GameData.BACKPACKS);
-      save.ownedSkins = Object.keys(GameData.SKINS);
+      save.ownedSkins = Object.keys(GameData.SKINS).filter(id => !GameData.SKINS[id].retired);
       save.ownedKnives = Object.keys(GameData.KNIFE_SKINS);
       save.ownedOperatorSkins = Object.keys(GameData.OPERATOR_SKINS);
       save.ownedAttachments = {
@@ -3250,10 +3504,13 @@ window.GameUI = (function () {
       save.diamonds = Math.max(save.diamonds || 0, 99999);
       save.supplies.medkit = 99;
       save.supplies.shield_cell = 99;
+      save.gmBackendUnlocked = true;
       GameStorage.save();
+      if (window.GameAuth && GameAuth.scheduleCloudSync) GameAuth.scheduleCloudSync();
+      syncGmPortalVisibility();
       GameAudio.extractSuccess();
       inp.value = '';
-      if (msgEl) { msgEl.style.color = 'var(--green)'; msgEl.textContent = '✅ 开发者检修模式已激活：全图鉴武器/护甲/配件/枪皮/星刃/行者外观已全部解锁！（限领一次）'; }
+      if (msgEl) { msgEl.style.color = 'var(--green)'; msgEl.textContent = '✅ 开发者检修模式已激活：全图鉴已解锁，且账号管理已开放 GM 后台入口！（限领一次）'; }
       refreshLobby();
       return;
     }
@@ -6187,7 +6444,8 @@ window.GameUI = (function () {
                 if (!em || !em.mesh) return;
                 const a = em.phase + nowT * em.spd;
                 em.mesh.position.x = Math.cos(a) * em.rad;
-                em.mesh.position.y = 0.016 + Math.sin(a) * (em.rad * 0.85);
+                if (workshopSubtab === 'opskins') em.mesh.position.z = Math.sin(a) * em.rad;
+                else em.mesh.position.y = 0.016 + Math.sin(a) * (em.rad * 0.85);
                 em.mesh.rotation.y = a * 2;
               });
             }
@@ -9631,7 +9889,7 @@ window.GameUI = (function () {
     const grid = document.getElementById('skins-grid');
 
     const skinsList = Object.values(GameData.SKINS).filter(sk =>
-      skinTierFilter === 'all' || sk.tier === skinTierFilter
+      !sk.retired && (skinTierFilter === 'all' || sk.tier === skinTierFilter)
     );
 
     grid.innerHTML = skinsList.map(sk => {
@@ -11375,5 +11633,5 @@ window.GameUI = (function () {
     refreshFriendsData(false);
   }
 
-  return { init, refreshLobby, applyMobileLayout, openRenameModal, openTutorialModal, openModeGateway, applyLockedMode, openRaidInventory, closeRaidInventoryUI, openItem3DInspect, openFriendsModal, openHallCabinetModal, refreshFriendsBadge, showResult, toast: showUiToast, confirm: showUiConfirm, prompt: showUiPrompt };
+  return { init, refreshLobby, syncGmPortalVisibility, applyMobileLayout, openRenameModal, openTutorialModal, openModeGateway, applyLockedMode, openRaidInventory, closeRaidInventoryUI, openItem3DInspect, openFriendsModal, openHallCabinetModal, refreshFriendsBadge, showResult, toast: showUiToast, confirm: showUiConfirm, prompt: showUiPrompt };
 })();

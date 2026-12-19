@@ -2,6 +2,7 @@
 // Terminates WebSocket rooms/pong directly inside APAC Edge Durable Objects (eliminating trans-Pacific Render hops)
 // and caches static GLB/JS/CSS assets at APAC edge PoPs while keeping API/HTML/version fresh!
 import { DurableObject } from 'cloudflare:workers';
+import '../js/sensitive_word.js'; // 副作用匯入：掛載 globalThis.GameSensitiveWord
 const GameSensitiveWord = globalThis.GameSensitiveWord || null;
 
 const ORIGIN = 'https://sector-zero-game.onrender.com';

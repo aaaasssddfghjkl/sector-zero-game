@@ -56,7 +56,33 @@
     styles[v.variantStyle] = Object.freeze({ ...defaultVisual, ...v });
   });
 
+  // 裝備升階特效強度（索引＝裝備等級）。Lv1 全部為零：不自發光、無輪廓光、無粒子。
+  const levelFx = Object.freeze([
+    { emissive: 0,    rim: 0,    pulse: 0,    particles: 0,  size: 0 },
+    { emissive: 0,    rim: 0,    pulse: 0,    particles: 0,  size: 0 },
+    { emissive: 0.35, rim: 0.25, pulse: 0,    particles: 5,  size: 0.028 },
+    { emissive: 0.70, rim: 0.50, pulse: 0.12, particles: 14, size: 0.034 },
+    { emissive: 1.10, rim: 0.85, pulse: 0.24, particles: 28, size: 0.042 },
+    { emissive: 1.60, rim: 1.30, pulse: 0.36, particles: 52, size: 0.050 }
+  ].map(Object.freeze));
+
+  // 八行者專屬升階主題：motion 決定粒子軌跡，accent 為第二色（Lv4+ 混入），speed 同時驅動輪廓光脈動。
+  const upgradeThemes = Object.freeze({
+    vanguard: { name: '熾焰餘燼', motion: 'ember',   accent: 0xffc14d, speed: 1.35 },
+    aegis:    { name: '織光環軌', motion: 'orbit',   accent: 0xfff8d8, speed: 0.80 },
+    phantom:  { name: '聆淵聲紋', motion: 'ripple',  accent: 0x6fd8ff, speed: 1.00 },
+    bastion:  { name: '穹盾六角', motion: 'hex',     accent: 0xbfefff, speed: 0.55 },
+    nova:     { name: '星瀾閃爍', motion: 'twinkle', accent: 0xffffff, speed: 1.60 },
+    umbra:    { name: '月絨弦月', motion: 'crescent',accent: 0xeee6ff, speed: 0.65 },
+    solis:    { name: '陽絨日芒', motion: 'rays',    accent: 0xffffff, speed: 0.90 },
+    vulcan:   { name: '玄燼落灰', motion: 'ash',     accent: 0xff2e12, speed: 0.75 }
+  });
+
   root.EquipmentVisuals = Object.freeze({
+    helmetKits: true, // models/helmet_<id>.glb 全數交付後改 true
+    levelFx,
+    upgradeThemes,
+    getLevelFx: lv => levelFx[Math.max(1, Math.min(5, lv | 0))],
     defaultVisual,
     characterVariants,
     fitAndMaskRules,

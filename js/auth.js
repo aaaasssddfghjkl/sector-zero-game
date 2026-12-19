@@ -158,6 +158,7 @@ window.GameAuth = (function () {
       hideAuthModal();
       if (window.GameNet && GameNet.identifyAuth) GameNet.identifyAuth();
       if (window.GameUI) {
+        if (GameUI.syncGmPortalVisibility) GameUI.syncGmPortalVisibility();
         GameUI.refreshLobby();
         if (GameUI.refreshFriendsBadge) GameUI.refreshFriendsBadge();
         if (GameUI.openModeGateway) GameUI.openModeGateway(true);
@@ -181,6 +182,11 @@ window.GameAuth = (function () {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(UID_KEY);
+    ['btn-open-gm-admin-page', 'btn-open-gm-grant', 'gm-grant-modal'].forEach(id => {
+      const n = document.getElementById(id);
+      if (n) n.classList.add('hidden');
+    });
+    if (window.GameUI && GameUI.syncGmPortalVisibility) GameUI.syncGmPortalVisibility();
     updateAccountPill();
     showAuthModal('login');
   }
@@ -288,6 +294,7 @@ window.GameAuth = (function () {
           const displayName = getDisplayName();
           if (accTitle) accTitle.textContent = `👤 ${displayName}`;
           if (accSub) accSub.innerHTML = `UID：<b style="color:var(--cyan);font-family:Consolas,monospace;font-size:14px;">${escHtml(uid || '同步中')}</b> · 登录账号：${escHtml(username)} · 云存档自动同步中`;
+          if (window.GameUI && GameUI.syncGmPortalVisibility) GameUI.syncGmPortalVisibility();
           accModal.classList.remove('hidden');
         } else {
           showAuthModal('login');
@@ -413,6 +420,7 @@ window.GameAuth = (function () {
           hideAuthModal();
           if (window.GameNet && GameNet.identifyAuth) GameNet.identifyAuth();
           if (window.GameUI) {
+            if (GameUI.syncGmPortalVisibility) GameUI.syncGmPortalVisibility();
             GameUI.refreshLobby();
             if (GameUI.refreshFriendsBadge) GameUI.refreshFriendsBadge();
             if (GameUI.openModeGateway) GameUI.openModeGateway(false);
@@ -441,6 +449,7 @@ window.GameAuth = (function () {
           hideAuthModal();
           if (window.GameNet && GameNet.identifyAuth) GameNet.identifyAuth();
           if (window.GameUI) {
+            if (GameUI.syncGmPortalVisibility) GameUI.syncGmPortalVisibility();
             GameUI.refreshLobby();
             if (GameUI.refreshFriendsBadge) GameUI.refreshFriendsBadge();
             if (GameUI.openModeGateway) GameUI.openModeGateway(false);

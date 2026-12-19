@@ -1267,6 +1267,18 @@ function isValidAdminKey(req) {
   }
 }
 
+function requireAdminKey(req, res, rejectMsg = 'GM 密钥错误，无权限访问。') {
+  if (!ADMIN_SECRET) {
+    sendJson(res, 503, { ok: false, message: '服务端尚未在 Render Environment 配置 ADMIN_SECRET 环境变量，请先前往 Render 后台添加 ADMIN_SECRET 后重试。' });
+    return false;
+  }
+  if (!isValidAdminKey(req)) {
+    sendJson(res, 403, { ok: false, message: rejectMsg });
+    return false;
+  }
+  return true;
+}
+
 function kickUserSessions(username, reason) {
   const low = String(username || '').trim().toLowerCase();
   const now = Date.now();
@@ -1676,7 +1688,7 @@ function kickUserSessions(username, reason) {
   // ==================== GM ADMIN UID LOOKUP, ACCOUNT DIRECTORY & PASSWORD RESET ====================
   if (urlPath === '/api/admin/user' && req.method === 'GET') {
     await supabaseReadyPromise;
-    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，无权限访问。' });
+    if (!requireAdminKey(req, res, 'GM 密钥错误，无权限访问。')) return;
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     const hit = findUserByUidOrName(q.get('uid') || '');
     if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
@@ -1703,7 +1715,7 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/admin/users' && req.method === 'GET') {
     await supabaseReadyPromise;
-    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，无权限访问。' });
+    if (!requireAdminKey(req, res, 'GM 密钥错误，无权限访问。')) return;
     ensureAllUids();
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     const filter = String(q.get('q') || '').trim().toLowerCase();
@@ -1752,7 +1764,7 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/admin/reset-password' && req.method === 'POST') {
     await supabaseReadyPromise;
-    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，拒绝重置密码。' });
+    if (!requireAdminKey(req, res, 'GM 密钥错误，拒绝重置密码。')) return;
     const body = await readJsonBody(req);
     const newPassword = String(body.newPassword || '').trim();
     if (newPassword.length < 4) {
@@ -1782,7 +1794,7 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/admin/rename' && req.method === 'POST') {
     await supabaseReadyPromise;
-    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，拒绝修改昵称。' });
+    if (!requireAdminKey(req, res, 'GM 密钥错误，拒绝修改昵称。')) return;
     const body = await readJsonBody(req);
     const newNickname = cleanText(body.newNickname || '').trim().slice(0, 14);
     if (!newNickname) {
@@ -1814,7 +1826,7 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/admin/change-id' && req.method === 'POST') {
     await supabaseReadyPromise;
-    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，拒绝修改 ID。' });
+    if (!requireAdminKey(req, res, 'GM 密钥错误，拒绝修改 ID。')) return;
     const body = await readJsonBody(req);
     const hit = findUserByUidOrName(body.uid || '');
     if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
@@ -1880,7 +1892,7 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/admin/grant' && req.method === 'POST') {
     await supabaseReadyPromise;
-    if (!isValidAdminKey(req)) return sendJson(res, 403, { ok: false, message: 'GM 密钥错误，拒绝发放。' });
+    if (!requireAdminKey(req, res, 'GM 密钥错误，拒绝发放。')) return;
     const body = await readJsonBody(req);
     const hit = findUserByUidOrName(body.uid || '');
     if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 对应的玩家账号。' });

@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 258,
+  "build": 264,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "八行者動漫戰術模型重製、武器 DPS 平衡與主音量控制、引擎決勝防重入與切刀清換彈修復、mp5 右掌漂移收斂、全端敏感詞過濾"
+  "notes": "帳號管理 GM 後台入口改為兌換碼門禁（普通玩家完全隱藏），並補齊後端 ADMIN_SECRET 未配置明確提示"
 }

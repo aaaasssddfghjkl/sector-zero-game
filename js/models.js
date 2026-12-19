@@ -581,6 +581,44 @@ window.GameModels = (function () {
   }
 
   // First-Person 2-Bone Analytic Shoulder-to-Wrist IK Arms & Armored Gloves (Zero severed limbs on sprint/inspect/reload/pickup!)
+  // 週期斜紋的高度差分法線。全陣容只建一份，遠距交由 mipmap 降頻。
+  const clothTiles = new Map();
+  function walkerWeave() {
+    if (window.SZ_DEVICE?.isLowEnd) return null;
+    const size = window.SZ_DEVICE?.isMobile ? 128 : 256;
+    if (clothTiles.has(size)) return clothTiles.get(size);
+    const rgb = new Uint8Array(size * size * 4);
+    const finish = new Uint8Array(rgb.length);
+    const height = (x, y) => {
+      const a = Math.cos(Math.PI * (x + y) / 8);
+      return Math.cos(Math.PI * x / 4) * (1 + a) + Math.cos(Math.PI * y / 4) * (1 - a);
+    };
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const p = (y * size + x) * 4;
+      const dx = (height(x - 1, y) - height(x + 1, y)) * 0.24;
+      const dy = (height(x, y - 1) - height(x, y + 1)) * 0.24;
+      const k = 127.5 / Math.hypot(dx, dy, 1);
+      rgb[p] = Math.round(127.5 + dx * k);
+      rgb[p+1] = Math.round(127.5 + dy * k);
+      rgb[p+2] = Math.round(127.5 + k);
+      finish[p+1] = 196 - height(x, y) * 18;
+      rgb[p+3] = finish[p+3] = 255;
+    }
+    function tile(bytes, name) {
+      const t = new THREE.DataTexture(bytes, size, size, THREE.RGBAFormat);
+      t.name = name;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.magFilter = THREE.LinearFilter;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.generateMipmaps = true;
+      t.needsUpdate = true;
+      return t;
+    }
+    const maps = { normalMap: tile(rgb, '行者斜紋法線'), roughnessMap: tile(finish, '袖口斜紋粗糙度') };
+    clothTiles.set(size, maps);
+    return maps;
+  }
+
   function createFirstPersonArms(walkerSkin = null, walkerId = 'phantom', weaponId = 'm4a1') {
     const walkerPal = {
       vanguard: { body: 0x1b1d24, accent: 0xf97316 },
@@ -595,7 +633,9 @@ window.GameModels = (function () {
     const isDef = !walkerSkin || walkerSkin.id === 'op_default';
     const basePal = walkerPal[walkerId] || walkerPal.phantom;
     const sk = isDef ? basePal : walkerSkin;
-    const sleeveM = new THREE.MeshStandardMaterial({ color: sk.body || basePal.body, roughness: 0.50, metalness: 0.28, bumpMap: getMetalBump(), bumpScale: 0.008, envMapIntensity: 0.78 });
+    const weave = walkerWeave();
+    const sleeveM = new THREE.MeshStandardMaterial({ name: 'Walker_Sleeve', color: sk.body ?? basePal.body,
+      roughness: weave ? 0.88 : 0.68, metalness: 0.08, ...weave, normalScale: new THREE.Vector2(0.22,0.22), envMapIntensity: 0.78 });
     const armorM  = new THREE.MeshStandardMaterial({ color: 0x1a1d26, roughness: 0.28, metalness: 0.76, envMapIntensity: 1.15 });
     const gloveM  = new THREE.MeshStandardMaterial({ color: 0x14161e, roughness: 0.64, metalness: 0.18, bumpMap: getPolymerStippleTex(), bumpScale: 0.012, envMapIntensity: 0.65 });
     const accentM = new THREE.MeshStandardMaterial({ color: sk.accent || basePal.accent, emissive: sk.accent || basePal.accent, emissiveIntensity: 0.85, roughness: 0.2, metalness: 0.3 });
@@ -2171,7 +2211,7 @@ window.GameModels = (function () {
     const hashKey = `${weaponId || 'gun'}:${skinId || 'default'}`;
     for (let hi = 0; hi < hashKey.length; hi++) motifHash = ((motifHash << 5) - motifHash + hashKey.charCodeAt(hi)) | 0;
     const motif = Math.abs(motifHash) % 4;
-    const secHex = tier === 'red' ? 0xffd038 : (tier === 'gold' ? 0xff7b29 : (tier === 'purple' ? 0x2cf4ff : (skin.accent || 0x2cf4ff)));
+    const secHex = GameData.getSkinEffect(skinId).secondary; // 副色随枪皮，不再按稀有度回流暖色
     const priHex = skin.emissive || 0x2cf4ff;
     const priMat = new THREE.MeshBasicMaterial({ color: priHex, transparent: true, opacity: 0.88 });
     const secMat = new THREE.MeshBasicMaterial({ color: secHex, transparent: true, opacity: 0.84 });
@@ -3105,7 +3145,7 @@ window.GameModels = (function () {
       // 分離冰晶在同一關節內互不重疊，可按外殼和翼尖分開合批。
       if (!m || !(m.isMeshStandardMaterial || m.isMeshToonMaterial) ||
           (m.transparent && !/^Mat_Wing(_Tip)?$/.test(m.name)) || m.vertexColors ||
-          m.roughnessMap || m.metalnessMap || m.normalMap || m.alphaMap || m.aoMap) return;
+          (!m.userData.szClothPBR && (m.roughnessMap || m.metalnessMap || m.normalMap)) || m.alphaMap || m.aoMap) return;
       // 只收集固定外殼，保留彈簧、手肘、掛載點及各裝備的獨立座標系。
       let joint = part.parent;
       while (joint && joint !== glb && !/^(Pivot_|Elbow_|Spring_|Walker_|Gear_|Weapon_)/.test(joint.name)) {
@@ -3113,7 +3153,7 @@ window.GameModels = (function () {
       }
       if (!joint || joint === glb) return;
       const key = [joint.id, ud.hitbox, m.type, m.transparent ? m.name : null, m.gradientMap?.id, m.side, m.map?.id, m.emissiveMap?.id,
-        m.bumpMap?.id, m.bumpScale, part.layers.mask, !!ud.isGlbAsset].join(':');
+        m.bumpMap?.id, m.bumpScale, m.normalMap?.id, m.roughnessMap?.id, m.metalnessMap?.id, part.layers.mask, !!ud.isGlbAsset].join(':');
       if (!batches.has(key)) batches.set(key, { joint, parts: [] });
       batches.get(key).parts.push(part);
     });
@@ -3178,7 +3218,7 @@ window.GameModels = (function () {
     const groups = new Map();
     glb.traverseVisible(o => {
       const m = o.material;
-      if (!o.isMesh || !m?.isMeshToonMaterial || !o.geometry.attributes.normal ||
+      if (!o.isMesh || !(m?.isMeshToonMaterial || m?.userData?.szClothPBR) || !o.geometry.attributes.normal ||
           /Lash|Eye|Mouth|Brow|Blush|Skin_Shade|Hair_Band/i.test(m.name) ||
           /Nose|Pins|Halo|Wing|Hand/.test(o.parent.name)) return;
       let pivot = o.parent;
@@ -3278,6 +3318,40 @@ window.GameModels = (function () {
     }
   }
 
+  const walkerSoles = new WeakMap();
+  function captureWalkerSole(leg) {
+    const sole = [];
+    const inverse = leg.matrixWorld.clone().invert();
+    const point = new THREE.Vector3();
+    leg.traverse(part => {
+      if (!part.isMesh || !(/^Lower_Leg/.test(part.name) || /^Lower_Leg/.test(part.parent.name))) return;
+      const position = part.geometry.attributes.position;
+      let points = walkerSoles.get(position);
+      if (!points) {
+        if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+        const bootTop = part.geometry.boundingBox.min.y + 0.4;
+        points = [];
+        const seen = new Set();
+        for (let i = 0; i < position.count; i++) {
+          const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+          // 腿部各材質會重複鞋底頂點，只保留可能支撐地面的下段。
+          if (y > bootTop) continue;
+          const key = [x, y, z].join(',');
+          if (seen.has(key)) continue;
+          seen.add(key);
+          points.push(x, y, z);
+        }
+        walkerSoles.set(position, points);
+      }
+      const local = new THREE.Matrix4().multiplyMatrices(inverse, part.matrixWorld);
+      for (let i = 0; i < points.length; i += 3) {
+        point.fromArray(points, i).applyMatrix4(local);
+        sole.push(point.x, point.y, point.z);
+      }
+    });
+    return sole;
+  }
+
   function buildBlenderAnimeWalker(walkerId, bodyHex, accentHex, visorHex, tier, equippedLoadout, isDefaultSkin = true, teamRingHex = null, poseMode = 'combat') {
     if (!window.GameGLB || !GameGLB.getRawClone) return null;
     const allIds = (GameData.WALKER_IDS || ['vanguard', 'phantom', 'aegis', 'bastion']);
@@ -3322,6 +3396,20 @@ window.GameModels = (function () {
       if (tinted.has(m)) return;
       tinted.add(m);
       const mn = m.name || '';
+      if (m.userData.szClothPBR) {
+        const weave = walkerWeave();
+        if (weave && !m.normalMap) {
+          m.normalMap = weave.normalMap;
+          m.normalScale.setScalar(0.19);
+          m.defines.SZ_WEAVE = '8.0';
+        }
+        if (tintPrimary) {
+          m.defines.SZ_DYED = 1;
+          m.color.copy(tintPrimary);
+          m.roughness *= tier === 'gold' ? 0.84 : 0.93;
+        }
+        return;
+      }
       if (mn.includes('Mat_Face') || mn.includes('Mat_Skin') || mn.includes('Mat_Hair') || mn.includes('Mat_Eye') || mn.includes('Mat_Lash') || mn.includes('Mat_Blush') || mn.includes('Mat_Mouth')) {
         if (mn.includes('Mat_Face')) {
           m.roughness = 0.84;
@@ -3349,17 +3437,23 @@ window.GameModels = (function () {
       if (lookTint && !tintPrimary) {
         // 借用基底模型时的原生色票
         if (mn.includes('Mat_Outfit_Primary')) { m.color.lerp(lookTint.body, 0.82); return; }
-        if (mn.includes('Mat_Outfit_Accent') || mn.includes('Mat_Glow')) {
+        if (mn.includes('Mat_Outfit_Accent') || /^Mat_(Outfit_)?(Glow|Pulse)$/.test(mn)) {
           m.color.lerp(lookTint.glow, 0.8);
-          if (mn.includes('Mat_Glow') && m.emissive) { m.emissive.copy(lookTint.glow); m.emissiveIntensity = 1.15; }
+          if (/Glow|Pulse/.test(mn) && m.emissive) { m.emissive.copy(lookTint.glow); m.emissiveIntensity = 1.15; }
           return;
         }
       }
       if (tintPrimary && mn.includes('Mat_Outfit_Primary')) {
         m.color.lerp(tintPrimary, 0.78);
-      } else if (tintAccent && mn.includes('Mat_Outfit_Accent')) {
-        m.color.lerp(tintAccent, 0.82);
-      } else if (tintGlow && mn.includes('Mat_Glow')) {
+      } else if (tintPrimary && /^Mat_(Lining|Inset|Armor)$/.test(mn)) {
+        m.color.lerp(tintPrimary, mn === 'Mat_Armor' ? 0.68 : 0.38);
+      } else if (tintAccent && /^Mat_(Outfit_Accent|Edge|Gold|Wing_Tip)$/.test(mn)) {
+        m.color.lerp(tintAccent, 0.88);
+        if (m.isMeshStandardMaterial && !m.transparent) {
+          m.metalness = 0.68;
+          m.roughness = 0.32;
+        }
+      } else if (tintGlow && /^Mat_((Outfit_)?(Glow|Pulse)|Wing|Gem)$/.test(mn)) {
         m.color.copy(tintGlow);
         if (m.emissive) {
           m.emissive.copy(tintGlow);
@@ -3368,7 +3462,14 @@ window.GameModels = (function () {
       }
     });
     const displayPose = poseMode === 'apose';
-    g.add(glb);
+    // 位移層承接引擎的下蹲／落地曲線，GLB 自身只施加足底補償。
+    const motionRoot = poseMode === 'combat' ? new THREE.Group() : null;
+    if (motionRoot) {
+      g.add(motionRoot);
+      motionRoot.add(glb);
+    } else {
+      g.add(glb);
+    }
 
     // Insert articulated Elbow_L / Elbow_R pivots inside Pivot_ArmL / Pivot_ArmR so two-handed gun grips bend naturally!
     const armLObj = glb.getObjectByName('Pivot_ArmL');
@@ -3455,6 +3556,15 @@ window.GameModels = (function () {
       legR:   capPiv(glb.getObjectByName('Pivot_LegR'))
     };
     g.userData.animParts = animParts;
+    if (motionRoot) {
+      glb.updateWorldMatrix(true, true);
+      const feet = [animParts.legL, animParts.legR].filter(Boolean).map(part => ({
+        joint: part.obj, sole: captureWalkerSole(part.obj)
+      })).filter(foot => foot.sole.length);
+      if (feet.length) g.userData.walkerGrounding = {
+        glb, feet, rest: glb.position.clone(), inverse: new THREE.Matrix3(), up: new THREE.Vector3(), offset: 0
+      };
+    }
 
     // Attach equipped 3D weapon aligned cleanly between RightHand (pistol grip) and LeftHand (foregrip), or tactical Knife in right hand!
     if (!displayPose) try {
@@ -3479,7 +3589,7 @@ window.GameModels = (function () {
         const palmRLocal = isHeavy ? new THREE.Vector3(-0.012, -0.283, 0.120) : new THREE.Vector3(-0.010, -0.268, 0.118);
         const palmLLocal = isHeavy ? new THREE.Vector3(-0.010, -0.283, 0.080) : new THREE.Vector3(-0.011, -0.268, 0.078);
         glb.updateMatrixWorld(true);
-        const pR = elbowRObj.localToWorld(palmRLocal);
+        const pR = elbowRObj.localToWorld(palmRLocal.clone());
         const pL = elbowLObj.localToWorld(palmLLocal);
         upperObj.worldToLocal(pR);
         upperObj.worldToLocal(pL);
@@ -3496,7 +3606,8 @@ window.GameModels = (function () {
         gun.position.set(0, 0.055 * gunScale, -0.025 * gunScale);
         gunRig.add(gun);
         upperObj.add(gunRig);
-        animParts.gunRig = capPiv(gunRig);
+        // 直接提供前臂局部掌心給引擎，避免從首幀姿勢反推握點。
+        animParts.gunRig = { ...capPiv(gunRig), palm: palmRLocal };
       } else if (isKatana && (elbowRObj || armRObj)) {
         const host = elbowRObj || armRObj;
         const knifeRig = new THREE.Group();
@@ -3593,6 +3704,10 @@ window.GameModels = (function () {
       visorM: new THREE.MeshStandardMaterial({ color: 0x0b1626, roughness: 0.12, metalness: 0.90, transparent: true, opacity: 0.82, side: THREE.DoubleSide })
     };
   }
+
+  // 裝備自發光強度統一查表（Lv1 為 0）；背包無 lv 欄位，依格數換算
+  const gearGlow = lv => window.EquipmentVisuals?.getLevelFx(lv).emissive ?? (lv > 1 ? 0.35 * (lv - 1) : 0);
+  const backpackLv = cfg => { const c = ((cfg && cfg.cols) || 4) * ((cfg && cfg.rows) || 4); return c >= 30 ? 3 : c >= 20 ? 2 : 1; };
 
   function buildCyberHelmetGroup(hCfg, baseR, styleId) {
     const st = window.EquipmentVisuals?.getStyle(styleId) || { shell: true, visor: true, cheek: true, antenna: true, crest: true };
@@ -3720,7 +3835,7 @@ window.GameModels = (function () {
       halo.position.set(0, 0.024, -0.006);
       if (st.crest) grp.add(halo);
     }
-    pal.neonM.emissiveIntensity = 0.55 + hLv*0.32;
+    pal.neonM.emissiveIntensity = gearGlow(hLv);
     for (const side of [-1,1]) {
       const ear = dial(grp,pal.titaniumM,0.029,12,0.005,0.009,0.004,3);
       ear.rotation.z = Math.PI/2;
@@ -3887,7 +4002,9 @@ window.GameModels = (function () {
         grp.add(fin);
       });
     }
-    pal.neonM.emissiveIntensity = 0.6 + aLv*0.32;
+    // Lv2+：胸腹導線（等級越高越長），讓胸甲從 Lv2 起就有可見導光
+    if (aLv >= 2) for (const side of [-1,1]) grp.add(bevelBox(0.005, tH*(0.08 + aLv*0.03), 0.006, pal.neonM, side*tW*0.17, -tH*0.02, fZ+0.014, 0.001));
+    pal.neonM.emissiveIntensity = gearGlow(aLv);
     for (const side of [-1,1]) {
       for (let i = 0; i < 2; i++) {
         const shield = makeBeveledPoly([[0,0],[0.12,0.04],[0.22,-0.06],[0.19,-0.16],[0.04,-0.11]]
@@ -4006,6 +4123,7 @@ window.GameModels = (function () {
         .map(([x,y]) => new THREE.Vector3(side*x*s,y*s,-depth-0.018*s)));
       grp.add(new THREE.Mesh(new THREE.TubeGeometry(cable,12,0.005*s,6,false),pal.titaniumM));
     }
+    pal.neonM.emissiveIntensity = gearGlow(backpackLv(bCfg));
     return batchStaticGear(grp);
   }
 
@@ -4069,12 +4187,77 @@ window.GameModels = (function () {
   }
 
   // ==================== 3D EQUIPPED GEAR (HELMET / ARMOR / BACKPACK) ON ANIME WALKERS ====================
+  function mountWalkerArmor(glb,id,lv,fit) {
+    const kit = GameGLB.getRawClone('armor_' + id);
+    if (!kit || !kit.getObjectByName('Armor_' + id)) return null;
+    const names = ['Pivot_Upper','Pivot_ArmL','Pivot_ArmR','Elbow_L','Elbow_R'];
+    const mounts = names.map(name => [glb.getObjectByName(name),kit.getObjectByName(name)]);
+    if (mounts.some(([pivot,src]) => !pivot || !src || !src.children.some(n => n.name === 'Layer_' + lv + '_' + pivot.name))) return null;
+    // 只在穿戴時隱藏穹盾原生的硬殼，保留身體與背盾。
+    if (id === 'bastion') for (const name of ['Upper_Aegis','Upper_Pauldron_L','Upper_Pauldron_R']) {
+      const old = glb.getObjectByName(name);
+      if (old) old.visible = false;
+    }
+    const groups = mounts.map(([pivot,src],index) => {
+      const group = new THREE.Group();
+      group.name = index ? 'Gear_Armor_' + pivot.name : 'Gear_Armor';
+      group.userData.armorLevel = lv;
+      group.userData.armorId = id;
+      // 粒子原點移至胸前，抵銷子件位移以保留原始關節局部座標。
+      if (!index) group.position.set(0,fit?.armor?.y || .31,.07);
+      for (const layer of src.children.slice()) {
+        const m = /^Layer_([1-5])_/.exec(layer.name);
+        if (!m || +m[1] > lv) continue;
+        layer.position.sub(group.position);
+        layer.traverse(o => {
+          if (!o.isMesh) return;
+          o.userData.hitbox = 'upper';
+          o.userData.isEquippedGear = true;
+          if (o.material.name === 'TAC_Trace') o.material.emissiveIntensity = gearGlow(lv);
+        });
+        group.add(layer);
+      }
+      if (index) pivot.add(group);
+      return group;
+    });
+    return groups[0];
+  }
+
+  // 五階頭盔 GLB（Helmet_<id> / Pivot_Head / Layer_<lv>_Pivot_Head）；缺檔或結構不符回傳 null，沿用程式頭盔。
+  function mountWalkerHelmet(id,lv,fit) {
+    const kit = window.GameGLB?.getRawClone('helmet_' + id);
+    const src = kit?.getObjectByName('Helmet_' + id) && kit.getObjectByName('Pivot_Head');
+    if (!src || !src.children.some(n => n.name === 'Layer_' + lv + '_Pivot_Head')) return null;
+    const group = new THREE.Group();
+    group.name = 'Gear_Helmet';
+    // 粒子原點移至頭盔中心，抵銷子件位移以保留關節局部座標。
+    group.position.set(fit?.helmet?.x || 0, fit?.helmet?.y || .146, fit?.helmet?.z || 0);
+    for (const layer of src.children.slice()) {
+      const m = /^Layer_([1-5])_/.exec(layer.name);
+      if (!m || +m[1] > lv) continue;
+      layer.position.sub(group.position);
+      layer.traverse(o => { if (o.isMesh && o.material.name === 'TAC_Trace') o.material.emissiveIntensity = gearGlow(lv); });
+      group.add(layer);
+    }
+    return group;
+  }
+
+  // 僅穿 Lv1 裝備時熄滅行者本體飾件自發光（須在掛上裝備與合批之前呼叫；不碰臉部與武器）。
+  const WALKER_TRIM_GLOW = /Mat_((Outfit_)?(Glow|Pulse)|Wing|Gem|Hair_Band)/;
+  function dimWalkerTrimGlow(glb) {
+    glb.traverse(o => {
+      const m = o.isMesh && o.material;
+      if (m && m.emissive && WALKER_TRIM_GLOW.test(m.name)) m.emissiveIntensity = 0;
+    });
+  }
+
   function attachEquippedGearToWalker(rootGroup, glb, headObj, upperObj, loadout, isHeavy = false, walkerId = '', shareGear = false) {
     if (!rootGroup || !glb || !loadout || loadout.hideGear) return;
     const hCfg = (loadout.helmetId && GameData.HELMETS) ? GameData.HELMETS[loadout.helmetId] : null;
     const aCfg = (loadout.armorId && GameData.ARMORS) ? GameData.ARMORS[loadout.armorId] : null;
     const bCfg = (loadout.backpackId && GameData.BACKPACKS) ? GameData.BACKPACKS[loadout.backpackId] : null;
     if (!hCfg && !aCfg && !bCfg) return;
+    if (Math.max(hCfg?.lv || 1, aCfg?.lv || 1, bCfg ? backpackLv(bCfg) : 1) === 1) dimWalkerTrimGlow(glb);
 
     // 外觀以玩家選的行者為準（walkerId 是骨架基準，新四行者會被映射回原四人）
     const lookId = rootGroup.userData.operatorId || walkerId;
@@ -4119,8 +4302,18 @@ window.GameModels = (function () {
     if (hCfg) {
       const targetHead = headObj || rootGroup;
       const hLv = hCfg.lv || 1;
-      let hGrp;
-      if (fit && fit.helmet) {
+      let hGrp = mountWalkerHelmet(lookId, hLv, fit);
+      if (hGrp) {
+        if (visual?.style.shell) {
+          // 髮片遮罩沿用程式頭盔的貼合剖面
+          const hf = fit.helmet, probe = new THREE.Object3D();
+          const baseR = hf.r + (hLv - 1) * (hf.rPerLv || 0.0018);
+          probe.position.set(hf.x, hf.y, hf.z);
+          probe.rotation.x = hf.rotX != null ? hf.rotX : -0.06;
+          probe.scale.set(hf.sx || 1, hf.sy || 1, hf.sz || 1);
+          maskHairUnderHelmet(headObj, probe, baseR, fit, lookId + ':' + baseR);
+        }
+      } else if (fit && fit.helmet) {
         const hf = fit.helmet;
         const baseR = hf.r + (hLv - 1) * (hf.rPerLv || 0.0018);
         hGrp = shareGear ? cloneWalkerGear(buildCyberHelmetGroup, hCfg, baseR, styleId, tintKey) : buildCyberHelmetGroup(hCfg, baseR, styleId);
@@ -4159,15 +4352,15 @@ window.GameModels = (function () {
     // 2) Form-fitting Cyberpunk Armor Cuirass attached to Pivot_Upper
     if (aCfg) {
       const aLv = aCfg.lv || 1;
-      let aGrp;
-      if (fit && fit.armor) {
+      let aGrp = mountWalkerArmor(glb, lookId, aLv, fit);
+      if (!aGrp && fit && fit.armor) {
         const af = fit.armor;
         const tW = af.w + (aLv - 1) * (af.wPerLv || 0.004);
         const tH = af.h + (aLv - 1) * (af.hPerLv || 0.003);
         const tDepth = af.d;
         aGrp = shareGear ? cloneWalkerGear(buildCyberArmorGroup, aCfg, tW, tH, tDepth, styleId, tintKey) : buildCyberArmorGroup(aCfg, tW, tH, tDepth);
         aGrp.position.set(af.x, af.y, af.z);
-      } else {
+      } else if (!aGrp) {
         const tW = Math.max(0.24, Math.min(0.40, tSize.x * 1.02 + (aLv - 1) * 0.004));
         const tH = Math.max(0.24, Math.min(0.32, tSize.y * 0.56 + (aLv - 1) * 0.003));
         const tDepth = Math.max(0.19, tFrontZ - tBackZ);
@@ -4202,6 +4395,11 @@ window.GameModels = (function () {
     }
 
     if (visual) attached.forEach(grp => tintGearGlow(grp, visual.themeTint));
+    if (visual && window.GameCombatFX?.buildGearUpgradeFx) attached.forEach(grp => {
+      const piece = grp.name === 'Gear_Helmet' ? 'helmet' : grp.name === 'Gear_Armor' ? 'armor' : 'backpack';
+      const lv = piece === 'helmet' ? hCfg.lv : piece === 'armor' ? aCfg.lv : backpackLv(bCfg);
+      GameCombatFX.buildGearUpgradeFx(THREE, grp, { walkerId: lookId, lv, piece, lowEnd: !!window.SZ_DEVICE?.isLowEnd });
+    });
     rootGroup.userData.equippedGearMeshes = attached;
   }
 
@@ -4268,6 +4466,8 @@ window.GameModels = (function () {
         damp: opts.damp || 8.8,
         maxX: opts.maxX || 0.45,
         maxZ: opts.maxZ || 0.42,
+        contactBox: /^(cape|skirt|backHair|twinTail)$/.test(opts.kind) ? box.translate(anchor.clone().negate()) : null,
+        restY: anchor.y,
         rx: 0, ry: 0, rz: 0,
         vx: 0, vy: 0, vz: 0
       });
@@ -4281,6 +4481,8 @@ window.GameModels = (function () {
       const ttL = hc.filter(n => /^Head_TwinTail_-1_/i.test(n.name));
       if (ttR.length) wrapSpringPivot(headObj, ttR, { tag: 'TwinTail_R', kind: 'twinTail', side: 1, weight: 1.18, stiff: 52, damp: 8.0, maxX: 0.52, maxZ: 0.48, anchorNode: headObj.getObjectByName('Head_HairRing_1') });
       if (ttL.length) wrapSpringPivot(headObj, ttL, { tag: 'TwinTail_L', kind: 'twinTail', side: -1, weight: 1.18, stiff: 52, damp: 8.0, maxX: 0.52, maxZ: 0.48, anchorNode: headObj.getObjectByName('Head_HairRing_-1') });
+      const twinTail = hc.filter(n => /^Head_TwinTail$/i.test(n.name));
+      if (twinTail.length) wrapSpringPivot(headObj, twinTail, { tag: 'TwinTail', kind: 'twinTail', weight: 0.92, stiff: 54, damp: 8.6, maxX: 0.42, maxZ: 0.32 });
 
       // Ponytail (Vanguard)
       const pt = hc.filter(n => /^Head_Ponytail_/i.test(n.name));
@@ -4320,7 +4522,7 @@ window.GameModels = (function () {
     if (upperObj) {
       const uc = upperObj.children;
       const capeL = uc.filter(n => /^Upper_CapeFlow_L$/i.test(n.name));
-      const capeR = uc.filter(n => /^Upper_CapeGlow_R$/i.test(n.name));
+      const capeR = uc.filter(n => /^Upper_Cape(?:Flow|Glow)_R$/i.test(n.name));
       if (capeL.length) wrapSpringPivot(upperObj, capeL, { tag: 'Cape_L', kind: 'cape', side: -1, weight: 1.12, stiff: 48, damp: 7.6, maxX: 0.55, maxZ: 0.45 });
       if (capeR.length) wrapSpringPivot(upperObj, capeR, { tag: 'Cape_R', kind: 'cape', side: 1, weight: 1.12, stiff: 48, damp: 7.6, maxX: 0.55, maxZ: 0.45 });
 
@@ -4346,15 +4548,12 @@ window.GameModels = (function () {
     rootGroup.userData.springParts = springParts;
   }
 
-  // 用實際水平位移推進步相，避免遠端插值、降頻更新及原地待機時空踩。
+  // 程式化替身沿用位移步相。GLB 的腿部姿勢由主動畫決定。
   function matchGroundStride(mesh, st, time, speed, velY) {
     const p = mesh.position;
     const dx = p.x - st.x, dy = p.y - st.y, dz = p.z - st.z, elapsed = time - st.stepTime;
     st.x = p.x; st.y = p.y; st.z = p.z; st.stepTime = time;
-    const parts = mesh.userData.animParts;
-    const upper = parts?.upper;
-    // 滑鏟和一般跑步都可能傳入 0.95，以軀幹前傾區分，避免跨過該速度時跳步。
-    const sliding = speed === .95 && (!upper || upper.obj.rotation.x < upper.rx - .15);
+    const sliding = speed === .95;
     if (!(elapsed > 0 && elapsed < .25) || speed < .08 || sliding || Math.abs(velY) > .05 || Math.abs(dy) > .02) {
       st.swing = null;
       st.speed = 0;
@@ -4362,13 +4561,11 @@ window.GameModels = (function () {
     }
     const dist = Math.sqrt(dx * dx + dz * dz);
     if (dist > elapsed * 14 + .08) { st.swing = null; st.speed = 0; return; }
-    if (!parts && !st.legs) st.legs = [mesh.getObjectByName('legL'), mesh.getObjectByName('legR')];
-    const left = parts ? parts.legL?.obj : st.legs[0];
-    const right = parts ? parts.legR?.obj : st.legs[1];
+    if (!st.legs) st.legs = [mesh.getObjectByName('legL'), mesh.getObjectByName('legR')];
+    const [left, right] = st.legs;
     if (!left || !right) return;
-    const l0 = parts ? parts.legL.rx : 0, r0 = parts ? parts.legR.rx : 0;
-    const current = .5 * (left.rotation.x - l0 - right.rotation.x + r0);
-    const center = .5 * (left.rotation.x - l0 + right.rotation.x - r0);
+    const current = .5 * (left.rotation.x - right.rotation.x);
+    const center = .5 * (left.rotation.x + right.rotation.x);
     const k = 1 - Math.exp(-18 * elapsed);
     st.speed += (Math.min(9, dist / elapsed) - st.speed) * k;
     const stride = .82 + Math.min(1, st.speed / 7.5) * 1.44;
@@ -4376,13 +4573,72 @@ window.GameModels = (function () {
     // 橫移時忽略朝向的浮點誤差，倒退才反轉步相。
     const direction = forward < -.2 * dist ? -1 : 1;
     st.phase = (st.phase + direction * dist * 2 * Math.PI / stride) % (2 * Math.PI);
-    const amplitude = Math.min(1, st.speed / 1.4) * stride * (parts ? .3 : .24);
+    const amplitude = Math.min(1, st.speed / 1.4) * stride * .24;
     const target = amplitude * Math.sin(st.phase);
     st.swing = st.swing == null ? current : st.swing + (target - st.swing) * k;
-    left.rotation.x = l0 + center + st.swing;
-    right.rotation.x = r0 + center - st.swing;
-    // 主動畫每次都重設軀幹姿態，轉彎時依實測速度加上小幅側傾。
-    if (upper) upper.obj.rotation.z -= THREE.MathUtils.clamp(st.smoothYawVel * st.speed * .003, -.07, .07);
+    left.rotation.x = center + st.swing;
+    right.rotation.x = center - st.swing;
+  }
+
+  function fitWalkerSoles(rig, floor, airborne, dt) {
+    const { glb, feet, rest, inverse, up } = rig;
+    let soleY = Infinity;
+    for (const { joint, sole } of feet) {
+      joint.updateWorldMatrix(true, false);
+      const m = joint.matrixWorld.elements;
+      for (let i = 0; i < sole.length; i += 3) {
+        soleY = Math.min(soleY, m[1] * sole[i] + m[5] * sole[i + 1] + m[9] * sole[i + 2] + m[13]);
+      }
+    }
+    // 只讓最低的支撐靴接地，保留另一腳的抬腿高度。跳躍保留世界位移。
+    const parentMatrix = glb.parent.matrixWorld.elements;
+    const applied = parentMatrix[1] * (glb.position.x - rest.x) +
+      parentMatrix[5] * (glb.position.y - rest.y) + parentMatrix[9] * (glb.position.z - rest.z);
+    const target = floor + 0.003 - soleY + applied;
+    const next = rig.offset * Math.exp(-20 * dt);
+    rig.offset = airborne ? Math.max(next, target) :
+      THREE.MathUtils.clamp(next, target, target + 0.008);
+    inverse.setFromMatrix4(glb.parent.matrixWorld).invert();
+    up.set(0, 1, 0).applyMatrix3(inverse);
+    glb.position.copy(rest).addScaledVector(up, rig.offset);
+  }
+
+  function springLowestY(obj, box) {
+    obj.updateWorldMatrix(true, false);
+    const m = obj.matrixWorld.elements;
+    return m[13] + m[1] * (m[1] > 0 ? box.min.x : box.max.x) +
+      m[5] * (m[5] > 0 ? box.min.y : box.max.y) + m[9] * (m[9] > 0 ? box.min.z : box.max.z);
+  }
+
+  function limitSpringToGround(sp, floor) {
+    const { obj, contactBox: box } = sp;
+    obj.position.y = sp.restY;
+    const clearance = floor + 0.012;
+    if (springLowestY(obj, box) >= clearance) return;
+
+    // 優先限制擺角，讓布料與髮束維持原本的附著點。
+    obj.rotation.set(0, 0, 0);
+    const restMin = springLowestY(obj, box);
+    if (restMin >= clearance) {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 6; i++) {
+        const mid = (lo + hi) * 0.5;
+        obj.rotation.set(sp.rx * mid, sp.ry * mid, sp.rz * mid);
+        if (springLowestY(obj, box) >= clearance) lo = mid;
+        else hi = mid;
+      }
+      sp.rx *= lo;
+      sp.ry *= lo;
+      sp.rz *= lo;
+    } else {
+      const up = obj.parent.matrixWorld.elements[5];
+      if (up > 0.5) obj.position.y += (clearance - restMin) / up;
+      sp.rx = sp.ry = sp.rz = 0;
+    }
+    obj.rotation.set(sp.rx, sp.ry, sp.rz);
+    sp.vx *= 0.5;
+    sp.vy *= 0.5;
+    sp.vz *= 0.5;
   }
 
   function updateCharacterSecondaryMotion(mesh, opts = {}) {
@@ -4394,6 +4650,8 @@ window.GameModels = (function () {
       phase: 0, speed: 0, swing: null,
       lastYaw: mesh.rotation.y || 0,
       smoothYawVel: 0,
+      motionX: mesh.position.x, motionY: mesh.position.y, motionZ: mesh.position.z,
+      travelForward: 0, travelSide: 0, travelVertical: 0,
       upperLag: 0
     });
     let dt = opts.dt != null ? opts.dt : (nowT - st.lastT);
@@ -4417,7 +4675,39 @@ window.GameModels = (function () {
     const spd = Math.max(0, Math.min(1.2, opts.moveSpeed || 0));
     const velY = Math.max(-18, Math.min(18, opts.velY || 0));
     const isLobby = !!opts.isLobby;
-    if (!isLobby) matchGroundStride(mesh, st, nowT, spd, velY);
+    let forward = spd, side = 0, surge = 0, floor = -Infinity;
+    if (!isLobby) {
+      const dx = mesh.position.x - st.motionX, dy = mesh.position.y - st.motionY;
+      const dz = mesh.position.z - st.motionZ;
+      st.motionX = mesh.position.x;
+      st.motionY = mesh.position.y;
+      st.motionZ = mesh.position.z;
+      const validTravel = Math.hypot(dx, dz) <= 18 * dt + 0.08;
+      const sin = Math.sin(mesh.rotation.y), cos = Math.cos(mesh.rotation.y);
+      const blend = 1 - Math.exp(-12 * dt);
+      const lastForward = st.travelForward;
+      st.travelForward += ((validTravel ? (dx * sin + dz * cos) / dt : 0) - st.travelForward) * blend;
+      st.travelSide += ((validTravel ? (dx * cos - dz * sin) / dt : 0) - st.travelSide) * blend;
+      st.travelVertical += (velY - st.travelVertical) * blend;
+      forward = THREE.MathUtils.clamp(st.travelForward / 7.5, -1.2, 1.2);
+      side = THREE.MathUtils.clamp(st.travelSide / 7.5, -1.2, 1.2);
+      surge = THREE.MathUtils.clamp((st.travelForward - lastForward) / (dt * 35), -1, 1);
+      const rig = mesh.userData.walkerGrounding;
+      if (rig) {
+        mesh.updateWorldMatrix(true, false);
+        const height = mesh.matrixWorld.elements[13];
+        const movingVertically = Math.abs(velY) > 0.25 || Math.abs(dy) > 0.65 * dt;
+        st.verticalPause = movingVertically ? 0 : (st.verticalPause || 0) + dt;
+        st.airborne = opts.airborne ?? (movingVertically ||
+          (st.airborne && height > st.floorY + 0.018 && st.verticalPause < 0.085));
+        st.floorY = opts.groundY ?? (st.airborne ? st.floorY : height);
+        floor = opts.groundY ?? Math.min(height, st.floorY ?? -Infinity);
+        // 明確的離地旗標由已完成本幀主姿勢的動畫呼叫端提供。
+        if (opts.airborne != null) fitWalkerSoles(rig, floor, st.airborne, dt);
+      } else if (!mesh.userData.animParts) {
+        matchGroundStride(mesh, st, nowT, spd, velY);
+      }
+    }
 
     const springParts = mesh.userData.springParts;
     if (Array.isArray(springParts) && springParts.length) {
@@ -4445,15 +4735,15 @@ window.GameModels = (function () {
         }
 
         // Running / locomotion trail & bounce
-        if (spd > 0.02) {
-          const runTrail = sp.kind === 'bangs' ? 0.06 : (sp.kind === 'skirt' ? 0.16 : 0.34);
-          tx += spd * runTrail * w + Math.sin(nowT * 10.0 + sp.phase) * 0.045 * spd * w;
-          tz += Math.cos(nowT * 5.0 + sp.phase) * 0.032 * spd * w;
-        }
+        const runTrail = sp.kind === 'bangs' ? 0.06 : (sp.kind === 'skirt' ? 0.16 : 0.34);
+        // 模型面向 +Z，位於樞軸下方的拖尾以正俯仰往後擺。
+        tx += (forward * runTrail + surge * runTrail * 0.38) * w;
+        tz += side * runTrail * 0.72 * w;
 
         // Vertical jump / fall air drag
-        if (Math.abs(velY) > 0.25 && sp.kind !== 'bangs') {
-          tx += (velY < 0 ? Math.min(0.36, -velY * 0.032) : -Math.min(0.14, velY * 0.014)) * w;
+        if (!isLobby && sp.kind !== 'bangs') {
+          const vertical = st.travelVertical;
+          tx += (vertical < 0 ? Math.min(0.30, -vertical * 0.028) : -Math.min(0.14, vertical * 0.018)) * w;
         }
 
         if (sp.kind === 'bangs' && tx < 0) tx = 0;
@@ -4471,6 +4761,7 @@ window.GameModels = (function () {
         sp.rz = Math.max(-sp.maxZ, Math.min(sp.maxZ, sp.rz + sp.vz * dt));
         sp.ry = Math.max(-0.45, Math.min(0.45, sp.ry + sp.vy * dt));
         sp.obj.rotation.set(sp.rx, sp.ry, sp.rz);
+        if (!isLobby && sp.contactBox) limitSpringToGround(sp, floor);
       }
     }
 
@@ -4527,7 +4818,7 @@ window.GameModels = (function () {
       wId,
       useCustomSkin ? opSkin.body : primaryColor,
       useCustomSkin ? opSkin.accent : accentColor,
-      useCustomSkin ? opSkin.visor : accentColor,
+      useCustomSkin ? (opSkin.visor ?? opSkin.visorHex) : accentColor,
       useCustomSkin ? (opSkin.tier || 'gold') : (isBoss ? 'red' : 'blue'),
       loadout,
       !useCustomSkin,
@@ -4626,15 +4917,16 @@ window.GameModels = (function () {
     const tier = sk.tier || 'green';
     const lv = tier === 'red' ? 5 : (tier === 'gold' ? 4 : (tier === 'purple' ? 3 : 2));
     const ld = equippedLoadout || { weaponId: 'm4a1', skinId: 'default' };
-    const isDefaultSkin = (opSkinId === 'op_default');
+    const isDefaultSkin = sk.id === 'op_default';
     const poseMode = ld.poseMode || (ld.weaponId ? 'lobby' : 'apose');
-    const blenderModel = buildBlenderAnimeWalker(wId, sk.body, sk.accent, sk.visor, tier, ld, isDefaultSkin, null, poseMode);
+    const visor = sk.visor ?? sk.visorHex ?? sk.accent;
+    const blenderModel = buildBlenderAnimeWalker(wId, sk.body, sk.accent, visor, tier, ld, isDefaultSkin, null, poseMode);
     const g = blenderModel || buildCyberHumanoid(sk.body, sk.accent, lv, tier === 'red', ld, wId);
 
     // Distinct Skin-Tier Visual Transformation (so every Walker Skin looks unmistakably different, NOT a flat recolor!)
-    const trimHex = tier === 'gold' ? 0xffd038 : (tier === 'red' ? 0xff2a55 : sk.accent);
+    const trimHex = sk.accent;
     const trimM = new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.22, metalness: 0.88, emissive: trimHex, emissiveIntensity: 0.28 });
-    const glowM = new THREE.MeshStandardMaterial({ color: sk.visor || trimHex, emissive: sk.visor || trimHex, emissiveIntensity: 1.45, roughness: 0.14, metalness: 0.2 });
+    const glowM = new THREE.MeshStandardMaterial({ color: visor, emissive: visor, emissiveIntensity: 1.45, roughness: 0.14, metalness: 0.2 });
     const coatM = new THREE.MeshStandardMaterial({ color: sk.body, roughness: 0.42, metalness: 0.48 });
 
     g.userData.spinRings = [];
@@ -4680,18 +4972,26 @@ window.GameModels = (function () {
         new THREE.TorusGeometry(0.24, 0.009, 8, 32),
         new THREE.MeshBasicMaterial({ color: trimHex, transparent: true, opacity: 0.78 })
       );
-      dRing.position.set(0, 1.42, -0.24);
-      g.add(dRing);
+      // 大廳與工坊跟隨軀幹，舊模型缺少上身關節時沿用根節點。
+      const mount = blenderModel?.getObjectByName('Pivot_Upper') || g;
+      const originY = mount === g ? 0 : mount.position.y;
+      dRing.name = 'Walker_DorsalRing';
+      dRing.userData.ignoreHit = true;
+      dRing.position.set(0, 1.37 - originY, -0.24);
+      mount.add(dRing);
       g.userData.spinRings.push({ mesh: dRing, speed: tier === 'red' ? 2.4 : 1.4 });
-      const emberCount = tier === 'red' ? 6 : 4;
+      const emberCount = window.SZ_DEVICE?.isLowEnd ? 2 : tier === 'red' ? 6 : 4;
       for (let i = 0; i < emberCount; i++) {
         const em = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.022, 0),
-          new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? trimHex : (sk.visor || 0xffffff), transparent: true, opacity: 0.9 })
+          new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? trimHex : visor, transparent: true, opacity: 0.9 })
         );
-        em.position.set(0, 1.2 + (i % 3) * 0.25, 0);
-        g.add(em);
-        g.userData.fxEmbers.push({ mesh: em, rad: 0.42 + (i % 2) * 0.12, spd: 1.4 + i * 0.18, phase: (i / emberCount) * Math.PI * 2 });
+        const phase = i / emberCount * Math.PI * 2, rad = 0.42 + (i % 2) * 0.12;
+        em.name = 'Walker_Ember_' + i;
+        em.userData.ignoreHit = true;
+        em.position.set(Math.cos(phase) * rad, 1.18 + (i % 3) * 0.21 - originY, Math.sin(phase) * rad);
+        mount.add(em);
+        g.userData.fxEmbers.push({ mesh: em, rad, spd: 1.4 + i * 0.18, phase });
       }
     }
 
@@ -5990,9 +6290,7 @@ window.GameModels = (function () {
 
     const sk = skin || {};
     const primaryCol = sk.emissive || sk.accent || 0x2cf4ff;
-    const secondaryCol = stage >= 4
-      ? (sk.tier === 'red' ? 0xffd038 : (sk.tier === 'gold' ? 0xff4080 : 0xff4dff))
-      : (sk.accent || primaryCol);
+    const secondaryCol = sk.id ? GameData.getSkinEffect(sk.id).secondary : (sk.accent || primaryCol);
 
     const grp = new THREE.Group();
     grp.name = 'reactiveVfxGroup';

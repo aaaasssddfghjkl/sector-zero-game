@@ -1509,7 +1509,55 @@ window.GameMap = (function () {
       addBox(cx + sx * 0.55, h + 0.14, cz, 1.3, 0.22, 1.3, matNeonA, false);
     }
 
+    const landmarks = [];
+    function addLandmark(name, x, z, halfW, halfD, color) {
+      // 同一座标只保留先登记的地标，避免小地图两个中心名称叠字
+      if (landmarks.some(l => l.x === x && l.z === z)) return;
+      landmarks.push({ name, x, z, minX: x - halfW, maxX: x + halfW, minZ: z - halfD, maxZ: z + halfD, color });
+    }
+
+    function addFlankTerrace(side, name, trimMat) {
+      const x = side * 68;
+      const z = side * 19;
+      const deckWidth = 10;
+      const deckDepth = 8;
+      const stepRise = 0.15;
+      const stepDepth = 0.95;
+      const stepCount = 6;
+      const deckHeight = (stepCount + 1) * stepRise;
+      addBox(x, deckHeight / 2, z, deckWidth, deckHeight, deckDepth, matRoof);
+
+      // 每級低於角色碰撞的 0.18m 跨步門檻，南北兩側均可步行上下。
+      for (const end of [-1, 1]) {
+        for (let i = 0; i < stepCount; i++) {
+          const height = (stepCount - i) * stepRise;
+          const stepZ = z + end * (deckDepth / 2 + (i + 0.5) * stepDepth);
+          addBox(x, height / 2, stepZ, deckWidth, height, stepDepth, matRoof);
+          addBox(x, height + 0.012, stepZ + end * 0.36, deckWidth - 0.3, 0.024, 0.1, trimMat, false);
+        }
+      }
+
+      // 內側折角和外側短牆錯位排列，平台兩端與地面側道都有出口。
+      addLFlankWall(side * 54, side * 20, 6, side, -side, 2.8, matWall);
+      addBox(side * 77, 1.05, side * 12, 1.1, 2.1, 4.8, matCover);
+      addBox(side * 77, 2.16, side * 12, 1.2, 0.12, 4.9, trimMat, false);
+      const parapetHeight = deckHeight + 0.8;
+      addBox(x + side * 4.5, parapetHeight / 2, z, 0.8, parapetHeight, 6.2, matWall);
+      addBox(x + side * 4.5, parapetHeight + 0.08, z, 0.9, 0.16, 6.3, trimMat, false);
+      addLandmark(name, x, z, 9.5, 10, trimMat.color.getHex());
+    }
+
     if (!isRange && !isHall) {
+      const terraceNames = {
+        cargo_bay: ['西翼青灯观测台', '东翼绯光转运台'],
+        frost_harbor: ['西翼雪线观测台', '东翼融冰转运台'],
+        red_reactor: ['西翼冷媒检修台', '东翼熔渣转运台'],
+        sand_citadel: ['西翼沙脊瞭望台', '东翼商队转运台'],
+        void_citadel: ['西翼星隙观测台', '东翼棱镜转运台']
+      };
+      const [westTerrace, eastTerrace] = terraceNames[mapId] || terraceNames.cargo_bay;
+      addFlankTerrace(-1, westTerrace, matNeonA);
+      addFlankTerrace(1, eastTerrace, matNeonB);
       // 1. 4 Outer-District Multi-Room Sci-Fi Complexes (24x20 enterable futuristic houses + Interactive Indoor Terminals!)
       const outerTermTypes = [
         { type: 'radar', name: '📡 西北科研楼 · 全图雷达终端', color: 0x2cf4ff },
@@ -1521,6 +1569,7 @@ window.GameMap = (function () {
         if (!isInsidePlayable(ox, oz, 22)) return;
         addSciFiHouse(ox, oz, 24, 20, 6.2, idx % 2 === 0 ? matFacadeA : matFacadeB, idx % 2 === 0 ? matNeonA : matNeonB, true);
         const tt = outerTermTypes[idx];
+        addLandmark(tt.name.split(' · ')[0], ox, oz, 15, 13, tt.color);
         const tGrp = new THREE.Group();
         const tColM = new THREE.MeshBasicMaterial({ color: tt.color });
         const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.5, 0.7), matCover);
@@ -1547,6 +1596,7 @@ window.GameMap = (function () {
       [[-58, -42], [58, -42], [-58, 42], [58, 42]].forEach(([mx, mz], idx) => {
         addSciFiHouse(mx, mz, 16, 14, 5.2, idx % 2 === 0 ? matFacadeB : matFacadeA, idx % 2 === 0 ? matNeonB : matNeonA, true);
         const tt = midTermTypes[idx];
+        addLandmark(tt.name.split(' · ')[0], mx, mz, 11, 10, tt.color);
         const tGrp = new THREE.Group();
         const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.45, 0.65), matCover);
         baseMesh.position.set(0, 0.72, 0);
@@ -1563,8 +1613,9 @@ window.GameMap = (function () {
         terminals.push({ id: `term_mid_${idx}`, type: tt.type, name: tt.name, label: tt.name, x: mx - 3.5, z: mz + 2.5, used: false, screen: scr, beacon, mesh: tGrp });
       });
       // 3. 4 Outer-Avenue Guardhouses / Relay Stations
-      [[0, -112], [0, 112], [-112, 0], [112, 0]].forEach(([gx, gz]) => {
+      [[0, -112, '北翼中继站'], [0, 112, '南翼中继站'], [-112, 0, '西翼警卫站'], [112, 0, '东翼警卫站']].forEach(([gx, gz, name]) => {
         addSciFiHouse(gx, gz, 14, 12, 4.8, matFacadeA, matNeonA, false);
+        addLandmark(name, gx, gz, 10, 9, th.accentA);
       });
       // 4. 8 Towering Cyberpunk Skyscrapers Framing the Inner Core (guarded against L/T/Cross cutouts!)
       [
@@ -1574,6 +1625,8 @@ window.GameMap = (function () {
         [-68, 136, 16, 16, 26],  [68, 136, 16, 16, 32]
       ].forEach(([tx, tz, tw, td, thh], idx) => {
         if (!isInsidePlayable(tx, tz, 16)) return;
+        const towerName = ['西翼北塔楼', '东翼北塔楼', '西翼南塔楼', '东翼南塔楼', '北区西塔楼', '北区东塔楼', '南区西塔楼', '南区东塔楼'][idx];
+        addLandmark(towerName, tx, tz, tw / 2 + 4, td / 2 + 4, th.accentA);
         addSciFiSkyscraper(tx, tz, tw, td, thh, idx % 2 === 0 ? matFacadeA : matFacadeB, idx % 2 === 0 ? matNeonA : matNeonB);
       });
       // 5. 4 Elevated Neon Sky-Bridges Arching Over the Main Boulevards
@@ -1591,12 +1644,21 @@ window.GameMap = (function () {
         addLFlankWall(lx, lz, 10.5, sx, sz, 3.4, matWall);
       });
       // 7. Boulevard Barricades + 16 Glowing Cyber Streetlamps
-      [[0, -78], [0, 78], [-78, 0], [78, 0]].forEach(([bx, bz]) => {
+      [[0, -78, '北桥大道'], [0, 78, '南桥大道'], [-78, 0, '西桥街口'], [78, 0, '东桥街口']].forEach(([bx, bz, name]) => {
         addCylinderPillar(bx - 13, bz, 2.4, 8.2, matWall, true);
         addCylinderPillar(bx + 13, bz, 2.4, 8.2, matWall, true);
         addBox(bx, 1.2, bz, 10, 2.4, 1.6, matCover);
         addBox(bx, 2.45, bz, 10, 0.12, 1.6, matNeonB, false);
+        addLandmark(name, bx, bz, bx === 0 ? 17 : 9, bz === 0 ? 17 : 9, th.accentA);
       });
+      const coreName = isMegaBr ? '中央星穹塔' : ({
+        cargo_bay: '中央量子金库',
+        frost_harbor: '中央破冰核心馆',
+        red_reactor: '赤红反应堆核心',
+        sand_citadel: '太阳方尖圣殿',
+        void_citadel: '虚空黑塔内殿'
+      })[mapId];
+      if (coreName) addLandmark(coreName, 0, 0, 20, 20, th.accentA);
       [-120, -60, 60, 120].forEach(d => {
         addCyberStreetLamp(-14, d, matNeonA);
         addCyberStreetLamp(14, d, matNeonA);
@@ -1606,7 +1668,7 @@ window.GameMap = (function () {
     }
 
     let crateDefs = [];
-    let zoneFn = () => mapCfg.name;
+    let indoorZoneName = mapCfg.name;
 
     if (mapId === 'shooting_range') {
       // ==================== 3D TACTICAL SHOOTING RANGE ====================
@@ -1635,7 +1697,7 @@ window.GameMap = (function () {
         sp.scale.set(3.2, 1.6, 1);
         mapGroup.add(sp);
       });
-      zoneFn = () => '🎯 零号战术靶场（无限弹药 · 测试部位与距离衰减）';
+      indoorZoneName = '🎯 零号战术靶场（无限弹药 · 测试部位与距离衰减）';
     } else if (mapId === 'collection_hall') {
       // ==================== COMPACT DELTA-FORCE STYLE 3D GLASS TROPHY ROOM ====================
       const hallData = (mapOptions && mapOptions.hallData) ? mapOptions.hallData : {};
@@ -1937,7 +1999,7 @@ window.GameMap = (function () {
         });
       });
 
-      zoneFn = () => `🏛️ ${hostName} 的收藏展示室（陈列 ${displayedCount}/${cabSlots.length}）`;
+      indoorZoneName = `🏛️ ${hostName} 的收藏展示室（陈列 ${displayedCount}/${cabSlots.length}）`;
     } else if (mapId === 'red_reactor') {
       // ==================== MAP 2: RED REACTOR (HARD) ====================
       // Giant Glowing Central Reactor Core + 4 Cooling Towers
@@ -2004,14 +2066,12 @@ window.GameMap = (function () {
         { x: 48, z: 36, tier: 1, name: '东南工业维护箱' }
       ];
 
-      zoneFn = (x, z) => {
-        if (Math.hypot(x, z) < 16) return '☢️ 赤红反应堆核心（Boss区）';
-        if (x < -34) return '🔥 西区燃料储罐';
-        if (x > 34) return '🔥 东区燃料储罐';
-        if (z < -46) return '📡 北门撤离区';
-        if (z > 46) return '📡 南港撤离区';
-        return '赤红冷却管道区';
-      };
+      addLandmark('赤红反应炉核心', 0, 0, 16, 16, th.accentB);
+      for (const [side, wing] of [[-1, '西'], [1, '东']]) {
+        addLandmark(wing + '区燃料库', side * 44, 2, 9, 14, th.accentB);
+        addLandmark(wing + '北冷却塔', side * 24, -24, 10, 10, th.accentA);
+        addLandmark(wing + '南冷却塔', side * 24, 24, 10, 10, th.accentA);
+      }
     } else if (mapId === 'void_citadel') {
       // ==================== MAP 3: VOID CITADEL (EXTREME) ====================
       // Towering Obsidian Monoliths + Inner Fortress Sanctum with 4 Gates
@@ -2056,12 +2116,12 @@ window.GameMap = (function () {
         { x: 0, z: -26, tier: 2, name: '北翼星蚀秘匣' }
       ];
 
-      zoneFn = (x, z) => {
-        if (Math.abs(x) < 18 && Math.abs(z) < 18) return '👑 虚空黑塔内殿（极危）';
-        if (z < -46) return '📡 北门撤离区';
-        if (z > 46) return '📡 南港撤离区';
-        return '虚空黑塔外环防线';
-      };
+      addLandmark('虚空黑塔内殿', 0, 0, 18, 18, th.accentB);
+      for (const [side, wing] of [[-1, '西'], [1, '东']]) {
+        addLandmark(wing + '翼外堡', side * 42, 0, 9, 8, th.accentA);
+        addLandmark(wing + '北黑曜方碑', side * 38, -28, 9, 10, th.accentB);
+        addLandmark(wing + '南黑曜方碑', side * 38, 28, 9, 10, th.accentB);
+      }
     } else if (mapId === 'frost_harbor') {
       // ==================== MAP: FROST HARBOR (ARCTIC RESEARCH PORT) ====================
       const iceDome = new THREE.Mesh(
@@ -2092,7 +2152,12 @@ window.GameMap = (function () {
         { x: -32, z: -14, tier: 1, name: '西冻港物资箱' },
         { x: 32, z: 14, tier: 1, name: '东冻港物资箱' }
       ];
-      zoneFn = () => '❄️ 中央破冰核心馆';
+      addLandmark('中央破冰核心馆', 0, 0, 15, 15, th.accentA);
+      for (const [side, wing] of [[-1, '西'], [1, '东']]) {
+        addLandmark(wing + '翼冻港', side * 30, 0, 9, 9, th.accentB);
+        addLandmark(wing + '北冰芯采样站', side * 24, -18, 8, 8, th.accentA);
+        addLandmark(wing + '南冰芯采样站', side * 24, 18, 8, 8, th.accentA);
+      }
     } else if (mapId === 'sand_citadel') {
       // ==================== MAP: SAND CITADEL (CYBER DESERT FORTRESS) ====================
       const obelisk = new THREE.Mesh(
@@ -2119,7 +2184,12 @@ window.GameMap = (function () {
         { x: -24, z: -8, tier: 1, name: '西堡垒军备箱' },
         { x: 24, z: 8, tier: 1, name: '东堡垒军备箱' }
       ];
-      zoneFn = () => '☀️ 太阳方尖圣殿';
+      addLandmark('太阳方尖圣殿', 0, 0, 11, 11, th.accentA);
+      for (const [side, wing] of [[-1, '西'], [1, '东']]) {
+        addLandmark(wing + '翼砂岩防线', side * 32, 0, 8, 10, th.accentB);
+        addLandmark(wing + '北赤隼堡', side * 18, -18, 8, 8, th.accentA);
+        addLandmark(wing + '南赤隼堡', side * 18, 18, 8, 8, th.accentA);
+      }
     } else {
       // ==================== MAP 1: CARGO BAY (NORMAL) ====================
       const matCargoBlue = new THREE.MeshStandardMaterial({ color: 0x14385b, map: matWall.map, roughness: 0.52, metalness: 0.3 });
@@ -2177,14 +2247,11 @@ window.GameMap = (function () {
         { x: 0, z: 34, tier: 1, name: '南区空投补给箱' }
       ];
 
-      zoneFn = (x, z) => {
-        if (Math.abs(x) < 14 && Math.abs(z) < 14) return '⚡ 中央量子金库';
-        if (x < -20 && z < -8) return '🏥 医疗研究站';
-        if (x > 20 && z < -8) return '🔫 军械武器库';
-        if (z < -46) return '📡 北门撤离区';
-        if (z > 46) return '📡 南港撤离区';
-        return '零号货运广场';
-      };
+      addLandmark(isMegaBr ? '中央星穹塔' : '中央量子金库', 0, 0, 14, 14, th.accentA);
+      addLandmark('医疗研究站', -34, -22, 12, 12, th.accentA);
+      addLandmark('军械武器库', 34, -22, 12, 12, th.accentB);
+      addLandmark('西港货柜场', -34, 26, 14, 13, th.accentA);
+      addLandmark('东港货柜场', 34, 26, 14, 13, th.accentB);
     }
 
     // ==================== 5x MEGA EXTRACTION & 1800x1800m SQUARE BATTLE ROYALE WORLDS ====================
@@ -2261,18 +2328,6 @@ window.GameMap = (function () {
         }
       });
 
-      // Dynamic Live Region Detector (Non-Square Merged Named POI Zones)
-      zoneFn = (x, z) => {
-        let best = roster[0] || { name: mapCfg.name, x: 0, z: 0 };
-        let bestD = Infinity;
-        for (const zItem of roster) {
-          const d = Math.hypot(x - zItem.x, z - zItem.z);
-          if (d < bestD) { bestD = d; best = zItem; }
-        }
-        if (bestD <= 110) return best.name;
-        if (Math.abs(x) > mapHalfX - 60 || Math.abs(z) > mapHalfZ - 60) return '📡 外围断崖公路网';
-        return `${mapCfg.name} · 战区公路`;
-      };
     } else if (isMegaBr) {
       const brPoiRoster = [
         { name: '👑 中央星穹塔', x: 0, z: 0, tier: 3, color: 0xffd038 },
@@ -2343,17 +2398,6 @@ window.GameMap = (function () {
         );
       });
 
-      zoneFn = (x, z) => {
-        let best = brPoiRoster[0];
-        let bestD = Infinity;
-        for (const zItem of brPoiRoster) {
-          const dist = Math.hypot(x - zItem.x, z - zItem.z);
-          if (dist < bestD) { bestD = dist; best = zItem; }
-        }
-        if (bestD <= 160) return best.name;
-        if (Math.abs(x) > 780 || Math.abs(z) > 780) return '🛣️ 外围环形高速';
-        return '🌌 星蚀吃鸡荒原';
-      };
     }
 
     // 遠景大樓沿用無碰撞、不投影的外牆及燈帶材質。
@@ -2544,7 +2588,7 @@ window.GameMap = (function () {
           g.add(torus, disc);
           g.position.set(pos[0], 0, pos[1]);
           mapGroup.add(g);
-          portals.push({ x: pos[0], z: pos[1], tx: target[0], tz: target[1], mesh: g, torus, name: pr.name });
+          portals.push({ x: pos[0], z: pos[1], tx: target[0], tz: target[1], mesh: g, torus, name: pr.name, color: pr.color });
         };
         makeGate(pr.a, pr.b);
         makeGate(pr.b, pr.a);
@@ -2700,6 +2744,78 @@ window.GameMap = (function () {
       });
     }
 
+    const objectives = [...extractPoints, ...bombSites, ...portals].map(point => {
+      const radius = point.radius || 5;
+      const name = point.name.replace(/ \([^)]*\)$/, '');
+      return {
+        name, x: point.x, z: point.z, radius,
+        minX: point.x - radius, maxX: point.x + radius,
+        minZ: point.z - radius, maxZ: point.z + radius,
+        color: point.color ?? point.ringCol ?? th.accentA
+      };
+    });
+    const districts = poiZones.slice(1).filter(p => isInsidePlayable(p.x, p.z)).map(p => {
+      const radius = isMegaBr ? 160 : 110;
+      return {
+        ...p, radius,
+        minX: p.x - radius, maxX: p.x + radius,
+        minZ: p.z - radius, maxZ: p.z + radius
+      };
+    });
+    const localZones = [...objectives, ...landmarks];
+    // 小地圖只標示有地標的定位點，區域查詢另涵蓋地標間的街區。
+    const callouts = [...localZones, ...districts];
+
+    function findLandmarkZone(x, z) {
+      for (const zone of localZones) {
+        if (x < zone.minX || x > zone.maxX || z < zone.minZ || z > zone.maxZ) continue;
+        if (!zone.radius || (x - zone.x) ** 2 + (z - zone.z) ** 2 <= zone.radius ** 2) return zone;
+      }
+      let closest = null;
+      let bestDistanceSq = Infinity;
+      for (const zone of districts) {
+        const distanceSq = (x - zone.x) ** 2 + (z - zone.z) ** 2;
+        if (distanceSq <= zone.radius ** 2 && distanceSq < bestDistanceSq) {
+          closest = zone;
+          bestDistanceSq = distanceSq;
+        }
+      }
+      return closest;
+    }
+
+    const sectorNames = [
+      '西北巡检街区', '北翼联络大道', '东北工务街区',
+      '西翼侧廊', '内环交会区', '东翼侧廊',
+      '西南后勤街区', '南翼联络大道', '东南转运街区'
+    ];
+    const sectorX = [-mapHalfX, -mapHalfX / 3, mapHalfX / 3, mapHalfX];
+    const sectorZ = [-mapHalfZ, -mapHalfZ / 3, mapHalfZ / 3, mapHalfZ];
+    const sectors = isRange || isHall ? [{
+      name: indoorZoneName, x: 0, z: 0,
+      minX: -mapHalfX, maxX: mapHalfX, minZ: -mapHalfZ, maxZ: mapHalfZ
+    }] : sectorNames.map((name, i) => {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      const [minX, maxX] = [sectorX[col], sectorX[col + 1]];
+      const [minZ, maxZ] = [sectorZ[row], sectorZ[row + 1]];
+      // 標籤放在本區的公共動線，避開缺口和範圍較小的地標。
+      const offsets = [0.5, 0.25, 0.75, 0.05, 0.95];
+      for (const u of offsets) {
+        for (const v of offsets) {
+          const x = minX + (maxX - minX) * u;
+          const z = minZ + (maxZ - minZ) * v;
+          if (isInsidePlayable(x, z) && !findLandmarkZone(x, z)) return { name, x, z, minX, maxX, minZ, maxZ };
+        }
+      }
+      return { name, x: null, z: null, minX, maxX, minZ, maxZ };
+    });
+    const zones = [...callouts, ...sectors];
+
+    function getZone(x, z) {
+      if (!Number.isFinite(x) || !Number.isFinite(z) || !isInsidePlayable(x, z)) return null;
+      return findLandmarkZone(x, z) || sectors.find(zone => x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ) || null;
+    }
+
     if(city) wetPavement(floorMat,th,city.atlas,compact,colliders,mapHalfX,mapHalfZ,crates);
     flushStaticBatches();
     scene.add(mapGroup);
@@ -2794,10 +2910,13 @@ window.GameMap = (function () {
       outlinePoly,
       playerSpawns: activeSpec ? activeSpec.playerSpawns : null,
       poiZones,
+      zones,
+      callouts,
       vehicles,
       spawnVehicleAt,
       isInsidePlayable,
-      getZoneName: zoneFn,
+      getZone,
+      getZoneName: (x, z) => getZone(x, z)?.name || mapCfg.name,
       addDynamicCrate(x, z, name, tier, extraItems = [], botLoadout = null) {
         const mesh = GameModels.createCrateModel(tier);
         // Make fallen enemy / player death boxes noticeably larger (1.55x) & 6x5 (30 cells)!
