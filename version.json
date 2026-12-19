@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 264,
+  "build": 265,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "帳號管理 GM 後台入口改為兌換碼門禁（普通玩家完全隱藏），並補齊後端 ADMIN_SECRET 未配置明確提示"
+  "notes": "修復 GM 後台 ADMIN_SECRET 空白容錯、改名重名校驗/線上同步、重置密碼強制下線與 APK 打包 EBUSY 問題"
 }

@@ -1241,7 +1241,7 @@ const handleRequest = async (req, res) => {
 // ==================== UID & GM ADMIN HELPERS ====================
 // Never fall back to a source-controlled admin credential. Admin routes stay
 // unavailable until the deployment explicitly provides a secret.
-const ADMIN_SECRET = process.env.ADMIN_SECRET || '';
+const ADMIN_SECRET = String(process.env.ADMIN_SECRET || '').trim();
 const ALL_WEAPON_IDS = ['ak47', 'm4a1', 'mp5', 'revolver357', 'm870', 'm24', 'vector', 'p90', 'scar', 'm249'];
 
 function getClientIp(req) {
@@ -1774,6 +1774,7 @@ function kickUserSessions(username, reason) {
     if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
 
     const rec = hit.rec;
+    kickUserSessions(hit.username, '⚠️ 管理员已重置您的登录密码，请使用新密码重新登录！');
     const oldToken = rec.authToken;
     const salt = crypto.randomBytes(12).toString('hex');
     const hash = hashPass(newPassword, salt);
@@ -1805,12 +1806,18 @@ function kickUserSessions(username, reason) {
     }
     const hit = findUserByUidOrName(body.uid || '');
     if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
+    if (isNicknameTaken(newNickname, hit.username)) {
+      return sendJson(res, 409, { ok: false, message: '该昵称已被其他玩家使用，全服昵称不可重复！' });
+    }
 
     const rec = hit.rec;
     const oldNickname = rec.nickname || hit.username;
     rec.nickname = newNickname;
     if (rec.saveData && typeof rec.saveData === 'object') {
       rec.saveData.nickname = newNickname;
+    }
+    for (const p of getOnlineSocketsForUser(hit.username)) {
+      p.name = newNickname;
     }
     await persistUsers(hit.username);
 

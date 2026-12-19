@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#e8a838" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="admin-manifest.json?v=264" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=264" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=264" />
+  <link rel="manifest" href="admin-manifest.json?v=265" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=265" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=265" />
   <title>星蚀回响 · GM 后台管理 App</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -795,6 +795,10 @@
         el('gate-err').textContent = '请输入 GM 管理员密钥。';
         return;
       }
+      if (/^(?:GM#|SZ#|EC#|SECTOR2026)/i.test(activeKey)) {
+        el('gate-err').textContent = '⚠️ 这是游戏内兑换码（仅用于在游戏内解锁后台入口），此处请输入 Render 环境变量 ADMIN_SECRET！';
+        return;
+      }
       el('btn-gm-login').disabled = true;
       el('btn-gm-login').textContent = '⏳ 验证密钥与同步数据中...';
       try {
@@ -809,6 +813,7 @@
         el('dash-view').classList.remove('hidden');
         el('btn-logout-gm').classList.remove('hidden');
       } catch (e) {
+        sessionStorage.removeItem('ee_gm_key');
         el('gate-err').textContent = '❌ ' + (e.message || '验证失败');
       } finally {
         el('btn-gm-login').disabled = false;
@@ -885,6 +890,7 @@
     });
 
     el('rm-cancel').addEventListener('click', () => el('reset-modal').classList.add('hidden'));
+    el('rm-pass-inp').addEventListener('keydown', e => { if (e.key === 'Enter') el('rm-confirm').click(); });
     el('rm-confirm').addEventListener('click', async () => {
       const np = el('rm-pass-inp').value.trim();
       if (np.length < 4) { el('rm-err').textContent = '新密码至少 4 位字符。'; return; }
