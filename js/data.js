@@ -1,7 +1,7 @@
 ﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 265,
+  APP_BUILD: 266,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -963,7 +963,11 @@ window.GameData = {
   NPCS: {
     zero:  { id: 'zero',  name: '情报官 · 零点', role: '断层侦察部', icon: '👩‍💻', color: '#2cf4ff', quote: '“断层里每多消灭一名敌对目标，我们的信号就更清晰一分。”' },
     anvil: { id: 'anvil', name: '军械商 · 铁砧', role: '黑市军工坊', icon: '🧔‍♂️', color: '#ffd038', quote: '“别光顾着打架，去交易行倒腾几笔好货，星尘币才会滚滚来！”' },
-    orbit: { id: 'orbit', name: '赛季特使 · 辰枢', role: 'S1 手册总署', icon: '🕵️‍♀️', color: '#ff5ca8', quote: '“完成手册专属任务可拿海量手册积分，免费肝满 25 级拿全套金色皮肤！”' }
+    orbit: { id: 'orbit', name: '赛季特使 · 辰枢', role: 'S1 手册总署', icon: '🕵️‍♀️', color: '#ff5ca8', quote: '“完成手册专属任务可拿海量手册积分，免费肝满 25 级拿全套金色皮肤！”' },
+    striker:  { id: 'striker',  name: '突击队长 · 烈弧', role: '前线突击营', icon: '🔥', avatar: 'icons/portrait_vanguard.png', color: '#ff6b3d', quote: '“怕了就别进断层——跟着我，杀出一条血路！”' },
+    medic:    { id: 'medic',    name: '战地医官 · 白鸦', role: '战术医疗组', icon: '🩺', avatar: 'icons/portrait_aegis.png',   color: '#4dffb8', quote: '“活着撤离才算数，我的药箱永远给你留着。”' },
+    runner:   { id: 'runner',   name: '情报掮客 · 夜莺', role: '地下情报网', icon: '🕊️', avatar: 'icons/portrait_phantom.png', color: '#b07bff', quote: '“消息就是筹码，替我跑腿，情报与子弹都好说。”' },
+    engineer: { id: 'engineer', name: '装备工程师 · 齿轮', role: '装备改造局', icon: '⚙️', avatar: 'icons/portrait_bastion.png', color: '#ffd038', quote: '“给我材料，我让你手上的家伙脱胎换骨。”' }
   },
   // Gear Ticket System (战备券: 基础每5小时自动补发1张，精锐/至尊靠任务与赛季手册获得；每次提供4套不同枪械方案并支持花钱刷新！)
   GEAR_TICKETS: {
@@ -1043,20 +1047,46 @@ window.GameData = {
   },
 
   MISSIONS: [
-    // NPC 悬赏任务（新增战备券奖励！）
-    { id: 'm_npc_kill5',    group: 'npc', npcId: 'zero',  title: '前线清扫 I',         desc: '任意模式累计击败 5 名敌人',             stat: 'kills',       target: 5,  reward: { credits: 6000,  bpXp: 160, ticket: { tier: 'basic', amt: 1 } } },
-    { id: 'm_npc_ext1',     group: 'npc', npcId: 'zero',  title: '安全折跃撤离',       desc: '在「断层突袭」成功撤离 1 次',           stat: 'extractions', target: 1,  reward: { credits: 10000, bpXp: 240, ticket: { tier: 'elite', amt: 1 } } },
-    { id: 'm_npc_trade1',   group: 'npc', npcId: 'anvil', title: '断层商人的第一步',   desc: '在「📈 交易行」买入或挂单出售 1 次',    stat: 'trades',      target: 1,  reward: { credits: 8000,  bpXp: 180, ticket: { tier: 'basic', amt: 1 } } },
-    { id: 'm_npc_win2',     group: 'npc', npcId: 'anvil', title: '演武场统治者',       desc: '在 4v4 / 5v5 / 1v1 中获胜 2 场',       stat: 'wins',        target: 2,  reward: { credits: 15000, bpXp: 320, diamonds: 40, ticket: { tier: 'elite', amt: 1 } } },
-    // 赛季手册专属硬核积分任务（产精锐/至尊战备券！）
-    { id: 'm_bp_match3',    group: 'bp',  npcId: 'orbit', title: '手册日常 · 投入战局', desc: '任意模式累计完成 3 场对局',            stat: 'matches',     target: 3,  reward: { bpXp: 300, credits: 5000,  ticket: { tier: 'basic', amt: 1 } } },
-    { id: 'm_bp_kill15',    group: 'bp',  npcId: 'orbit', title: '手册周常 · 猎手狂潮', desc: '任意模式累计击败 15 名敌人',           stat: 'kills',       target: 15, reward: { bpXp: 550, credits: 12000, ticket: { tier: 'elite', amt: 1 } } },
-    { id: 'm_bp_ext3',      group: 'bp',  npcId: 'orbit', title: '手册周常 · 满载而归', desc: '在「断层突袭」累计成功撤离 3 次',       stat: 'extractions', target: 3,  reward: { bpXp: 700, credits: 18000, ticket: { tier: 'elite', amt: 2 } } },
-    { id: 'm_bp_match10',   group: 'bp',  npcId: 'orbit', title: '赛季进阶 · 百战行者', desc: '任意模式累计完成 10 场对局',           stat: 'matches',     target: 10, reward: { bpXp: 1100, credits: 30000, diamonds: 100, ticket: { tier: 'legend', amt: 1 } } },
-    { id: 'm_bp_kill40',    group: 'bp',  npcId: 'zero',  title: '硬核试炼 · 断层收割者', desc: '任意模式累计击败 40 名敌人',         stat: 'kills',       target: 40, reward: { bpXp: 1600, credits: 45000, diamonds: 120, ticket: { tier: 'legend', amt: 1 } } },
-    { id: 'm_bp_ext8',      group: 'bp',  npcId: 'orbit', title: '硬核试炼 · 黄金撤离专家', desc: '在「断层突袭」累计成功撤离 8 次',    stat: 'extractions', target: 8,  reward: { bpXp: 2200, credits: 65000, diamonds: 180, ticket: { tier: 'legend', amt: 2 } } },
-    { id: 'm_bp_trade8',    group: 'bp',  npcId: 'anvil', title: '硬核商道 · 断层大亨',   desc: '在「📈 交易行」累计成交/上架 8 次',    stat: 'trades',      target: 8,  reward: { bpXp: 1400, credits: 40000, ticket: { tier: 'elite', amt: 2 } } },
-    { id: 'm_bp_win10',     group: 'bp',  npcId: 'orbit', title: '终极挑战 · 星蚀常胜军', desc: '在竞技模式累计获胜 10 场',             stat: 'wins',        target: 10, reward: { bpXp: 2600, credits: 80000, diamonds: 260, ticket: { tier: 'legend', amt: 2 } } }
+    // ===== 主線委託：聯絡官劇情線，階梯大獎 =====
+    { id: 'm_main_01', group: 'npc', category: 'main', npcId: 'striker',  stars: 2, title: '主線 · 斷層序章：清除障礙', desc: '跟隨烈弧累計擊敗 10 名敵對目標',       stat: 'kills',       target: 10, reward: { credits: 12000, bpXp: 400, diamonds: 30, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_main_02', group: 'npc', category: 'main', npcId: 'medic',    stars: 2, title: '主線 · 生命線：全員撤離',     desc: '聽從白鴉指示成功撤離 3 次',           stat: 'extractions', target: 3,  reward: { credits: 14000, bpXp: 450, diamonds: 35, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_main_03', group: 'npc', category: 'main', npcId: 'runner',   stars: 3, title: '主線 · 情報網：百戰磨礪',     desc: '為夜鶯完成 8 場任意模式對局',         stat: 'matches',     target: 8,  reward: { credits: 18000, bpXp: 600, diamonds: 50, ticket: { tier: 'elite', amt: 2 } } },
+    { id: 'm_main_04', group: 'npc', category: 'main', npcId: 'engineer', stars: 3, title: '主線 · 軍械革新：後勤脈絡',   desc: '協助齒輪在交易行成交/上架 6 次',     stat: 'trades',      target: 6,  reward: { credits: 20000, bpXp: 650, diamonds: 55, ticket: { tier: 'legend', amt: 1 } } },
+    // ===== 每日委託：低門檻、快速結算 =====
+    { id: 'm_npc_kill5',  group: 'npc', category: 'daily', npcId: 'zero',     stars: 1, title: '前線清掃 I',         desc: '任意模式累計擊敗 5 名敵人',             stat: 'kills',       target: 5,  reward: { credits: 6000,  bpXp: 160, ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_npc_ext1',   group: 'npc', category: 'daily', npcId: 'zero',     stars: 1, title: '安全折躍撤離',       desc: '在「斷層突襲」成功撤離 1 次',           stat: 'extractions', target: 1,  reward: { credits: 10000, bpXp: 240, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_npc_trade1', group: 'npc', category: 'daily', npcId: 'anvil',    stars: 1, title: '斷層商人的第一步',   desc: '在「📈 交易行」買入或掛單出售 1 次',    stat: 'trades',      target: 1,  reward: { credits: 8000,  bpXp: 180, ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_bp_match3',  group: 'bp',  category: 'daily', npcId: 'orbit',    stars: 1, title: '手冊日常 · 投入戰局', desc: '任意模式累計完成 3 場對局',            stat: 'matches',     target: 3,  reward: { bpXp: 300, credits: 5000,  ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_d_kill3',    group: 'npc', category: 'daily', npcId: 'striker',  stars: 1, title: '每日 · 熱身射擊',     desc: '任意模式累計擊敗 3 名敵人',             stat: 'kills',       target: 3,  reward: { credits: 5000,  bpXp: 120, ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_d_match1',   group: 'npc', category: 'daily', npcId: 'runner',   stars: 1, title: '每日 · 每日一戰',     desc: '完成 1 場任意模式對局',                 stat: 'matches',     target: 1,  reward: { credits: 4500,  bpXp: 100 } },
+    { id: 'm_d_win1',     group: 'npc', category: 'daily', npcId: 'striker',  stars: 1, title: '每日 · 開門紅',       desc: '在競技模式累計獲勝 1 場',               stat: 'wins',        target: 1,  reward: { credits: 6000,  bpXp: 150, ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_d_trade2',   group: 'npc', category: 'daily', npcId: 'engineer', stars: 1, title: '每日 · 軍械補給',     desc: '在交易行成交/上架 2 次',               stat: 'trades',      target: 2,  reward: { credits: 5500,  bpXp: 140 } },
+    // ===== 每週委託：中階門檻、穩定收益 =====
+    { id: 'm_npc_win2',   group: 'npc', category: 'weekly', npcId: 'anvil',  stars: 2, title: '演武場統治者',         desc: '在 4v4 / 5v5 / 1v1 中獲勝 2 場',       stat: 'wins',        target: 2,  reward: { credits: 15000, bpXp: 320, diamonds: 40, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_bp_kill15',  group: 'bp',  category: 'weekly', npcId: 'orbit',  stars: 2, title: '手冊周常 · 獵手狂潮', desc: '任意模式累計擊敗 15 名敵人',           stat: 'kills',       target: 15, reward: { bpXp: 550, credits: 12000, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_bp_ext3',    group: 'bp',  category: 'weekly', npcId: 'orbit',  stars: 2, title: '手冊周常 · 滿載而歸', desc: '在「斷層突襲」累計成功撤離 3 次',       stat: 'extractions', target: 3,  reward: { bpXp: 700, credits: 18000, ticket: { tier: 'elite', amt: 2 } } },
+    { id: 'm_w_kill20',   group: 'npc', category: 'weekly', npcId: 'striker',stars: 3, title: '每週 · 清剿行動',     desc: '任意模式累計擊敗 20 名敵人',           stat: 'kills',       target: 20, reward: { credits: 22000, bpXp: 800, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_w_win5',     group: 'npc', category: 'weekly', npcId: 'runner', stars: 3, title: '每週 · 常勝將軍',     desc: '在競技模式累計獲勝 5 場',               stat: 'wins',        target: 5,  reward: { credits: 24000, bpXp: 850, diamonds: 60, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_w_ext4',     group: 'npc', category: 'weekly', npcId: 'medic',  stars: 3, title: '每週 · 物資回收',     desc: '在「斷層突襲」累計成功撤離 4 次',       stat: 'extractions', target: 4,  reward: { credits: 20000, bpXp: 750, ticket: { tier: 'elite', amt: 2 } } },
+    // ===== 懸賞委託：高難度、階梯頂級大獎 =====
+    { id: 'm_bp_match10', group: 'bp',  category: 'bounty', npcId: 'orbit',    stars: 4, title: '賽季進階 · 百戰行者', desc: '任意模式累計完成 10 場對局',           stat: 'matches',     target: 10, reward: { bpXp: 1100, credits: 30000, diamonds: 100, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_bp_kill40',  group: 'bp',  category: 'bounty', npcId: 'zero',     stars: 5, title: '硬核試煉 · 斷層收割者', desc: '任意模式累計擊敗 40 名敵人',           stat: 'kills',       target: 40, reward: { bpXp: 1600, credits: 45000, diamonds: 120, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_bp_ext8',    group: 'bp',  category: 'bounty', npcId: 'orbit',    stars: 5, title: '硬核試煉 · 黃金撤離專家', desc: '在「斷層突襲」累計成功撤離 8 次',      stat: 'extractions', target: 8,  reward: { bpXp: 2200, credits: 65000, diamonds: 180, ticket: { tier: 'legend', amt: 2 } } },
+    { id: 'm_bp_trade8',  group: 'bp',  category: 'bounty', npcId: 'anvil',    stars: 4, title: '硬核商道 · 斷層大亨',   desc: '在「📈 交易行」累計成交/上架 8 次',    stat: 'trades',      target: 8,  reward: { bpXp: 1400, credits: 40000, ticket: { tier: 'elite', amt: 2 } } },
+    { id: 'm_bp_win10',   group: 'bp',  category: 'bounty', npcId: 'orbit',    stars: 5, title: '終極挑戰 · 星蝕常勝軍', desc: '在競技模式累計獲勝 10 場',             stat: 'wins',        target: 10, reward: { bpXp: 2600, credits: 80000, diamonds: 260, ticket: { tier: 'legend', amt: 2 } } },
+    { id: 'm_b_kill30',   group: 'npc', category: 'bounty', npcId: 'striker',  stars: 5, title: '懸賞 · 焦土執行',       desc: '為烈弧累計擊敗 30 名敵人',               stat: 'kills',       target: 30, reward: { credits: 52000, bpXp: 1800, diamonds: 150, ticket: { tier: 'legend', amt: 2 } } },
+    { id: 'm_b_trade12',  group: 'npc', category: 'bounty', npcId: 'engineer', stars: 4, title: '懸賞 · 斷層物流王',     desc: '替齒輪累計成交/上架 12 次',             stat: 'trades',      target: 12, reward: { credits: 46000, bpXp: 1500, diamonds: 120, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_b_win8',     group: 'npc', category: 'bounty', npcId: 'runner',   stars: 5, title: '懸賞 · 巔峰對決',       desc: '替夜鶯在競技模式累計獲勝 8 場',         stat: 'wins',        target: 8,  reward: { credits: 60000, bpXp: 2000, diamonds: 200, ticket: { tier: 'legend', amt: 2 } } },
+    { id: 'm_b_match15',  group: 'npc', category: 'bounty', npcId: 'medic',    stars: 4, title: '懸賞 · 鐵血征程',       desc: '為白鴉完成 15 場任意模式對局',           stat: 'matches',     target: 15, reward: { credits: 44000, bpXp: 1450, diamonds: 110, ticket: { tier: 'legend', amt: 1 } } }
+  ],
+
+  // 任務分類導覽（主線／每日／每週／懸賞委託）
+  MISSION_CATEGORIES: [
+    { id: 'all',    name: '全部',     icon: '📋' },
+    { id: 'main',   name: '主線',     icon: '🎯' },
+    { id: 'daily',  name: '每日',     icon: '☀️' },
+    { id: 'weekly', name: '每週',     icon: '🗓️' },
+    { id: 'bounty', name: '懸賞委託', icon: '💰' }
   ],
 
   // Cyberpunk Static-Noise Global Megaphone (Unlock via Diamonds OR High Credits!)
@@ -1389,48 +1419,6 @@ window.GameData = {
       swatch: 'linear-gradient(135deg, #ffd700, #3a2200)',
       desc: '鎏金星月弧形能量刃，3.15m 斩距 · 疾速四段连击（长按连挥）+ 右键重击！按 F 触发弧环高速回旋。'
     },
-    knife_dragon: {
-      id: 'knife_dragon',
-      tier: 'red',
-      name: '赤星断界刃 · 典藏',
-      diamondPrice: 2880,
-      damage: 190,
-      range: 3.9,
-      combo: [
-        { name: '赤星一闪', style: 'slash_r', dmgMult: 0.95, rangeMult: 1.00, cd: 0.34 },
-        { name: '龙炎反斩', style: 'slash_l', dmgMult: 1.04, rangeMult: 1.04, cd: 0.36 },
-        { name: '断界龙突', style: 'thrust', dmgMult: 1.42, rangeMult: 1.16, cd: 0.52 }
-      ],
-      heavy: { name: '赤星重劈', style: 'overhead', dmgMult: 1.62, rangeMult: 1.20, cd: 0.64 },
-      inspectType: 'dragon',
-      inspectName: '断界蓄能 · 星环剑舞',
-      body: 0x8f0b1a,
-      accent: 0xffc83d,
-      emissive: 0xff2a44,
-      swatch: 'linear-gradient(135deg, #ff1e42, #ffd038)',
-      desc: '红色典藏级断界神刃，3.9m 突刺距离 · 三段连击（伤害飙升至 190+）+ 右键重劈！'
-    },
-    knife_tanto: {
-      id: 'knife_tanto',
-      tier: 'blue',
-      name: '霜刃短太刀 · 寒芒',
-      diamondPrice: 380,
-      damage: 100,
-      range: 2.75,
-      combo: [
-        { name: '寒芒斜斩', style: 'slash_r', dmgMult: 0.92, rangeMult: 1.00, cd: 0.33 },
-        { name: '霜锋回切', style: 'slash_l', dmgMult: 0.98, rangeMult: 1.03, cd: 0.35 },
-        { name: '破甲直刺', style: 'thrust', dmgMult: 1.30, rangeMult: 1.14, cd: 0.48 }
-      ],
-      heavy: { name: '寒霜纵劈', style: 'overhead', dmgMult: 1.48, rangeMult: 1.16, cd: 0.60 },
-      inspectType: 'tanto',
-      inspectName: '冷锋翻腕 · 寒霜试刃',
-      body: 0x162b46,
-      accent: 0x7dd3fc,
-      emissive: 0x38bdf8,
-      swatch: 'linear-gradient(135deg, #162b46, #38bdf8)',
-      desc: '几何切面寒钢短太刀，2.75m 刺距 · 三段连击 + 右键重击，伤害 100。'
-    },
     knife_katana: {
       id: 'knife_katana',
       tier: 'purple',
@@ -1451,48 +1439,21 @@ window.GameData = {
       swatch: 'linear-gradient(135deg, #2b1452, #b86bff, #ffd038)',
       desc: '修长弧面星蚀长打刀，3.6m 居合长距 · 刚猛二段连击（长按连挥）+ 右键重击！'
     },
-    knife_kunai: {
-      id: 'knife_kunai',
-      tier: 'gold',
-      name: '虚空苦无 · 瞬影',
-      diamondPrice: 1680,
-      damage: 155,
-      range: 3.05,
-      combo: [
-        { name: '瞬影疾刺', style: 'thrust', dmgMult: 0.90, rangeMult: 1.04, cd: 0.23 },
-        { name: '反手快割', style: 'slash_l', dmgMult: 0.96, rangeMult: 1.02, cd: 0.24 },
-        { name: '双闪连刺', style: 'thrust', dmgMult: 1.04, rangeMult: 1.06, cd: 0.24 },
-        { name: '虚空贯穿', style: 'thrust', dmgMult: 1.42, rangeMult: 1.18, cd: 0.40 }
-      ],
-      heavy: { name: '流金穿心重刺', style: 'thrust', dmgMult: 1.52, rangeMult: 1.20, cd: 0.55 },
-      inspectType: 'kunai',
-      inspectName: '指环高速旋舞 · 瞬影流金',
-      body: 0x261f12,
-      accent: 0xffc838,
-      emissive: 0xffe066,
-      swatch: 'linear-gradient(135deg, #ffd038, #261f12)',
-      desc: '双刃菱形鎏金苦无，3.05m 极速四段连刺（长按连挥）+ 右键重刺！'
-    },
-    knife_scythe: {
-      id: 'knife_scythe',
-      tier: 'red',
-      name: '冥渊裂界镰 · 寂灭',
-      diamondPrice: 3280,
-      damage: 205,
-      range: 4.25,
-      combo: [
-        { name: '裂界横刈', style: 'slash_r', dmgMult: 1.05, rangeMult: 1.02, cd: 0.40 },
-        { name: '寂灭重斩', style: 'overhead', dmgMult: 1.48, rangeMult: 1.16, cd: 0.58 }
-      ],
-      heavy: { name: '寂灭星核重镰', style: 'overhead', dmgMult: 1.68, rangeMult: 1.22, cd: 0.70 },
-      inspectType: 'scythe',
-      inspectName: '寂灭星核 · 裂界回旋',
-      body: 0x1c0812,
-      accent: 0xff2a55,
-      emissive: 0xff4080,
-      swatch: 'linear-gradient(135deg, #ff1e42, #7b2cbf, #ffd038)',
-      desc: '神话典藏级战术能量战镰！4.25m 全游最长斩距 · 毁灭二段连击（长按连挥）+ 右键重劈！'
-    }
+  },
+
+  // 退役刀款向下相容映射：舊存檔中的已下架刀款自動導向相近的核心刀款
+  KNIFE_ALIASES: {
+    knife_dragon: 'knife_karambit',
+    knife_tanto: 'knife_default',
+    knife_kunai: 'knife_karambit',
+    knife_scythe: 'knife_katana'
+  },
+
+  // 解析刀款 ID：舊 ID 先經映射，無效 ID 回退至制式短刃
+  resolveKnifeId(id) {
+    if (!id) return 'knife_default';
+    const mapped = this.KNIFE_ALIASES[id] || id;
+    return this.KNIFE_SKINS[mapped] ? mapped : 'knife_default';
   },
 
   // 4 Original Rift Walkers (断层行者)

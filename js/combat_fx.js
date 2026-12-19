@@ -698,7 +698,96 @@ window.GameCombatFX = (function () {
     return added;
   }
 
+  // ==================== 高階槍械第一人稱分階特效 ====================
+  // rank 3 紫：流光 + 能量粒子；rank 4 金：再加槍口能量環與星芒；rank 5 紅：再加檢視展開光環
+  // 掛在槍身之下隨槍一起銷毀；update 僅改既有物件，不在每幀配置記憶體
+  let gunRingGeo = null;
+  function buildGunTierFx(THREE, gun, { rank = 1, color = 0x2cf4ff, accent = 0xffd038, lite = false } = {}) {
+    if (!gun || rank < 3) return null;
+    const flash = gun.userData.muzzleFlash || gun.getObjectByName('muzzleFlash');
+    const inv = 1 / (gun.scale.x || 1);
+    const mz = flash && flash.parent === gun ? flash.position.z : -0.5 * inv;
+    const my = flash && flash.parent === gun ? flash.position.y : 0.02 * inv;
+    const rear = 0.1 * inv, span = rear - mz;
+    const map = getMoteMap(THREE);
+    const add = (obj) => { obj.name = 'GunTierFx'; obj.raycast = noRaycast; obj.frustumCulled = false; gun.add(obj); return obj; };
+    const glowMat = (c, opacity) => new THREE.SpriteMaterial({ map, color: c, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const sprite = (c, opacity, size) => { const s = add(new THREE.Sprite(glowMat(c, opacity))); s.scale.setScalar(size * inv); return s; };
+
+    // 槍身兩側流光：從槍托掃向槍口
+    const streaks = [];
+    const nStreak = lite ? 2 : (rank - 2) * 2 + 2;
+    for (let i = 0; i < nStreak; i++) {
+      const s = sprite(i % 4 < 2 ? color : accent, 0.8, 0.02);
+      streaks.push({ s, side: i % 2 ? 1 : -1, phase: Math.floor(i / 2) / Math.ceil(nStreak / 2) });
+    }
+    // 環繞槍管的能量粒子
+    const n = lite ? 8 : (rank - 2) * 10;
+    const pos = new Float32Array(n * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    add(new THREE.Points(geo, new THREE.PointsMaterial({ map, color, size: 0.014 + (rank - 3) * 0.004, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })));
+
+    let muzzleRing = null, star = null;
+    const halos = [];
+    if (rank >= 4) {
+      if (!gunRingGeo) gunRingGeo = new THREE.TorusGeometry(1, 0.07, 6, 32);
+      const ringMesh = (c) => {
+        const m = add(new THREE.Mesh(gunRingGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })));
+        m.userData.sharedGeo = true;
+        return m;
+      };
+      muzzleRing = ringMesh(accent);
+      muzzleRing.position.set(0, my, mz);
+      star = sprite(accent, 0, 0.14);
+      star.position.set(0, my, mz);
+      if (rank >= 5) for (let i = 0; i < 3; i++) halos.push(ringMesh(i === 1 ? accent : color));
+    }
+
+    let shown = 0; // 檢視展開程度（平滑）
+    return {
+      rank,
+      update(dt, t, fire = 0, inspect = false, kill = 0, ads = false) {
+        shown += ((inspect ? 1 : 0) - shown) * Math.min(1, dt * 6);
+        const heat = fire + kill * 1.5 + shown;
+        const dim = ads ? 0.25 : 1; // 開鏡時壓低亮度，避免遮擋準星
+        const flow = t * (0.55 + rank * 0.08);
+        for (let i = 0; i < streaks.length; i++) {
+          const k = streaks[i], u = (flow + k.phase) % 1;
+          k.s.position.set(k.side * 0.05 * inv, my + 0.004 * inv, rear - span * u);
+          k.s.material.opacity = Math.min(1, (0.55 + heat * 0.35) * Math.sin(u * Math.PI)) * dim;
+          k.s.scale.setScalar((0.026 + (rank - 3) * 0.008 + heat * 0.014) * inv);
+        }
+        const radius = (0.055 + shown * 0.035 + kill * 0.03) * inv;
+        for (let i = 0; i < n; i++) {
+          const u = (i / n + t * 0.11) % 1;
+          const a = i * 2.4 + t * (2.2 + heat * 2);
+          pos[i * 3] = Math.cos(a) * radius;
+          pos[i * 3 + 1] = my + Math.sin(a) * radius;
+          pos[i * 3 + 2] = rear - span * u;
+        }
+        geo.attributes.position.needsUpdate = true;
+        if (muzzleRing) {
+          const pulse = Math.min(1, fire + kill);
+          muzzleRing.material.opacity = (0.22 + pulse * 0.7) * dim;
+          muzzleRing.scale.setScalar((0.028 + pulse * 0.035) * inv);
+          muzzleRing.rotation.z = t * 3;
+          star.material.opacity = pulse * 0.85 * dim;
+          star.material.rotation = t * 5;
+        }
+        for (let i = 0; i < halos.length; i++) {
+          const h = halos[i], u = (t * 0.5 + i / 3) % 1;
+          h.position.set(0, my, rear - span * u);
+          h.scale.setScalar((0.06 + 0.04 * Math.sin(u * Math.PI)) * inv);
+          h.material.opacity = Math.max(shown, Math.min(1, kill)) * Math.sin(u * Math.PI) * 0.85;
+          h.rotation.z = t * (i % 2 ? -2 : 2);
+        }
+      }
+    };
+  }
+
   return {
+    buildGunTierFx,
     buildGearUpgradeFx,
     buildSkinKill,
     init,

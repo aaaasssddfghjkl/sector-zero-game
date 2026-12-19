@@ -2361,198 +2361,317 @@ window.GameModels = (function () {
     return g;
   }
 
-  // ==================== HIGH-DETAIL SCULPTED 3D MELEE KNIVES ====================
+  const KNIFE_3P_FIT = Object.freeze({
+    knife_default:   { scale: 0.46, handleZ: 0.145 },
+    knife_butterfly: { scale: 0.44, handleZ: 0.143 },
+    knife_karambit:  { scale: 0.44, handleZ: 0.093 },
+    knife_katana:    { scale: 0.56, handleZ: 0.172 }
+  });
+
+  function getKnifeModelId(knifeId) {
+    const id = GameData.resolveKnifeId(knifeId);
+    return Object.hasOwn(KNIFE_3P_FIT, id) ? id : 'knife_default';
+  }
+
+  function mountThirdPersonKnife(walker, host, knife, knifeId, x, y, z, pitch) {
+    const grip = new THREE.Group();
+    grip.name = 'KnifeHandRig';
+    grip.position.set(x, y, z);
+    grip.rotation.set(pitch, -0.14, -0.06);
+    // 握柄中心對準前臂的掌心錨點，轉動時始終繞掌心。
+    knife.rotation.y = Math.PI;
+    knife.position.z = KNIFE_3P_FIT[knifeId].handleZ * knife.scale.z;
+    grip.add(knife);
+    host.add(grip);
+    walker.userData.knifeMotion = {
+      grip, pitch, wrist: pitch, bladeInertia: knifeId === 'knife_katana' ? 0.62 : 1,
+      butterfly: knife.getObjectByName('butterflyHandleR')
+    };
+    return walker.userData.knifeMotion;
+  }
+
+  function updateThirdPersonKnifeMotion(walker, dt, phase, stride, run, sprint, slide, now) {
+    const motion = walker.userData.knifeMotion;
+    if (!motion) return;
+    const { grip, pitch, bladeInertia, butterfly, fallbackArm } = motion;
+    const step = Math.cos(phase);
+    const impact = Math.sin(phase * 2 - 0.5);
+    const swing = run * (0.22 + 0.16 * sprint) * stride;
+    const slideRattle = slide * Math.sin(now * 34);
+
+    // 手肘比肩膀晚半拍，滑鏟時向外抬刀，讓刀尖離開大腿。
+    const shoulder = -swing - 0.24 * slide;
+    const elbow = run * ((0.10 + 0.10 * sprint) * step - 0.06 * stride) - 0.24 * slide;
+    if (fallbackArm) {
+      fallbackArm.rotation.x = motion.shoulderX + 0.58 * run + shoulder;
+      fallbackArm.rotation.z = motion.shoulderZ + 0.18 * run + 0.20 * slide;
+      grip.parent.rotation.x = motion.elbowX + elbow;
+    } else {
+      const parts = walker.userData.animParts;
+      if (parts.armR) parts.armR.obj.rotation.x += shoulder;
+      if (parts.elbowR) parts.elbowR.obj.rotation.x += elbow;
+    }
+
+    const target = pitch + 1.55 * run - 0.34 * slide +
+      bladeInertia * (run * ((0.12 + 0.08 * sprint) * step + 0.035 * impact) + 0.045 * slideRattle);
+    const follow = 1 - Math.exp(-20 * dt);
+    motion.wrist += (target - motion.wrist) * follow;
+    grip.rotation.x = motion.wrist;
+    grip.rotation.y = -0.14 + bladeInertia * (run * (0.09 + 0.07 * stride) + 0.28 * slide);
+    grip.rotation.z = -0.06 + bladeInertia * (run * 0.10 * step + 0.16 * slide);
+    // 左柄維持掌心接觸，右柄僅在轉軸上輕微向外回彈。
+    if (butterfly) butterfly.rotation.x = run * (0.014 + 0.014 * impact) + slide * 0.012 * (1 + Math.sin(now * 34));
+  }
+
+  // 刀身沿 -Z 延伸。各截面的脊線、刃口與厚度控制側影和研磨面。
+  function addKnifeBlade(parent, profile, bodyM, steelM, glowM) {
+    const positions = [], uvs = [], brushedIndices = [], steelIndices = [];
+    const geometry = new THREE.BufferGeometry();
+    const length = profile.at(-1)[0];
+    const sections = profile.map(([u, spine, edge, half]) => {
+      const shoulder = THREE.MathUtils.lerp(spine, edge, 0.66);
+      const edgeHalf = half * 0.1;
+      return [
+        [half * 0.64, spine], [half, THREE.MathUtils.lerp(spine, edge, 0.14)],
+        [half, shoulder], [edgeHalf, edge], [-edgeHalf, edge], [-half, shoulder],
+        [-half, THREE.MathUtils.lerp(spine, edge, 0.14)], [-half * 0.64, spine]
+      ].map(([x, y]) => [x, y, -u]);
+    });
+
+    for (let face = 0; face < 8; face++) {
+      const vertex = positions.length / 3;
+      const indices = face === 1 || face === 5 ? brushedIndices : steelIndices;
+      sections.forEach((section, i) => {
+        positions.push(...section[face], ...section[(face + 1) % 8]);
+        uvs.push(profile[i][0] / length, 0, profile[i][0] / length, 1);
+        if (!i) return;
+        const a = vertex + i * 2 - 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      });
+    }
+
+    [sections[0], sections.at(-1)].forEach((section, end) => {
+      const vertex = positions.length / 3;
+      section.forEach(point => { positions.push(...point); uvs.push(0, 0); });
+      for (let i = 1; i < 7; i++) {
+        if (end) steelIndices.push(vertex, vertex + i, vertex + i + 1);
+        else steelIndices.push(vertex, vertex + i + 1, vertex + i);
+      }
+    });
+
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(brushedIndices.concat(steelIndices));
+    geometry.addGroup(0, brushedIndices.length, 0);
+    geometry.addGroup(brushedIndices.length, steelIndices.length, 1);
+    geometry.computeVertexNormals();
+    const blade = new THREE.Mesh(geometry, [bodyM, steelM]);
+    blade.name = 'knifeBlade';
+    parent.add(blade);
+
+    // 左右刀面各嵌一條短光紋，刃鋒保留金屬反光。
+    const inlay = [], inlayIndices = [];
+    for (const side of [-1, 1]) {
+      profile.slice(1, -1).forEach(([u, spine, edge, half], i, rows) => {
+        const ratio = 0.40 + Math.sin(u / length * Math.PI) * 0.07;
+        const center = THREE.MathUtils.lerp(spine, edge, ratio);
+        const width = Math.min(0.0017, (spine - edge) * 0.055) * (i === 0 || i === rows.length - 1 ? 0.12 : 1);
+        const x = side * (half + 0.00022);
+        const a = inlay.length / 3;
+        inlay.push(x, center + width, -u, x, center - width, -u);
+        if (i) inlayIndices.push(a - 2, a - 1, a, a - 1, a + 1, a);
+      });
+    }
+    const inlayGeo = new THREE.BufferGeometry();
+    inlayGeo.setAttribute('position', new THREE.Float32BufferAttribute(inlay, 3));
+    inlayGeo.setIndex(inlayIndices);
+    inlayGeo.computeVertexNormals();
+    parent.add(new THREE.Mesh(inlayGeo, glowM));
+  }
+
   function createKnifeModel(knifeId = 'knife_default', opts = {}) {
+    knifeId = getKnifeModelId(knifeId);
     if (window.GameGLB && GameGLB.hasCustom('knife_' + knifeId)) {
       const customK = GameGLB.getNormalizedClone('knife_' + knifeId, 0.68);
       if (customK) return customK;
     }
-    const k = (GameData.KNIFE_SKINS && GameData.KNIFE_SKINS[knifeId]) || GameData.KNIFE_SKINS.knife_default;
-    const g = new THREE.Group();
-    const bodyM  = new THREE.MeshStandardMaterial({ color: k.body, roughness: 0.20, metalness: 0.88, envMapIntensity: 1.45, bumpMap: getBrushedGunTex(), bumpScale: 0.006 });
-    const steelM = new THREE.MeshStandardMaterial({ color: 0xb8cadb, roughness: 0.14, metalness: 0.94, envMapIntensity: 1.45 });
-    const accM   = new THREE.MeshStandardMaterial({ color: k.accent, roughness: 0.28, metalness: 0.78 });
-    const glowM  = new THREE.MeshStandardMaterial({ color: k.emissive, emissive: k.emissive, emissiveIntensity: 1.4, roughness: 0.14, metalness: 0.2 });
-    const darkM  = new THREE.MeshStandardMaterial({ color: 0x141a24, roughness: 0.45, metalness: 0.65 });
 
-    // Helper: Sculpted diamond-wrapped tactical grip handle
-    function addWrappedHandle(parent, len, zCenter, radius = 0.019) {
-      parent.add(cyl(radius, radius * 1.08, len, 12, darkM, 0, 0, zCenter, Math.PI / 2));
-      const bands = Math.max(4, Math.floor(len / 0.036));
-      for (let i = 0; i < bands; i++) {
-        const bz = zCenter - len / 2 + (i + 0.5) * (len / bands);
-        const band = new THREE.Mesh(new THREE.TorusGeometry(radius * 1.05, 0.0042, 6, 14), i % 2 === 0 ? accM : darkM);
-        band.position.set(0, 0, bz);
-        band.rotation.x = 0.22;
-        parent.add(band);
-      }
-      // Sculpted pommel cap + lanyard ring
-      parent.add(cyl(radius * 1.2, radius * 0.9, 0.028, 10, steelM, 0, 0, zCenter + len / 2 + 0.012, Math.PI / 2));
+    const k = GameData.KNIFE_SKINS[knifeId] || GameData.KNIFE_SKINS.knife_default;
+    const g = new THREE.Group();
+    const bodyM = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(k.body).lerp(new THREE.Color(0x879db3), 0.25),
+      roughness: 0.32, metalness: 0.78, envMapIntensity: 1.25,
+      bumpMap: getBrushedGunTex(), bumpScale: 0.0007
+    });
+    const steelM = new THREE.MeshStandardMaterial({
+      color: 0xbacbdd, roughness: 0.22, metalness: 0.78, envMapIntensity: 1.4
+    });
+    const accM = new THREE.MeshStandardMaterial({
+      color: k.accent, roughness: 0.31, metalness: 0.58, envMapIntensity: 1.2
+    });
+    const glowM = new THREE.MeshStandardMaterial({
+      color: k.emissive, emissive: k.emissive, emissiveIntensity: 0.72,
+      roughness: 0.34, metalness: 0.1, side: THREE.DoubleSide
+    });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x202434, roughness: 0.62, metalness: 0.22 });
+
+    function gripPlate(shape, depth, material, bevel = 0.0018) {
+      const geometry = new THREE.ExtrudeGeometry(shape, {
+        depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: 6
+      });
+      geometry.translate(0, 0, -depth / 2);
+      geometry.rotateY(Math.PI / 2);
+      return new THREE.Mesh(geometry, material);
     }
 
-    // Helper: True tapered razor-sharp extruded blade (with real tip & spine!)
-    function makeSculptedBlade(pts, thickness = 0.008, material = bodyM) {
-      const s = new THREE.Shape();
-      pts.forEach(([x, y], idx) => idx === 0 ? s.moveTo(x, y) : s.lineTo(x, y));
-      s.closePath();
-      const geo = new THREE.ExtrudeGeometry(s, { depth: thickness, bevelEnabled: true, bevelThickness: thickness * 0.45, bevelSize: 0.003, bevelSegments: 2 });
-      geo.translate(0, 0, -thickness / 2);
-      const m = new THREE.Mesh(geo, material);
-      m.rotation.y = Math.PI / 2; // +X shape becomes -Z forward blade!
-      return m;
+    function addGripCore(length, center, oval, material) {
+      const radius = 0.018;
+      const profile = [
+        [0.014, -length / 2], [radius, -0.42 * length], [radius * 0.96, 0],
+        [radius * 1.06, length * 0.42], [0.014, length / 2]
+      ].map(([radius, y]) => new THREE.Vector2(radius, y));
+      const grip = new THREE.Mesh(new THREE.LatheGeometry(profile, 14), material);
+      grip.position.z = center;
+      grip.rotation.x = Math.PI / 2;
+      grip.scale.z = oval;
+      g.add(grip);
     }
 
     if (knifeId === 'knife_butterfly') {
-      // Articulated Tactical Balisong (Butterfly Knife) with skeletonized twin handles + curved recurve blade!
-      const hL = new THREE.Group();
-      hL.name = 'butterflyHandleL';
-      hL.position.set(0, 0.018, 0.02);
-      hL.add(bevelBox(0.016, 0.022, 0.30, accM, 0, 0, 0.15, 0.003));
-      for (let i = 0; i < 4; i++) hL.add(cyl(0.006, 0.006, 0.018, 10, darkM, 0, 0, 0.07 + i * 0.055, 0, 0, Math.PI / 2));
-      const hR = new THREE.Group();
-      hR.name = 'butterflyHandleR';
-      hR.position.set(0, -0.018, 0.02);
-      hR.add(bevelBox(0.016, 0.022, 0.30, accM, 0, 0, 0.15, 0.003));
-      for (let i = 0; i < 4; i++) hR.add(cyl(0.006, 0.006, 0.018, 10, darkM, 0, 0, 0.07 + i * 0.055, 0, 0, Math.PI / 2));
-      g.add(hL, hR);
-      // Twin pivot pins
-      g.add(cyl(0.008, 0.008, 0.026, 10, steelM, 0, 0.018, 0.02, 0, 0, Math.PI / 2));
-      g.add(cyl(0.008, 0.008, 0.026, 10, steelM, 0, -0.018, 0.02, 0, 0, Math.PI / 2));
-      // Sculpted recurve balisong blade + glowing fuller
-      const blade = makeSculptedBlade([[0, 0.022], [0.22, 0.028], [0.38, 0.018], [0.46, 0.002], [0.36, -0.024], [0.18, -0.018], [0, -0.022]], 0.007, bodyM);
-      const edge  = makeSculptedBlade([[0.03, -0.019], [0.18, -0.017], [0.36, -0.023], [0.465, 0.002], [0.36, -0.028], [0.18, -0.022], [0.03, -0.024]], 0.005, glowM);
-      g.add(blade, edge);
+      const shell = new THREE.Shape();
+      shell.moveTo(0.014, 0.005);
+      shell.quadraticCurveTo(0.016, 0.014, 0.002, 0.014);
+      shell.lineTo(-0.246, 0.011);
+      shell.quadraticCurveTo(-0.262, 0.008, -0.263, 0);
+      shell.quadraticCurveTo(-0.262, -0.008, -0.246, -0.011);
+      shell.lineTo(0.002, -0.014);
+      shell.quadraticCurveTo(0.016, -0.014, 0.014, -0.005);
+      shell.closePath();
+      for (const z of [0.061, 0.128, 0.195]) {
+        const slot = new THREE.Path();
+        slot.absellipse(-z, 0, 0.023, 0.0056, 0, Math.PI * 2, true);
+        shell.holes.push(slot);
+      }
+      for (const side of [-1, 1]) {
+        const handle = new THREE.Group();
+        handle.name = side > 0 ? 'butterflyHandleL' : 'butterflyHandleR';
+        handle.position.set(0, side * 0.016, 0.02);
+        handle.add(gripPlate(shell, 0.012, accM, 0.0012));
+        handle.add(cyl(0.008, 0.008, 0.023, 10, steelM, 0, 0, 0, 0, Math.PI / 2));
+        handle.add(cyl(0.004, 0.004, 0.020, 8, darkM, 0, 0, 0.242, 0, Math.PI / 2));
+        handle.add(bevelBox(0.014, 0.004, 0.024, steelM, 0, -side * 0.008, 0.258, 0.001));
+        g.add(handle);
+      }
+      g.add(bevelBox(0.010, 0.035, 0.050, darkM, 0, 0, 0.010, 0.002));
+      addKnifeBlade(g, [
+        [-0.010, 0.013, -0.013, 0.0046], [0.038, 0.018, -0.024, 0.0052],
+        [0.090, 0.024, -0.025, 0.0054], [0.166, 0.029, -0.022, 0.0052],
+        [0.235, 0.031, -0.024, 0.0048], [0.301, 0.030, -0.028, 0.0044],
+        [0.352, 0.026, -0.026, 0.0037], [0.390, 0.018, -0.018, 0.0027],
+        [0.420, 0.010, -0.008, 0.0015], [0.447, 0.002, 0.001, 0.0004]
+      ], bodyM, steelM, glowM);
     } else if (knifeId === 'knife_karambit') {
-      // Razor-Curved Tactical Karambit with sculpted finger ring, contoured G10 grip & talon blade!
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.011, 12, 24), steelM);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.009, 10, 32), accM);
       ring.rotation.y = Math.PI / 2;
-      ring.position.set(0, -0.012, 0.21);
-      const glowRing = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.004, 8, 24), glowM);
-      glowRing.rotation.y = Math.PI / 2;
-      glowRing.position.set(0, -0.012, 0.21);
-      g.add(ring, glowRing);
-      // Contoured finger-grooved handle
-      const grip = makeSculptedBlade([[-0.18, 0.020], [-0.08, 0.026], [0.02, 0.022], [0.02, -0.020], [-0.06, -0.028], [-0.12, -0.020], [-0.18, -0.024]], 0.022, darkM);
-      g.add(grip);
-      // Swept tiger-claw talon blade
-      const s = new THREE.Shape();
-      s.moveTo(0, 0.026);
-      s.quadraticCurveTo(0.18, 0.042, 0.36, -0.145);
-      s.quadraticCurveTo(0.20, -0.035, 0, -0.022);
-      s.closePath();
-      const bGeo = new THREE.ExtrudeGeometry(s, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 2 });
-      bGeo.translate(0, 0, -0.004);
-      const blade = new THREE.Mesh(bGeo, bodyM);
-      blade.rotation.y = Math.PI / 2;
-      // Glowing inner talon cutting edge
-      const es = new THREE.Shape();
-      es.moveTo(0.02, -0.020);
-      es.quadraticCurveTo(0.20, -0.033, 0.365, -0.148);
-      es.quadraticCurveTo(0.20, -0.044, 0.02, -0.026);
-      es.closePath();
-      const eGeo = new THREE.ExtrudeGeometry(es, { depth: 0.005, bevelEnabled: false });
-      eGeo.translate(0, 0, -0.0025);
-      const edge = new THREE.Mesh(eGeo, glowM);
-      edge.rotation.y = Math.PI / 2;
-      g.add(blade, edge);
-    } else if (knifeId === 'knife_dragon') {
-      // Mythic Cyber Dragon Katana: Tsuka-ito wrapped hilt + sculpted octagonal Tsuba guard + curved katana blade!
-      addWrappedHandle(g, 0.32, 0.19, 0.020);
-      g.add(cyl(0.064, 0.064, 0.014, 8, accM, 0, 0, 0.022, Math.PI / 2)); // sculpted tsuba
-      g.add(cyl(0.070, 0.070, 0.005, 8, glowM, 0, 0, 0.022, Math.PI / 2));
-      g.add(bevelBox(0.024, 0.046, 0.032, steelM, 0, 0.004, -0.002, 0.003)); // habaki blade collar
-      const blade = makeSculptedBlade([[0, 0.024], [0.42, 0.032], [0.78, 0.044], [0.92, 0.036], [0.76, -0.008], [0.38, -0.018], [0, -0.020]], 0.008, bodyM);
-      const edge  = makeSculptedBlade([[0.02, -0.019], [0.38, -0.017], [0.76, -0.007], [0.925, 0.036], [0.77, -0.014], [0.38, -0.023], [0.02, -0.024]], 0.005, glowM);
-      g.add(blade, edge);
-      const aura = new THREE.Mesh(
-        new THREE.TorusGeometry(0.14, 0.012, 8, 22),
-        new THREE.MeshBasicMaterial({ color: 0xff2a44, transparent: true, opacity: 0.0 })
-      );
-      aura.position.set(0, 0.01, -0.35);
-      aura.name = 'dragonAura';
-      g.add(aura);
-    } else if (knifeId === 'knife_tanto') {
-      // Sculpted Chisel-Point Cyber Tantō (寒芒短太刀): diamond-wrapped hilt + machined bolster + brushed fuller + ice-blue hamon!
-      addWrappedHandle(g, 0.25, 0.16, 0.018);
-      g.add(bevelBox(0.032, 0.068, 0.016, steelM, 0, 0.004, 0.028, 0.004)); // beveled tsuba guard
-      g.add(bevelBox(0.022, 0.040, 0.028, accM, 0, 0.003, 0.004, 0.003));   // habaki collar
-      const blade = makeSculptedBlade([[0, 0.021], [0.46, 0.022], [0.58, 0.006], [0.48, -0.020], [0, -0.018]], 0.007, bodyM);
-      const edge  = makeSculptedBlade([[0.02, -0.017], [0.48, -0.019], [0.585, 0.006], [0.49, -0.025], [0.02, -0.022]], 0.005, glowM);
-      const fuller = bevelBox(0.011, 0.006, 0.36, glowM, 0, 0.010, -0.22, 0.001);
-      g.add(blade, edge, fuller);
+      ring.position.set(0, -0.014, 0.213);
+      const ringRim = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.003, 8, 32), bodyM);
+      ringRim.rotation.copy(ring.rotation);
+      ringRim.position.copy(ring.position).x = 0.008;
+      const ringRimBack = ringRim.clone();
+      ringRimBack.position.x = -0.008;
+
+      const grip = new THREE.Shape();
+      grip.moveTo(0.012, 0.017);
+      grip.quadraticCurveTo(-0.105, 0.037, -0.188, 0.012);
+      grip.lineTo(-0.192, -0.019);
+      grip.quadraticCurveTo(-0.172, -0.032, -0.145, -0.020);
+      grip.quadraticCurveTo(-0.123, -0.016, -0.103, -0.025);
+      grip.quadraticCurveTo(-0.077, -0.030, -0.063, -0.021);
+      grip.quadraticCurveTo(-0.036, -0.014, -0.020, -0.027);
+      grip.quadraticCurveTo(-0.001, -0.032, 0.012, -0.020);
+      grip.closePath();
+      g.add(ring, ringRim, ringRimBack, gripPlate(grip, 0.023, darkM, 0.0026));
+      for (const z of [0.038, 0.141, 0.173]) {
+        g.add(cyl(0.0045, 0.0045, 0.031, 8, steelM, 0, 0.004, z, 0, Math.PI / 2));
+      }
+      addKnifeBlade(g, [
+        [-0.006, 0.021, -0.021, 0.0064], [0.028, 0.033, -0.019, 0.0065],
+        [0.071, 0.039, -0.020, 0.0062], [0.114, 0.038, -0.026, 0.0057],
+        [0.156, 0.030, -0.037, 0.0052], [0.195, 0.014, -0.052, 0.0047],
+        [0.233, -0.009, -0.069, 0.0040], [0.266, -0.035, -0.085, 0.0032],
+        [0.294, -0.065, -0.102, 0.0026], [0.316, -0.094, -0.117, 0.0018],
+        [0.333, -0.123, -0.134, 0.0010], [0.344, -0.145, -0.146, 0.0003]
+      ], bodyM, steelM, glowM);
     } else if (knifeId === 'knife_katana') {
-      // Long Sweeping Curved Katana (星蚀打刀 · 居合): diamond tsuka + ornate gold tsuba + swept katana blade + purple hamon!
-      addWrappedHandle(g, 0.34, 0.20, 0.019);
-      const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.012, 12), accM);
-      tsuba.rotation.x = Math.PI / 2;
-      tsuba.position.set(0, 0, 0.024);
-      const tsubaRim = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.0045, 8, 24), glowM);
-      tsubaRim.position.set(0, 0, 0.024);
-      g.add(tsuba, tsubaRim);
-      g.add(bevelBox(0.022, 0.042, 0.034, accM, 0, 0.004, 0, 0.003)); // golden habaki
-      const blade = makeSculptedBlade([[0, 0.020], [0.48, 0.026], [0.88, 0.046], [0.98, 0.036], [0.84, 0.006], [0.44, -0.014], [0, -0.016]], 0.007, steelM);
-      const edge  = makeSculptedBlade([[0.02, -0.015], [0.44, -0.013], [0.84, 0.007], [0.985, 0.036], [0.85, 0.000], [0.44, -0.019], [0.02, -0.020]], 0.005, glowM);
-      g.add(blade, edge);
-    } else if (knifeId === 'knife_kunai') {
-      // Twin-Edged Gilded Void Kunai (虚空苦无 · 瞬影): large spinning gold finger ring + cord shaft + 4-facet diamond blade!
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.010, 12, 24), accM);
-      ring.rotation.y = Math.PI / 2;
-      ring.position.set(0, 0, 0.24);
-      const ringGlow = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.0038, 8, 24), glowM);
-      ringGlow.rotation.y = Math.PI / 2;
-      ringGlow.position.set(0, 0, 0.24);
-      g.add(ring, ringGlow);
-      addWrappedHandle(g, 0.16, 0.11, 0.014);
-      g.add(cyl(0.024, 0.018, 0.028, 8, accM, 0, 0, 0.015, Math.PI / 2)); // bolster
-      const blade = makeSculptedBlade([[0, 0.012], [0.16, 0.068], [0.48, 0], [0.16, -0.068], [0, -0.012]], 0.009, bodyM);
-      const ridge = makeSculptedBlade([[0.02, 0.005], [0.47, 0], [0.02, -0.005]], 0.014, glowM);
-      g.add(blade, ridge);
-    } else if (knifeId === 'knife_scythe') {
-      // Mythic Tactical Energy War-Scythe (星穹裂界镰 · 终焉): carbon shaft + floating eclipse core + swept reaper crescent blade!
-      addWrappedHandle(g, 0.42, 0.18, 0.020);
-      g.add(cyl(0.018, 0.020, 0.56, 12, darkM, 0, 0.01, -0.22, Math.PI / 2));
-      const coreOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 1), glowM);
-      coreOrb.position.set(0, 0.02, -0.48);
-      const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.006, 8, 24), accM);
-      coreRing.position.set(0, 0.02, -0.48);
-      coreRing.rotation.set(0.45, 0.3, 0);
-      g.add(coreOrb, coreRing);
-      // Swept curved crescent scythe blade extending downward-forward from collar
-      const sc = new THREE.Shape();
-      sc.moveTo(0.46, 0.04);
-      sc.quadraticCurveTo(0.68, 0.06, 0.72, -0.34);
-      sc.quadraticCurveTo(0.56, -0.10, 0.40, -0.03);
-      sc.closePath();
-      const scGeo = new THREE.ExtrudeGeometry(sc, { depth: 0.010, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.003, bevelSegments: 2 });
-      scGeo.translate(0, 0, -0.005);
-      const scBlade = new THREE.Mesh(scGeo, bodyM);
-      scBlade.rotation.y = Math.PI / 2;
-      const se = new THREE.Shape();
-      se.moveTo(0.42, -0.025);
-      se.quadraticCurveTo(0.56, -0.095, 0.725, -0.345);
-      se.quadraticCurveTo(0.54, -0.125, 0.40, -0.036);
-      se.closePath();
-      const seGeo = new THREE.ExtrudeGeometry(se, { depth: 0.006, bevelEnabled: false });
-      seGeo.translate(0, 0, -0.003);
-      const scEdge = new THREE.Mesh(seGeo, glowM);
-      scEdge.rotation.y = Math.PI / 2;
-      g.add(scBlade, scEdge);
+      addGripCore(0.300, 0.181, 1.35, accM);
+      // 交錯斜帶採橢圓截面，兩側露出菱形底色。
+      for (let i = 0; i < 12; i++) {
+        for (const angle of [-0.46, 0.46]) {
+          const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0036, 5, 16), darkM);
+          wrap.scale.y = 1.34;
+          wrap.rotation.x = angle;
+          wrap.position.z = 0.050 + i * 0.0235;
+          g.add(wrap);
+        }
+      }
+      const guardShape = new THREE.Shape();
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI * (i + 0.5) / 4;
+        const x = Math.cos(a) * 0.045, y = Math.sin(a) * 0.057;
+        if (i === 0) guardShape.moveTo(x, y);
+        else guardShape.lineTo(x, y);
+      }
+      guardShape.closePath();
+      const guard = gripPlate(guardShape, 0.010, accM, 0.0024);
+      guard.rotation.y = -Math.PI / 2;
+      guard.position.z = 0.025;
+      g.add(guard);
+      g.add(bevelBox(0.029, 0.064, 0.009, darkM, 0, 0, 0.033, 0.002));
+      g.add(bevelBox(0.019, 0.048, 0.039, accM, 0, 0.002, 0.002, 0.002));
+      g.add(bevelBox(0.033, 0.047, 0.024, accM, 0, 0, 0.333, 0.002));
+      addKnifeBlade(g, [
+        [-0.006, 0.024, -0.020, 0.0049], [0.085, 0.024, -0.020, 0.0049],
+        [0.179, 0.025, -0.018, 0.0048], [0.286, 0.029, -0.014, 0.0046],
+        [0.399, 0.035, -0.008, 0.0043], [0.513, 0.044, 0.001, 0.0040],
+        [0.623, 0.055, 0.013, 0.0038], [0.729, 0.067, 0.028, 0.0035],
+        [0.816, 0.079, 0.041, 0.0030], [0.863, 0.085, 0.053, 0.0025],
+        [0.898, 0.088, 0.066, 0.0019], [0.925, 0.088, 0.078, 0.0012],
+        [0.945, 0.086, 0.085, 0.0003]
+      ], bodyM, steelM, glowM);
     } else {
-      // Default High-Frequency Cyber Tanto / Katana: wrapped grip + angled cyber tsuba + angular tanto blade!
-      addWrappedHandle(g, 0.28, 0.17, 0.019);
-      g.add(bevelBox(0.036, 0.088, 0.018, accM, 0, 0.005, 0.022, 0.004)); // angled cyber guard
-      g.add(bevelBox(0.024, 0.044, 0.028, steelM, 0, 0.004, 0, 0.003));     // habaki collar
-      const blade = makeSculptedBlade([[0, 0.022], [0.45, 0.026], [0.70, 0.028], [0.80, 0.016], [0.68, -0.020], [0, -0.018]], 0.007, bodyM);
-      const edge  = makeSculptedBlade([[0.02, -0.017], [0.68, -0.019], [0.805, 0.016], [0.69, -0.025], [0.02, -0.022]], 0.005, glowM);
-      const spine = bevelBox(0.009, 0.008, 0.62, steelM, 0, 0.024, -0.34, 0.001);
-      g.add(blade, edge, spine);
+      addGripCore(0.245, 0.153, 1.19, darkM);
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 6; i++) {
+          const tread = bevelBox(0.008, 0.026, 0.010, accM, side * 0.017, 0, 0.065 + 0.033 * i, 0.001);
+          tread.rotation.x = side * 0.31;
+          g.add(tread);
+        }
+      }
+      const guard = new THREE.Shape();
+      guard.moveTo(0.015, 0.031);
+      guard.lineTo(0.006, 0.039);
+      guard.lineTo(-0.021, 0.028);
+      guard.lineTo(-0.032, -0.037);
+      guard.lineTo(-0.019, -0.051);
+      guard.lineTo(-0.006, -0.040);
+      guard.lineTo(0.012, -0.023);
+      guard.closePath();
+      g.add(gripPlate(guard, 0.031, accM, 0.0028));
+      g.add(bevelBox(0.023, 0.045, 0.035, steelM, 0, 0.002, -0.006, 0.002));
+      g.add(bevelBox(0.034, 0.044, 0.022, steelM, 0, 0, 0.278, 0.002));
+      addKnifeBlade(g, [
+        [-0.011, 0.019, -0.018, 0.0062], [0.035, 0.025, -0.023, 0.0061],
+        [0.086, 0.031, -0.027, 0.0059], [0.158, 0.033, -0.027, 0.0055],
+        [0.252, 0.033, -0.025, 0.0050], [0.352, 0.032, -0.022, 0.0047],
+        [0.433, 0.030, -0.017, 0.0044], [0.483, 0.027, -0.010, 0.0037],
+        [0.519, 0.022, 0.001, 0.0025], [0.552, 0.014, 0.013, 0.0004]
+      ], bodyM, steelM, glowM);
     }
-    
 
     if (opts && opts.withHand) {
       const gloveM = mat(0x161e2b, 0x000000, 0.42, 0.25);
       const armorM = mat(0x243146, 0x000000, 0.28, 0.72);
-      const gripZ = knifeId === 'knife_butterfly' ? 0.055 : (knifeId === 'knife_karambit' || knifeId === 'knife_kunai' ? 0.07 : 0.12);
+      const gripZ = KNIFE_3P_FIT[knifeId].handleZ;
       const hand = new THREE.Group();
       hand.name = 'knifeGripHand';
       hand.position.set(0.014, -0.012, gripZ);
@@ -2767,6 +2886,7 @@ window.GameModels = (function () {
       shoulderGrp.add(shellArc(0.064 * bulk, 0.053 * bulk, 0.16, side > 0 ? 0.2 : -2.1, 1.9, bodyM, 0, -0.11, 0));
 
       const elbowGrp = new THREE.Group();
+      elbowGrp.name = side > 0 ? 'ProceduralRightForearm' : 'ProceduralLeftForearm';
       elbowGrp.position.set(0, -0.23, 0);
       elbowGrp.rotation.set(elbowBendX, elbowBendY, elbowBendZ);
       elbowGrp.add(sphere(0.046 * bulk, darkM, 0, 0, 0));
@@ -2814,12 +2934,17 @@ window.GameModels = (function () {
 
     if (hasWeapon) {
       if (loadout.weaponId === 'melee_katana') {
-        const k3d = createKnifeModel(loadout.knifeId || 'knife_default');
-        k3d.scale.setScalar(0.48);
-        k3d.position.set(0.26 * bulk, 1.08, 0.24);
-        k3d.rotation.set(0.16, Math.PI + 0.25, -0.10);
-        k3d.traverse(o => { if (o.isMesh) o.userData.hitbox = 'arm'; });
-        g.add(k3d);
+        const knifeId = getKnifeModelId(loadout.knifeId);
+        const fit = KNIFE_3P_FIT[knifeId];
+        const knife = createKnifeModel(knifeId);
+        knife.scale.setScalar(fit.scale);
+        knife.traverse(o => { if (o.isMesh) o.userData.hitbox = 'arm'; });
+        const forearm = armR.getObjectByName('ProceduralRightForearm');
+        const motion = mountThirdPersonKnife(g, forearm, knife, knifeId, 0, -0.255, 0.010, 0.72);
+        motion.fallbackArm = armR;
+        motion.shoulderX = armR.rotation.x;
+        motion.shoulderZ = armR.rotation.z;
+        motion.elbowX = forearm.rotation.x;
       } else {
         const gun3d = createWeaponModel(loadout.weaponId, loadout.skinId || 'default', loadout.mods || {});
         gun3d.scale.setScalar(0.92);
@@ -3568,18 +3693,8 @@ window.GameModels = (function () {
 
     // Attach equipped 3D weapon aligned cleanly between RightHand (pistol grip) and LeftHand (foregrip), or tactical Knife in right hand!
     if (!displayPose) try {
-      const kId = (equippedLoadout && equippedLoadout.knifeId) || 'knife_default';
-      const KNIFE_3P_FIT = {
-        knife_butterfly: { scale: 0.44, handleZ: 0.15 },
-        knife_karambit:  { scale: 0.44, handleZ: 0.10 },
-        knife_kunai:     { scale: 0.44, handleZ: 0.12 },
-        knife_tanto:     { scale: 0.48, handleZ: 0.16 },
-        knife_default:   { scale: 0.46, handleZ: 0.16 },
-        knife_dragon:    { scale: 0.56, handleZ: 0.19 },
-        knife_katana:    { scale: 0.56, handleZ: 0.20 },
-        knife_scythe:    { scale: 0.54, handleZ: 0.18 }
-      };
-      const kFit = KNIFE_3P_FIT[kId] || KNIFE_3P_FIT.knife_default;
+      const kId = getKnifeModelId(equippedLoadout?.knifeId);
+      const kFit = KNIFE_3P_FIT[kId];
       const gun = isKatana ? createKnifeModel(kId) : createWeaponModel(wKey, sKey, wMods);
       const gunScale = isKatana ? (kFit.scale * (isHeavy ? 1.10 : 1.0)) : (isHeavy ? 0.78 : 0.68);
       gun.scale.setScalar(gunScale);
@@ -3609,20 +3724,12 @@ window.GameModels = (function () {
         // 直接提供前臂局部掌心給引擎，避免從首幀姿勢反推握點。
         animParts.gunRig = { ...capPiv(gunRig), palm: palmRLocal };
       } else if (isKatana && (elbowRObj || armRObj)) {
-        const host = elbowRObj || armRObj;
-        const knifeRig = new THREE.Group();
-        knifeRig.name = 'KnifeHandRig';
-        if (host === elbowRObj) {
-          knifeRig.position.set(isHeavy ? -0.012 : -0.010, isHeavy ? -0.283 : -0.268, isHeavy ? 0.120 : 0.118);
+        if (elbowRObj) {
+          mountThirdPersonKnife(g, elbowRObj, gun, kId,
+            isHeavy ? -0.012 : -0.010, isHeavy ? -0.283 : -0.268, isHeavy ? 0.120 : 0.118, 0.42);
         } else {
-          knifeRig.position.set(isHeavy ? 0.045 : 0.035, -0.46, 0.14);
+          mountThirdPersonKnife(g, armRObj, gun, kId, isHeavy ? 0.045 : 0.035, -0.46, 0.14, 0.42);
         }
-        knifeRig.rotation.set(0.42, -0.14, -0.06);
-        // Flip knife 180 deg around Y so -Z blade tip points +Z forward (handle stays centered in right palm)
-        gun.rotation.set(0, Math.PI, 0);
-        gun.position.set(0, 0, kFit.handleZ * gunScale);
-        knifeRig.add(gun);
-        host.add(knifeRig);
       } else if (armRObj) {
         const hs = wId === 'bastion' ? 1.07 : (wId === 'phantom' ? 1.02 : (wId === 'aegis' ? 0.99 : 1.0));
         gun.position.set(isHeavy ? 0.095 : 0.085, -0.44 * hs, 0.22);
@@ -5464,6 +5571,46 @@ window.GameModels = (function () {
   function createItem3DModel(item) {
     return hardenSurfaceGroup(createItem3DModelRaw(item));
   }
+
+  function createCollectionShowcase(item) {
+    const stand = new THREE.Group();
+    const armor = new THREE.MeshStandardMaterial({ color: 0x101b2b, roughness: 0.55, metalness: 0.46 });
+    const platform = new THREE.MeshStandardMaterial({ color: 0x233145, roughness: 0.49, metalness: 0.49 });
+    const stripe = new THREE.MeshBasicMaterial({ color: 0xffbb63 });
+    const projection = new THREE.MeshBasicMaterial({
+      color: item ? 0x50e9ff : 0x597b90, transparent: true, opacity: item ? 0.76 : 0.34, depthWrite: false
+    });
+    stand.add(
+      cyl(0.70, 0.80, 0.12, 8, armor, 0, 0.06),
+      cyl(0.58, 0.65, 0.15, 8, armor, 0, 0.195),
+      cyl(0.68, 0.63, 0.025, 8, stripe, 0, 0.279),
+      cyl(0.63, 0.68, 0.09, 8, platform, 0, 0.333),
+      cyl(0.43, 0.47, 0.028, 24, armor, 0, 0.387)
+    );
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.53, 0.009, 6, 40), projection);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = 0.44;
+    stand.add(halo);
+    dial(stand, projection, 0.57, 24, 0.012, 0.045, 0.006).position.y = 0.383;
+
+    const exhibit = new THREE.Group();
+    exhibit.name = 'collectionExhibit';
+    if (item) {
+      const model = createItem3DModel(item);
+      const bounds = new THREE.Box3().setFromObject(model);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      const scale = Math.min(0.88 / Math.max(0.01, Math.hypot(size.x, size.z)), 0.68 / Math.max(0.01, size.y));
+      model.scale.multiplyScalar(scale);
+      model.position.multiplyScalar(scale).sub(center.multiplyScalar(scale));
+      exhibit.position.y = 0.48 + size.y * scale / 2;
+      exhibit.rotation.y = -0.35;
+      exhibit.add(model);
+    }
+    stand.add(exhibit);
+    return { stand, exhibit };
+  }
+
   function createItem3DModelRaw(item) {
     const body = new THREE.Group();
     body.name = 'itemBody';
@@ -6164,6 +6311,58 @@ window.GameModels = (function () {
       orb.position.y = 0.48; body.add(orb); spinParts.push({ mesh: orb, sx: 2.2, sy: 3.5 });
       const halo = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.010, 8, 24), glowMat(0xffd038));
       halo.position.y = 0.48; body.add(halo); spinParts.push({ mesh: halo, sx: 2.8, sz: 1.9 });
+    } else if (rawId === 'solaris_crown') {
+      const fire = glowMat(0xff771c);
+      body.add(cyl(0.19, 0.16, 0.075, 24, goldRichMat, 0, 0.19));
+      body.add(cyl(0.187, 0.187, 0.018, 24, fire, 0, 0.216));
+      for (let i = 0; i < 9; i++) {
+        const angle = i * Math.PI * 2 / 9;
+        const height = i % 3 === 0 ? 0.18 : 0.10;
+        const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.052), i % 3 === 0 ? fire : goldMat);
+        flame.position.set(0.165 * Math.sin(angle), 0.24 + height * 0.26, 0.165 * Math.cos(angle));
+        flame.scale.y = height / 0.062;
+        flame.rotation.y = angle;
+        body.add(flame);
+      }
+    } else if (rawId === 'entropy_engine') {
+      const plasma = glowMat(0xff4267);
+      [0.13, 0.48].forEach(y => {
+        body.add(cyl(0.19, 0.19, 0.075, 8, metalDark, 0, y));
+        body.add(cyl(0.194, 0.194, 0.016, 8, copperMat, 0, y + 0.025));
+      });
+      body.add(cyl(0.09, 0.09, 0.30, 18, plasma, 0, 0.305));
+      for (let i = 0; i < 6; i++) {
+        const angle = i * Math.PI / 3;
+        body.add(cyl(0.022, 0.028, 0.30, 8, steel, 0.156 * Math.cos(angle), 0.305, 0.156 * Math.sin(angle)));
+      }
+    } else if (rawId === 'chronos_locket') {
+      const brassLoop = new THREE.Mesh(new THREE.TorusGeometry(0.083, 0.023, 8, 24), copperMat);
+      brassLoop.position.y = 0.438;
+      const seal = new THREE.Mesh(new THREE.OctahedronGeometry(0.043), glowMat(0x61cee4));
+      seal.position.set(0, 0.438, 0.018);
+      body.add(brassLoop, seal, cyl(0.027, 0.033, 0.25, 10, copperMat, 0, 0.248));
+      body.add(bevelBox(0.15, 0.043, 0.054, copperMat, 0.050, 0.153, 0, 0.007));
+      body.add(bevelBox(0.035, 0.054, 0.054, copperMat, 0.103, 0.123, 0, 0.007));
+    } else if (rawId === 'aether_prism') {
+      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.125), glowMat(0x41e8ee, 0.82));
+      shard.position.y = 0.32;
+      shard.scale.y = 1.64;
+      const shardGlow = new THREE.Mesh(new THREE.OctahedronGeometry(0.072), glowMat(0xcb8bff));
+      shardGlow.position.set(0.112, 0.285, 0.035);
+      shardGlow.scale.y = 1.60;
+      shardGlow.rotation.z = -0.43;
+      body.add(shard, shardGlow, cyl(0.12, 0.17, 0.07, 6, steel, 0, 0.095));
+    } else if (rawId === 'singularity_seed') {
+      const seed = new THREE.Mesh(new THREE.SphereGeometry(0.118, 20, 12), obsidianMat);
+      seed.position.y = 0.32;
+      body.add(seed);
+      const orbitMat = glowMat(0xce6fff);
+      [0.43, -0.68].forEach((tilt, i) => {
+        const orbit = new THREE.Mesh(new THREE.TorusGeometry(0.164 + i * 0.036, 0.012, 6, 32), orbitMat);
+        orbit.position.y = 0.32;
+        orbit.rotation.set(Math.PI / 2 + tilt, 0.42 * i, 0);
+        body.add(orbit);
+      });
     } else if (rawId === 'rift_tesseract') {
       // 60. 断层四维超立方 (Remodeled): Real sculpted 12-beam golden hypercube cage + counter-rotating crimson inner quantum core!
       body.add(cyl(0.18, 0.22, 0.065, 16, obsidianMat, 0, 0.075, 0));
@@ -6797,5 +6996,5 @@ window.GameModels = (function () {
     return g;
   }
 
-  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, updateCharacterSecondaryMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
+  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, updateCharacterSecondaryMotion, updateThirdPersonKnifeMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createCollectionShowcase, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
 })();

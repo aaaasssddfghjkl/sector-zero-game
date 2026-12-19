@@ -1767,15 +1767,11 @@ window.GameMap = (function () {
       addBox(-2.35, 0.03, 4.5, 0.10, 0.05, 17, matHallGold, false);
       addBox(2.35, 0.03, 4.5, 0.10, 0.05, 17, matHallGold, false);
 
-      // 中央全息主展台（地面發光圓環＋上方懸浮光環）
-      const heroRing = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.5, 48), new THREE.MeshBasicMaterial({ color: 0x2cf4ff, side: THREE.DoubleSide, transparent: true, opacity: 0.75 }));
+      // 主展台外圍的地面導引線。
+      const heroRing = new THREE.Mesh(new THREE.RingGeometry(1.89, 1.94, 48), new THREE.MeshBasicMaterial({ color: 0x2cf4ff, transparent: true, opacity: 0.34, depthWrite: false }));
       heroRing.rotation.x = -Math.PI / 2;
       heroRing.position.set(0, 0.05, -4);
       mapGroup.add(heroRing);
-      const heroHalo = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.05, 8, 48), matHallMagenta);
-      heroHalo.rotation.x = Math.PI / 2;
-      heroHalo.position.set(0, 6.2, -4);
-      mapGroup.add(heroHalo);
 
       // 分層柔和照明（天窗主光 + 主展台 + 兩翼）
       [
@@ -1789,9 +1785,9 @@ window.GameMap = (function () {
         mapGroup.add(pl);
       });
 
-      // 7 Delta-Force Style Illuminated Glass Display Cabinets
+      // 中央展台與兩側展櫃共用原有藏品欄位。
       const cabSlots = [
-        { idx: 0, name: '中央核心展柜', x: 0, z: -4, hero: true, rotY: 0 },
+        { idx: 0, name: '中央核心展台', x: 0, z: -4, hero: true, rotY: 0 },
         { idx: 1, name: '左翼展柜 #1', x: -12.5, z: -7.5, hero: false, rotY: Math.PI / 2 },
         { idx: 2, name: '左翼展柜 #2', x: -12.5, z: -0.5, hero: false, rotY: Math.PI / 2 },
         { idx: 3, name: '左翼展柜 #3', x: -12.5, z: 6.5, hero: false, rotY: Math.PI / 2 },
@@ -1847,85 +1843,95 @@ window.GameMap = (function () {
       mapGroup.add(bannerMesh);
 
       slotAssignments.forEach(({ slot, item, dep }, idx) => {
-        const cabGrp = new THREE.Group();
-        cabGrp.position.set(slot.x, 0, slot.z);
-        cabGrp.rotation.y = slot.rotY;
-
+        const hasRelic = !!(item && dep > 0);
+        const heroShowcase = slot.hero && window.GameModels?.createCollectionShowcase
+          ? GameModels.createCollectionShowcase(hasRelic ? item : null)
+          : null;
+        const stageScale = 2.1;
+        if (heroShowcase) {
+          heroShowcase.stand.position.set(slot.x, 0, slot.z);
+          heroShowcase.stand.scale.setScalar(stageScale);
+          mapGroup.add(heroShowcase.stand);
+        }
         const cabW = slot.hero ? 1.55 : 1.32;
         const cabD = slot.hero ? 1.55 : 1.02;
         const baseH = slot.hero ? 0.96 : 0.92;
         const vitH = slot.hero ? 1.18 : 1.24;
         const capH = 0.14;
-        const hasRelic = !!(item && dep > 0);
+        if (!heroShowcase) {
+          const cabGrp = new THREE.Group();
+          cabGrp.position.set(slot.x, 0, slot.z);
+          cabGrp.rotation.y = slot.rotY;
 
-        // 1) Matte dark wood-steel cabinet base & velvet cushion deck
-        const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(cabW, baseH, cabD), matCabWood);
-        baseMesh.position.y = baseH / 2;
-        cabGrp.add(baseMesh);
+          // 1) Matte dark wood-steel cabinet base & velvet cushion deck
+          const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(cabW, baseH, cabD), matCabWood);
+          baseMesh.position.y = baseH / 2;
+          cabGrp.add(baseMesh);
 
-        const velvetDeck = new THREE.Mesh(
-          new THREE.BoxGeometry(cabW - 0.14, 0.04, cabD - 0.14),
-          hasRelic ? matHallRug : new THREE.MeshStandardMaterial({ color: 0x221b26, roughness: 0.7 })
-        );
-        velvetDeck.position.y = baseH + 0.02;
-        cabGrp.add(velvetDeck);
+          const velvetDeck = new THREE.Mesh(
+            new THREE.BoxGeometry(cabW - 0.14, 0.04, cabD - 0.14),
+            hasRelic ? matHallRug : new THREE.MeshStandardMaterial({ color: 0x221b26, roughness: 0.7 })
+          );
+          velvetDeck.position.y = baseH + 0.02;
+          cabGrp.add(velvetDeck);
 
-        // 2) Illuminated LED rim ring + top display cap
-        const rimColor = hasRelic ? 0xff4d66 : 0x5c4650;
-        const topRim = new THREE.Mesh(
-          new THREE.TorusGeometry(slot.hero ? 0.52 : 0.36, 0.022, 8, 24),
-          new THREE.MeshBasicMaterial({ color: rimColor })
-        );
-        topRim.rotation.x = Math.PI / 2;
-        topRim.position.y = baseH + 0.045;
-        cabGrp.add(topRim);
+          // 2) Illuminated LED rim ring + top display cap
+          const rimColor = hasRelic ? 0xff4d66 : 0x5c4650;
+          const topRim = new THREE.Mesh(
+            new THREE.TorusGeometry(slot.hero ? 0.52 : 0.36, 0.022, 8, 24),
+            new THREE.MeshBasicMaterial({ color: rimColor })
+          );
+          topRim.rotation.x = Math.PI / 2;
+          topRim.position.y = baseH + 0.045;
+          cabGrp.add(topRim);
 
-        const capMesh = new THREE.Mesh(new THREE.BoxGeometry(cabW + 0.04, capH, cabD + 0.04), matCabWood);
-        capMesh.position.y = baseH + vitH + capH / 2;
-        cabGrp.add(capMesh);
+          const capMesh = new THREE.Mesh(new THREE.BoxGeometry(cabW + 0.04, capH, cabD + 0.04), matCabWood);
+          capMesh.position.y = baseH + vitH + capH / 2;
+          cabGrp.add(capMesh);
 
-        const topLed = new THREE.Mesh(
-          new THREE.PlaneGeometry(cabW - 0.22, cabD - 0.22),
-          new THREE.MeshBasicMaterial({ color: hasRelic ? 0xffe4b8 : 0x3b2c38, side: THREE.DoubleSide })
-        );
-        topLed.rotation.x = Math.PI / 2;
-        topLed.position.y = baseH + vitH - 0.01;
-        cabGrp.add(topLed);
+          const topLed = new THREE.Mesh(
+            new THREE.PlaneGeometry(cabW - 0.22, cabD - 0.22),
+            new THREE.MeshBasicMaterial({ color: hasRelic ? 0xffe4b8 : 0x3b2c38, side: THREE.DoubleSide })
+          );
+          topLed.rotation.x = Math.PI / 2;
+          topLed.position.y = baseH + vitH - 0.01;
+          cabGrp.add(topLed);
 
-        // 3) 4 Brushed-Brass Vitrine Corner Mullions + Translucent Glass Box
-        const px = cabW / 2 - 0.045;
-        const pz = cabD / 2 - 0.045;
-        [[-px, -pz], [px, -pz], [-px, pz], [px, pz]].forEach(([mx, mz]) => {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.055, vitH, 0.055), matHallGold);
-          post.position.set(mx, baseH + vitH / 2, mz);
-          cabGrp.add(post);
-        });
-        const glassBox = new THREE.Mesh(new THREE.BoxGeometry(cabW - 0.08, vitH, cabD - 0.08), matGlass);
-        glassBox.position.y = baseH + vitH / 2;
-        cabGrp.add(glassBox);
+          // 3) 4 Brushed-Brass Vitrine Corner Mullions + Translucent Glass Box
+          const px = cabW / 2 - 0.045;
+          const pz = cabD / 2 - 0.045;
+          [[-px, -pz], [px, -pz], [-px, pz], [px, pz]].forEach(([mx, mz]) => {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.055, vitH, 0.055), matHallGold);
+            post.position.set(mx, baseH + vitH / 2, mz);
+            cabGrp.add(post);
+          });
+          const glassBox = new THREE.Mesh(new THREE.BoxGeometry(cabW - 0.08, vitH, cabD - 0.08), matGlass);
+          glassBox.position.y = baseH + vitH / 2;
+          cabGrp.add(glassBox);
 
-        // Side wall cabinets have sleek opaque matte back panels for crisp Delta-Force contrast
-        if (!slot.hero) {
-          const backPanel = new THREE.Mesh(new THREE.BoxGeometry(cabW - 0.06, vitH, 0.05), matCabWood);
-          backPanel.position.set(0, baseH + vitH / 2, -(cabD / 2 - 0.025));
-          cabGrp.add(backPanel);
+          // Side wall cabinets have sleek opaque matte back panels for crisp Delta-Force contrast
+          if (!slot.hero) {
+            const backPanel = new THREE.Mesh(new THREE.BoxGeometry(cabW - 0.06, vitH, 0.05), matCabWood);
+            backPanel.position.set(0, baseH + vitH / 2, -(cabD / 2 - 0.025));
+            cabGrp.add(backPanel);
+          }
+
+          mapGroup.add(cabGrp);
         }
 
-        mapGroup.add(cabGrp);
-
         // Collider sized accurately to cabinet footprint (supports rotated side cabinets cleanly)
-        const colHalfX = ((slot.rotY ? cabD : cabW) * 0.5) + 0.22;
-        const colHalfZ = ((slot.rotY ? cabW : cabD) * 0.5) + 0.22;
+        const colHalfX = (heroShowcase ? stageScale * 0.80 : (slot.rotY ? cabD : cabW) * 0.5) + 0.22;
+        const colHalfZ = (heroShowcase ? stageScale * 0.80 : (slot.rotY ? cabW : cabD) * 0.5) + 0.22;
         colliders.push({
           minX: slot.x - colHalfX, maxX: slot.x + colHalfX,
           minZ: slot.z - colHalfZ, maxZ: slot.z + colHalfZ,
-          maxY: baseH + vitH + capH
+          maxY: heroShowcase ? stageScale * 0.40 : baseH + vitH + capH
         });
 
         // 4) Mount 3D Red Relic inside Glass Display Chamber
         const baseY = baseH + (vitH * 0.48);
-        let relicMesh = null;
-        if (hasRelic && window.GameModels && GameModels.createItem3DModel) {
+        let relicMesh = heroShowcase && hasRelic ? heroShowcase.exhibit : null;
+        if (!heroShowcase && hasRelic && window.GameModels && GameModels.createItem3DModel) {
           try {
             const rawModel = GameModels.createItem3DModel(item);
             if (rawModel) {
@@ -1934,7 +1940,7 @@ window.GameMap = (function () {
               box.getSize(size);
               const center = new THREE.Vector3();
               box.getCenter(center);
-              const maxDim = Math.max(size.x, size.y, size.z, 0.1);
+              const maxDim = Math.max(Math.hypot(size.x, size.z), size.y, 0.1);
               const targetSpan = slot.hero ? 0.88 : 0.68;
               const sFactor = targetSpan / maxDim;
               rawModel.scale.multiplyScalar(sFactor);
@@ -1947,18 +1953,6 @@ window.GameMap = (function () {
             }
           } catch { }
         }
-        if (!relicMesh) {
-          relicMesh = new THREE.Mesh(
-            new THREE.OctahedronGeometry(hasRelic ? 0.30 : 0.22, 0),
-            new THREE.MeshBasicMaterial({
-              color: hasRelic ? 0xff4d66 : 0x6b4c57,
-              wireframe: true, transparent: true, opacity: hasRelic ? 0.85 : 0.42
-            })
-          );
-          relicMesh.position.set(slot.x, baseY, slot.z);
-          mapGroup.add(relicMesh);
-        }
-
         // 5) Compact Display Cabinet Plaque Sprite
         const pc = document.createElement('canvas');
         pc.width = 440;
@@ -1990,12 +1984,9 @@ window.GameMap = (function () {
           id: item ? item.id : '',
           x: slot.x,
           z: slot.z,
-          baseY,
           item: item || null,
           deposited: dep,
-          mesh: relicMesh,
-          ringMesh: topRim,
-          phase: idx * 0.9
+          mesh: relicMesh
         });
       });
 

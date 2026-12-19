@@ -655,6 +655,91 @@ body .lobby-nav .nav-btn:not(.hidden).active {
   box-shadow: 0 0 18px rgba(0, 255, 166, 0.28) !important;
 }
 
+/* === 交易行外層卡片整潔化：槍械主視覺放大、收斂邊框與標籤（CS/VALORANT/三角洲風格）=== */
+#tab-exchange #exchange-items-list {
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)) !important;
+  gap: 12px !important;
+}
+#tab-exchange #exchange-items-list > .ex-card-simple {
+  position: relative !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: linear-gradient(160deg, #0d1826 0%, #070c14 100%) !important;
+  border: 1px solid rgba(130, 170, 215, 0.18) !important;
+  border-left: 3px solid var(--mk-rarity, #8fa3bd) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.40) !important;
+  cursor: pointer;
+}
+#tab-exchange #exchange-items-list > .ex-card-simple:hover {
+  border-color: rgba(44, 244, 255, 0.50) !important;
+  border-left-color: var(--mk-rarity, #8fa3bd) !important;
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.55), 0 0 14px rgba(44, 244, 255, 0.12) !important;
+}
+/* 階級色條（以左側意象取代整圈發光雜訊） */
+#tab-exchange #exchange-items-list > .ex-card-simple.rarity-common  { --mk-rarity: #9aa7b8; }
+#tab-exchange #exchange-items-list > .ex-card-simple.rarity-uncommon{ --mk-rarity: #38d986; }
+#tab-exchange #exchange-items-list > .ex-card-simple.rarity-rare    { --mk-rarity: #38a8ff; }
+#tab-exchange #exchange-items-list > .ex-card-simple.rarity-epic    { --mk-rarity: #c070ff; }
+#tab-exchange #exchange-items-list > .ex-card-simple.rarity-gold    { --mk-rarity: #ffd038; }
+#tab-exchange #exchange-items-list > .ex-card-simple.rarity-red     { --mk-rarity: #ff3b5c; }
+/* 槍械展示區：放大主視覺、乾淨底色 */
+#tab-exchange .ex-card-simple .ex-card-art {
+  position: relative;
+  width: 100%;
+  height: 132px;
+  flex: 0 0 132px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, rgba(44, 244, 255, 0.10) 0%, rgba(6, 12, 22, 0.92) 70%), #060b13;
+  border-bottom: 1px solid rgba(130, 170, 215, 0.14);
+}
+#tab-exchange .ex-card-simple .ex-card-art .item-3d-wrap { inset: 10% 8% 12%; }
+#tab-exchange .ex-card-simple .ex-card-art .item-3d-thumb.loaded { transform: scale(1.04); }
+#tab-exchange .ex-card-simple:hover .ex-card-art .item-3d-thumb.loaded { transform: scale(1.12); }
+/* 名稱與階級（單行裁切，去除過多標籤） */
+#tab-exchange .ex-card-simple .ex-card-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 10px 2px;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  min-height: 30px;
+}
+#tab-exchange .ex-card-simple .ex-card-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 價格與狀態：价格突出、在售數弱化成小型態標籤 */
+#tab-exchange .ex-card-simple .ex-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 10px 11px;
+}
+#tab-exchange .ex-card-simple .ex-card-foot .ex-cur-price { font-size: 15px; }
+#tab-exchange .ex-card-simple .ex-card-stock {
+  font-size: 10px;
+  font-weight: 700;
+  color: #7f93ad;
+  background: rgba(130, 170, 215, 0.10);
+  border: 1px solid rgba(130, 170, 215, 0.18);
+  border-radius: 10px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  #tab-exchange #exchange-items-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important; gap: 10px !important; }
+  #tab-exchange .ex-card-simple .ex-card-art { height: 108px; flex-basis: 108px; }
+}
+
 /* 10. Command Contracts (#tab-missions): Holographic Dossiers */
 #tab-missions .mission-card,
 #tab-missions #missions-list > * {

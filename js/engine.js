@@ -271,6 +271,7 @@ window.GameEngine = (function () {
   let mobileClimbUp = false;
   let mobileClimbDown = false;
   let currentHallData = null;
+  const hallReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   let nearbyHallPedestal = null;
   let activeHallRoomId = '';
 
@@ -430,7 +431,71 @@ window.GameEngine = (function () {
     inspectAnim = 0;
   }
 
+  // 第一人稱持刀動態：步伐擺動＋彈簧慣性（轉視角／橫移／起跳／落地回彈），疊加在各動畫基準姿勢上
+  const knifeLoco = { init: false };
+  function applyKnifeLocomotion(mesh, dt) {
+    const s = knifeLoco;
+    const vy = player.vel.y;
+    if (!s.init) {
+      Object.assign(s, {
+        init: true, phase: 0, t: 0, move: 0, sprint: 0, strafe: 0, air: 0, slide: 0, act: 0,
+        x: 0, y: 0, vx: 0, vy: 0, px: player.pos.x, pz: player.pos.z,
+        yaw: player.yaw, pitch: player.pitch, velY: vy, ground: player.onGround
+      });
+    }
+    const h = Math.max(0.001, Math.min(dt, 1 / 30));
+    const blend = (cur, to, rate) => cur + (to - cur) * (1 - Math.exp(-rate * h));
+    const clamp = (v, m) => Math.max(-m, Math.min(m, v));
+    let dx = player.pos.x - s.px, dz = player.pos.z - s.pz;
+    if (dx * dx + dz * dz > 4) { dx = 0; dz = 0; } // 重生／傳送不算速度
+    const spd = Math.hypot(dx, dz) / Math.max(0.001, dt);
+    const lat = (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / Math.max(0.001, dt);
+    const sliding = player.slideTimer > 0;
+    const grounded = player.onGround && !player.climbing;
+    const moving = grounded && !sliding && spd > 0.8;
+    const sprinting = moving && !!(keys[kb('sprint')] || joyInput.sprint) && spd > 6;
+
+    s.t += h;
+    s.move = blend(s.move, moving ? Math.min(1, spd / 7) : 0, 10);
+    s.sprint = blend(s.sprint, sprinting ? 1 : 0, 8);
+    s.strafe = blend(s.strafe, clamp(lat / 10, 1), 9);
+    s.air = blend(s.air, grounded ? 0 : clamp(-vy * 0.007, 0.055), 12);
+    s.slide = blend(s.slide, sliding ? 1 : 0, 12);
+    if (moving) s.phase += h * (10.5 + 3.5 * s.sprint);
+
+    // 彈簧慣性：刀身落後視角與橫移，停下後過衝回彈
+    const yawD = Math.atan2(Math.sin(player.yaw - s.yaw), Math.cos(player.yaw - s.yaw));
+    const tx = clamp(yawD / h * 0.010, 0.06) - s.strafe * 0.028;
+    const ty = clamp(-(player.pitch - s.pitch) / h * 0.008, 0.045);
+    if (!s.ground && grounded && s.velY < -3) s.vy -= Math.min(0.85, -s.velY * 0.075); // 落地下沉
+    else if (s.ground && !grounded && vy > 3) s.vy -= 0.28; // 起跳瞬間刀身滯後
+    s.vx += ((tx - s.x) * 140 - s.vx * 13) * h;
+    s.vy += ((ty - s.y) * 140 - s.vy * 13) * h;
+    s.x = clamp(s.x + s.vx * h, 0.09);
+    s.y = clamp(s.y + s.vy * h, 0.09);
+    Object.assign(s, { px: player.pos.x, pz: player.pos.z, yaw: player.yaw, pitch: player.pitch, velY: vy, ground: grounded });
+
+    // 出刀時讓位給揮砍曲線，切刀／檢視時減弱，避免跳格
+    const actTo = slashAnim > 0 ? 0 : (knifeDrawAnim > 0 ? 0.35 : (inspectAnim > 0 ? 0.15 : 1));
+    s.act = blend(s.act, actTo, actTo < s.act ? 22 : 9);
+    const w = s.act;
+
+    const sn = Math.sin(s.phase), sn2 = Math.sin(s.phase * 2), dip = Math.abs(Math.cos(s.phase)) - 0.6;
+    const walk = s.move * (1 - s.sprint), run = s.move * s.sprint;
+    const idle = (1 - s.move) * (1 - s.slide);
+    const breath = Math.sin(s.t * 1.7);
+    const tremor = Math.sin(s.t * 38) * s.slide;
+
+    mesh.position.x += w * (s.x + sn * (0.022 * walk + 0.048 * run) - 0.035 * run + s.strafe * 0.012 - 0.04 * s.slide);
+    mesh.position.y += w * (s.y + s.air + dip * (0.030 * walk + 0.050 * run) - 0.018 * run + breath * 0.005 * idle + 0.02 * s.slide + tremor * 0.0035);
+    mesh.position.z += w * (sn * (0.018 * walk - 0.085 * run) - Math.abs(s.x) * 0.2);
+    mesh.rotation.x += w * (sn2 * 0.06 * walk + (0.20 + sn * 0.30) * run - s.y * 2.2 - s.air * 2.4 + breath * 0.012 * idle);
+    mesh.rotation.y += w * (sn * (0.10 * walk + 0.17 * run) + s.x * 2.4);
+    mesh.rotation.z += w * (sn * (0.09 * walk + 0.16 * run) - 0.22 * run - s.strafe * 0.14 + s.x * 2.0 + 0.35 * s.slide + tremor * 0.012 + Math.sin(s.t * 1.1) * 0.014 * idle);
+  }
+
   function startKnifeDrawAnim() {
+    knifeLoco.init = false;
     const kType = (player.knifeCfg && player.knifeCfg.inspectType) || 'tilt';
     if (kType === 'butterfly') {
       knifeDrawClip = 'Draw_Butterfly';
@@ -1774,6 +1839,8 @@ window.GameEngine = (function () {
     const ap = mesh.userData && mesh.userData.animParts;
     const twoHanded = !!(mesh.userData && mesh.userData.twoHandedGun) && !isMelee;
     const st = updateLocoState(mesh, isCrouching, animExtra);
+    const knifeSpeed = Math.hypot(st.vf, st.vs);
+    const knifeSprint = locoSmooth((knifeSpeed - 8.2) / 3);
 
     // 二次物理（发丝／披风／靴底贴地）须读取本帧最终骨架，故在主姿势写完后调用
     const runSecondary = airborne => {
@@ -1793,6 +1860,13 @@ window.GameEngine = (function () {
     const rootChild = mesh.children && mesh.children[0];
     if (!ap || !ap.legL || !ap.legR || !rootChild) {
       // 旧版程序化人形：仅保留基础摆腿（二次物理的步幅先算，再由下面覆盖）
+      if (mesh.userData.knifeMotion) {
+        const slide = locoSmooth(st.slideP);
+        const free = isMelee && !slashVal && !isAiming && !isInspecting ? 1 : 0;
+        const stride = Math.sin(walkPhase);
+        const run = locoSmooth(st.knifeW) * sw * (1 - slide) * (1 - locoSmooth(st.airP)) * free;
+        GameModels.updateThirdPersonKnifeMotion(mesh, st.dt, walkPhase, stride, run, knifeSprint, slide * free, nowT);
+      }
       runSecondary(st.air);
       const legL = mesh.getObjectByName('legL');
       const legR = mesh.getObjectByName('legR');
@@ -1831,7 +1905,7 @@ window.GameEngine = (function () {
     const up = Math.max(0, vyN), fall = Math.max(0, -vyN), apex = 1 - Math.abs(vyN);
 
     // ── 步态（相位由实测位移推进）──
-    const speed = Math.hypot(st.vf, st.vs);
+    const speed = knifeSpeed;
     st.moveW += (locoSmooth((speed - 0.25) / 1.6) - st.moveW) * (1 - Math.exp(-11 * dt));
     if (speed > 0.3) st.dir = st.vf < -0.35 * speed ? -1 : 1;
     const dirAng = speed > 0.3 ? Math.atan2(st.vs * st.dir, st.vf * st.dir) : 0;
@@ -1990,12 +2064,10 @@ window.GameEngine = (function () {
       const bend = gait * (0.35 + 0.55 * kSpd) + 0.35 * air;
       if (elbowL && elbowL.obj) elbowL.obj.rotation.x = mix(elbowL.rx - bend, elbowL.rx - 0.80 - 0.35 * Math.max(0, -pump), knife);
       if (elbowR && elbowR.obj) elbowR.obj.rotation.x = mix(elbowR.rx - (slashSwing ? 0 : bend * 0.6), elbowR.rx + 0.07, knifeArm);
-      // 奔跑时转为反手握刀、刀尖朝后；出刀瞬间回正手
-      if (mesh.userData._knifeRig === undefined) mesh.userData._knifeRig = mesh.getObjectByName('KnifeHandRig') || null;
-      const kr = mesh.userData._knifeRig;
-      if (kr) {
-        if (kr.userData._baseRX == null) kr.userData._baseRX = kr.rotation.x;
-        kr.rotation.x = kr.userData._baseRX + 1.55 * knifeArm;
+      if (mesh.userData.knifeMotion) {
+        const knifeSlide = isMelee ? slide * (1 - locoSmooth(st.slashW)) : 0;
+        GameModels.updateThirdPersonKnifeMotion(mesh, dt, st.phase * Math.PI * 2, sLeg,
+          knifeArm * (1 - air), knifeSprint, knifeSlide, nowT);
       }
     }
     runSecondary(st.air);
@@ -4106,6 +4178,7 @@ window.GameEngine = (function () {
     // Audio chime + subtle edge neon pulse — top-center #kill-banner-wrap handles elimination crests without blocking center view!
     if (GameAudio.killChime) GameAudio.killChime(streak, isHead);
     if (window.GameCombatFX && GameCombatFX.showKillPulse) GameCombatFX.showKillPulse(streak, isHead);
+    if (gunMesh && (gunMesh.userData.tierRank || 1) >= 3) gunSkinEvolvePulse = Math.max(gunSkinEvolvePulse, 0.8);
   }
 
   let dmgArcTimer = null;
@@ -4349,7 +4422,7 @@ window.GameEngine = (function () {
       const muzzleFx = GameData.getSkinEffect(player.activeSkinId || (GameStorage.get().weaponSkins || {})[w.id]).muzzle;
       const wFlashColor = muzzleFx.color;
       if (flash.userData._bs === undefined) flash.userData._bs = flash.scale.x || 1;
-      flash.scale.setScalar(flash.userData._bs * muzzleFx.scale);
+      flash.scale.setScalar(flash.userData._bs * muzzleFx.scale * (1 + Math.max(0, (gunMesh.userData.tierRank || 1) - 2) * 0.14));
       gunSkinFirePulse = 1;
       if (wFlashColor && flash.traverse) {
         flash.traverse(o => { if (o.isMesh && o.material && o.material.color) o.material.color.setHex(wFlashColor); });
@@ -4508,6 +4581,7 @@ window.GameEngine = (function () {
       }
 
       spawnTracer(muzzleWorld, endPt, tracerColor, skinTier, w.id, p === 0, tracerSkinId);
+      if (p === 0) spawnTierShotFx(muzzleWorld, endPt, tracerColor, gunMesh.userData.tierRank || 1);
       if (isMultiplayer && p === 0) GameNet.sendShoot(muzzleWorld, endPt, tracerColor);
     }
 
@@ -5898,6 +5972,56 @@ window.GameEngine = (function () {
   }
 
   const SKIN_TIER_RANK = { green: 1, blue: 2, purple: 3, gold: 4, red: 5 };
+
+  // 槍械特效階級：取枪皮品质与枪械本身价位的较高者
+  function getGunTierRank() {
+    const w = player.weaponCfg;
+    const skinId = player.activeSkinId || (w && (GameStorage.get().weaponSkins || {})[w.id]) || 'default';
+    const sk = (GameData.SKINS && GameData.SKINS[skinId]) || null;
+    const priceRank = w && w.price >= 20000 ? 3 : 1;
+    return { rank: Math.max((sk && SKIN_TIER_RANK[sk.tier]) || 1, priceRank), skin: sk };
+  }
+
+  function updateGunTierFx(dt, tNow) {
+    const ud = gunMesh.userData;
+    if (ud.tierFx === undefined) {
+      const { rank, skin } = getGunTierRank();
+      ud.tierRank = rank;
+      ud.tierFx = (window.GameCombatFX && GameCombatFX.buildGunTierFx)
+        ? GameCombatFX.buildGunTierFx(THREE, gunMesh, {
+          rank,
+          color: (skin && (skin.emissive || skin.accent)) || 0xc066ff,
+          accent: rank >= 5 ? 0xffd038 : (rank >= 4 ? 0xfff0b0 : 0x2cf4ff),
+          lite: !!mobileMode
+        })
+        : null;
+    }
+    if (ud.tierFx) ud.tierFx.update(dt, tNow, gunSkinFirePulse, gunInspectAnim > 0, gunSkinEvolvePulse, !!player.ads);
+  }
+
+  // 高阶枪械开火附加弹道光环与命中爆点（沿用共享几何与 activeExplosions 生命周期）
+  function spawnTierShotFx(from, to, colorHex, rank) {
+    if (rank < 4 || !scene || activeExplosions.length >= (mobileMode ? 12 : 26)) return;
+    const vfx = getSharedVfx();
+    const col = rank >= 5 ? 0xffd038 : colorHex;
+    const add = (geo, pos, size, grow, life, look) => {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+      m.userData.sharedGeo = true;
+      m.scale.setScalar(size);
+      m.position.copy(pos);
+      if (look) m.lookAt(look);
+      scene.add(m);
+      activeExplosions.push({ mesh: m, life, maxLife: life, baseScale: size, maxScale: grow });
+    };
+    const len = from.distanceTo(to);
+    const rings = mobileMode ? 1 : rank - 2;
+    for (let i = 1; i <= rings; i++) {
+      _tierFxPos.lerpVectors(from, to, Math.min(0.9, (i * 2.2) / Math.max(1, len)));
+      add(vfx.ringGeo, _tierFxPos, 0.05, 2.4, 0.1 + i * 0.04, to);
+    }
+    add(vfx.octaGeo, to, rank >= 5 ? 0.16 : 0.12, 2.2, 0.2);
+  }
+  const _tierFxPos = new THREE.Vector3();
   function getEquippedWalkerSkin() {
     const save = (typeof GameStorage !== 'undefined' && GameStorage.get) ? GameStorage.get() : {};
     const curOp = save.equippedOperator || 'phantom';
@@ -8820,6 +8944,14 @@ window.GameEngine = (function () {
         }
       }
 
+      // 金/红枪检视追加展示翻腕，与低阶枪区分
+      if (gunInspectAnim > 0 && !player.reloading && !player.ads && (gunMesh.userData.tierRank || 1) >= 4) {
+        const k = Math.sin(Math.PI * (1 - gunInspectAnim / Math.max(0.1, gunInspectDuration)));
+        const extra = gunMesh.userData.tierRank >= 5 ? 1 : 0.6;
+        targetRotZ += 0.34 * k * k * extra;
+        targetY += 0.035 * k * extra;
+      }
+
       const surge = gunMesh.getObjectByName('reloadSurge');
       const magObj = gunMesh.userData && gunMesh.userData.magObj;
       const fpLeftHand = gunMesh.userData && (gunMesh.userData.fpLeftHand || gunMesh.userData.fpLeftArm);
@@ -8951,6 +9083,7 @@ window.GameEngine = (function () {
           });
         }
         animateGunSkinFx(gunMesh.userData.skinFxNodes, dt, tNow, rStage);
+        updateGunTierFx(dt, tNow);
       }
     } else if (fpArmsIkRig && player.slot !== 2) {
       fpArmsIkRig.visible = false;
@@ -8989,6 +9122,9 @@ window.GameEngine = (function () {
       } else if (knifeDrawAnim > 0) {
         knifeDrawAnim = Math.max(0, knifeDrawAnim - dt);
         const elapsed = Math.max(0, knifeDrawDuration - knifeDrawAnim);
+        // 先回基準姿勢，避免切刀片段缺軌時持刀動態逐幀累加
+        katanaMesh.position.set(0.32, -0.25, -0.45);
+        katanaMesh.rotation.set(0.15, -0.3, 0.25);
         const sample = (window.GameGLB && GameGLB.sampleClip)
           ? GameGLB.sampleClip('anim_knife_switch', knifeDrawClip, elapsed * 1.35)
           : null;
@@ -9075,12 +9211,15 @@ window.GameEngine = (function () {
           katanaMesh.rotation.set(0.15 + 0.16 * lift, -0.3 - 0.78 * lift, 0.25 + Math.sin(turn * Math.PI) * 0.95);
         }
       } else {
-        katanaMesh.position.set(0.32, -0.25 + Math.sin(player.walkBob) * 0.015, -0.45);
+        katanaMesh.position.set(0.32, -0.25, -0.45);
         katanaMesh.rotation.set(0.15, -0.3, 0.25);
         if (bL) bL.rotation.x = 0;
         if (bR) bR.rotation.x = 0;
         if (aura) aura.material.opacity = 0;
       }
+
+      // 手臂 IK 於下方讀取刀身矩陣，手腕會一併跟著擺動
+      applyKnifeLocomotion(katanaMesh, dt);
 
       if (fpArmsIkRig && GameModels.updateFirstPersonArmsToTargets) {
         fpArmsIkRig.visible = katanaMesh.visible;
@@ -10181,14 +10320,11 @@ window.GameEngine = (function () {
     }
 
     if (mode === 'hall' && mapData && Array.isArray(mapData.hallPedestals)) {
-      const nowSec = performance.now() * 0.001;
+      const rotateExhibits = !hallReducedMotion?.matches;
       nearbyHallPedestal = null;
       let bestDist = 3.2;
       for (const ped of mapData.hallPedestals) {
-        if (ped.mesh) {
-          ped.mesh.rotation.y += dt * (ped.deposited > 0 ? 0.9 : 0.4);
-          ped.mesh.position.y = ped.baseY + Math.sin(nowSec * 1.8 + (ped.phase || 0)) * 0.05;
-        }
+        if (rotateExhibits && ped.mesh) ped.mesh.rotation.y += dt * 0.20;
         const d = Math.hypot(player.pos.x - ped.x, player.pos.z - ped.z);
         if (d < bestDist) {
           bestDist = d;

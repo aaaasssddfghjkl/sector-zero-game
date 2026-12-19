@@ -264,11 +264,7 @@ const exchangeItems = {
   m249: {"id":"m249","category":"weapon","name":"巨阙-L6 聚变机枪","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"m249","w":5,"h":2,"basePrice":32000,"currentPrice":32000},
   knife_butterfly: {"id":"knife_butterfly","category":"weapon","name":"双翼折光刃 · 蝶影","icon":"🗡️","rarity":"epic","gearType":"knife","gearId":"knife_butterfly","w":2,"h":1,"basePrice":28560,"currentPrice":28560},
   knife_karambit: {"id":"knife_karambit","category":"weapon","name":"新月弧刃 · 蚀月","icon":"🗡️","rarity":"gold","gearType":"knife","gearId":"knife_karambit","w":2,"h":1,"basePrice":62160,"currentPrice":62160},
-  knife_dragon: {"id":"knife_dragon","category":"weapon","name":"赤星断界刃 · 典藏","icon":"🗡️","rarity":"red","gearType":"knife","gearId":"knife_dragon","w":3,"h":1,"basePrice":120960,"currentPrice":120960},
-  knife_tanto: {"id":"knife_tanto","category":"weapon","name":"霜刃短太刀 · 寒芒","icon":"🗡️","rarity":"rare","gearType":"knife","gearId":"knife_tanto","w":2,"h":1,"basePrice":15960,"currentPrice":15960},
   knife_katana: {"id":"knife_katana","category":"weapon","name":"星蚀打刀 · 居合","icon":"🗡️","rarity":"epic","gearType":"knife","gearId":"knife_katana","w":3,"h":1,"basePrice":36960,"currentPrice":36960},
-  knife_kunai: {"id":"knife_kunai","category":"weapon","name":"虚空苦无 · 瞬影","icon":"🗡️","rarity":"gold","gearType":"knife","gearId":"knife_kunai","w":2,"h":1,"basePrice":70560,"currentPrice":70560},
-  knife_scythe: {"id":"knife_scythe","category":"weapon","name":"冥渊裂界镰 · 寂灭","icon":"🗡️","rarity":"red","gearType":"knife","gearId":"knife_scythe","w":3,"h":2,"basePrice":137760,"currentPrice":137760},
   // 🛡️ 全 5 级头盔与全 5 级护甲 (10)
   helmet_lv1: {"id":"helmet_lv1","category":"armor","name":"Lv1 轻型星钢盔","icon":"⛑️","rarity":"common","gearType":"helmet","gearId":"helmet_lv1","w":2,"h":2,"basePrice":2500,"currentPrice":2500},
   helmet_lv2: {"id":"helmet_lv2","category":"armor","name":"Lv2 折光战术盔","icon":"⛑️","rarity":"uncommon","gearType":"helmet","gearId":"helmet_lv2","w":2,"h":2,"basePrice":7500,"currentPrice":7500},

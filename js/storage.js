@@ -351,7 +351,10 @@ window.GameStorage = (function () {
     if (window.GameData) {
       if (!next.equippedOperatorSkin || !GameData.OPERATOR_SKINS[next.equippedOperatorSkin]) next.equippedOperatorSkin = 'op_default';
       if (GameData.OPERATORS && !GameData.OPERATORS[next.equippedOperator]) next.equippedOperator = 'phantom';
-      if (!next.equippedKnife || !GameData.KNIFE_SKINS[next.equippedKnife]) next.equippedKnife = 'knife_default';
+      next.equippedKnife = GameData.resolveKnifeId(next.equippedKnife);
+      if (Array.isArray(next.ownedKnives)) {
+        next.ownedKnives = Array.from(new Set(next.ownedKnives.map(id => GameData.resolveKnifeId(id))));
+      }
       if (next.equippedWeapon && !GameData.WEAPONS[next.equippedWeapon]) next.equippedWeapon = '';
       if (next.equippedHelmet && !GameData.HELMETS[next.equippedHelmet]) next.equippedHelmet = '';
       if (next.equippedArmor && !GameData.ARMORS[next.equippedArmor]) next.equippedArmor = '';

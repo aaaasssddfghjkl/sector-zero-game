@@ -6037,7 +6037,7 @@ window.GameUI = (function () {
       btn.addEventListener('click', e => {
         e.stopPropagation();
         const kid = btn.dataset.knifeAction;
-        const k = GameData.KNIFE_SKINS[kid];
+        const k = GameData.KNIFE_SKINS[GameData.resolveKnifeId(kid)] || GameData.KNIFE_SKINS.knife_default;
         if (!save.ownedKnives.includes(kid)) {
           if ((save.diamonds || 0) < k.diamondPrice) return alert('◈ 蚀晶不足！请先去「🎁 补给与手册」免费领取蚀晶。');
           save.diamonds -= k.diamondPrice;
@@ -6672,7 +6672,7 @@ window.GameUI = (function () {
       const rBox = document.getElementById('weapon-radar-box');
       if (rBox) rBox.classList.add('hidden');
       const kId = previewKnifeId || save.equippedKnife || 'knife_default';
-      const k = GameData.KNIFE_SKINS[kId] || GameData.KNIFE_SKINS.knife_default;
+      const k = GameData.KNIFE_SKINS[GameData.resolveKnifeId(kId)] || GameData.KNIFE_SKINS.knife_default;
       const tInfo = GameData.SKIN_TIERS[k.tier] || GameData.SKIN_TIERS.green;
       if (skinCamera) {
         skinCamera.position.set(0, 0.22, 1.55);
@@ -7775,6 +7775,7 @@ window.GameUI = (function () {
     }
   }
 
+  let _missionsActiveCat = 'all';
   function renderMissionsTab() {
     const listEl = document.getElementById('missions-list');
     const megaEl = document.getElementById('megaphone-panel-body');
@@ -7785,17 +7786,38 @@ window.GameUI = (function () {
     const prog = save.missions.progress || {};
     const claimed = save.missions.claimed || [];
 
+    // 分類篩選導覽列（全部／主線／每日／每週／懸賞委託）
+    const filterEl = document.getElementById('missions-filter');
+    if (filterEl) {
+      filterEl.innerHTML = (GameData.MISSION_CATEGORIES || []).map(c =>
+        `<button class="mission-filter-btn ${c.id === _missionsActiveCat ? 'active' : ''}" data-mcat="${c.id}" type="button">${c.icon} ${c.name}</button>`
+      ).join('');
+      filterEl.querySelectorAll('button[data-mcat]').forEach(b => {
+        b.addEventListener('click', () => {
+          _missionsActiveCat = b.dataset.mcat;
+          renderMissionsTab();
+        });
+      });
+    }
+
     if (bpPill && save.battlePass) {
       const p = GameData.getBattlePassProgress ? GameData.getBattlePassProgress(save.battlePass.xp || 0) : { lv: 1, maxLv: 50, curXp: 0, nextNeed: 350 };
       bpPill.textContent = p.lv >= p.maxLv ? `手册 Lv.${p.maxLv} MAX` : `手册 Lv.${p.lv}/${p.maxLv} · ${p.curXp}/${p.nextNeed} XP`;
     }
 
-    listEl.innerHTML = GameData.MISSIONS.map(m => {
+    const visible = GameData.MISSIONS.filter(m =>
+      _missionsActiveCat === 'all' || (m.category || 'npc') === _missionsActiveCat
+    );
+    listEl.innerHTML = visible.map(m => {
       const npc = (GameData.NPCS && GameData.NPCS[m.npcId]) || { icon: '📋', name: '战术指挥部', role: '任务', color: '#2cf4ff', quote: '' };
+      const cat = (GameData.MISSION_CATEGORIES || []).find(c => c.id === (m.category || 'npc')) || { name: '委托', icon: '📋' };
       const cur = Math.min(m.target, prog[m.stat] || 0);
       const pct = Math.min(100, Math.round((cur / m.target) * 100));
       const isDone = cur >= m.target;
       const isClaimed = claimed.includes(m.id);
+      const starN = m.stars || 1;
+      const stars = '★'.repeat(starN) + '☆'.repeat(Math.max(0, 5 - starN));
+      const ava = npc.avatar ? `<img src="${npc.avatar}" alt="${npc.name}">` : `<span>${npc.icon}</span>`;
       const rwChips = [];
       if (m.reward.ticket && GameData.GEAR_TICKETS && GameData.GEAR_TICKETS[m.reward.ticket.tier]) {
         rwChips.push(`<span class="rw-chip">${GameData.GEAR_TICKETS[m.reward.ticket.tier].name}×${m.reward.ticket.amt}</span>`);
@@ -7804,14 +7826,23 @@ window.GameUI = (function () {
       if (m.reward.credits) rwChips.push(`<span class="rw-chip">✦${m.reward.credits.toLocaleString()}</span>`);
       if (m.reward.diamonds) rwChips.push(`<span class="rw-chip">◈${m.reward.diamonds}</span>`);
       return `
-        <div class="mission-card ${m.group === 'bp' ? 'bp-task' : ''} ${isClaimed ? 'claimed' : ''}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <span style="font-size:11px;font-weight:800;color:${npc.color};">${npc.name}</span>
-            <span style="font-size:11px;color:var(--cyan);font-weight:800;font-family:'JetBrains Mono',monospace;">${cur}/${m.target}</span>
+        <div class="mission-card ${m.group === 'bp' ? 'bp-task' : ''} ${isClaimed ? 'claimed' : ''} cat-${m.category || 'npc'}">
+          <div class="mission-npc-row">
+            <div class="mission-npc-ava" style="border-color:${npc.color}66;background:${npc.color}1f;">${ava}</div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:12px;font-weight:800;color:${npc.color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${npc.name}</div>
+              <div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${npc.role}</div>
+            </div>
+            <span class="mission-cat-tag">${cat.icon} ${cat.name}</span>
           </div>
-          <div style="font-weight:800;font-size:13.5px;">${m.title}</div>
+          <div class="mission-quote">${npc.quote || ''}</div>
+          <div style="font-weight:800;font-size:13.5px;">${m.title} <span class="mission-stars">${stars}</span></div>
           <div style="font-size:11.5px;color:var(--muted);">${m.desc}</div>
           <div class="mission-prog-bar"><div class="mission-prog-fill" style="width:${pct}%"></div></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:11px;color:var(--cyan);font-weight:800;font-family:'JetBrains Mono',monospace;">${cur}/${m.target}</span>
+            <span style="font-size:10px;color:var(--muted);">${isDone ? '可領取' : `尚需 ${m.target - cur}`}</span>
+          </div>
           <div class="mission-rw-chips">${rwChips.join('')}</div>
           <button class="${isDone && !isClaimed ? 'btn-primary-glow sm-btn' : 'btn-outline'}" style="width:100%;margin-top:4px;" data-claim-mission="${m.id}" ${(!isDone || isClaimed) ? 'disabled' : ''}>
             ${isClaimed ? '已领取' : (isDone ? '领取奖励' : '进行中')}
@@ -8068,6 +8099,23 @@ window.GameUI = (function () {
     const refBtn = document.getElementById('btn-exchange-refresh');
     if (refBtn) refBtn.addEventListener('click', () => { GameAudio.uiClick(); fetchExchangeData(); });
     const searchInp = document.getElementById('ex-search-input');
+    const detailModal = document.getElementById('ex-detail-modal');
+    if (detailModal) {
+      detailModal.addEventListener('click', e => {
+        if (e.target === detailModal || e.target.closest('#btn-ex-detail-close')) { GameAudio.uiClick(); closeExchangeDetail(); }
+      });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && exDetailOpen) closeExchangeDetail(); });
+    }
+    const finBtn = document.getElementById('btn-ex-toggle-finance');
+    const finBar = document.getElementById('ex-finance-bar');
+    if (finBtn && finBar) {
+      finBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const open = !finBar.classList.toggle('hidden');
+        finBtn.classList.toggle('active', open);
+        finBtn.setAttribute('aria-expanded', String(open));
+      });
+    }
     if (searchInp) {
       searchInp.addEventListener('input', () => {
         exchangeSearchQuery = String(searchInp.value || '').trim().toLowerCase();
@@ -8181,14 +8229,14 @@ window.GameUI = (function () {
     const sel = document.getElementById('ex-futures-target');
     if (!sel) return;
     const prevVal = sel.value;
-    sel.innerHTML = SECTOR_INDEX_DEFS.map(d => {
+    patchHTML(sel, SECTOR_INDEX_DEFS.map(d => {
       const info = getFuturesTargetPrice(d.id);
       const chg = info.changePct != null ? ` ${info.changePct >= 0 ? '+' : ''}${info.changePct}%` : '';
       const circ = info.totalCirculation ? ` · 存量${info.totalCirculation}` : '';
       const hRem = fmtHaltRem(info.haltedUntil);
       const haltTag = hRem ? ` [⛔熔断 ${hRem}]` : '';
       return `<option value="${d.id}">${d.idxName} (指数 ✦${info.price.toLocaleString()}${chg}${circ})${haltTag}</option>`;
-    }).join('');
+    }).join(''));
     const valid = SECTOR_INDEX_DEFS.some(d => d.id === prevVal);
     sel.value = valid ? prevVal : 'IDX_WEAPON';
   }
@@ -8211,17 +8259,45 @@ window.GameUI = (function () {
     el.textContent = `🌐 24H交易 · 距刷新 ${hh}:${mm}:${ss}`;
   }
 
+  // 定时刷新只改动有变化的节点：避免整块 innerHTML 重建造成的闪烁、滚动跳动与下拉框复位
+  function morphChildren(from, to) {
+    const olds = Array.from(from.childNodes), news = Array.from(to.childNodes);
+    news.forEach((n, i) => {
+      const o = olds[i];
+      if (!o) from.appendChild(n);
+      else if (o.nodeName !== n.nodeName) from.replaceChild(n, o);
+      else if (o.nodeType === 1) {
+        Array.from(o.attributes).forEach(a => { if (!n.hasAttribute(a.name)) o.removeAttribute(a.name); });
+        Array.from(n.attributes).forEach(a => { if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value); });
+        morphChildren(o, n);
+      } else if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue;
+    });
+    olds.slice(news.length).forEach(o => from.removeChild(o));
+  }
+
+  function patchHTML(el, html) {
+    if (el.__html === html) return;
+    const isSelect = el.tagName === 'SELECT';
+    if (isSelect && document.activeElement === el) return; // 下拉展开/聚焦中不打断玩家
+    const keep = isSelect ? el.value : null;
+    el.__html = html;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    morphChildren(el, tpl.content);
+    if (keep && Array.from(el.options).some(o => o.value === keep)) el.value = keep;
+  }
+
   function renderMarketNewsTicker() {
     const box = document.getElementById('ex-news-ticker');
     if (!box) return;
     if (!cachedMarketNews.length) {
-      box.innerHTML = `<span style="color:#ffd038;font-weight:700;">📡 实时市场快报同步中</span>`;
+      patchHTML(box, `<span style="color:#ffd038;font-weight:700;">📡 实时市场快报同步中</span>`);
       return;
     }
     const n0 = cachedMarketNews[0];
     const col0 = n0.type === 'buff' ? '#ff6b81' : '#18ffa8';
     const ts0 = new Date(n0.time || Date.now()).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
-    box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><span style="color:${col0};font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${n0.title}</span><span style="color:var(--muted);font-size:10px;white-space:nowrap;">${ts0}</span></div>`;
+    patchHTML(box, `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><span style="color:${col0};font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${n0.title}</span><span style="color:var(--muted);font-size:10px;white-space:nowrap;">${ts0}</span></div>`);
   }
 
   let exFetchInFlight = false;
@@ -8429,10 +8505,10 @@ window.GameUI = (function () {
     const save = GameStorage.get();
     const posList = Array.isArray(save.futuresPositions) ? save.futuresPositions : [];
     if (!posList.length) {
-      listEl.innerHTML = `<div style="font-size:10.5px;color:var(--muted);padding:6px 2px;">暂无持仓 · 选择指数与杠杆开仓</div>`;
+      patchHTML(listEl, `<div style="font-size:10.5px;color:var(--muted);padding:6px 2px;">暂无持仓 · 选择指数与杠杆开仓</div>`);
       return;
     }
-    listEl.innerHTML = posList.map(p => {
+    patchHTML(listEl, posList.map(p => {
       const curP = getFuturesTargetPrice(p.itemId).price || p.entryPrice;
       const lev = p.leverage || 5;
       const pct = (curP - p.entryPrice) / Math.max(1, p.entryPrice);
@@ -8453,10 +8529,10 @@ window.GameUI = (function () {
           <button class="btn-outline" style="padding:2px 7px;font-size:10px;border-color:#ffd038;color:#ffd038;" data-close-fut="${p.id}">平仓</button>
         </div>
       `;
-    }).join('');
+    }).join(''));
 
     listEl.querySelectorAll('button[data-close-fut]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.onclick = () => {
         const fid = btn.dataset.closeFut;
         const s = GameStorage.get();
         const idx = (s.futuresPositions || []).findIndex(x => x.id === fid);
@@ -8499,7 +8575,7 @@ window.GameUI = (function () {
         } else {
           alert(`📊 期货已平仓！\n毛盈亏：${rawPnl >= 0 ? '+' : ''}✦${rawPnl} · 持仓利息：-✦${interest}\n最终结算 ✦${payout.toLocaleString()} 已发往「📮 邮箱」！`);
         }
-      });
+      };
     });
   }
 
@@ -8578,11 +8654,11 @@ window.GameUI = (function () {
     const save = GameStorage.get();
     const list = Array.isArray(save.optionsPositions) ? save.optionsPositions : [];
     if (!list.length) {
-      listEl.innerHTML = `<div style="font-size:10px;color:var(--muted);padding:5px 2px;">暂无期权持仓。买方风险有限收益暴击；卖方赚权利金但逆向大波动将触发强平并反噬本金！</div>`;
+      patchHTML(listEl, `<div style="font-size:10px;color:var(--muted);padding:5px 2px;">暂无期权持仓。买方风险有限收益暴击；卖方赚权利金但逆向大波动将触发强平并反噬本金！</div>`);
       return;
     }
     const now = Date.now();
-    listEl.innerHTML = list.map(o => {
+    patchHTML(listEl, list.map(o => {
       const curP = getFuturesTargetPrice(o.itemId).price || o.entryPrice;
       const v = calcOptionValue(o, curP);
       const remSec = Math.max(0, Math.ceil((o.expiresAt - now) / 1000));
@@ -8597,10 +8673,10 @@ window.GameUI = (function () {
           <button class="btn-outline" style="padding:2px 6px;font-size:10px;border-color:var(--cyan);color:var(--cyan);" data-ex-opt-close="${o.id}">${o.role === 'buy' ? '行权' : '平仓'}</button>
         </div>
       `;
-    }).join('');
+    }).join(''));
 
     listEl.querySelectorAll('button[data-ex-opt-close]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.onclick = () => {
         const oid = btn.dataset.exOptClose;
         const s = GameStorage.get();
         const idx = (s.optionsPositions || []).findIndex(x => x.id === oid);
@@ -8626,7 +8702,7 @@ window.GameUI = (function () {
         refreshLobby();
         renderOptionsList();
         if (clawback > 0) alert(`💥 期权卖方穿仓反噬！额外从账户本金扣除 ✦${clawback.toLocaleString()} 断层币！`);
-      });
+      };
     });
   }
 
@@ -8786,7 +8862,7 @@ window.GameUI = (function () {
       { id: 'BANK_VOID', name: '⚡ 虚空高利钱庄', ratePerMin: 0.0110, riskLabel: '极高风险', health: 44, status: 'active' }
     ];
 
-    listEl.innerHTML = banks.map(bk => {
+    patchHTML(listEl, banks.map(bk => {
       const dep = save.bankDeposits[bk.id] || { principal: 0, depositedAt: Date.now() };
       const mins = dep.principal > 0 ? Math.max(0, (Date.now() - (dep.depositedAt || Date.now())) / 60000) : 0;
       const interest = dep.principal > 0 ? Math.floor(dep.principal * (bk.ratePerMin || 0.002) * mins) : 0;
@@ -8814,10 +8890,10 @@ window.GameUI = (function () {
                      ${dep.principal > 0 ? `<button class="btn-outline" style="padding:2px 6px;font-size:10px;border-color:#18ffa8;color:#18ffa8;" data-bk-wd="${bk.id}">全取</button>` : ''}`)}
           </div>
         </div>`;
-    }).join('');
+    }).join(''));
 
     listEl.querySelectorAll('button[data-bk-dep]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.onclick = () => {
         const bkId = btn.dataset.bkDep;
         const bk = banks.find(b => b.id === bkId);
         if (!bk || bk.status === 'bankrupt') return alert('该银行已倒闭重组中，无法存款！');
@@ -8835,11 +8911,11 @@ window.GameUI = (function () {
         GameAudio.uiClick();
         refreshLobby();
         renderBanksDesk();
-      });
+      };
     });
 
     listEl.querySelectorAll('button[data-bk-wd]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.onclick = () => {
         const bkId = btn.dataset.bkWd;
         const bk = banks.find(b => b.id === bkId);
         const s = GameStorage.get();
@@ -8856,7 +8932,7 @@ window.GameUI = (function () {
         refreshLobby();
         renderBanksDesk();
         alert(`🏦 取款成功！从【${bk ? bk.name : bkId}】取出本金 ✦${dep.principal.toLocaleString()} + 利息 ✦${interest.toLocaleString()} = 共 ✦${total.toLocaleString()} 断层币！`);
-      });
+      };
     });
   }
 
@@ -9196,7 +9272,7 @@ window.GameUI = (function () {
       ? stocksSource
       : stocksSource.filter(st => st.sector === activeStockSectorFilter);
 
-    listEl.innerHTML = `
+    patchHTML(listEl, `
       <div style="display:flex;gap:3px;flex-wrap:wrap;margin-bottom:4px;">${filterBtns}</div>
       ${visibleStocks.map(st => {
         const sharePrice = Math.max(100, Math.round(st.price || 1000));
@@ -9231,18 +9307,18 @@ window.GameUI = (function () {
           </div>
         `;
       }).join('')}
-    `;
+    `);
 
     listEl.querySelectorAll('.stk-sec-filter').forEach(b => {
-      b.addEventListener('click', () => {
+      b.onclick = () => {
         GameAudio.uiClick();
         activeStockSectorFilter = b.dataset.sec || 'all';
         renderSectorStocksList();
-      });
+      };
     });
 
     listEl.querySelectorAll('button[data-stk-buy]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.onclick = () => {
         const sid = btn.dataset.stkBuy;
         const qty = parseInt(btn.dataset.stkQty, 10) || 1;
         const p = parseInt(btn.dataset.stkPrice, 10) || 1000;
@@ -9271,11 +9347,11 @@ window.GameUI = (function () {
         GameAudio.uiClick();
         refreshLobby();
         renderSectorStocksList();
-      });
+      };
     });
 
     listEl.querySelectorAll('button[data-stk-sell]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.onclick = () => {
         const sid = btn.dataset.stkSell;
         const p = parseInt(btn.dataset.stkPrice, 10) || 1000;
         const s = GameStorage.get();
@@ -9304,8 +9380,23 @@ window.GameUI = (function () {
         refreshLobby();
         renderSectorStocksList();
         alert(`🏛️ 股票已全部平仓卖出！\n成交额：✦${gross.toLocaleString()} · 手续费：-✦${sellFee}${borrowed > 0 ? `\n归还融资：-✦${borrowed.toLocaleString()} · 融资利息：-✦${interest}` : ''}\n最终结算 ✦${net.toLocaleString()} 已发往「📮 邮箱」！`);
-      });
+      };
     });
+  }
+
+  let exDetailOpen = false;
+
+  function exTrendInfo(it) {
+    return {
+      cls: it.changePct > 0.2 ? 'up' : (it.changePct < -0.2 ? 'down' : 'flat'),
+      txt: it.changePct > 0 ? `▲ ${it.changePct}%` : (it.changePct < 0 ? `▼ ${Math.abs(it.changePct)}%` : '0.0%')
+    };
+  }
+
+  // 缩图渲染有成本：只在画面实际可见时补图
+  function hydrateExchangeThumbs(rootEl) {
+    if (!rootEl || !rootEl.offsetParent || !window.GameModels || !GameModels.hydrateItemThumbs) return;
+    GameModels.hydrateItemThumbs(rootEl, wrap => cachedExchangeItems.find(x => x.id === wrap.dataset.thumbKey));
   }
 
   function renderExchangeBoard() {
@@ -9321,64 +9412,86 @@ window.GameUI = (function () {
     const cntEl = document.getElementById('ex-items-count');
     if (cntEl) cntEl.textContent = `在售 ${filtered.length} / ${cachedExchangeItems.length} 件`;
     if (!filtered.length) {
-      listEl.innerHTML = `<div style="color:var(--muted);padding:20px;grid-column:1/-1;">${cachedExchangeItems.length ? '未搜索到匹配商品，请清空筛选关键词试试。' : '正在连接实时交易行行情…'}</div>`;
-      return;
+      patchHTML(listEl, `<div style="color:var(--muted);padding:20px;grid-column:1/-1;">${cachedExchangeItems.length ? '未搜索到匹配商品，请清空筛选关键词试试。' : '正在连接实时交易行行情…'}</div>`);
+    } else {
+      patchHTML(listEl, filtered.map(it => {
+        const rMeta = resolveItemRarity(it);
+        const buyPrice = it.lowestPrice || it.currentPrice;
+        return `
+          <div class="ex-card ex-card-simple rarity-${rMeta.key}" data-ex-open="${escHtml(it.id)}" role="button" tabindex="0">
+            <div class="ex-card-art${it.gearType === 'weapon' ? ' is-gun' : ''}">${buildItemThumbHtml(it, it.w || 1, it.h || 1, it.id)}</div>
+            <div class="ex-card-name">${rarityTagHtml(rMeta, true)}<span>${it.name}</span></div>
+            <div class="ex-card-foot">
+              <span class="ex-cur-price">✦ ${buyPrice.toLocaleString()}</span>
+              <span class="ex-card-stock">在售 ${Math.max(1, it.listingsCount)}</span>
+            </div>
+          </div>
+        `;
+      }).join(''));
+      listEl.querySelectorAll('[data-ex-open]').forEach(card => {
+        card.onclick = () => { GameAudio.uiClick(); openExchangeDetail(card.dataset.exOpen); };
+        card.onkeydown = e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); card.click(); }
+        };
+      });
+      hydrateExchangeThumbs(listEl);
     }
-    listEl.innerHTML = filtered.map(it => {
-      const trendCls = it.changePct > 0.2 ? 'up' : (it.changePct < -0.2 ? 'down' : 'flat');
-      const trendTxt = it.changePct > 0 ? `📈 +${it.changePct}%` : (it.changePct < 0 ? `📉 ${it.changePct}%` : '➖ 0.0%');
-      const buyPrice = it.lowestPrice || it.currentPrice;
-      const cells = (it.w || 1) * (it.h || 1);
-      const isChartActive = it.id === selectedKlineItemId;
-      const topListingsHtml = (it.topListings && it.topListings.length)
-        ? `<div class="ex-listing-strip">
-            ${it.topListings.slice(0, 3).map(l => {
-              const remH = l.expiresAt ? Math.max(1, Math.ceil((l.expiresAt - Date.now()) / 3600000)) : null;
-              return `
-              <div class="ex-listing-row">
-                <span style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(l.sellerName || '匿名行者')}${remH ? ` <small style="color:rgba(44,244,255,0.75);">· ${remH}h</small>` : ''}</span>
-                <span style="color:#ffd038;font-weight:800;white-space:nowrap;">✦${Number(l.price || 0).toLocaleString()}</span>
-                <button class="btn-outline" style="padding:1px 7px;font-size:10px;border-color:var(--cyan);color:var(--cyan);flex-shrink:0;" data-ex-buy="${escHtml(it.id)}" data-ex-listing="${escHtml(l.id)}" data-ex-price="${Number(l.price || 0)}">买</button>
-              </div>
-            `;
-            }).join('')}
-          </div>`
-        : '';
-      const rMeta = resolveItemRarity(it);
-      const activeBorder = isChartActive ? 'border-color:#ffd038 !important;box-shadow:0 0 16px rgba(255,208,56,0.25), inset 0 1px 0 rgba(255,255,255,0.06) !important;' : '';
+    if (exDetailOpen) renderExchangeDetail();
+  }
+
+  function openExchangeDetail(itemId) {
+    const modal = document.getElementById('ex-detail-modal');
+    if (!modal) return;
+    selectedKlineItemId = itemId;
+    exDetailOpen = true;
+    modal.classList.remove('hidden');
+    renderExchangeDetail();
+    drawExchangeKline(itemId);
+  }
+
+  function closeExchangeDetail() {
+    exDetailOpen = false;
+    const modal = document.getElementById('ex-detail-modal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function renderExchangeDetail() {
+    const it = cachedExchangeItems.find(x => x.id === selectedKlineItemId);
+    const artEl = document.getElementById('ex-detail-art');
+    const infoEl = document.getElementById('ex-detail-info');
+    const listEl = document.getElementById('ex-detail-listings');
+    if (!it || !artEl || !infoEl || !listEl) return closeExchangeDetail();
+    const rMeta = resolveItemRarity(it);
+    const trend = exTrendInfo(it);
+    const buyPrice = it.lowestPrice || it.currentPrice;
+    const cells = (it.w || 1) * (it.h || 1);
+
+    artEl.classList.toggle('is-gun', it.gearType === 'weapon');
+    patchHTML(artEl, buildItemThumbHtml(it, it.w || 1, it.h || 1, it.id));
+    patchHTML(infoEl, `
+      <div class="ex-detail-name" style="color:${rMeta.color};">${rarityTagHtml(rMeta, true)}<span>${it.name}</span><small>${cells}格</small></div>
+      <div class="ex-price-row"><span>均价</span><span class="ex-cur-price">✦ ${it.currentPrice.toLocaleString()}</span><span class="ex-trend ${trend.cls}">${trend.txt}</span></div>
+      <div class="ex-band">在售 ${Math.max(1, it.listingsCount)} 笔 · 价格区间 ✦${it.minPrice.toLocaleString()} ~ ✦${it.maxPrice.toLocaleString()}</div>
+      <button class="btn-primary-glow ex-detail-buy" data-ex-buy="${escHtml(it.id)}" data-ex-price="${buyPrice}">买入 ✦${buyPrice.toLocaleString()}</button>
+    `);
+    const listings = (it.topListings || []).slice(0, 8);
+    patchHTML(listEl, listings.length ? listings.map(l => {
+      const remH = l.expiresAt ? Math.max(1, Math.ceil((l.expiresAt - Date.now()) / 3600000)) : null;
       return `
-        <div class="ex-card rarity-${rMeta.key}" style="${activeBorder}">
-          <div class="ex-card-top">
-            <span style="color:${rMeta.color};">${rarityTagHtml(rMeta, true)}<span>${it.name}</span> <small style="color:var(--cyan);font-size:10px;">(${cells}格)</small></span>
-            <span class="ex-trend ${trendCls}">${trendTxt}</span>
-          </div>
-          <div class="ex-price-row">
-            <span style="color:var(--muted);">均价</span>
-            <span class="ex-cur-price">✦ ${it.currentPrice.toLocaleString()}</span>
-          </div>
-          <div class="ex-band">在售 ${Math.max(1, it.listingsCount)} 笔 · ✦${it.minPrice.toLocaleString()}~${it.maxPrice.toLocaleString()}</div>
-          ${topListingsHtml}
-          <div class="ex-card-actions">
-            <button class="btn-outline" style="padding:5px 10px;font-size:11px;border-color:#ffd038;color:#ffd038;" data-ex-kline="${it.id}">K线</button>
-            <button class="btn-primary-glow sm-btn" style="flex:1;font-size:11.5px;padding:5px 8px;" data-ex-buy="${it.id}" data-ex-price="${buyPrice}">
-              买入 ✦${buyPrice.toLocaleString()}
-            </button>
-          </div>
+        <div class="ex-listing-row">
+          <span class="ex-listing-seller">${escHtml(l.sellerName || '匿名行者')}${remH ? ` <small>· ${remH}h</small>` : ''}</span>
+          <span class="ex-listing-price">✦${Number(l.price || 0).toLocaleString()}</span>
+          <button class="btn-outline ex-listing-buy" data-ex-buy="${escHtml(it.id)}" data-ex-listing="${escHtml(l.id)}" data-ex-price="${Number(l.price || 0)}">买</button>
         </div>
       `;
-    }).join('');
+    }).join('') : '<div class="ex-band">暂无挂单</div>');
+    bindExchangeBuyButtons(document.getElementById('ex-detail-modal'));
+    hydrateExchangeThumbs(artEl);
+  }
 
-    listEl.querySelectorAll('button[data-ex-kline]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        GameAudio.uiClick();
-        selectedKlineItemId = btn.dataset.exKline;
-        drawExchangeKline(selectedKlineItemId);
-        renderExchangeBoard();
-      });
-    });
-
+  function bindExchangeBuyButtons(listEl) {
     listEl.querySelectorAll('button[data-ex-buy]').forEach(btn => {
-      btn.addEventListener('click', async () => {
+      btn.onclick = async () => {
         const itemId = btn.dataset.exBuy;
         const listingId = btn.dataset.exListing || null;
         const estPrice = parseInt(btn.dataset.exPrice, 10) || 0;
@@ -9460,7 +9573,7 @@ window.GameUI = (function () {
         refreshLobby();
         await fetchExchangeData();
         alert(`✅ 购买成功！以 ✦${paidPrice.toLocaleString()} 购入【${boughtItem.name}】（${deliveryMsg}）！\n当前实时均价：✦${newPrice.toLocaleString()}`);
-      });
+      };
     });
   }
 
@@ -9519,11 +9632,11 @@ window.GameUI = (function () {
     const box = document.getElementById('ex-my-listings-box');
     if (!box) return;
     if (!cachedMyListings.length) {
-      box.innerHTML = `<div style="padding:4px 0;color:var(--muted);">暂无进行中的挂单（登录后上架可在此管理撤单与倒计时）</div>`;
+      patchHTML(box, `<div style="padding:4px 0;color:var(--muted);">暂无进行中的挂单（登录后上架可在此管理撤单与倒计时）</div>`);
       return;
     }
     const now = Date.now();
-    box.innerHTML = cachedMyListings.map(l => {
+    patchHTML(box, cachedMyListings.map(l => {
       const remMs = Math.max(0, (l.expiresAt || (l.createdAt + 86400000)) - now);
       const remMins = Math.floor(remMs / 60000);
       const remStr = remMins >= 60 ? `剩 ${Math.floor(remMins / 60)}h ${remMins % 60}m` : (remMins > 0 ? `剩 ${remMins}m` : '<1m');
@@ -9536,9 +9649,9 @@ window.GameUI = (function () {
           <button class="btn-outline" style="padding:2px 7px;font-size:10px;border-color:#ff8fa3;color:#ff8fa3;flex-shrink:0;" data-ex-cancel="${l.id}">撤单</button>
         </div>
       `;
-    }).join('');
+    }).join(''));
     box.querySelectorAll('button[data-ex-cancel]').forEach(btn => {
-      btn.addEventListener('click', async () => {
+      btn.onclick = async () => {
         const lid = btn.dataset.exCancel;
         const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
         const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
@@ -9585,7 +9698,7 @@ window.GameUI = (function () {
         } catch {
           alert('撤单请求失败，请稍后重试。');
         }
-      });
+      };
     });
   }
 
@@ -9594,9 +9707,9 @@ window.GameUI = (function () {
     if (!sel) return;
     const tradables = getSellableList();
     if (!tradables.length) {
-      sel.innerHTML = `<option value="">-- 多人仓库与闲置配件库暂无可售物品（身上装备请先卸下入仓） --</option>`;
+      patchHTML(sel, `<option value="">-- 多人仓库与闲置配件库暂无可售物品（身上装备请先卸下入仓） --</option>`);
     } else {
-      sel.innerHTML = tradables.map(t => {
+      patchHTML(sel, tradables.map(t => {
         let key = '';
         if (t.kind === 'stash') key = `stash|${t.idx}|${t.exId}`;
         else if (t.kind === 'custom_stash') key = `custom_stash|${t.idx}|${t.exId}`;
@@ -9604,7 +9717,7 @@ window.GameUI = (function () {
         else if (t.kind === 'supply') key = `supply|${t.supId}|${t.exId}`;
         else key = `att|${t.slot}:${t.attId}|${t.exId}`;
         return `<option value="${key}">${t.label}</option>`;
-      }).join('');
+      }).join(''));
     }
     updateExchangeSellPreview();
   }
@@ -9632,7 +9745,7 @@ window.GameUI = (function () {
     }
     if (!exItem) return;
     guide.innerHTML = `当前实时均价：<b style="color:#ffd038;">✦${exItem.currentPrice.toLocaleString()}</b><br>允许定价区间：<b style="color:var(--cyan);">✦${exItem.minPrice.toLocaleString()} ~ ✦${exItem.maxPrice.toLocaleString()}</b>（80% ~ 125%）`;
-    if (!inp.value || Number(inp.value) < exItem.minPrice || Number(inp.value) > exItem.maxPrice) {
+    if (document.activeElement !== inp && (!inp.value || Number(inp.value) < exItem.minPrice || Number(inp.value) > exItem.maxPrice)) {
       inp.value = exItem.currentPrice;
     }
     const ask = Math.round(Number(inp.value) || 0);
@@ -10518,6 +10631,90 @@ window.GameUI = (function () {
     let currentCollectionFilter = 'all';
     let selectedHallRelicId = null;
 
+    const collectionMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let collectionPreview = null;
+    let collectionPreviewUnavailable = false;
+
+    function renderCollectionShowcase(stage, item) {
+      if (collectionPreviewUnavailable || !window.createSafeWebGLRenderer || !window.GameModels?.createCollectionShowcase) return;
+      if (!collectionPreview) {
+        const canvas = document.createElement('canvas');
+        canvas.className = 'chs-canvas';
+        canvas.setAttribute('aria-hidden', 'true');
+        const device = window.SZ_DEVICE || {};
+        const renderer = window.createSafeWebGLRenderer({ canvas, alpha: true, antialias: !device.isMobile });
+        if (!renderer) {
+          collectionPreviewUnavailable = true;
+          return;
+        }
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.setSize(device.isLowEnd ? 192 : 320, device.isLowEnd ? 192 : 320, false);
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 12);
+        camera.position.set(1.36, 1.34, 2.95);
+        camera.lookAt(0, 0.46, 0);
+        const key = new THREE.DirectionalLight(0xffecce, 2.35);
+        key.position.set(2, 4, 3);
+        const fill = new THREE.DirectionalLight(0x66ddff, 1.65);
+        fill.position.set(-3, 2, -1);
+        scene.add(new THREE.HemisphereLight(0xdbefff, 0x505369, 1.75), key, fill);
+
+        const preview = { canvas, scene, showcase: null, itemId: '', frame: 0, last: 0, visible: false };
+        const draw = now => {
+          preview.frame = 0;
+          if (!preview.visible || !preview.showcase || renderer.getContext().isContextLost()) return;
+          const interval = device.isLowEnd ? 1000 / 24 : 1000 / 30;
+          const elapsed = now - preview.last;
+          if (!preview.last || elapsed >= interval - 1) {
+            if (preview.last && !collectionMotion?.matches) {
+              preview.showcase.exhibit.rotation.y += Math.min(elapsed / 1000, 0.08) * 0.20;
+            }
+            preview.last = now;
+            renderer.render(scene, camera);
+            canvas.classList.add('chs-rendered');
+          }
+          if (!collectionMotion?.matches) preview.frame = requestAnimationFrame(draw);
+        };
+        preview.refresh = () => {
+          cancelAnimationFrame(preview.frame);
+          preview.last = 0;
+          preview.frame = preview.visible ? requestAnimationFrame(draw) : 0;
+        };
+        canvas.addEventListener('webglcontextlost', event => {
+          event.preventDefault();
+          canvas.classList.remove('chs-rendered');
+        });
+        canvas.addEventListener('webglcontextrestored', preview.refresh);
+        collectionMotion?.addEventListener?.('change', preview.refresh);
+        new IntersectionObserver(([entry]) => {
+          preview.visible = entry.isIntersecting;
+          preview.refresh();
+        }).observe(canvas);
+        collectionPreview = preview;
+      }
+
+      const preview = collectionPreview;
+      if (preview.itemId !== item.id) {
+        if (preview.showcase) {
+          const oldStand = preview.showcase.stand;
+          const ownedResources = new Set();
+          oldStand.traverse(node => {
+            if (node.geometry && !node.userData.sharedGeo && !node.geometry.userData.sharedGeo) ownedResources.add(node.geometry);
+            if (node.material) [].concat(node.material).forEach(material => ownedResources.add(material));
+          });
+          preview.scene.remove(oldStand);
+          ownedResources.forEach(resource => resource.dispose());
+        }
+        preview.showcase = GameModels.createCollectionShowcase(item);
+        preview.scene.add(preview.showcase.stand);
+        preview.itemId = item.id;
+        preview.canvas.classList.remove('chs-rendered');
+      }
+      stage.prepend(preview.canvas);
+      preview.refresh();
+    }
+
     function renderCollectionTab() {
       const grid = document.getElementById('collection-grid');
       const pedRow = document.getElementById('collection-pedestals-row');
@@ -10672,7 +10869,8 @@ window.GameUI = (function () {
       // Grand Hall Spotlight Console
       if (!selectedHallRelicId || !redLoot.some(it => it.id === selectedHallRelicId)) {
         const firstLit = redLoot.find(it => save.lootCollection[it.id] && ((save.lootCollection[it.id].deposited || 0) > 0 || (save.lootCollection[it.id].count || 0) > 0));
-        selectedHallRelicId = (firstLit || redLoot[0] || {}).id || null;
+        const crown = redLoot.find(it => it.id === 'eclipse_crown');
+        selectedHallRelicId = (firstLit || crown || redLoot[0])?.id || null;
       }
       if (spotlightEl && selectedHallRelicId) {
         const spItem = redLoot.find(it => it.id === selectedHallRelicId) || redLoot[0];
@@ -10685,11 +10883,10 @@ window.GameUI = (function () {
           const spThumb = buildItemThumbHtml(spItem, spItem.w || 2, spItem.h || 2, 'spot_' + spItem.id);
           spotlightEl.innerHTML = `
             <div class="chs-stage ${spUnlocked ? 'lit' : 'locked'}">
-              <div class="chs-beam"></div>
+              <div class="chs-fallback-base" aria-hidden="true"></div>
               <div class="chs-icon">${spThumb}</div>
             </div>
             <div class="chs-info">
-              <div class="chs-kicker">GRAND HALL CENTERPIECE // SUPREME RED TIER</div>
               <div class="chs-title">
                 <span class="rarity-tag r-red">红 · 最高级传说</span>
                 <span>${spItem.name}</span>
@@ -10707,9 +10904,7 @@ window.GameUI = (function () {
                 ${spDep > 0 ? `<button id="btn-hall-withdraw" class="btn-outline sm">📤 取回仓库</button>` : ''}
               </div>
             </div>`;
-          if (window.GameModels && GameModels.hydrateItemThumbs) {
-            GameModels.hydrateItemThumbs(spotlightEl, () => spItem);
-          }
+          renderCollectionShowcase(spotlightEl.querySelector('.chs-stage'), spItem);
           const b3d = spotlightEl.querySelector('#btn-hall-3d');
           if (b3d) b3d.onclick = () => openItem3DInspect(spItem);
           const bDep = spotlightEl.querySelector('#btn-hall-deposit');
