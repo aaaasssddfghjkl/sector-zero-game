@@ -1,18 +1,18 @@
 // 裝備視覺變體表：只決定外觀，戰鬥數值一律以 GameData（js/data.js）為準，此處不得回寫。
 // 新增行者必須在 characterVariants 與 fitAndMaskRules 各註冊一筆。
 (function (root) {
-  // shell=false 為額冠／護目鏡款（不蓋頭頂）；mask 於 Lv3+ 加下半面罩
+  // shell=false 為額冠／護目鏡款（不蓋頭頂）；全角色不配下半臉面罩以完整保留五官
   const defaultVisual = { shell: true, visor: true, cheek: true, antenna: true, crest: true, mask: false };
 
   const characterVariants = {
-    vanguard: { variantStyle: 'half_visor_twintail', themeTint: 0xff5a36, cheek: false, antenna: false },
-    aegis:    { variantStyle: 'halo_tiara',          themeTint: 0xffe27a, shell: false, crest: false },
-    phantom:  { variantStyle: 'sleek_half_mask',     themeTint: 0xa06bff, cheek: false, mask: true },
-    bastion:  { variantStyle: 'heavy_full_helm',     themeTint: 0x3cc8ff, mask: true },
+    vanguard: { variantStyle: 'half_visor_twintail', themeTint: 0x2ee6ff, cheek: false, antenna: false },
+    aegis:    { variantStyle: 'halo_tiara',          themeTint: 0x48ffd2, shell: false, crest: false },
+    phantom:  { variantStyle: 'sleek_half_mask',     themeTint: 0xff33a6, cheek: false, mask: false },
+    bastion:  { variantStyle: 'heavy_full_helm',     themeTint: 0xffb82e, mask: false },
     nova:     { variantStyle: 'light_goggles',       themeTint: 0x45f0ff, shell: false, cheek: false },
-    umbra:    { variantStyle: 'stealth_mask',        themeTint: 0xb8a0e0, antenna: false, mask: true },
+    umbra:    { variantStyle: 'stealth_mask',        themeTint: 0xc4a8ff, antenna: false, mask: false },
     solis:    { variantStyle: 'wing_tiara',          themeTint: 0xffd96a, shell: false, cheek: false, crest: false },
-    vulcan:   { variantStyle: 'forge_full_helm',     themeTint: 0xff6a1a, mask: true }
+    vulcan:   { variantStyle: 'forge_full_helm',     themeTint: 0xff6a1a, mask: false }
   };
 
   // hide：戴全罩盔時移除的部件；press：頭盔邊緣以上的頂點壓進盔殼（不整片隱藏，避免露禿）
@@ -68,10 +68,10 @@
 
   // 八行者專屬升階主題：motion 決定粒子軌跡，accent 為第二色（Lv4+ 混入），speed 同時驅動輪廓光脈動。
   const upgradeThemes = Object.freeze({
-    vanguard: { name: '熾焰餘燼', motion: 'ember',   accent: 0xffc14d, speed: 1.35 },
-    aegis:    { name: '織光環軌', motion: 'orbit',   accent: 0xfff8d8, speed: 0.80 },
-    phantom:  { name: '聆淵聲紋', motion: 'ripple',  accent: 0x6fd8ff, speed: 1.00 },
-    bastion:  { name: '穹盾六角', motion: 'hex',     accent: 0xbfefff, speed: 0.55 },
+    vanguard: { name: '熾焰冰弧', motion: 'ember',   accent: 0xff56ca, speed: 1.35 },
+    aegis:    { name: '織光環軌', motion: 'orbit',   accent: 0xffe27a, speed: 0.80 },
+    phantom:  { name: '聆淵聲紋', motion: 'ripple',  accent: 0x7ce8ff, speed: 1.00 },
+    bastion:  { name: '穹盾六角', motion: 'hex',     accent: 0xfff2b2, speed: 0.55 },
     nova:     { name: '星瀾閃爍', motion: 'twinkle', accent: 0xffffff, speed: 1.60 },
     umbra:    { name: '月絨弦月', motion: 'crescent',accent: 0xeee6ff, speed: 0.65 },
     solis:    { name: '陽絨日芒', motion: 'rays',    accent: 0xffffff, speed: 0.90 },

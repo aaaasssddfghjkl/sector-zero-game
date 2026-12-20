@@ -3,15 +3,15 @@
    霓虹洋紅 × 電光青 × 警示黃，斜切邊框、掃描線、故障字
    ============================================================ */
 :root {
-  --cp-bg: #07040f;
-  --cp-bg2: #120824;
-  --cp-magenta: #ff2bd6;
-  --cp-cyan: #00f6ff;
-  --cp-yellow: #fcee0a;
-  --cp-red: #ff3355;
-  --cp-violet: #7a2bff;
-  --cp-text: #f4eaff;
-  --cp-muted: #a995c9;
+  --cp-bg: var(--ui-bg-deep);
+  --cp-bg2: var(--ui-bg-panel-solid);
+  --cp-magenta: var(--ui-accent-magenta);
+  --cp-cyan: var(--ui-accent-cyan);
+  --cp-yellow: var(--ui-accent-yellow);
+  --cp-red: var(--ui-accent-red);
+  --cp-violet: var(--ui-accent-violet);
+  --cp-text: var(--ui-text-main);
+  --cp-muted: var(--ui-text-muted);
   --cp-cut: 14px;
   --cyan: var(--cp-cyan);
   --amber: var(--cp-yellow);
@@ -20,21 +20,18 @@
 }
 
 html body {
-  background:
-    radial-gradient(ellipse 80% 50% at 80% 0%, rgba(255, 43, 214, 0.22), transparent 70%),
-    radial-gradient(ellipse 70% 50% at 10% 100%, rgba(0, 246, 255, 0.16), transparent 70%),
-    linear-gradient(180deg, #0d0618 0%, #07040f 100%) !important;
+  background: var(--ui-bg-lobby-grad) !important;
   color: var(--cp-text) !important;
-  font-family: 'Rajdhani', 'Space Grotesk', 'Microsoft YaHei UI', 'PingFang SC', sans-serif !important;
+  font-family: var(--ui-font-main) !important;
 }
 
-/* CRT 掃描線＋暗角（全站覆蓋，不擋操作） */
+/* CRT 掃描線＋暗角（降級為柔和層，不擋操作） */
 html body::after {
   content: "";
-  position: fixed; inset: 0; z-index: 9990; pointer-events: none;
+  position: fixed; inset: 0; z-index: var(--z-scanline); pointer-events: none;
   background:
-    repeating-linear-gradient(0deg, rgba(0,0,0,0.0) 0, rgba(0,0,0,0.0) 2px, rgba(0,0,0,0.16) 3px),
-    radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.5) 100%);
+    repeating-linear-gradient(0deg, rgba(0,0,0,0.0) 0, rgba(0,0,0,0.0) 2px, rgba(0,0,0,var(--ui-scanline-alpha)) 3px),
+    radial-gradient(ellipse at center, transparent 62%, rgba(0,0,0,var(--ui-vignette-alpha)) 100%);
   mix-blend-mode: multiply;
 }
 body.in-battle::after, body.is-ingame::after { display: none; }
@@ -50,118 +47,105 @@ html body .lobby-bg-grid {
   opacity: 0.8 !important;
 }
 
-/* 頂欄 */
+/* 頂欄：UE5 UMG 鈦黑金屬指揮頂欄（消除長時抖動故障字，強化清晰高對比層級） */
 html body .lobby-header {
-  background: linear-gradient(90deg, rgba(18,8,36,0.96), rgba(40,8,52,0.92) 60%, rgba(18,8,36,0.96)) !important;
-  border-bottom: 2px solid var(--cp-magenta) !important;
-  box-shadow: 0 0 24px rgba(255,43,214,0.45), 0 2px 0 rgba(0,246,255,0.5) !important;
+  background: var(--ui-bg-header-grad) !important;
+  border-bottom: 1.5px solid var(--ui-border-primary) !important;
+  box-shadow: var(--ui-shadow-panel), var(--ui-glow-cyan) !important;
 }
 html body .brand-badge {
   background: var(--cp-yellow) !important;
-  color: #0a0510 !important;
+  color: var(--ui-text-cta-dark) !important;
   font-family: 'Orbitron', 'Rajdhani', sans-serif !important;
   font-weight: 900 !important;
-  border-radius: 0 !important;
-  clip-path: none;
-  border-radius: 6px !important;
-  border-radius: 6px !important;
-  box-shadow: 0 0 14px rgba(252,238,10,0.6);
+  border-radius: var(--hud-radius-btn) !important;
+  box-shadow: var(--ui-glow-amber);
 }
 html body .brand h1 {
   font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
   font-weight: 900 !important;
-  color: #fff !important;
+  color: var(--ui-text-main) !important;
   text-transform: uppercase;
-  text-shadow: 2px 0 var(--cp-magenta), -2px 0 var(--cp-cyan), 0 0 18px rgba(255,43,214,0.7);
-  animation: cp-glitch 5s infinite steps(1);
+  letter-spacing: 0.04em;
+  text-shadow: var(--ui-glow-cyan);
+  animation: none;
 }
 html body .brand h1 .accent {
   color: var(--cp-yellow) !important;
   -webkit-text-fill-color: var(--cp-yellow) !important;
   background: none !important;
-  text-shadow: 0 0 14px rgba(252,238,10,0.8);
+  text-shadow: var(--ui-glow-amber);
 }
-@keyframes cp-glitch {
-  0%, 92%, 100% { transform: none; }
-  93% { transform: translate(-2px, 0) skewX(-6deg); }
-  95% { transform: translate(3px, 1px); }
-  97% { transform: translate(-1px, -1px) skewX(4deg); }
-}
-html body .subtitle { color: var(--cp-muted) !important; letter-spacing: 0.18em; }
+html body .subtitle { color: var(--cp-muted) !important; letter-spacing: 0.14em; }
 
 /* 導航列 */
 html body .lobby-nav {
-  background: rgba(10, 4, 20, 0.92) !important;
-  border-bottom: 1px solid rgba(255,43,214,0.5) !important;
-  box-shadow: 0 4px 22px rgba(0,0,0,0.6) !important;
+  background: var(--ui-bg-nav-bar) !important;
+  border-bottom: 1px solid var(--ui-border-hairline) !important;
+  box-shadow: var(--ui-shadow-panel) !important;
 }
 html body .lobby-nav .nav-btn:not(.hidden) {
   font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
   font-size: 12px !important;
-  letter-spacing: 0.12em !important;
+  letter-spacing: 0.10em !important;
   color: var(--cp-muted) !important;
-  background: rgba(30, 10, 50, 0.7) !important;
-  border: 1px solid rgba(255,43,214,0.28) !important;
+  background: var(--ui-bg-nav-pill) !important;
+  border: 1px solid var(--ui-border-hairline) !important;
   clip-path: none !important;
-  border-radius: 8px !important;
-  border-radius: 8px !important;
+  border-radius: var(--hud-radius-panel) !important;
 }
 html body .lobby-nav .nav-btn:not(.hidden):hover {
-  color: #fff !important;
-  background: rgba(255,43,214,0.2) !important;
-  border-color: var(--cp-magenta) !important;
-  box-shadow: 0 0 14px rgba(255,43,214,0.5) !important;
+  color: var(--ui-text-main) !important;
+  background: var(--ui-bg-nav-hover) !important;
+  border-color: var(--ui-border-primary) !important;
+  box-shadow: var(--ui-glow-cyan) !important;
 }
 html body .lobby-nav .nav-btn:not(.hidden).active {
-  color: #0a0510 !important;
-  background: linear-gradient(100deg, var(--cp-yellow), #ffb800) !important;
-  border-color: var(--cp-yellow) !important;
-  box-shadow: 0 0 20px rgba(252,238,10,0.6) !important;
+  color: var(--ui-text-cta-dark) !important;
+  background: var(--ui-bg-cta-grad) !important;
+  border-color: var(--ui-border-amber) !important;
+  box-shadow: var(--ui-glow-amber) !important;
   font-weight: 900 !important;
 }
 
-/* 卡片與面板：斜切角＋霓虹邊 */
+/* 卡片與面板：UE5 冷曜石戰術面板＋金屬細邊 */
 html body .aaa-rail-card,
 html body .lobby-qd-card,
 html body .lobby-squad-panel,
 html body .aaa-hero-pedestal-box {
-  background: linear-gradient(160deg, rgba(34,10,58,0.82), rgba(10,4,22,0.9)) !important;
-  border: 1px solid rgba(255,43,214,0.22) !important;
-  border-radius: 0 !important;
+  background: var(--ui-bg-card-grad) !important;
+  border: 1px solid var(--ui-border-hairline) !important;
   clip-path: none;
-  border-radius: 14px !important;
+  border-radius: 12px !important;
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
-  box-shadow: inset 0 0 28px rgba(255,43,214,0.12), 0 0 18px rgba(122,43,255,0.3) !important;
+  box-shadow: var(--ui-shadow-panel) !important;
   transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
 }
 html body .aaa-rail-card:hover,
 html body .lobby-qd-card:hover {
   border-color: var(--cp-cyan) !important;
-  transform: translateX(4px);
-  box-shadow: inset 0 0 28px rgba(0,246,255,0.18), 0 0 26px rgba(0,246,255,0.5) !important;
+  transform: translateX(3px);
+  box-shadow: var(--ui-shadow-panel), var(--ui-glow-cyan) !important;
 }
 html body .aaa-card-tag,
 html body .lobby-qd-tag {
   color: var(--cp-cyan) !important;
   font-family: 'Orbitron', sans-serif !important;
-  letter-spacing: 0.2em;
-  text-shadow: 0 0 8px rgba(0,246,255,0.8);
+  letter-spacing: 0.16em;
+  text-shadow: var(--ui-glow-cyan);
 }
 html body .aaa-card-title,
 html body .lobby-qd-title {
-  color: #fff !important;
+  color: var(--ui-text-main) !important;
   font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
-  text-shadow: 0 0 10px rgba(255,43,214,0.6);
+  text-shadow: var(--ui-glow-cyan);
 }
 html body .aaa-card-sub { color: var(--cp-muted) !important; }
 
 /* 英雄展台 */
 html body .aaa-hero-pedestal-box {
-  background:
-    radial-gradient(ellipse 60% 45% at 50% 100%, rgba(255,43,214,0.4), transparent 70%),
-    radial-gradient(ellipse 50% 40% at 50% 30%, rgba(0,246,255,0.18), transparent 70%),
-    linear-gradient(180deg, rgba(14,4,30,0.35), rgba(7,4,15,0.7)) !important;
+  background: var(--ui-bg-pedestal-grad) !important;
 }
 html body .hero-role-pill {
   background: var(--cp-magenta) !important;
@@ -432,34 +416,30 @@ html body .aaa-dock-btn:hover {
   box-shadow: 0 0 16px rgba(252,238,10,0.38), inset 0 0 14px rgba(252,238,10,0.14) !important;
 }
 
-/* 底部角色切換卡 + 組隊面板 */
+/* 底部角色切換卡 + 組隊面板（UE5 戰術矩陣卡） */
 html body .op-card,
 html body .op-tile-clean {
-  background: linear-gradient(155deg, rgba(28,10,50,0.88), rgba(10,4,22,0.94)) !important;
-  border: 1px solid rgba(255,43,214,0.38) !important;
-  border-radius: 0 !important;
+  background: var(--ui-bg-card-grad) !important;
+  border: 1px solid var(--ui-border-hairline) !important;
   clip-path: none !important;
-  border-radius: 6px !important;
-  border-radius: 6px !important;
+  border-radius: var(--hud-radius-panel) !important;
 }
 html body .op-card.selected,
 html body .op-tile-clean.selected {
-  border-color: var(--cp-cyan) !important;
-  box-shadow: 0 0 18px rgba(0,246,255,0.52), inset 0 0 18px rgba(255,43,214,0.22) !important;
-  background: linear-gradient(155deg, rgba(44,14,76,0.95), rgba(14,8,34,0.96)) !important;
+  border-color: var(--ui-border-cyan-strong) !important;
+  box-shadow: var(--ui-glow-cyan), var(--ui-shadow-panel) !important;
+  background: var(--ui-bg-card-selected-grad) !important;
 }
 html body .lobby-squad-toggle {
-  background: linear-gradient(90deg, rgba(36,10,64,0.92), rgba(16,8,34,0.92)) !important;
-  border: 1px solid rgba(0,246,255,0.55) !important;
+  background: var(--ui-bg-card-grad) !important;
+  border: 1px solid var(--ui-border-primary) !important;
   color: var(--cp-cyan) !important;
-  border-radius: 0 !important;
   clip-path: none !important;
-  border-radius: 6px !important;
-  border-radius: 6px !important;
+  border-radius: var(--hud-radius-btn) !important;
 }
 html body .sq-pill.active {
   background: var(--cp-yellow) !important;
-  color: #090412 !important;
+  color: var(--ui-text-cta-dark) !important;
   border-color: var(--cp-yellow) !important;
   font-weight: 900 !important;
 }
@@ -477,18 +457,18 @@ html body .loadout-summary-card,
 html body .deploy-card,
 html body .equip-column,
 html body .stash-column {
-  background: linear-gradient(160deg, rgba(28,9,50,0.88), rgba(9,4,20,0.94)) !important;
-  border: 1px solid rgba(255,43,214,0.42) !important;
-  border-radius: 0 !important;
-  box-shadow: inset 0 0 22px rgba(122,43,255,0.14), 0 4px 18px rgba(0,0,0,0.45) !important;
+  background: var(--ui-bg-card-grad) !important;
+  border: 1px solid var(--ui-border-hairline) !important;
+  border-radius: var(--hud-radius-panel) !important;
+  box-shadow: var(--ui-shadow-panel) !important;
 }
 html body .market-card:hover,
 html body .skin-card:hover,
 html body .col-item-card:hover,
 html body .topup-pack-card:hover,
 html body .mode-card:hover {
-  border-color: var(--cp-cyan) !important;
-  box-shadow: 0 0 20px rgba(0,246,255,0.38), inset 0 0 20px rgba(0,246,255,0.12) !important;
+  border-color: var(--ui-border-cyan-strong) !important;
+  box-shadow: var(--ui-glow-cyan), var(--ui-shadow-panel) !important;
 }
 
 /* ===== 交易行詳情彈窗：點開才顯示走勢圖／價格區間／掛單（CS/瓦羅蘭/三角洲風格）===== */
@@ -607,44 +587,44 @@ html body .ex-detail-listings .ex-listing-buy { padding: 2px 10px !important; fo
   html body .ex-detail-art { height: 140px !important; }
 }
 
-/* 戰鬥 HUD 賽博龐克升級（高對比、不遮擋視野） */
+/* 戰鬥 HUD UE5 次世代戰術遙測升級（高對比、冷曜石玻璃、零遮擋） */
 html body .hud-banner,
 html body .hud-minimap-wrap,
 html body .bars-box,
 html body .hud-walker-box,
 html body .extract-progress-box,
 html body .interact-prompt {
-  background: linear-gradient(155deg, rgba(16,6,32,0.84), rgba(7,3,16,0.9)) !important;
-  border: 1px solid rgba(0,246,255,0.52) !important;
-  border-radius: 0 !important;
-  box-shadow: 0 0 16px rgba(0,246,255,0.22), inset 0 0 12px rgba(255,43,214,0.12) !important;
+  background: var(--ui-bg-hud-grad) !important;
+  border: 1px solid var(--ui-border-primary) !important;
+  border-radius: var(--hud-radius-panel) !important;
+  box-shadow: var(--ui-shadow-hud) !important;
 }
 html body #hud-hp-bar {
-  background: linear-gradient(90deg, #00d2ff, var(--cp-cyan)) !important;
-  box-shadow: 0 0 10px rgba(0,246,255,0.65) !important;
+  background: var(--ui-bar-hp-grad) !important;
+  box-shadow: var(--ui-glow-cyan) !important;
 }
 html body #hud-hp-bar.hp-critical {
-  background: linear-gradient(90deg, #ff1744, var(--cp-magenta)) !important;
-  box-shadow: 0 0 14px rgba(255,23,68,0.85) !important;
+  background: var(--ui-bar-hp-crit-grad) !important;
+  box-shadow: var(--ui-glow-magenta) !important;
 }
 html body #hud-armor-bar {
-  background: linear-gradient(90deg, #7a2bff, var(--cp-magenta)) !important;
-  box-shadow: 0 0 10px rgba(255,43,214,0.55) !important;
+  background: var(--ui-bar-armor-grad) !important;
+  box-shadow: var(--ui-glow-cyan) !important;
 }
 html body .skill-chip {
-  background: rgba(18,6,36,0.86) !important;
-  border: 1px solid rgba(255,43,214,0.45) !important;
-  border-radius: 0 !important;
+  background: var(--ui-bg-panel) !important;
+  border: 1px solid var(--ui-border-hairline) !important;
+  border-radius: var(--hud-radius-btn) !important;
 }
 html body .skill-chip.ready {
-  border-color: var(--cp-cyan) !important;
-  box-shadow: 0 0 12px rgba(0,246,255,0.35) !important;
+  border-color: var(--ui-border-cyan-strong) !important;
+  box-shadow: var(--ui-glow-cyan) !important;
 }
 
-/* 動態準星與命中回饋（賽博光暈＋鎖定黃脈衝＋爆頭洋紅閃光） */
+/* 動態準星與命中回饋（雙色高對比描邊＋鎖定黃脈衝＋爆頭洋紅閃光） */
 html body #crosshair {
   transition: transform 0.08s cubic-bezier(0.22, 1, 0.36, 1), filter 0.08s ease;
-  filter: drop-shadow(0 0 4px rgba(0, 246, 255, 0.65));
+  filter: drop-shadow(0 0 1.5px var(--ui-crosshair-stroke)) drop-shadow(0 0 4px rgba(0, 246, 255, 0.65));
 }
 html body #crosshair.ch-locked {
   filter: drop-shadow(0 0 8px rgba(252, 238, 10, 0.92));
@@ -1483,4 +1463,54 @@ html body .mp-squad-pills {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
+}
+
+/* ==================== Build #278 UE5 UMG 次世代戰術遙測層級強化（100% 引用 ui_tokens.css 變數、零裸色碼、零硬編碼 z-index、零 !important） ==================== */
+html body .stat-pill,
+html body .ammo-mag,
+html body .ammo-res,
+html body #hud-hp-text,
+html body #hud-armor-text,
+html body #result-overlay .result-stats,
+html body .cod-weapon-card,
+html body .gunsmith-stat-val {
+  font-variant-numeric: tabular-nums;
+}
+
+html body .stat-pill {
+  border-radius: var(--hud-radius-btn);
+  box-shadow: var(--ui-shadow-panel);
+}
+
+/* 軍械庫／改槍工坊／背包裝備欄 L 型戰術角標與選中態清晰度 */
+html body .cod-weapon-card,
+html body .equip-slot,
+html body #hud-screen .hud-bottom-right,
+html body #result-overlay .result-stats > div {
+  border-radius: var(--hud-radius-panel);
+  background-image: var(--ui-bracket-mark), var(--ui-bg-card-grad);
+}
+
+html body .cod-weapon-card.selected,
+html body .cod-weapon-card.equipped,
+html body .equip-slot.filled {
+  border-color: var(--ui-border-cyan-strong);
+  box-shadow: var(--ui-glow-cyan);
+}
+
+html body #hud-screen .ammo-mag {
+  font-family: var(--ui-font-mono);
+  color: var(--ui-text-main);
+  letter-spacing: 0.02em;
+}
+
+html body #hud-screen .ammo-res {
+  font-family: var(--ui-font-mono);
+  color: var(--ui-text-muted);
+}
+
+html body #result-overlay .result-stats > div {
+  padding: var(--ui-space-md);
+  background-color: var(--ui-bg-panel);
+  border-color: var(--ui-border-hairline);
 }

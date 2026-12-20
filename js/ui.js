@@ -316,7 +316,7 @@ window.GameUI = (function () {
     }
     stage.innerHTML = list.map(tm => `
       <div class="lobby-tm-slot">
-        <img src="${GameData.walkerIconSrc(tm.walkerId || 'phantom')}" alt="${escHtml(tm.name)}" style="width:26px;height:26px;border-radius:4px;object-fit:cover;flex-shrink:0;" onerror="GameData.walkerIconFallback(this,'${escHtml(tm.walkerId || 'phantom')}')" />
+        <img src="${GameData.walkerIconSrc(tm.walkerId || 'phantom')}" alt="${escHtml(tm.name)}" style="width:26px;height:26px;border-radius:4px;object-fit:cover;object-position:center top;flex-shrink:0;" onerror="GameData.walkerIconFallback(this,'${escHtml(tm.walkerId || 'phantom')}')" />
         <div class="lobby-tm-info">
           <span class="lobby-tm-name">${escHtml(tm.name)}</span>
           <span class="lobby-tm-role">${escHtml(tm.tag || '战友')} · 已准备</span>
@@ -726,6 +726,7 @@ window.GameUI = (function () {
       ['mhub-btn-friends', 'btn-open-friends'],
       ['mhub-btn-mail', 'btn-open-mail'],
       ['mhub-btn-megaphone', 'btn-open-megaphone'],
+      ['mhub-btn-tutorial', 'btn-replay-tutorial'],
       ['mhub-btn-settings', 'btn-open-settings']
     ];
     mhubUtils.forEach(([mId, targetId]) => {
@@ -1530,9 +1531,23 @@ window.GameUI = (function () {
     });
     document.getElementById('btn-result-again').addEventListener('click', () => {
       document.getElementById('result-overlay').classList.add('hidden');
-      const m = GameEngine.getMode ? GameEngine.getMode() : 'extraction';
+      const meta = (GameEngine.getLastMatchMeta && GameEngine.getLastMatchMeta()) || {
+        mode: GameEngine.getMode ? GameEngine.getMode() : 'extraction',
+        wasMultiplayer: false
+      };
+      const m = meta.mode || 'extraction';
       GameEngine.stopToLobby();
-      // "再来一局" now enters real matchmaking instead of bypassing queue!
+      // 保留玩家上一局的單人／多人選擇：單人局重開仍走單人（不誤丟進連線佇列），斷層突襲必經戰備核查防止陣亡後裸裝進場
+      if (!meta.wasMultiplayer && m !== 'duel') {
+        const soloBtnMap = {
+          extraction: 'btn-zone-solo-ext',
+          arena: 'btn-zone-solo-arena',
+          bomb: 'btn-zone-solo-bomb',
+          br: 'btn-zone-solo-br'
+        };
+        const sBtn = document.getElementById(soloBtnMap[m] || 'btn-zone-solo-ext');
+        if (sBtn) { sBtn.click(); return; }
+      }
       const quickBtnMap = {
         extraction: 'btn-mp-quick-ext',
         arena: 'btn-mp-quick-arena',
@@ -1551,7 +1566,9 @@ window.GameUI = (function () {
         }
         const sqOpts = getLobbySquadOptions();
         const mp = document.getElementById('mp-create-map') ? document.getElementById('mp-create-map').value : (selectedMapId || 'cargo_bay');
-        GameEngine.start(m, null, mp, { ...sqOpts, aiBackfill: true, ...(m === 'extraction' ? { difficulty: ensureValidExtractDiff(mp) } : {}) });
+        const go = () => GameEngine.start(m, null, mp, { ...sqOpts, aiBackfill: true, ...(m === 'extraction' ? { difficulty: ensureValidExtractDiff(mp) } : {}) });
+        if (m === 'extraction' && window.__checkPreDeployAndLaunch) window.__checkPreDeployAndLaunch(mp, go);
+        else go();
       }
     });
 
@@ -8088,7 +8105,7 @@ window.GameUI = (function () {
     const heroTitle = document.getElementById('zone-visual-title');
     const heroTutBtn = document.getElementById('btn-zone-visual-tut');
     const zoneVisualMeta = {
-      extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
+      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
       arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=234' },
       bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=234' },
       br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: 'icons/art_arena.jpg?v=234' },
@@ -8164,7 +8181,7 @@ window.GameUI = (function () {
   function syncLobbyDeployCorner() {
     const z = activeHubZone || 'extraction';
     const metaMap = {
-      extraction: { tag: '断层撤离 · 夺宝', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
+      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
       arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=234' },
       bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=234' },
       br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: 'icons/art_arena.jpg?v=234' },
@@ -8220,7 +8237,7 @@ window.GameUI = (function () {
     }
     const startBtn = document.getElementById('btn-open-deploy-hub');
     const soloBtn = document.getElementById('btn-quick-solo-home');
-    if (startBtn) startBtn.innerHTML = z === 'duel' ? '⚔️ 创建 / 进房单挑' : '▶ 开始匹配';
+    if (startBtn) startBtn.innerHTML = z === 'duel' ? '⚔️ 创建 / 进房单挑' : '▶ 出战准备';
     if (soloBtn) soloBtn.classList.toggle('hidden', z === 'duel');
   }
 
@@ -8253,11 +8270,31 @@ window.GameUI = (function () {
     modal.classList.remove('hidden');
   }
 
+  let _pendingOnboardPrompt = false;
+  function promptFirstTimeOnboarding() {
+    const save = GameStorage.get();
+    if (!save || save.tutorialDone) {
+      _pendingOnboardPrompt = false;
+      return;
+    }
+    const gwModal = document.getElementById('mode-gateway-modal');
+    if (gwModal && !gwModal.classList.contains('hidden')) {
+      _pendingOnboardPrompt = true;
+      return;
+    }
+    _pendingOnboardPrompt = false;
+    const inv = document.getElementById('onboarding-invite-modal');
+    if (inv) inv.classList.remove('hidden');
+  }
+
   function initModeHubZones() {
     // Bind login mode gateway cards + dismiss controls (X, backdrop, Escape)
     const gwModal = document.getElementById('mode-gateway-modal');
     const gwCloseBtn = document.getElementById('btn-mode-gateway-close');
-    const closeGw = () => { if (gwModal) gwModal.classList.add('hidden'); };
+    const closeGw = () => {
+      if (gwModal) gwModal.classList.add('hidden');
+      if (_pendingOnboardPrompt) setTimeout(() => promptFirstTimeOnboarding(), 60);
+    };
     if (gwCloseBtn) {
       gwCloseBtn.addEventListener('click', () => { GameAudio.uiClick(); closeGw(); });
     }
@@ -8490,7 +8527,7 @@ window.GameUI = (function () {
           <div class="mission-prog-bar"><div class="mission-prog-fill" style="width:${pct}%"></div></div>
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <span style="font-size:11px;color:var(--cyan);font-weight:800;font-family:'JetBrains Mono',monospace;">${cur}/${m.target}</span>
-            <span style="font-size:10px;color:var(--muted);">${isDone ? '可領取' : `尚需 ${m.target - cur}`}</span>
+            <span style="font-size:10px;color:var(--muted);">${isDone ? '可领取' : `尚需 ${m.target - cur}`}</span>
           </div>
           <div class="mission-rw-chips">${rwChips.join('')}</div>
           <button class="${isDone && !isClaimed ? 'btn-primary-glow sm-btn' : 'btn-outline'}" style="width:100%;margin-top:4px;" data-claim-mission="${m.id}" ${(!isDone || isClaimed) ? 'disabled' : ''}>
@@ -11425,6 +11462,64 @@ window.GameUI = (function () {
       <div class="res-stat-box"><span>${s.label}</span><b>${s.value}</b></div>
     `).join('');
 
+    // 結算成長感知：段位升階差距＋S1手冊升階差距＋可領取獎勵直達入口
+    const progBox = document.getElementById('result-progression-box');
+    if (progBox) {
+      const save = GameStorage.get();
+      const mKey = data.modeKey || (GameEngine.getMode ? GameEngine.getMode() : 'extraction');
+      const rows = [];
+      if (mKey !== 'duel' && GameData.getRankInfo) {
+        const rMap = (save.stats && save.stats.rankByMode) || {};
+        const curRp = Math.max(0, Number(rMap[mKey] != null ? rMap[mKey] : (save.stats && save.stats.rankPoints) || 100));
+        const rInfo = GameData.getRankInfo(curRp);
+        if (rInfo && rInfo.cur) {
+          const needRp = rInfo.next ? Math.max(0, rInfo.next.minRp - curRp) : 0;
+          const span = rInfo.next ? Math.max(1, rInfo.next.minRp - rInfo.cur.minRp) : 1;
+          const pct = rInfo.next ? Math.max(4, Math.min(100, Math.round(((curRp - rInfo.cur.minRp) / span) * 100))) : 100;
+          const sub = rInfo.next ? `距离【${rInfo.next.icon} ${rInfo.next.name}】还差 ${needRp} RP` : '👑 已达最高段位';
+          rows.push(`<div class="res-prog-row"><div class="res-prog-head"><b>${rInfo.cur.icon} ${rInfo.cur.name}（${curRp} RP）</b><span class="res-prog-sub">${sub}</span></div><div class="res-prog-track"><div class="res-prog-fill" style="width:${pct}%"></div></div></div>`);
+        }
+      }
+      if (mKey !== 'duel' && GameData.getBattlePassProgress) {
+        const bpXp = (save.battlePass && save.battlePass.xp) || 0;
+        const bp = GameData.getBattlePassProgress(bpXp);
+        const needXp = bp.nextNeed > 0 ? Math.max(0, bp.nextNeed - bp.curXp) : 0;
+        const pct = bp.nextNeed > 0 ? Math.max(4, Math.min(100, Math.round((bp.curXp / bp.nextNeed) * 100))) : 100;
+        const sub = bp.nextNeed > 0 ? `距离 Lv.${bp.lv + 1} 领奖还差 ${needXp} XP` : '🎖️ 手册已满级';
+        rows.push(`<div class="res-prog-row"><div class="res-prog-head"><b>🎖️ S1 赛季手册 Lv.${bp.lv}/${bp.maxLv}</b><span class="res-prog-sub">${sub}</span></div><div class="res-prog-track"><div class="res-prog-fill" style="width:${pct}%"></div></div></div>`);
+      }
+      const mProg = (save.missions && save.missions.progress) || {};
+      const mClaimed = (save.missions && save.missions.claimed) || [];
+      const claimMissions = (GameData.MISSIONS || []).filter(m => !mClaimed.includes(m.id) && (mProg[m.stat] || 0) >= m.target).length;
+      const bpNow = GameData.getBattlePassProgress ? GameData.getBattlePassProgress((save.battlePass && save.battlePass.xp) || 0) : { lv: 1 };
+      const cFree = (save.battlePass && save.battlePass.claimedFree) || [];
+      const cPaid = (save.battlePass && save.battlePass.claimedPaid) || [];
+      const isPrem = !!(save.battlePass && save.battlePass.premium);
+      const claimBp = (GameData.BATTLE_PASS_TIERS || []).filter(t => t.lv <= bpNow.lv && (!cFree.includes(t.lv) || (isPrem && !cPaid.includes(t.lv)))).length;
+      const totalClaimable = claimMissions + claimBp;
+      if (totalClaimable > 0) {
+        const jumpTab = claimMissions > 0 ? 'missions' : 'topup';
+        rows.push(`<button type="button" id="btn-result-claim-jump" class="res-prog-claim-btn" data-jump="${jumpTab}">🎁 已有 ${totalClaimable} 项${claimMissions > 0 && claimBp > 0 ? '委托与手册' : (claimMissions > 0 ? '每日委托' : '赛季手册')}奖励可领 → 回大厅立即领取</button>`);
+      }
+      if (rows.length > 0) {
+        progBox.innerHTML = rows.join('');
+        progBox.classList.remove('hidden');
+        const cj = document.getElementById('btn-result-claim-jump');
+        if (cj) {
+          cj.onclick = () => {
+            GameAudio.uiClick();
+            document.getElementById('result-overlay').classList.add('hidden');
+            GameEngine.stopToLobby();
+            const navBtn = document.querySelector(`.nav-btn[data-tab="${cj.dataset.jump}"]`);
+            if (navBtn) navBtn.click();
+          };
+        }
+      } else {
+        progBox.innerHTML = '';
+        progBox.classList.add('hidden');
+      }
+    }
+
     // 斷層突襲陣亡才掉裝備：直接給整裝入口
     document.getElementById('btn-result-kit').classList.toggle('hidden', data.success || GameEngine.getMode() !== 'extraction');
 
@@ -11477,8 +11572,8 @@ window.GameUI = (function () {
     const k = (act) => (window.GameStorage && GameStorage.formatKeyCode) ? GameStorage.formatKeyCode(GameStorage.getKeybind(act)) : act;
     const guides = {
       extraction: {
-        badge: '🌌 断层突袭 · 夺宝撤离教程',
-        title: '🌌 断层突袭（摸金撤离 · 专属经济）',
+        badge: '🌌 断层突袭 · 撤离教程',
+        title: '🌌 断层突袭（搜物资 · 专属经济）',
         body: `
           <div style="display:flex;flex-direction:column;gap:8px;">
             <div><b>1️⃣ 战前整备与战备券：</b>出击前在「🎒 仓库」或「♻️ 黑市」配置武器、护甲、头盔、弹药与医疗补给；没钱时可直接点大厅 <b>「基础/精锐/至尊战备券」</b> 一键免费配装！</div>
@@ -11575,9 +11670,7 @@ window.GameUI = (function () {
   }
 
   function closeTutorialModal() {
-    const save = GameStorage.get();
-    save.tutorialDone = true;
-    GameStorage.save();
+    // 關閉玩法文字百科不應誤標記 3D 實戰特訓已完成，避免新手錯失 25,000 幣與戰備券獎勵
     const modal = document.getElementById('tutorial-modal');
     if (modal) modal.classList.add('hidden');
   }
@@ -12313,6 +12406,7 @@ window.GameUI = (function () {
         });
       }
       const tutOkBtn = document.getElementById('btn-tut-reward-ok');
+      const tutPlayFirstBtn = document.getElementById('btn-tut-play-first');
       const tutModal = document.getElementById('tutorial-reward-modal');
       if (tutOkBtn && tutModal) {
         tutOkBtn.addEventListener('click', () => {
@@ -12321,12 +12415,43 @@ window.GameUI = (function () {
           refreshLobby();
         });
       }
+      if (tutPlayFirstBtn && tutModal) {
+        tutPlayFirstBtn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          tutModal.classList.add('hidden');
+          if (activeHubZone === 'duel') applyLockedMode('extraction');
+          refreshLobby();
+          const quickBtn = document.getElementById('btn-quick-solo-home');
+          if (quickBtn) quickBtn.click();
+        });
+      }
+      const onboardModal = document.getElementById('onboarding-invite-modal');
+      const onboardStartBtn = document.getElementById('btn-onboard-start');
+      const onboardLaterBtn = document.getElementById('btn-onboard-later');
+      if (onboardStartBtn && onboardModal) {
+        onboardStartBtn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          onboardModal.classList.add('hidden');
+          if (window.GameEngine && GameEngine.startTutorial) GameEngine.startTutorial();
+        });
+      }
+      if (onboardLaterBtn && onboardModal) {
+        onboardLaterBtn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          const s = GameStorage.get();
+          s.tutorialDone = true;
+          GameStorage.save();
+          onboardModal.classList.add('hidden');
+        });
+      }
 
       // Mobile / APK / PWA Automatic Overwrite & OTA Hot-Update Engine (Zero Uninstall Required!)
-      if ('serviceWorker' in navigator) {
+      // 僅在「已有舊版 SW 控制中（hadSwController === true）」且新 SW 接管時才重整，避免新玩家首次進站安裝 SW 時被強制刷白屏打斷登入
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker) {
+        const hadSwController = !!navigator.serviceWorker.controller;
         let reloaded = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (reloaded) return;
+          if (!hadSwController || reloaded) return;
           reloaded = true;
           window.location.reload();
         });
@@ -12840,5 +12965,5 @@ window.GameUI = (function () {
     refreshFriendsData(false);
   }
 
-  return { init, refreshLobby, syncGmPortalVisibility, applyMobileLayout, openRenameModal, openTutorialModal, openModeGateway, applyLockedMode, openRaidInventory, closeRaidInventoryUI, openItem3DInspect, openFriendsModal, openHallCabinetModal, refreshFriendsBadge, showResult, toast: showUiToast, confirm: showUiConfirm, prompt: showUiPrompt };
+  return { init, refreshLobby, syncGmPortalVisibility, applyMobileLayout, openRenameModal, openTutorialModal, promptFirstTimeOnboarding, openModeGateway, applyLockedMode, openRaidInventory, closeRaidInventoryUI, openItem3DInspect, openFriendsModal, openHallCabinetModal, refreshFriendsBadge, showResult, toast: showUiToast, confirm: showUiConfirm, prompt: showUiPrompt };
 })();

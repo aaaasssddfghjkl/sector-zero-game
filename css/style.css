@@ -3258,7 +3258,7 @@ body.virtual-landscape #lobby-hero-showcase {
   border-color: var(--cyan); color: #fff;
   box-shadow: 0 0 12px rgba(44,244,255,0.2);
 }
-.mission-npc-ava img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; }
+.mission-npc-ava img { width: 100%; height: 100%; object-fit: cover; object-position: center top; border-radius: 6px; }
 .mission-cat-tag {
   font-size: 10px; font-weight: 800; color: var(--cyan);
   background: rgba(44,244,255,0.1); border: 1px solid rgba(44,244,255,0.28);
@@ -3665,8 +3665,8 @@ body.virtual-landscape #lobby-hero-showcase {
 
 .hud-walker-box {
   position: relative;
-  width: 68px;
-  height: 74px;
+  width: 72px;
+  height: 72px;
   border-radius: 10px;
   background: radial-gradient(circle at 50% 45%, rgba(44, 244, 255, 0.22), rgba(7, 13, 25, 0.88));
   border: 1.5px solid rgba(44, 244, 255, 0.55);
@@ -6309,9 +6309,15 @@ h1, h2, h3, h4, .brand h1, .mz-title, .aaa-card-title {
 
 /* 2. Lift in-game Voice + Chat panel cleanly above bottom-left character portrait */
 .hud-chat-wrap {
-  bottom: 248px !important;
+  bottom: 278px !important;
   left: 18px !important;
   z-index: 48 !important;
+}
+@media (min-width: 1920px) {
+  body:not(.mobile-mode):not(.virtual-landscape) .hud-chat-wrap {
+    bottom: 286px !important;
+    left: 28px !important;
+  }
 }
 
 /* 3. Separate toast banner below multiplayer contract objective box so neither overlaps */
@@ -7608,7 +7614,7 @@ h1, h2, h3, h4, .brand h1, .mz-title, .aaa-card-title {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 22%;
+  object-position: center top;
   border-radius: 3px;
   display: block;
 }
@@ -8051,7 +8057,7 @@ body.virtual-landscape .hud-bottom-right {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   padding: 2px !important;
-  top: 120px !important;
+  top: 134px !important;
   bottom: auto !important;
   right: 8px !important;
   min-width: 0 !important;
@@ -8112,6 +8118,9 @@ body.mobile-mode .mobile-consumables .m-btn.mini {
   box-shadow: none !important;
   backdrop-filter: none !important;
 }
+body.mobile-mode .minimap-legend,
+body.mobile-mode #minimap-zone-name,
+body.virtual-landscape #minimap-zone-name,
 body.virtual-landscape .hud-keyguide-box,
 body.virtual-landscape .abilities-row,
 body.virtual-landscape .interact-prompt,
@@ -13210,6 +13219,67 @@ body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-right {
 #hud-screen .skill-chip.ready {
   border-color: rgba(56, 189, 248, 0.65);
   box-shadow: inset 0 0 8px rgba(56, 189, 248, 0.14);
+}
+#hud-screen .skill-chip.cd-deny {
+  border-color: rgba(255, 92, 120, 0.92) !important;
+  box-shadow: 0 0 12px rgba(255, 68, 102, 0.45) !important;
+  transform: translateY(-1px);
+}
+.result-progression-box {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(10, 20, 38, 0.82);
+  border: 1px solid rgba(44, 244, 255, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+}
+.res-prog-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #dbeafe;
+}
+.res-prog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.res-prog-sub {
+  font-size: 11.5px;
+  color: #93c5fd;
+  font-weight: 700;
+}
+.res-prog-track {
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+.res-prog-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #2cf4ff, #18ffa8);
+}
+.res-prog-claim-btn {
+  margin-top: 2px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 208, 56, 0.65);
+  background: rgba(255, 208, 56, 0.14);
+  color: #ffd038;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: center;
+}
+.res-prog-claim-btn:hover {
+  background: rgba(255, 208, 56, 0.24);
 }
 #hud-screen .kf-item {
   border-right: 2.5px solid #e8a838;

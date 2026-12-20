@@ -162,6 +162,7 @@ window.GameAuth = (function () {
         GameUI.refreshLobby();
         if (GameUI.refreshFriendsBadge) GameUI.refreshFriendsBadge();
         if (GameUI.openModeGateway) GameUI.openModeGateway(true);
+        if (GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding();
       }
       const nickInput = document.getElementById('mp-nickname');
       if (nickInput) nickInput.value = GameStorage.get().nickname || username;
@@ -386,7 +387,8 @@ window.GameAuth = (function () {
         GameAudio.uiClick();
         localStorage.setItem(GUEST_KEY, '1');
         hideAuthModal();
-        if (window.GameUI && GameUI.openTutorialModal) GameUI.openTutorialModal(false);
+        if (window.GameUI && GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding();
+        else if (window.GameUI && GameUI.openTutorialModal) GameUI.openTutorialModal(false);
       });
     }
 
@@ -424,6 +426,7 @@ window.GameAuth = (function () {
             GameUI.refreshLobby();
             if (GameUI.refreshFriendsBadge) GameUI.refreshFriendsBadge();
             if (GameUI.openModeGateway) GameUI.openModeGateway(false);
+            if (GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding();
           }
           return;
         } else if (resp.status === 401) {
@@ -453,6 +456,7 @@ window.GameAuth = (function () {
             GameUI.refreshLobby();
             if (GameUI.refreshFriendsBadge) GameUI.refreshFriendsBadge();
             if (GameUI.openModeGateway) GameUI.openModeGateway(false);
+            if (GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding();
           }
           return;
         }

@@ -958,10 +958,16 @@ window.GameMap = (function () {
            u*eye.y + t*lo.y >= a.y-eps && u*eye.y + t*hi.y <= b.y+eps;
   }
 
-  function installWallCulling(scene, group, walls, objects) {
-    // 互動物件保持原階層、碰撞與動畫。只在這次主相機繪製期間略過不投影的外殼。
-    const targets = objects.map(({mesh}) => mesh.children.filter(o => o.isMesh && !o.name &&
-      !o.children.length && !o.castShadow && !o.material.transparent && !Object.keys(o.userData).length));
+  function installWallCulling(scene, group, walls, objects, volumetricShafts = [], compact = false) {
+    // 互動物件保持原階層、碰撞與動畫。主相機繪製期間執行牆體遮擋剔除＋UE5 遠距微細節與體積光束距離 LOD 降載。
+    const targets = objects.map(({mesh, x, z}) => ({
+      x: x ?? mesh.position.x,
+      z: z ?? mesh.position.z,
+      parts: mesh.children.filter(o => o.isMesh && !o.name &&
+        !o.children.length && !o.castShadow && !o.material.transparent && !Object.keys(o.userData).length)
+    }));
+    const detailLodSq = (compact ? 65 : 95) ** 2;
+    const shaftLodSq = (compact ? 110 : 185) ** 2;
     const hidden = [], bounds = new THREE.Box3(), partBox = new THREE.Box3(), eye = new THREE.Vector3();
     const projection = new THREE.Matrix4(), frustum = new THREE.Frustum(), corner = new THREE.Vector3();
     const identity = new THREE.Matrix4();
@@ -979,7 +985,31 @@ window.GameMap = (function () {
       eye.setFromMatrixPosition(camera.matrixWorld);
       const nearRadius = corner.set(1, 1, -1).unproject(camera).distanceTo(eye) + .05;
       frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      for (const parts of targets) {
+      for (let si = 0; si < volumetricShafts.length; si++) {
+        const sh = volumetricShafts[si];
+        if (!sh.visible) continue;
+        const dx = sh.position.x - eye.x, dz = sh.position.z - eye.z;
+        if (dx * dx + dz * dz > shaftLodSq) {
+          hidden.push(sh);
+          sh.visible = false;
+        }
+      }
+      for (const entry of targets) {
+        const parts = entry.parts;
+        if (!parts.length) continue;
+        const dx = entry.x - eye.x, dz = entry.z - eye.z;
+        // 超過 LOD 閾值時略過箱體微零件（保留主箱體與碰撞），大幅降低大戰區 Draw Calls
+        if (parts.length > 1 && (dx * dx + dz * dz > detailLodSq)) {
+          for (let pi = 1; pi < parts.length; pi++) {
+            const part = parts[pi];
+            if (part.visible && !part.castShadow && !part.material.transparent && part.material.depthTest) {
+              hidden.push(part);
+              part.visible = false;
+            }
+          }
+          continue;
+        }
+        if (!walls.length) continue;
         bounds.makeEmpty();
         for (const part of parts) {
           if (!part.visible || !part.parent?.visible) continue;
@@ -1085,12 +1115,12 @@ window.GameMap = (function () {
     scene.fog = new THREE.FogExp2(th.sky, isMegaBr ? th.fog * 0.28 : (isMegaExtract ? th.fog * 0.45 : th.fog));
 
     const isRangeLight = mapId === 'shooting_range';
-    const baseHemiIntensity = isRangeLight ? 0.72 : 0.94;
-    const baseSunIntensity = isRangeLight ? 0.92 : 1.24;
-    const baseFillIntensity = isRangeLight ? 0.38 : 0.54;
+    const baseHemiIntensity = isRangeLight ? 0.76 : 0.96;
+    const baseSunIntensity = isRangeLight ? 0.98 : 1.30;
+    const baseFillIntensity = isRangeLight ? 0.42 : 0.58;
     const hemiLight = new THREE.HemisphereLight(th.hemiTop, th.hemiBot, baseHemiIntensity);
     mapGroup.add(hemiLight);
-    const dir = new THREE.DirectionalLight(isRangeLight ? 0xfff4e6 : 0xffffff, baseSunIntensity);
+    const dir = new THREE.DirectionalLight(isRangeLight ? 0xfff5e8 : 0xf4f9ff, baseSunIntensity);
     dir.position.set(45, 78, 35);
     dir.shadow.mapSize.set(1024, 1024);
     dir.shadow.camera.left = -42;
@@ -1109,9 +1139,13 @@ window.GameMap = (function () {
     const isMobSky = (window.innerWidth <= 1024 && (navigator.maxTouchPoints > 0 || window.innerWidth <= 900));
     const compact = isMobSky || !!window.SZ_DEVICE?.isLowEnd || !!window.SZ_DEVICE?.isMobile;
     if (!compact) {
-      const rimDir = new THREE.DirectionalLight(0xc8ecff, isRangeLight ? 0.34 : 0.44);
+      const rimDir = new THREE.DirectionalLight(0xc8ecff, isRangeLight ? 0.38 : 0.48);
       rimDir.position.set(-38, 28, -56);
       mapGroup.add(rimDir);
+      // UE5 Lumen 風格地面霓虹間接反彈補光（由下往上柔和染色暗部垂直面，消除死黑陰影）
+      const lumenBounce = new THREE.DirectionalLight(th.accentA || 0x2cf4ff, isRangeLight ? 0.14 : 0.22);
+      lumenBounce.position.set(18, -32, -24);
+      mapGroup.add(lumenBounce);
     }
     const skyDomeRadius = isMegaBr ? (isMobSky ? 360 : 820) : (isMobSky ? 260 : 500);
     const skyDome = createAtmosphericSkyDome(th, dir.position.clone().normalize(), skyDomeRadius);
@@ -3100,8 +3134,54 @@ window.GameMap = (function () {
 
     if(city) wetPavement(floorMat,th,city.atlas,compact,colliders,mapHalfX,mapHalfZ,crates);
     flushStaticBatches();
+
+    // UE5 Volumetric Tactical Light Cones（Fresnel 邊緣柔化與高度指數衰減體積光束，受距離 LOD 自動裁剪）
+    const volumetricShafts = [];
+    if (!window.SZ_DEVICE?.isUltraLowEnd) {
+      const shaftGeo = new THREE.CylinderGeometry(0.65, 3.6, 18, 16, 1, true);
+      const makeVolShaftMat = hex => {
+        const m = new THREE.MeshBasicMaterial({
+          color: hex, transparent: true, opacity: compact ? 0.075 : 0.11,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+        });
+        m.customProgramCacheKey = () => 'ue5VolShaftV1';
+        m.onBeforeCompile = sh => {
+          sh.vertexShader = 'varying vec2 vVolUv;\nvarying vec3 vVolN;\nvarying vec3 vVolV;\n' + sh.vertexShader.replace('#include <begin_vertex>', `
+            #include <begin_vertex>
+            vVolUv = uv;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vVolN = normalize(mat3(modelMatrix) * normal);
+            vVolV = normalize(cameraPosition - wp.xyz);
+          `);
+          sh.fragmentShader = 'varying vec2 vVolUv;\nvarying vec3 vVolN;\nvarying vec3 vVolV;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `
+            #include <dithering_fragment>
+            float fres = pow(abs(dot(normalize(vVolN), normalize(vVolV))), 1.65);
+            float vFade = smoothstep(0.0, 0.22, vVolUv.y) * pow(1.0 - vVolUv.y, 1.35);
+            gl_FragColor.a *= fres * vFade;
+          `);
+        };
+        return m;
+      };
+      const shaftSpots = [
+        { x: 0, z: 0, col: th.accentA || 0x00ecff, s: isHall ? 0.7 : 1.15 },
+        ...extractPoints.slice(0, compact ? 2 : 5).map(ep => ({ x: ep.x, z: ep.z, col: ep.beamCol || th.accentA || 0x2cf4ff, s: 0.92 }))
+      ];
+      for (const sp of shaftSpots) {
+        const cone = new THREE.Mesh(shaftGeo, makeVolShaftMat(sp.col));
+        cone.userData.sharedGeo = true;
+        cone.position.set(sp.x, 9.0 * sp.s, sp.z);
+        cone.scale.set(sp.s, sp.s, sp.s);
+        cone.updateMatrix();
+        cone.matrixAutoUpdate = false;
+        mapGroup.add(cone);
+        volumetricShafts.push(cone);
+      }
+    }
+
     scene.add(mapGroup);
-    if (opaqueWalls.length) installWallCulling(scene, mapGroup, opaqueWalls, crates.concat(terminals));
+    if (opaqueWalls.length || volumetricShafts.length || crates.length) {
+      installWallCulling(scene, mapGroup, opaqueWalls, crates.concat(terminals), volumetricShafts, compact);
+    }
 
     // 2D Spatial Hash Grid for O(1) local collider lookup (turns 1800m full-array scans into ~2-6 box checks!)
     const COL_CELL = 24;

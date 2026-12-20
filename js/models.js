@@ -1172,11 +1172,14 @@ window.GameModels = (function () {
       return grp;
     }
 
-    // Helper: Ultra-clean AR coated optical glass + machined 24-seg aluminum rim bezel + crisp etched reticle
+    // Helper: UE5 Dual-Layer AR Coated Optical Glass + Machined 24-Seg Bezel + Precision Etched Tactical Stadia Reticle
     function addScopeGlassAndReticle(radius, y, zFront, zRear, tintHex = 0x2cf4ff) {
-      const glassMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.055, side: THREE.DoubleSide, depthWrite: false });
+      const glassMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.065, side: THREE.DoubleSide, depthWrite: false });
+      const arCoatMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
       const frontGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius - 0.002), 24), glassMat);
       frontGlass.position.set(0, y, zFront);
+      const arRing = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.003, radius * 0.72), Math.max(0.004, radius - 0.0022), 24), arCoatMat);
+      arRing.position.set(0, y, zFront + 0.0004);
       const rearGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius * 0.80), 24), glassMat);
       rearGlass.position.set(0, y, zRear);
       // Smooth ultra-slim machined rim bezels at objective & ocular ends
@@ -1184,16 +1187,18 @@ window.GameModels = (function () {
       frontRim.position.set(0, y, zFront - 0.001);
       const rearRim = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.90, 0.0009, 8, 24), darkM);
       rearRim.position.set(0, y, zRear + 0.001);
-      // Hairline etched crosshair & crisp pinpoint center dot
-      const retMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.78 });
+      // Hairline etched crosshair, BDC stadia ring & crisp pinpoint center dot
+      const retMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.82, depthWrite: false });
       const retZ = (zFront + zRear) * 0.5;
-      const retH = new THREE.Mesh(new THREE.PlaneGeometry(radius * 0.95, 0.0007), retMat);
+      const retH = new THREE.Mesh(new THREE.PlaneGeometry(radius * 1.02, 0.00065), retMat);
       retH.position.set(0, y, retZ);
-      const retV = new THREE.Mesh(new THREE.PlaneGeometry(0.0007, radius * 0.95), retMat);
+      const retV = new THREE.Mesh(new THREE.PlaneGeometry(0.00065, radius * 1.02), retMat);
       retV.position.set(0, y, retZ);
+      const retCircle = new THREE.Mesh(new THREE.RingGeometry(radius * 0.34, radius * 0.38, 24), retMat);
+      retCircle.position.set(0, y, retZ + 0.0002);
       const retDot = new THREE.Mesh(new THREE.CircleGeometry(0.0012, 12), new THREE.MeshBasicMaterial({ color: 0xff2a55, side: THREE.DoubleSide }));
       retDot.position.set(0, y, retZ + 0.0005);
-      g.add(frontGlass, rearGlass, frontRim, rearRim, retH, retV, retDot);
+      g.add(frontGlass, arRing, rearGlass, frontRim, rearRim, retH, retV, retCircle, retDot);
     }
 
     // Helper: True hollow open gun muzzle bore (recessed pitch-black bore cavity + machined muzzle crown!)
@@ -2456,11 +2461,33 @@ window.GameModels = (function () {
       addHollowMuzzleBore(muzzleY, barrelEndZ, muzzleOuterR);
     }
 
-    // Muzzle flash anchor
-    const flash = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.09, 0),
-      new THREE.MeshBasicMaterial({ color: skin.emissive, transparent: true, opacity: 0.9 })
-    );
+    // UE5 Multi-Layered Cross-Star Muzzle Flash + Thermal Shockwave Ring (zero bounding-box pollution)
+    const flashMatOuter = new THREE.MeshBasicMaterial({
+      color: skin.emissive || 0xffb838, transparent: true, opacity: 0.90,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    const flashMatCore = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.96,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.072, 0), flashMatOuter);
+    const flashCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), flashMatCore);
+    flashCore.scale.set(0.85, 0.85, 2.2);
+    flashCore.name = 'muzzleFlash';
+    const finGeoH = new THREE.PlaneGeometry(0.24, 0.048);
+    const finH = new THREE.Mesh(finGeoH, flashMatOuter);
+    finH.name = 'muzzleFlash';
+    const finV = new THREE.Mesh(finGeoH, flashMatOuter);
+    finV.rotation.z = Math.PI / 2;
+    finV.name = 'muzzleFlash';
+    const jetCone = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.19, 8, 1, true), flashMatOuter);
+    jetCone.rotation.x = -Math.PI / 2;
+    jetCone.position.z = -0.075;
+    jetCone.name = 'muzzleFlash';
+    const shockRing = new THREE.Mesh(new THREE.RingGeometry(0.048, 0.072, 16), flashMatOuter);
+    shockRing.position.z = -0.015;
+    shockRing.name = 'muzzleFlash';
+    flash.add(flashCore, finH, finV, jetCone, shockRing);
     flash.position.set(0, muzzleY, barrelEndZ - 0.04);
     flash.visible = false;
     flash.name = 'muzzleFlash';
@@ -2468,11 +2495,21 @@ window.GameModels = (function () {
     g.add(flash);
     g.userData.muzzleFlash = flash;
 
-    // Reload energy surge halo
-    const surge = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.1, 0.1, 0.65, 10, 1, true),
-      new THREE.MeshBasicMaterial({ color: skin.emissive, transparent: true, opacity: 0.0, wireframe: true })
-    );
+    // Reload energy surge halo + dual chamber lock pulse rings
+    const surgeMat = new THREE.MeshBasicMaterial({
+      color: skin.emissive || 0x2cf4ff, transparent: true, opacity: 0.0,
+      wireframe: true, blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    const surge = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.62, 12, 1, true), surgeMat);
+    const surgeRingF = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.0035, 6, 20), surgeMat);
+    surgeRingF.rotation.x = Math.PI / 2;
+    surgeRingF.position.y = -0.18;
+    surgeRingF.name = 'reloadSurge';
+    const surgeRingR = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.0030, 6, 20), surgeMat);
+    surgeRingR.rotation.x = Math.PI / 2;
+    surgeRingR.position.y = 0.16;
+    surgeRingR.name = 'reloadSurge';
+    surge.add(surgeRingF, surgeRingR);
     surge.rotation.x = Math.PI / 2;
     surge.position.set(0, 0.01, -0.2);
     surge.name = 'reloadSurge';
@@ -3636,8 +3673,8 @@ window.GameModels = (function () {
   const outlineCache = new WeakMap();
   let outlineInk;
   // 髮線取各人髮色的深階，皮膚用暖褐，其餘維持墨色。
-  const HAIR_INK = { vanguard: 0x4c5470, phantom: 0x26123c, aegis: 0x6a4a2c, bastion: 0x120e1a,
-    nova: 0x4a5064, umbra: 0x4b4160, solis: 0x0a2c32, vulcan: 0x485060 };
+  const HAIR_INK = { vanguard: 0x586688, phantom: 0x33194e, aegis: 0x7c5835, bastion: 0x181322,
+    nova: 0x56607a, umbra: 0x544a6b, solis: 0x113a42, vulcan: 0x525b6e };
   // 線寬跟著鏡頭距離走：以 720 高畫面約 2 像素為準，遠看不糊成黑塊，近看不變粗條。
   // 外推方向存在 normal，長度即該表面的線寬比例。
   function outlineWidth(shader) {
@@ -3693,10 +3730,12 @@ window.GameModels = (function () {
             dirs.push(dir);
           }
           const name = part.material.name, skin = /Face|Skin/.test(name);
-          const ink = skin ? skinInk : /Hair/.test(name) || /^Head_.*(Hair|Tail|Crown|Bang)/.test(part.parent.name) ? hairInk : bodyInk;
+          const isHair = !skin && (/Hair/.test(name) || /^Head_.*(Hair|Tail|Crown|Bang|Fringe|Nape|Knot)/.test(part.parent.name));
+          const ink = skin ? skinInk : isHair ? hairInk : bodyInk;
+          const weight = skin ? .62 : isHair ? .56 : .90;
           // 合併方向全部算完再寫回，後面的頂點才不會讀到已改過的法線。
           for (let i = start; i < end; ++i) {
-            v.copy(dirs[i-start]).normalize().multiplyScalar(skin ? .75 : 1);
+            v.copy(dirs[i-start]).normalize().multiplyScalar(weight);
             normal.setXYZ(i, v.x, v.y, v.z);
             ink.toArray(tint, i * 3);
           }
@@ -5671,23 +5710,34 @@ window.GameModels = (function () {
     const glowM  = new THREE.MeshStandardMaterial({ color: glowHex, emissive: glowHex, emissiveIntensity: 1.45, roughness: 0.15, metalness: 0.2 });
     const g = new THREE.Group();
 
-    // Shared Realistic Military Fuze Assembly: Threaded Collar + Strike Head + Curved Safety Spoon Lever + Pull-Ring Pin!
+    // UE5 Precision Military Fuze Assembly: Knurled Threaded Collar + Striker Housing + Stamped Safety Spoon Lever + Cotter Pin + Dual-Turn Split Pull-Ring!
     function addFuzeAssembly(topY, leverLen = 0.17, radiusOffset = 0.088) {
-      g.add(cyl(0.036, 0.044, 0.036, 12, accM, 0, topY + 0.018, 0));
+      g.add(cyl(0.036, 0.044, 0.036, 16, accM, 0, topY + 0.018, 0));
+      g.add(cyl(0.041, 0.041, 0.008, 16, steelM, 0, topY + 0.032, 0));
       g.add(bevelBox(0.056, 0.038, 0.046, darkM, 0, topY + 0.052, 0, 0.005));
-      g.add(bevelBox(0.068, 0.012, 0.030, steelM, 0.036, topY + 0.066, 0, 0.002));
-      const spoonArm = bevelBox(0.012, leverLen, 0.028, steelM, radiusOffset, topY + 0.052 - leverLen * 0.48, 0, 0.002);
+      g.add(bevelBox(0.068, 0.012, 0.032, steelM, 0.036, topY + 0.066, 0, 0.002));
+      // Hinge pin & stamped ribbed safety spoon lever
+      g.add(cyl(0.0055, 0.0055, 0.038, 10, steelM, 0.062, topY + 0.062, 0, Math.PI / 2));
+      const spoonArm = bevelBox(0.012, leverLen, 0.030, steelM, radiusOffset, topY + 0.052 - leverLen * 0.48, 0, 0.0025);
       spoonArm.rotation.z = 0.14;
       g.add(spoonArm);
-      g.add(cyl(0.005, 0.005, 0.034, 8, steelM, -0.038, topY + 0.052, 0, 0, 0, Math.PI / 2));
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.005, 8, 20), steelM);
-      ring.position.set(-0.074, topY + 0.052, 0);
-      ring.rotation.y = 0.25;
+      const spoonRib = bevelBox(0.005, leverLen * 0.72, 0.012, darkM, radiusOffset + 0.006, topY + 0.052 - leverLen * 0.46, 0, 0.001);
+      spoonRib.rotation.z = 0.14;
+      g.add(spoonRib);
+      // Safety cotter pin + dual-turn split spring pull-ring
+      g.add(cyl(0.0045, 0.0045, 0.046, 10, steelM, -0.036, topY + 0.052, 0, 0, 0, Math.PI / 2));
+      g.add(sphere(0.0065, steelM, 0.030, topY + 0.052, 0));
+      const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0044, 10, 24), steelM);
+      ringA.position.set(-0.075, topY + 0.050, 0.0022);
+      ringA.rotation.set(0.18, 0.25, 0);
+      const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0040, 10, 24), steelM);
+      ringB.position.set(-0.075, topY + 0.050, -0.0022);
+      ringB.rotation.set(-0.12, 0.28, 0);
       const ticks = dial(g,steelM,0.046,20,0.004,0.012,0.005,2);
       ticks.position.y = topY + 0.008;
       const grid = dial(g,darkM,radiusOffset*0.88,16,0.009,0.013,0.046,1);
       grid.position.y = topY-0.042;
-      g.add(ring);
+      g.add(ringA, ringB);
     }
 
     const isFlash = gType === 'flash', isSmoke = gType === 'smoke';
@@ -5850,6 +5900,25 @@ window.GameModels = (function () {
         g.add(r1);
       }
       addFuzeAssembly(bodyH / 2 + 0.006, 0.19, 0.095);
+    } else if (gType === 'molotov' || gType === 'incendiary' || gType === 'thermite') {
+      // 🔥 UE5 THERMITE-PLASMA INCENDIARY CANISTER (Quartz containment chamber + molten orange-red plasma core + 4 external titanium armor struts + piezo igniter & pull-ring!)
+      const incH = 0.24;
+      const plasmaM = new THREE.MeshStandardMaterial({ color: 0xff3b08, emissive: 0xff4500, emissiveIntensity: 1.85, roughness: 0.14, metalness: 0.15 });
+      const glassChamberM = new THREE.MeshStandardMaterial({ color: 0xffa040, transparent: true, opacity: 0.36, roughness: 0.08, metalness: 0.18 });
+      g.add(cyl(0.050, 0.050, incH * 0.84, 18, plasmaM, 0, 0, 0));
+      g.add(cyl(0.064, 0.064, incH * 0.88, 20, glassChamberM, 0, 0, 0));
+      [-1.5, -0.5, 0.5, 1.5].forEach(rk => {
+        g.add(cyl(0.072, 0.072, 0.014, 16, darkM, 0, rk * 0.062, 0));
+      });
+      g.add(cyl(0.074, 0.074, 0.022, 16, accM, 0, incH / 2 - 0.008, 0));
+      g.add(cyl(0.074, 0.074, 0.022, 16, accM, 0, -incH / 2 + 0.008, 0));
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const strut = bevelBox(0.014, incH, 0.016, steelM, Math.cos(ang) * 0.069, 0, Math.sin(ang) * 0.069, 0.003);
+        strut.rotation.y = -ang;
+        g.add(strut);
+      }
+      addFuzeAssembly(incH / 2 + 0.005, 0.19, 0.092);
     } else {
       const canH = 0.25;
       const stripeM = new THREE.MeshStandardMaterial({ color: sk.smokeColor || glowHex, emissive: sk.smokeColor || glowHex, emissiveIntensity: 0.75, roughness: 0.35 });
@@ -5978,7 +6047,23 @@ window.GameModels = (function () {
       }
       
 
-    return g;
+      return g;
+    }
+
+    if (type === 'molotov' || type === 'incendiary' || type === 'thermite') {
+      const fireCore = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.95, 1.35, 0.28, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xff4500, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
+      );
+      fireCore.position.y = 0.14;
+      const lavaRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.25, 0.08, 8, 28),
+        new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.90 })
+      );
+      lavaRing.rotation.x = Math.PI / 2;
+      lavaRing.position.y = 0.06;
+      g.add(fireCore, lavaRing);
+      return g;
     }
 
     const core = new THREE.Mesh(
@@ -6155,14 +6240,36 @@ window.GameModels = (function () {
       bag.position.y = 0.31;
       body.add(bag);
     } else if (gType === 'ammo' || idStr.includes('ammo')) {
-      // Military Hinged Steel Ammo Crate with brass latch & glowing caliber band
-      const crateM = mat(0x2d4030, 0x000000, 0.38, 0.68);
-      body.add(bevelBox(0.44, 0.24, 0.26, crateM, 0, 0.18, 0, 0.02));
-      body.add(bevelBox(0.46, 0.05, 0.28, mat(0x223325, 0, 0.34, 0.74), 0, 0.30, 0, 0.01));
-      body.add(bevelBox(0.07, 0.09, 0.035, goldMat, 0, 0.22, 0.135, 0.008));
-      body.add(bevelBox(0.36, 0.035, 0.27, glowMat(rCol), 0, 0.19, 0, 0.005));
-      [-0.13, 0.13].forEach(bx => body.add(bevelBox(0.024, 0.055, 0.024, steel, bx, 0.35, 0, 0.005)));
-      body.add(bevelBox(0.28, 0.022, 0.028, steel, 0, 0.38, 0, 0.006));
+      // UE5 Precision Tactical Hinged Alloy Ammo Case + 3 Exposed CNC Bottleneck Cartridges & Tier-Tipped AP Warheads!
+      const lvMatch = idStr.match(/lv([1-5])/);
+      const ammoLv = lvMatch ? Number(lvMatch[1]) : 1;
+      const caseBodyM = ammoLv >= 4 ? mat(0xc4cdd8, 0x000000, 0.18, 0.94) : goldMat; // Lv4-5 鍍鎳高壓藥筒、Lv1-3 精密車削黃銅藥筒
+      const tipMat = ammoLv === 1 ? copperMat : glowMat(rCol);
+      const crateM = mat(0x162230, 0x000000, 0.34, 0.80);
+      body.add(bevelBox(0.42, 0.21, 0.25, crateM, 0, 0.16, 0.02, 0.018));
+      body.add(bevelBox(0.44, 0.042, 0.22, mat(0x1e2e40, 0, 0.30, 0.84), 0, 0.275, 0.055, 0.008));
+      body.add(bevelBox(0.068, 0.078, 0.032, goldRichMat, 0, 0.195, 0.15, 0.006));
+      body.add(bevelBox(0.35, 0.028, 0.26, glowMat(rCol), 0, 0.165, 0.02, 0.004));
+      [-0.13, 0.13].forEach(bx => body.add(bevelBox(0.022, 0.048, 0.022, steel, bx, 0.315, 0.055, 0.004)));
+      body.add(bevelBox(0.28, 0.020, 0.024, steel, 0, 0.342, 0.055, 0.005));
+      // 前排半開彈托露出 3 發 CNC 縮口瓶頸穿甲彈（底緣＋退殼溝＋錐形藥筒＋斜肩＋彈頸＋穿甲彈尖）
+      body.add(bevelBox(0.26, 0.055, 0.11, obsidianMat, 0, 0.18, -0.095, 0.008));
+      [-0.072, 0, 0.072].forEach((rx, ri) => {
+        const yB = 0.205 + (ri === 1 ? 0.012 : 0);
+        const cartridge = lathe([
+          [0.020, 0.000], [0.020, 0.010], [0.016, 0.013], [0.019, 0.018],
+          [0.018, 0.105], [0.012, 0.125], [0.012, 0.142]
+        ], 18, caseBodyM, rx, yB, -0.105);
+        const warhead = lathe([
+          [0.0118, 0.140], [0.0105, 0.168], [0.0058, 0.198], [0.0012, 0.218]
+        ], 18, tipMat, rx, yB, -0.105);
+        body.add(cartridge, warhead);
+      });
+    } else if (rawId === 'molotov' || rawId === 'incendiary' || rawId === 'thermite') {
+      const thInc = createThrowableModel('molotov', 'throw_default');
+      thInc.position.y = 0.24;
+      thInc.scale.setScalar(1.65);
+      body.add(thInc);
     } else if (resolveModPart(item)) {
       body.add(createModPartModel(resolveModPart(item)));
       body.userData.sideView = true;

@@ -126,9 +126,9 @@ window.GameGLB = (function () {
     if (/^Mat_/i.test(name)) return 'outfit';
     return null;
   }
-  // Build 246 硬表面 PBR 二分（去塑膠／橡膠感）：武器與角色硬甲純係數表面強制落入兩區間；
-  // 有 metallicRoughness 貼圖者由貼圖主導不動；臉／膚／髮與布料（Lining、Outfit）維持賽璐璐設定。
-  const HARD_PBR = { metal: [0.78, 0.90, 0.26, 0.44], paint: [0.06, 0.14, 0.58, 0.78] };
+  // Build 278 UE5 次世代硬表面雙區 PBR（精密拉絲金屬 vs 軍規消光陽極塗層）：
+  // 有 metallicRoughness 貼圖者由 ORM 貼圖主導並補強環境反射強度；臉／膚／髮與布料維持賽璐璐設定。
+  const HARD_PBR = { metal: [0.82, 0.94, 0.20, 0.38], paint: [0.08, 0.16, 0.52, 0.72] };
   function hardSurfaceZoneOf(name) {
     if (/Mat_Wep_(Glow|Pulse|Signal|Body|Prism)/i.test(name)) return null;
     if (/Mat_Wep_(Steel|Accent|Metal|Barrel|Bolt|Chrome)/i.test(name)) return 'metal';
@@ -137,7 +137,11 @@ window.GameGLB = (function () {
     return null;
   }
   function applyHardSurfacePBR(mat) {
-    const zone = hardSurfaceZoneOf(mat.name || '');
+    const mName = mat.name || '';
+    if (/^Mat_Wep_/i.test(mName)) {
+      mat.envMapIntensity = /Glow|Pulse|Signal/i.test(mName) ? 1.0 : (/Steel|Body|Accent/i.test(mName) ? 1.42 : 1.08);
+    }
+    const zone = hardSurfaceZoneOf(mName);
     if (!zone || mat.metalnessMap || mat.roughnessMap) return mat;
     const [m0, m1, r0, r1] = HARD_PBR[zone];
     mat.metalness = Math.max(m0, Math.min(m1, mat.metalness));

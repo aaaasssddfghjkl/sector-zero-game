@@ -6,16 +6,17 @@
   <meta name="theme-color" content="#00f0ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="manifest.json?v=274" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=274" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=274" />
+  <link rel="manifest" href="manifest.json?v=278" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=278" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=278" />
   <title>星蚀回响：断层协议 | 3D 科幻断层夺宝 FPS</title>
-  <link rel="stylesheet" href="css/style.css?v=274" />
-  <link rel="stylesheet" href="css/tactical_v212.css?v=274" />
-  <link rel="stylesheet" href="css/stitch_tabs_v213.css?v=274" />
-  <link rel="stylesheet" href="css/cyberpunk_v226.css?v=274" />
-  <link rel="stylesheet" href="css/mobile_buttons.css?v=274" />
-  <script src="js/three.min.js?v=274"></script>
+  <link rel="stylesheet" href="css/ui_tokens.css?v=278" />
+  <link rel="stylesheet" href="css/style.css?v=278" />
+  <link rel="stylesheet" href="css/tactical_v212.css?v=278" />
+  <link rel="stylesheet" href="css/stitch_tabs_v213.css?v=278" />
+  <link rel="stylesheet" href="css/cyberpunk_v226.css?v=278" />
+  <link rel="stylesheet" href="css/mobile_buttons.css?v=278" />
+  <script src="js/three.min.js?v=278"></script>
 </head>
 <body>
   <!-- Minimalist Cinematic Opening Splash (Auto-dismisses cleanly & click-to-skip) -->
@@ -130,7 +131,7 @@
       <!-- TAB: SOLO PRACTICE (Secondary) -->
       <section id="tab-deploy" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_intro_hero.jpg?v=274')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_intro_hero.jpg?v=278')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -149,18 +150,18 @@
         <div class="deploy-grid">
           <div class="mode-cards">
             <div class="mode-card selected" data-mode="extraction">
-              <div class="ee-mc-art" style="background-image:url('icons/art_extraction.jpg?v=274')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_extraction.jpg?v=278')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
-                <div class="mode-tag hot">独创 · 星蚀潮汐</div>
-                <h2>断层突袭 · 重力夺宝</h2>
-                <p>低重力潮汐 · 夺宝撤离</p>
+                <div class="mode-tag hot">搜打撤离</div>
+                <h2>断层突袭</h2>
+                <p>搜物资 · 活着撤离</p>
                 <div class="mode-meta">10:00 · 2×2 保险匣 · 4 信标</div>
               </div>
             </div>
 
             <div class="mode-card" data-mode="arena">
-              <div class="ee-mc-art" style="background-image:url('icons/art_arena.jpg?v=274')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_arena.jpg?v=278')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag">独创 · 超频演武</div>
@@ -171,7 +172,7 @@
             </div>
 
             <div class="mode-card" data-mode="duel">
-              <div class="ee-mc-art" style="background-image:url('icons/art_duel.jpg?v=274')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_duel.jpg?v=278')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag hot">独创 · 武器进化</div>
@@ -182,7 +183,7 @@
             </div>
 
             <div class="mode-card" data-mode="bomb">
-              <div class="ee-mc-art" style="background-image:url('icons/art_bomb.jpg?v=274')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_bomb.jpg?v=278')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag hot">独创 · 击杀加速引爆</div>
@@ -228,8 +229,8 @@
       <section id="tab-multi" class="tab-panel active">
         <div class="aaa-lobby-stage">
           <div class="lobby-dynamic-bg" aria-hidden="true">
-            <div id="ldb-art-a" class="ldb-art-layer ldb-art-a is-visible" style="background-image:url('icons/art_intro_hero.jpg?v=274')"></div>
-            <div id="ldb-art-b" class="ldb-art-layer ldb-art-b" style="background-image:url('icons/art_extraction.jpg?v=274')"></div>
+            <div id="ldb-art-a" class="ldb-art-layer ldb-art-a is-visible" style="background-image:url('icons/art_intro_hero.jpg?v=278')"></div>
+            <div id="ldb-art-b" class="ldb-art-layer ldb-art-b" style="background-image:url('icons/art_extraction.jpg?v=278')"></div>
             <canvas id="ldb-live-canvas" class="ldb-live-canvas"></canvas>
             <div class="ldb-light-sweep"></div>
             <div class="ldb-vignette"></div>
@@ -237,7 +238,7 @@
           <!-- LEFT RAIL: Image-Led Minimalist Cards -->
           <aside class="aaa-left-rail">
             <div class="aaa-rail-card aaa-bp-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
-              <div class="aaa-card-art" style="background-image:url('icons/art_battlepass.jpg?v=274')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_battlepass.jpg?v=278')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">S1 赛季手册</div>
@@ -246,7 +247,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-event-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
-              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=274')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=278')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">限时特惠</div>
@@ -255,7 +256,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-price-card ee-art-card" data-ext-only="1" data-jump-tab="exchange">
-              <div class="aaa-card-art" style="background-image:url('icons/art_market.jpg?v=274')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_market.jpg?v=278')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">24小时行情</div>
@@ -264,7 +265,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-mission-card ee-art-card" data-ext-only="1" data-jump-tab="missions">
-              <div class="aaa-card-art" style="background-image:url('icons/art_missions.jpg?v=274')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_missions.jpg?v=278')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">每日悬赏</div>
@@ -273,7 +274,7 @@
               </div>
             </div>
             <div id="lobby-cod-loadout-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="cod-loadout">
-              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=274')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=278')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div id="lobby-cod-loadout-tag" class="aaa-card-tag">配装方案 · 01</div>
@@ -282,7 +283,7 @@
               </div>
             </div>
             <div id="lobby-cod-range-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="deploy">
-              <div class="aaa-card-art" style="background-image:url('icons/art_intro_hero.jpg?v=274')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_intro_hero.jpg?v=278')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">模拟靶场</div>
@@ -352,11 +353,11 @@
           <!-- BOTTOM-RIGHT AAA DEPLOY CORNER (Delta Force × Arena Breakout × CODM Fusion) -->
           <div id="lobby-deploy-corner" class="lobby-deploy-corner">
             <div id="lobby-qd-card" class="lobby-qd-card" role="button" tabindex="0" title="点击打开战前整备与地图配置">
-              <img id="lobby-qd-img" class="lobby-qd-img" src="icons/art_extraction.jpg?v=274" alt="当前模式" />
+              <img id="lobby-qd-img" class="lobby-qd-img" src="icons/art_extraction.jpg?v=278" alt="当前模式" />
               <div class="lobby-qd-scrim"></div>
               <div class="lobby-qd-body">
                 <div class="lobby-qd-top">
-                  <span id="lobby-qd-tag" class="lobby-qd-tag">断层撤离 · 夺宝</span>
+                  <span id="lobby-qd-tag" class="lobby-qd-tag">搜物资 · 活着撤离</span>
                   <span id="lobby-qd-rank" class="lobby-qd-rank">✦ 100 RP</span>
                 </div>
                 <div class="lobby-qd-title-row">
@@ -368,7 +369,7 @@
             </div>
             <button id="btn-open-deploy-hub" class="btn-deploy-hero" type="button">
               <span class="btn-deploy-play">▶</span>
-              <span>开始匹配</span>
+              <span>出战准备</span>
             </button>
             <div class="lobby-qd-sub-actions">
               <button id="btn-quick-solo-home" class="lobby-qd-ghost" type="button">⚡ 单人秒开</button>
@@ -381,7 +382,7 @@
       <!-- TAB: COD-STYLE MODE LOADOUT & BACKPACKS (Bomb / Arena / Duel) -->
       <section id="tab-cod-loadout" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div id="cod-hero-art" class="ee-tab-hero-art" style="background-image:url('icons/art_bomb.jpg?v=274')"></div>
+          <div id="cod-hero-art" class="ee-tab-hero-art" style="background-image:url('icons/art_bomb.jpg?v=278')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -403,7 +404,7 @@
       <!-- TAB: STASH & LOADOUT (Tactical Paper-Doll + Leader Lines) -->
       <section id="tab-stash" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_extraction.jpg?v=274')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_extraction.jpg?v=278')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -551,7 +552,7 @@
       <section id="tab-collection" class="tab-panel">
         <div class="collection-shell">
           <div class="collection-header-banner ee-tab-hero ee-tab-hero-collection">
-            <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=274')"></div>
+            <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=278')"></div>
             <div class="ee-tab-hero-scrim"></div>
             <div class="ee-tab-hero-inner ee-tab-hero-col-inner">
               <div class="collection-title-block">
@@ -605,7 +606,7 @@
       <!-- TAB: GLOBAL LEADERBOARD & INDEPENDENT MODE RANKS -->
       <section id="tab-leaderboard" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim" style="max-width:980px;margin:0 auto 10px;">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_arena.jpg?v=274')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_arena.jpg?v=278')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -640,7 +641,7 @@
       <!-- TAB: BLACK MARKET (SELL-ONLY RECYCLE COUNTER) -->
       <section id="tab-market" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=274')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=278')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -666,7 +667,7 @@
       <!-- TAB: REAL-TIME EXCHANGE / K-LINE / FUTURES / AUCTION HOUSE -->
       <section id="tab-exchange" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=274')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=278')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -869,7 +870,7 @@
       <!-- TAB: NPC MISSIONS, BATTLE PASS TASKS & CYBERPUNK STATIC MEGAPHONE -->
       <section id="tab-missions" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_missions.jpg?v=274')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_missions.jpg?v=278')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -903,7 +904,7 @@
       <!-- TAB: GUNSMITH & 5-TIER SKINS WORKSHOP -->
       <section id="tab-skins" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim sf-skins-hero">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_skins_promo.jpg?v=274')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_skins_promo.jpg?v=278')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -972,7 +973,7 @@
       <!-- TAB: EVENT REWARDS, REDEEM CODE & SEASON BATTLE PASS (100% Store-Compliant, No Unofficial IAP!) -->
       <section id="tab-topup" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=274')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=278')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -1053,7 +1054,7 @@
         <div class="deploy-prep-content">
           <div class="aaa-right-rail">
             <div id="zone-visual-hero" class="zone-visual-hero" data-zone="extraction">
-              <img id="zone-visual-img" class="zone-visual-img" src="icons/art_extraction.jpg?v=274" alt="Mode Artwork" />
+              <img id="zone-visual-img" class="zone-visual-img" src="icons/art_extraction.jpg?v=278" alt="Mode Artwork" />
               <div class="zone-visual-scrim"></div>
               <div class="zone-visual-overlay">
                 <span id="zone-visual-tag" class="zone-visual-tag">RIFT EXTRACTION</span>
@@ -1067,7 +1068,7 @@
               <button class="mode-zone-card z-ext active" data-zone="extraction">
                 <div class="mz-badge">断层突袭 · 独立排位</div>
                 <div class="mz-title">断层突袭</div>
-                <div class="mz-sub">专属仓库 · 夺宝撤离</div>
+                <div class="mz-sub">专属仓库 · 活着撤离</div>
                 <div id="mz-rank-extraction" class="mz-rank-pill">✦ 微尘行者 · 100 分</div>
               </button>
               <button class="mode-zone-card z-arena" data-zone="arena">
@@ -1095,7 +1096,7 @@
                 <!-- ZONE 1: 断层突袭专区 -->
                 <div id="zone-panel-extraction" class="zone-panel active">
                   <div class="panel-header-row" style="margin-bottom:2px;gap:6px;">
-                    <h3 style="margin:0;">断层突袭 // 夺宝撤离</h3>
+                    <h3 style="margin:0;">断层突袭 // 活着撤离</h3>
                     <button type="button" class="btn-outline sm" data-open-mode-tut="extraction" style="padding:3px 9px;font-size:11px;">玩法教程</button>
                   </div>
                   <div id="rank-card-extraction" class="mode-rank-banner"></div>
@@ -1134,7 +1135,7 @@
                     </div>
                   </div>
                   <div class="zone-top-cta-row">
-                    <button id="btn-mp-quick-ext" class="btn-primary-glow">▶ 确认匹配 · 断层突袭</button>
+                    <button id="btn-mp-quick-ext" class="btn-primary-glow">▶ 确认匹配</button>
                     <button id="btn-zone-solo-ext" class="btn-outline">单人断层突袭 // 秒开</button>
                   </div>
                 </div>
@@ -1155,7 +1156,7 @@
                   <p class="ee-hide-prose" style="font-size:11.5px;color:var(--muted);margin:0;">全枪械与配件免费自由搭配，击杀吸弹 + 中心星核抢夺。</p>
                   <div id="comp-loadout-arena" class="comp-loadout-bar"></div>
                   <div class="zone-top-cta-row">
-                    <button id="btn-mp-quick-arena" class="btn-primary-glow">▶ 确认匹配 · 4v4 演武</button>
+                    <button id="btn-mp-quick-arena" class="btn-primary-glow">▶ 确认匹配</button>
                     <button id="btn-zone-solo-arena" class="btn-outline">4v4 快速演练 // 秒开</button>
                   </div>
                 </div>
@@ -1176,7 +1177,7 @@
                   <p class="ee-hide-prose" style="font-size:11.5px;color:var(--muted);margin:0;">A/B 双点护盾攻防 + 击杀加速引爆，BO9 先赢 5 回合获胜。</p>
                   <div id="comp-loadout-bomb" class="comp-loadout-bar"></div>
                   <div class="zone-top-cta-row">
-                    <button id="btn-mp-quick-bomb" class="btn-primary-glow">▶ 确认匹配 · 5v5 爆破</button>
+                    <button id="btn-mp-quick-bomb" class="btn-primary-glow">▶ 确认匹配</button>
                     <button id="btn-zone-solo-bomb" class="btn-outline">5v5 快速演练 // 秒开</button>
                   </div>
                 </div>
@@ -1211,7 +1212,7 @@
                   <div id="rank-card-br" class="mode-rank-banner"></div>
                   <p class="ee-hide-prose" style="font-size:11.5px;color:var(--muted);margin:0;">专属第三人称（[K] 切 1P/3P）· 1800×1800m 正方形 21 座地标城 + 多阶段毒圈 + 可驾驶山地车/月球车/卡车/摩托/直升机/战斗机！</p>
                   <div class="zone-top-cta-row">
-                    <button id="btn-mp-quick-br" class="btn-primary-glow">▶ 确认匹配 · 星蚀猎场</button>
+                    <button id="btn-mp-quick-br" class="btn-primary-glow">▶ 确认匹配</button>
                     <button id="btn-zone-solo-br" class="btn-outline">25人演练 // 秒开</button>
                   </div>
                 </div>
@@ -1577,7 +1578,7 @@
             <i class="tut-dot"></i><i class="tut-dot"></i><i class="tut-dot"></i>
           </div>
         </div>
-        <button id="btn-tut-skip" class="tut-skip-btn" type="button">跳过领奖</button>
+        <button id="btn-tut-skip" class="tut-skip-btn" type="button">跳过（奖励照领）</button>
       </div>
       <div class="tut-hud-main">
         <div id="tut-step-title" class="tut-step-title">战术移动走位</div>
@@ -1853,6 +1854,7 @@
         <div id="result-badge" class="result-badge success">撤离成功</div>
         <h2 id="result-title">行动完成 · 物资已入库</h2>
         <div id="result-stats" class="result-stats"></div>
+        <div id="result-progression-box" class="result-progression-box hidden"></div>
         <div id="result-loot-list" class="result-loot-list"></div>
         <div class="modal-actions">
           <button id="btn-result-lobby" class="btn-primary-glow">返回基地大厅</button>
@@ -2182,16 +2184,16 @@
       </div>
       <div class="gw-mode-grid">
         <button class="gw-mode-card" data-gw-mode="extraction">
-          <img class="gw-card-bg" src="icons/art_extraction.jpg?v=274" alt="断层突袭" />
+          <img class="gw-card-bg" src="icons/art_extraction.jpg?v=278" alt="断层突袭" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill amber">独立排位</span>
             <div class="gw-card-title">断层突袭</div>
-            <div class="gw-card-sub">夺宝撤离 · 独立仓库</div>
+            <div class="gw-card-sub">活着撤离 · 独立仓库</div>
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="bomb">
-          <img class="gw-card-bg" src="icons/art_bomb.jpg?v=274" alt="5v5 星核爆破" />
+          <img class="gw-card-bg" src="icons/art_bomb.jpg?v=278" alt="5v5 星核爆破" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill pink">独立排位</span>
@@ -2200,7 +2202,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="arena">
-          <img class="gw-card-bg" src="icons/art_arena.jpg?v=274" alt="4v4 星穹演武" />
+          <img class="gw-card-bg" src="icons/art_arena.jpg?v=278" alt="4v4 星穹演武" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill cyan">独立排位</span>
@@ -2209,7 +2211,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="br">
-          <img class="gw-card-bg" src="icons/art_arena.jpg?v=274" alt="星蚀猎场" />
+          <img class="gw-card-bg" src="icons/art_arena.jpg?v=278" alt="星蚀猎场" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill amber">21区域·6载具</span>
@@ -2218,7 +2220,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="duel">
-          <img class="gw-card-bg" src="icons/art_duel.jpg?v=274" alt="1v1 宿命单挑" />
+          <img class="gw-card-bg" src="icons/art_duel.jpg?v=278" alt="1v1 宿命单挑" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill violet">娱乐切磋</span>
@@ -2255,6 +2257,7 @@
         <button id="mhub-btn-friends" class="btn-outline sm" type="button">👥 好友系统</button>
         <button id="mhub-btn-mail" class="btn-outline sm" type="button">战术邮箱</button>
         <button id="mhub-btn-megaphone" class="btn-outline sm" type="button">全服广播</button>
+        <button id="mhub-btn-tutorial" class="btn-outline sm" type="button">🎓 新手教程</button>
         <button id="mhub-btn-settings" class="btn-outline sm" type="button">画质/设置</button>
         <button id="mhub-btn-force-update" class="btn-amber sm" style="grid-column:1 / -1;" type="button">🔄 强制刷新最新版本</button>
       </div>
@@ -2448,6 +2451,19 @@
     </div>
   </div>
 
+  <div id="onboarding-invite-modal" class="modal-overlay hidden" style="z-index:9690;">
+    <div class="modal-card compact" style="max-width:460px;border:1.5px solid rgba(44,244,255,0.65);text-align:center;">
+      <div class="result-badge success" style="margin:0 auto 8px;">🎓 新手实战特训邀请</div>
+      <h2 style="color:#2cf4ff;margin-bottom:8px;">欢迎上线，行者</h2>
+      <p style="font-size:13px;color:#d6e8ff;line-height:1.65;margin:0 0 14px;">花一分钟跑一遍实战特训：移动、开镜、开火、换弹、技能。完成可领 <b>25,000 断层币</b>、<b>丛林迷彩</b>和<b>三张战备券</b>。</p>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:8px;">
+        <button id="btn-onboard-start" class="btn-primary-glow" style="flex:1.4;min-width:150px;padding:10px 14px;">🎓 开始特训</button>
+        <button id="btn-onboard-later" class="btn-outline" style="flex:1;min-width:110px;padding:10px 12px;">以后再说</button>
+      </div>
+      <div style="font-size:11.5px;color:#8cb2d8;">随时可从大厅「新手教程」重练。</div>
+    </div>
+  </div>
+
   <div id="tutorial-reward-modal" class="modal-overlay hidden" style="z-index:9700;">
     <div class="modal-card compact" style="max-width:480px;border:1.5px solid rgba(24,255,168,0.65);text-align:center;">
       <h2 style="color:#18ffa8">实战特训完成</h2>
@@ -2457,7 +2473,10 @@
         <div>枪械涂装 <b>丛林迷彩</b></div>
         <div>战备券 <b>基础、精锐、至尊各 1 张</b></div>
       </div>
-      <button id="btn-tut-reward-ok" class="btn-primary-glow" style="width:100%;padding:11px;">返回大厅</button>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;">
+        <button id="btn-tut-play-first" class="btn-primary-glow" style="flex:1.35;min-width:150px;padding:11px;">⚡ 打第一局</button>
+        <button id="btn-tut-reward-ok" class="btn-outline" style="flex:1;min-width:116px;padding:11px;">返回大厅</button>
+      </div>
     </div>
   </div>
 
@@ -2699,22 +2718,22 @@
     </div>
   </div>
 
-  <!-- Scripts (classic order, works via file:// and http://; cache-busted ?v=274 for iOS Safari) -->
-  <script src="js/sensitive_word.js?v=274"></script>
-  <script src="js/data.js?v=274"></script>
-  <script src="js/equipment_visual_map.js?v=274"></script>
-  <script src="js/storage.js?v=274"></script>
-  <script src="js/i18n.js?v=274"></script>
-  <script src="js/auth.js?v=274"></script>
-  <script src="js/audio.js?v=274"></script>
-  <script src="js/net.js?v=274"></script>
-  <script src="js/glb_loader.js?v=274"></script>
-  <script src="js/models.js?v=274"></script>
-  <script src="js/map.js?v=274"></script>
-  <script src="js/combat_fx.js?v=274"></script>
-  <script src="js/engine.js?v=274"></script>
-  <script src="js/ui.js?v=274"></script>
-  <script src="js/main.js?v=274"></script>
+  <!-- Scripts (classic order, works via file:// and http://; cache-busted ?v=278 for iOS Safari) -->
+  <script src="js/sensitive_word.js?v=278"></script>
+  <script src="js/data.js?v=278"></script>
+  <script src="js/equipment_visual_map.js?v=278"></script>
+  <script src="js/storage.js?v=278"></script>
+  <script src="js/i18n.js?v=278"></script>
+  <script src="js/auth.js?v=278"></script>
+  <script src="js/audio.js?v=278"></script>
+  <script src="js/net.js?v=278"></script>
+  <script src="js/glb_loader.js?v=278"></script>
+  <script src="js/models.js?v=278"></script>
+  <script src="js/map.js?v=278"></script>
+  <script src="js/combat_fx.js?v=278"></script>
+  <script src="js/engine.js?v=278"></script>
+  <script src="js/ui.js?v=278"></script>
+  <script src="js/main.js?v=278"></script>
   <script>
   (function () {
     var slider = document.getElementById('set-master-vol-slider');

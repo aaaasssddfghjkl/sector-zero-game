@@ -1,0 +1,97 @@
+/* ============================================================
+   星蝕回響 · 統一 UI Design Tokens（ui_tokens.css）
+   唯一真相來源：色票、間距/尺寸、z-index 圖層、字體與特效強度
+   （P2 規格表僅引用本檔變數名，不另立第二份數值）
+   ============================================================ */
+
+:root {
+  /* 1. 色票（Colors — UE5 Cyber-Tactical Obsidian & Telemetry Palette） */
+  --ui-bg-deep: #060a14;
+  --ui-bg-panel: rgba(9, 16, 30, 0.88);
+  --ui-bg-panel-solid: #0b1324;
+  --ui-bg-elevated: rgba(14, 24, 44, 0.92);
+  --ui-border-primary: rgba(0, 240, 255, 0.50);
+  --ui-border-accent: rgba(255, 42, 157, 0.48);
+  --ui-border-hairline: rgba(148, 198, 245, 0.22);
+  --ui-border-cyan-strong: rgba(0, 240, 255, 0.76);
+  --ui-border-amber: rgba(255, 208, 38, 0.78);
+  --ui-accent-cyan: #00f0ff;
+  --ui-accent-magenta: #ff2a9d;
+  --ui-accent-yellow: #ffd026;
+  --ui-accent-amber: #ffb800;
+  --ui-accent-emerald: #18ffa8;
+  --ui-accent-red: #ff3355;
+  --ui-accent-violet: #7c3aed;
+  --ui-text-main: #eef6ff;
+  --ui-text-muted: #94abc7;
+  --ui-text-cta-dark: #070b14;
+  --ui-crosshair-core: #f2f9ff;
+  --ui-crosshair-stroke: rgba(5, 9, 18, 0.94);
+
+  /* UE5 UMG 戰術漸層與能量條色帶（Surface & Telemetry Gradients） */
+  --ui-bg-lobby-grad:
+    radial-gradient(ellipse 75% 48% at 78% 0%, rgba(0, 240, 255, 0.14), transparent 70%),
+    radial-gradient(ellipse 68% 46% at 14% 100%, rgba(124, 58, 237, 0.16), transparent 70%),
+    linear-gradient(180deg, #0a1222 0%, #060a14 100%);
+  --ui-bg-header-grad: linear-gradient(90deg, rgba(8, 14, 26, 0.96) 0%, rgba(14, 24, 44, 0.94) 55%, rgba(8, 14, 26, 0.96) 100%);
+  --ui-bg-nav-bar: rgba(7, 12, 22, 0.94);
+  --ui-bg-nav-pill: rgba(14, 23, 42, 0.78);
+  --ui-bg-nav-hover: rgba(0, 240, 255, 0.14);
+  --ui-bg-card-grad: linear-gradient(160deg, rgba(15, 25, 46, 0.90) 0%, rgba(7, 12, 24, 0.95) 100%);
+  --ui-bg-card-selected-grad: linear-gradient(155deg, rgba(16, 36, 64, 0.95) 0%, rgba(9, 18, 36, 0.97) 100%);
+  --ui-bg-pedestal-grad:
+    radial-gradient(ellipse 58% 42% at 50% 98%, rgba(0, 240, 255, 0.24), transparent 70%),
+    radial-gradient(ellipse 48% 38% at 50% 28%, rgba(124, 58, 237, 0.16), transparent 70%),
+    linear-gradient(180deg, rgba(10, 18, 34, 0.34), rgba(6, 10, 20, 0.74));
+  --ui-bg-cta-grad: linear-gradient(100deg, #ffe35c 0%, #ffd026 48%, #ffaa00 100%);
+  --ui-bg-hud-grad: linear-gradient(165deg, rgba(8, 15, 28, 0.88) 0%, rgba(5, 9, 18, 0.93) 100%);
+  --ui-bar-hp-grad: linear-gradient(90deg, #00d4aa 0%, #00f0ff 100%);
+  --ui-bar-hp-crit-grad: linear-gradient(90deg, #ff1e42 0%, #ff5c8a 100%);
+  --ui-bar-armor-grad: linear-gradient(90deg, #2b7fff 0%, #00e1ff 100%);
+  --ui-bracket-mark:
+    linear-gradient(var(--ui-accent-cyan), var(--ui-accent-cyan)) left top / 8px 1.5px no-repeat,
+    linear-gradient(var(--ui-accent-cyan), var(--ui-accent-cyan)) left top / 1.5px 8px no-repeat,
+    linear-gradient(var(--ui-accent-cyan), var(--ui-accent-cyan)) right bottom / 8px 1.5px no-repeat,
+    linear-gradient(var(--ui-accent-cyan), var(--ui-accent-cyan)) right bottom / 1.5px 8px no-repeat;
+
+  /* 2. 間距與 HUD 尺寸（Spacing & Sizing） */
+  --ui-space-xs: 4px;
+  --ui-space-sm: 8px;
+  --ui-space-md: 12px;
+  --ui-space-lg: 16px;
+  --ui-space-xl: 24px;
+  --hud-safe-gap: 12px;
+  --hud-safe-gap-wide: 24px;
+  --hud-safe-gap-side: 28px;
+  --hud-minimap-size: 146px;
+  --hud-minimap-canvas: 136px;
+  --hud-minimap-pad: 4px;
+  --hud-bars-width: 212px;
+  --hud-radius-panel: 8px;
+  --hud-radius-btn: 5px;
+
+  /* 3. z-index 圖層階層（Layers） */
+  --z-bg: 0;
+  --z-base: 2;
+  --z-hud-float: 6;
+  --z-lobby-btn: 8;
+  --z-hud-panel: 24;
+  --z-hud-overlay: 30;
+  --z-modal-banner: 9500;
+  --z-toast-invite: 9780;
+  --z-scanline: 9990;
+  --z-modal-top: 10040;
+
+  /* 4. 字體與視覺特效（Typography & Effects） */
+  --ui-font-main: 'Rajdhani', 'Space Grotesk', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  --ui-font-mono: 'JetBrains Mono', 'Rajdhani', Consolas, monospace;
+  --ui-scanline-alpha: 0.045;
+  --ui-vignette-alpha: 0.28;
+  /* 模型上限、非實測（模型暫定上限，待雙視口實機截圖校正） */
+  --ui-evac-alpha-cap: 0.52;
+  --ui-glow-cyan: 0 0 14px rgba(0, 240, 255, 0.34);
+  --ui-glow-magenta: 0 0 14px rgba(255, 42, 157, 0.38);
+  --ui-glow-amber: 0 0 22px rgba(255, 208, 38, 0.48);
+  --ui-shadow-panel: inset 0 1px 0 rgba(148, 216, 255, 0.16), 0 8px 24px rgba(0, 0, 0, 0.52);
+  --ui-shadow-hud: inset 0 1px 0 rgba(0, 240, 255, 0.20), 0 6px 20px rgba(0, 0, 0, 0.55);
+}
