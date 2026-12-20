@@ -1,7 +1,7 @@
 ﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 278,
+  APP_BUILD: 283,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -266,9 +266,21 @@ window.GameData = {
         <path d="M70,68 L70,42 L75,34 L80,42 L80,68 Z" fill="#d4a438"/>
       </svg>`;
     }
+    if (gType === 'rig' || idStr.includes('rig_')) {
+      const isHeavyRig = idStr.includes('lv3') || idStr.includes('lv4');
+      return `<svg class="grid-item-art" viewBox="0 0 128 112" preserveAspectRatio="xMidYMid meet">
+        <path d="M30,10 L48,10 L54,36 L34,38 Z M98,10 L80,10 L74,36 L94,38 Z" fill="${metalD}" stroke="${steel}" stroke-width="2"/>
+        <path d="M16,38 L112,38 L116,96 L102,104 L26,104 L12,96 Z" fill="${metalD}" stroke="${col}" stroke-width="2.3"/>
+        <rect x="22" y="50" width="22" height="42" rx="3" fill="${metalM}" stroke="${col}" stroke-width="1.6"/>
+        <rect x="48" y="50" width="32" height="42" rx="4" fill="${metalM}" stroke="${isHeavyRig ? '#ffd038' : col}" stroke-width="1.8"/>
+        <rect x="84" y="50" width="22" height="42" rx="3" fill="${metalM}" stroke="${col}" stroke-width="1.6"/>
+        <line x1="24" y1="70" x2="104" y2="70" stroke="${col}" stroke-width="2"/>
+      </svg>`;
+    }
     if (gType === 'backpack' || idStr.includes('bag')) {
+      const isMega = idStr.includes('lv4') || idStr.includes('lv5');
       return `<svg class="grid-item-art" viewBox="0 0 120 110" preserveAspectRatio="xMidYMid meet">
-        <rect x="22" y="18" width="76" height="82" rx="12" fill="${metalD}" stroke="${steel}" stroke-width="2.2"/>
+        <rect x="22" y="18" width="76" height="82" rx="${isMega ? 6 : 12}" fill="${metalD}" stroke="${isMega ? col : steel}" stroke-width="2.2"/>
         <path d="M42,18 L42,9 L78,9 L78,18" fill="none" stroke="${steel}" stroke-width="3"/>
         <rect x="32" y="30" width="56" height="24" rx="4" fill="${metalM}" stroke="${col}" stroke-width="1.6"/>
         <rect x="32" y="62" width="56" height="28" rx="4" fill="${metalM}" stroke="${steel}" stroke-width="1.5"/>
@@ -975,19 +987,19 @@ window.GameData = {
       id: 'basic', name: '🟢 基础战备券', color: '#38d986',
       refillHours: 5, maxHold: 5, refreshCost: 1500,
       desc: '每 5 小时自动补发 1 张（上限 5 张）。提供 4 套 Lv.1~Lv.2 轻装方案任选，可花 ✦1,500 刷新！',
-      kit: { weapon: 'mp5', mag: 'mag_std', armor: 'armor_lv1', helmet: 'helmet_lv1', backpack: 'bag_lv1', ammo: 'ammo_lv1', ammoAmt: 90, medkit: 2, shield_cell: 2 }
+      kit: { weapon: 'mp5', mag: 'mag_std', rig: 'rig_lv1', armor: 'armor_lv1', helmet: 'helmet_lv1', backpack: 'bag_lv1', ammo: 'ammo_lv1', ammoAmt: 90, medkit: 2, shield_cell: 2 }
     },
     elite: {
       id: 'elite', name: '🔵 精锐战备券', color: '#38a8ff',
       refillHours: 0, maxHold: 99, refreshCost: 4000,
       desc: '通过任务或赛季手册获得。提供 4 套 Lv.2~Lv.3 精锐突击方案任选，可花 ✦4,000 刷新！',
-      kit: { weapon: 'm4a1', mag: 'mag_ext', armor: 'armor_lv3', helmet: 'helmet_lv3', backpack: 'bag_lv2', ammo: 'ammo_lv3', ammoAmt: 120, medkit: 3, shield_cell: 3 }
+      kit: { weapon: 'm4a1', mag: 'mag_ext', rig: 'rig_lv2', armor: 'armor_lv3', helmet: 'helmet_lv3', backpack: 'bag_lv2', ammo: 'ammo_lv3', ammoAmt: 120, medkit: 3, shield_cell: 3 }
     },
     legend: {
       id: 'legend', name: '🟡 至尊战备券', color: '#ffd038',
       refillHours: 0, maxHold: 99, refreshCost: 8000,
       desc: '通过高难任务或赛季手册获得。提供 4 套 Lv.4~Lv.5 满改神装方案任选，可花 ✦8,000 刷新！',
-      kit: { weapon: 'm4a1', mag: 'mag_quantum', armor: 'armor_lv4', helmet: 'helmet_lv4', backpack: 'bag_lv3', ammo: 'ammo_lv4', ammoAmt: 180, medkit: 4, shield_cell: 4 }
+      kit: { weapon: 'm4a1', mag: 'mag_quantum', rig: 'rig_lv4', armor: 'armor_lv4', helmet: 'helmet_lv4', backpack: 'bag_lv4', ammo: 'ammo_lv4', ammoAmt: 180, medkit: 4, shield_cell: 4 }
     }
   },
 
@@ -995,22 +1007,22 @@ window.GameData = {
     const pick = arr => arr[Math.floor(Math.random() * arr.length)];
     const pools = {
       basic: [
-        { role: '⚡ 巷战冲锋套', weapons: ['mp5', 'revolver357'], mags: ['mag_std', 'mag_fast'], armors: ['armor_lv1', 'armor_lv2'], helmets: ['helmet_lv1', 'helmet_lv2'], bags: ['bag_lv1'], ammos: ['ammo_lv1', 'ammo_lv2'], ammoAmt: 90, med: 2, sh: 2, modLv: 1 },
-        { role: '🔫 均衡突击套', weapons: ['ak47', 'm4a1'],       mags: ['mag_std', 'mag_fast'], armors: ['armor_lv1', 'armor_lv2'], helmets: ['helmet_lv1'],              bags: ['bag_lv1'], ammos: ['ammo_lv1', 'ammo_lv2'], ammoAmt: 90, med: 2, sh: 2, modLv: 1 },
-        { role: '💥 破点霰弹套', weapons: ['m870'],               mags: ['mag_std', 'mag_ext'],  armors: ['armor_lv2', 'armor_lv1'], helmets: ['helmet_lv1', 'helmet_lv2'], bags: ['bag_lv1', 'bag_lv2'], ammos: ['ammo_lv1', 'ammo_lv2'], ammoAmt: 75, med: 3, sh: 2, modLv: 1 },
-        { role: '🎯 轻装侦察套', weapons: ['m24', 'ak47'],        mags: ['mag_std', 'mag_fast'], armors: ['armor_lv1'],              helmets: ['helmet_lv2', 'helmet_lv1'], bags: ['bag_lv2', 'bag_lv1'], ammos: ['ammo_lv2', 'ammo_lv1'], ammoAmt: 60, med: 2, sh: 2, modLv: 1 }
+        { role: '⚡ 巷战冲锋套', weapons: ['mp5', 'revolver357'], mags: ['mag_std', 'mag_fast'], rigs: ['rig_lv1'], armors: ['armor_lv1', 'armor_lv2'], helmets: ['helmet_lv1', 'helmet_lv2'], bags: ['bag_scout', 'bag_lv1'], ammos: ['ammo_lv1', 'ammo_lv2'], ammoAmt: 90, med: 2, sh: 2, modLv: 1 },
+        { role: '🔫 均衡突击套', weapons: ['ak47', 'm4a1'],       mags: ['mag_std', 'mag_fast'], rigs: ['rig_lv1', 'rig_lv2'], armors: ['armor_lv1', 'armor_lv2'], helmets: ['helmet_lv1'],              bags: ['bag_lv1'], ammos: ['ammo_lv1', 'ammo_lv2'], ammoAmt: 90, med: 2, sh: 2, modLv: 1 },
+        { role: '💥 破点霰弹套', weapons: ['m870'],               mags: ['mag_std', 'mag_ext'],  rigs: ['rig_lv1', 'rig_lv2'], armors: ['armor_lv2', 'armor_lv1'], helmets: ['helmet_lv1', 'helmet_lv2'], bags: ['bag_lv1', 'bag_lv2'], ammos: ['ammo_lv1', 'ammo_lv2'], ammoAmt: 75, med: 3, sh: 2, modLv: 1 },
+        { role: '🎯 轻装侦察套', weapons: ['m24', 'ak47'],        mags: ['mag_std', 'mag_fast'], rigs: ['rig_lv1'], armors: ['armor_lv1'],              helmets: ['helmet_lv2', 'helmet_lv1'], bags: ['bag_lv2', 'bag_lv1'], ammos: ['ammo_lv2', 'ammo_lv1'], ammoAmt: 60, med: 2, sh: 2, modLv: 1 }
       ],
       elite: [
-        { role: '🔥 满配突击步枪套', weapons: ['m4a1', 'ak47'],   mags: ['mag_ext', 'mag_fast'],    armors: ['armor_lv3', 'armor_lv2'], helmets: ['helmet_lv3', 'helmet_lv2'], bags: ['bag_lv2'],            ammos: ['ammo_lv3', 'ammo_lv2'], ammoAmt: 120, med: 3, sh: 3, modLv: 2 },
-        { role: '⚡ 极速清楼冲锋套', weapons: ['mp5', 'm870'],    mags: ['mag_drum', 'mag_ext'],    armors: ['armor_lv3'],              helmets: ['helmet_lv3'],               bags: ['bag_lv2', 'bag_lv3'], ammos: ['ammo_lv3'],             ammoAmt: 140, med: 3, sh: 3, modLv: 2 },
-        { role: '🎯 精准狙击压制套', weapons: ['m24', 'm4a1'],    mags: ['mag_fast', 'mag_ext'],    armors: ['armor_lv2', 'armor_lv3'], helmets: ['helmet_lv3'],               bags: ['bag_lv2'],            ammos: ['ammo_lv3', 'ammo_lv4'], ammoAmt: 90,  med: 3, sh: 3, modLv: 2 },
-        { role: '🛡️ 重甲破门突击套', weapons: ['ak47', 'm870'],   mags: ['mag_ext', 'mag_drum'],    armors: ['armor_lv3', 'armor_lv4'], helmets: ['helmet_lv2', 'helmet_lv3'], bags: ['bag_lv2'],            ammos: ['ammo_lv3'],             ammoAmt: 120, med: 4, sh: 3, modLv: 2 }
+        { role: '🔥 满配突击步枪套', weapons: ['m4a1', 'ak47'],   mags: ['mag_ext', 'mag_fast'],    rigs: ['rig_lv2', 'rig_lv3'], armors: ['armor_lv3', 'armor_lv2'], helmets: ['helmet_lv3', 'helmet_lv2'], bags: ['bag_lv2', 'bag_tactical'], ammos: ['ammo_lv3', 'ammo_lv2'], ammoAmt: 120, med: 3, sh: 3, modLv: 2 },
+        { role: '⚡ 极速清楼冲锋套', weapons: ['mp5', 'm870'],    mags: ['mag_drum', 'mag_ext'],    rigs: ['rig_lv3', 'rig_lv2'], armors: ['armor_lv3'],              helmets: ['helmet_lv3'],               bags: ['bag_tactical', 'bag_lv3'], ammos: ['ammo_lv3'],             ammoAmt: 140, med: 3, sh: 3, modLv: 2 },
+        { role: '🎯 精准狙击压制套', weapons: ['m24', 'm4a1'],    mags: ['mag_fast', 'mag_ext'],    rigs: ['rig_lv2'],            armors: ['armor_lv2', 'armor_lv3'], helmets: ['helmet_lv3'],               bags: ['bag_lv2', 'bag_tactical'], ammos: ['ammo_lv3', 'ammo_lv4'], ammoAmt: 90,  med: 3, sh: 3, modLv: 2 },
+        { role: '🛡️ 重甲破门突击套', weapons: ['ak47', 'm870'],   mags: ['mag_ext', 'mag_drum'],    rigs: ['rig_lv3'],            armors: ['armor_lv3', 'armor_lv4'], helmets: ['helmet_lv2', 'helmet_lv3'], bags: ['bag_tactical', 'bag_lv3'], ammos: ['ammo_lv3'],             ammoAmt: 120, med: 4, sh: 3, modLv: 2 }
       ],
       legend: [
-        { role: '👑 满改星蚀步枪神装', weapons: ['m4a1', 'ak47'], mags: ['mag_quantum', 'mag_drum'], armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv4', 'helmet_lv5'], bags: ['bag_lv3'], ammos: ['ammo_lv4', 'ammo_lv5'], ammoAmt: 180, med: 4, sh: 4, modLv: 3 },
-        { role: '☄️ 天璇光束狙神套',   weapons: ['m24'],          mags: ['mag_quantum', 'mag_fast'], armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv5', 'helmet_lv4'], bags: ['bag_lv3'], ammos: ['ammo_lv5', 'ammo_lv4'], ammoAmt: 120, med: 4, sh: 4, modLv: 3 },
-        { role: '⚡ 裂空重火弹鼓套',   weapons: ['mp5', 'm870'],  mags: ['mag_drum', 'mag_quantum'], armors: ['armor_lv5', 'armor_lv4'], helmets: ['helmet_lv4', 'helmet_lv5'], bags: ['bag_lv3'], ammos: ['ammo_lv4', 'ammo_lv5'], ammoAmt: 200, med: 5, sh: 4, modLv: 3 },
-        { role: '🔥 断层全能特战套',   weapons: ['ak47', 'm4a1'], mags: ['mag_quantum', 'mag_ext'],  armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv4', 'helmet_lv5'], bags: ['bag_lv3'], ammos: ['ammo_lv4', 'ammo_lv5'], ammoAmt: 180, med: 4, sh: 5, modLv: 3 }
+        { role: '👑 满改星蚀步枪神装', weapons: ['m4a1', 'ak47'], mags: ['mag_quantum', 'mag_drum'], rigs: ['rig_lv4', 'rig_lv3'], armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv4', 'helmet_lv5'], bags: ['bag_lv4', 'bag_lv5'], ammos: ['ammo_lv4', 'ammo_lv5'], ammoAmt: 180, med: 4, sh: 4, modLv: 3 },
+        { role: '☄️ 天璇光束狙神套',   weapons: ['m24'],          mags: ['mag_quantum', 'mag_fast'], rigs: ['rig_lv3', 'rig_lv4'], armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv5', 'helmet_lv4'], bags: ['bag_lv3', 'bag_lv4'], ammos: ['ammo_lv5', 'ammo_lv4'], ammoAmt: 120, med: 4, sh: 4, modLv: 3 },
+        { role: '⚡ 裂空重火弹鼓套',   weapons: ['mp5', 'm870'],  mags: ['mag_drum', 'mag_quantum'], rigs: ['rig_lv4'],            armors: ['armor_lv5', 'armor_lv4'], helmets: ['helmet_lv4', 'helmet_lv5'], bags: ['bag_lv4', 'bag_lv5'], ammos: ['ammo_lv4', 'ammo_lv5'], ammoAmt: 200, med: 5, sh: 4, modLv: 3 },
+        { role: '🔥 断层全能特战套',   weapons: ['ak47', 'm4a1'], mags: ['mag_quantum', 'mag_ext'],  rigs: ['rig_lv4', 'rig_lv3'], armors: ['armor_lv4', 'armor_lv5'], helmets: ['helmet_lv4', 'helmet_lv5'], bags: ['bag_lv3', 'bag_lv4'], ammos: ['ammo_lv4', 'ammo_lv5'], ammoAmt: 180, med: 4, sh: 5, modLv: 3 }
       ]
     };
     const modPools = {
@@ -1026,6 +1038,7 @@ window.GameData = {
         role: t.role,
         weapon: pick(t.weapons),
         mag: pick(t.mags),
+        rig: pick(t.rigs || ['rig_lv1']),
         armor: pick(t.armors),
         helmet: pick(t.helmets),
         backpack: pick(t.bags),
@@ -2426,14 +2439,22 @@ window.GameData = {
     const a = save.equippedArmor && this.ARMORS[save.equippedArmor];
     const h = save.equippedHelmet && this.HELMETS[save.equippedHelmet];
     const b = save.equippedBackpack && this.BACKPACKS[save.equippedBackpack];
+    const rg = save.equippedRig && this.TACTICAL_RIGS && this.TACTICAL_RIGS[save.equippedRig];
     const am = save.equippedAmmo && this.AMMO_TIERS[save.equippedAmmo];
-    const ammoCount = (am && save.ammoStock && save.ammoStock[am.id]) ? save.ammoStock[am.id] : 0;
+    const rigMagRounds = Array.isArray(save.rigItems)
+      ? save.rigItems.reduce((sum, it) => sum + (it && it.gearType === 'magazine' ? (Number(it.rounds ?? it.ammoCount) || 0) : 0), 0)
+      : 0;
+    const ammoCount = ((am && save.ammoStock && save.ammoStock[am.id]) ? save.ammoStock[am.id] : 0) + rigMagRounds;
 
     if (w) val += (w.price || 8000);
     if (m) val += (m.price || 3500);
     if (a) val += (a.price || 5000);
     if (h) val += (h.price || 4000);
     if (b) val += (b.price || 3500);
+    if (rg) val += (rg.price || 4200);
+    if (Array.isArray(save.rigItems)) {
+      val += save.rigItems.reduce((sum, it) => sum + Math.max(0, Number(it && it.value) || 0), 0);
+    }
     if (am && ammoCount > 0) val += Math.round((am.price / (am.packSize || 60)) * Math.min(300, ammoCount));
     const sup = save.supplies || {};
     val += Math.min(6, sup.medkit || 0) * 900 + Math.min(6, sup.shield_cell || 0) * 1100;
@@ -2815,7 +2836,7 @@ window.GameData = {
     for (const map of [save.weaponSkins, save.equippedSkins]) {
       if (map && typeof map === 'object') Object.keys(map).forEach(k => swap(map, k));
     }
-    for (const list of [save.stash, save.soloStash, save.backpackItems, save.safeBoxItems]) {
+    for (const list of [save.stash, save.soloStash, save.backpackItems, save.rigItems, save.safeBoxItems]) {
       if (Array.isArray(list)) list.forEach(it => swap(it, 'skinId'));
     }
     if (Array.isArray(save.mailbox)) save.mailbox.forEach(m => m && swap(m.item, 'skinId'));
@@ -2858,10 +2879,46 @@ window.GameData = {
     armor_lv5: { id: 'armor_lv5', lv: 5, name: 'Lv5 蚀日圣甲', shield: 290, dr: 0.55, price: 98000, color: 0xff3b4e, desc: '最高级 5 级圣甲！提供 290 点护盾与 55% 躯干减伤，亦可击败观测塔首领摸取！' }
   },
 
+  TACTICAL_RIGS: {
+    rig_lv1: {
+      id: 'rig_lv1', lv: 1, rarity: 'uncommon', color: 0x38d986, w: 2, h: 2,
+      name: 'Lv1 轻型侦察胸挂 (4×2)', shortName: '轻型侦察胸挂', cols: 4, rows: 2, price: 4200,
+      layoutLabel: '2×双格匣仓 + 4×杂物袋',
+      pockets: [{ label: '快拔匣仓', cols: 2, rows: 2 }, { label: '战术副袋', cols: 2, rows: 2 }],
+      desc: '8 格轻量化交叉肩带侦察胸挂（4×2），可收纳标准步枪弹匣、备弹与基础医疗补给。'
+    },
+    rig_lv2: {
+      id: 'rig_lv2', lv: 2, rarity: 'rare', color: 0x38a8ff, w: 3, h: 2,
+      name: 'Lv2 标准突击胸挂 (6×2)', shortName: '标准突击胸挂', cols: 6, rows: 2, price: 11500,
+      layoutLabel: '4×快拔匣仓 + 4×投掷医疗袋',
+      pockets: [{ label: '四联主匣阵列', cols: 4, rows: 2 }, { label: '侧翼快取袋', cols: 2, rows: 2 }],
+      desc: '12 格 H 型战术快拔胸挂（6×2），配备四联装步枪快拔仓与侧翼投掷物挂点。'
+    },
+    rig_lv3: {
+      id: 'rig_lv3', lv: 3, rarity: 'epic', color: 0xc070ff, w: 3, h: 3,
+      name: 'Lv3 重型多联装弹挂 (6×3)', shortName: '重型多联装弹挂', cols: 6, rows: 3, price: 26500,
+      layoutLabel: '2×2双鼓主仓 + 多联装副仓',
+      pockets: [{ label: '左翼弹匣仓', cols: 2, rows: 3 }, { label: '重型双鼓主仓', cols: 2, rows: 3 }, { label: '右翼补给仓', cols: 2, rows: 3 }],
+      desc: '18 格重装护胸多联装弹挂（6×3），中央加宽主仓可收纳 2×2 重型双鼓弹鼓与多组高阶备弹。'
+    },
+    rig_lv4: {
+      id: 'rig_lv4', lv: 4, rarity: 'gold', color: 0xffd038, w: 4, h: 3,
+      name: 'Lv4 高阶战术模组胸挂 (8×3)', shortName: '高阶战术模组胸挂', cols: 8, rows: 3, price: 54000,
+      layoutLabel: '星蚀磁轨全通矩阵 · 24格满编',
+      pockets: [{ label: '左翼快拔矩阵', cols: 3, rows: 3 }, { label: '磁轨核心主仓', cols: 2, rows: 3 }, { label: '右翼战术矩阵', cols: 3, rows: 3 }],
+      desc: '24 格星蚀磁轨模组化顶配胸挂（8×3），超大容量支持多组双鼓弹鼓、五阶穿甲弹与全套医疗投掷物！'
+    }
+  },
+
   BACKPACKS: {
-    bag_lv1: { id: 'bag_lv1', lv: 1, name: '星旅轻囊 (4×4)', cols: 4, rows: 4, price: 2000, desc: '16 格基础容量。' },
-    bag_lv2: { id: 'bag_lv2', lv: 2, name: '折跃扩容舱 (5×4)', cols: 5, rows: 4, price: 9500, desc: '20 格扩容背包，能装下更多星核遗物。' },
-    bag_lv3: { id: 'bag_lv3', lv: 3, name: '虚空重型背匣 (6×5)', cols: 6, rows: 5, price: 24000, desc: '30 格超大空间，满载星核归航！' }
+    bag_scout:    { id: 'bag_scout',    lv: 1, rarity: 'common',   color: 0xcbd5e1, w: 2, h: 2, name: '掠影斜挎战术包 (4×3)', cols: 4, rows: 3, price: 1200,  desc: '12 格紧凑斜挎战术腰包，快进快出机动搜刮首选。' },
+    bag_lv1:      { id: 'bag_lv1',      lv: 1, rarity: 'uncommon', color: 0x38d986, w: 2, h: 3, name: '星旅轻囊 (4×4)',       cols: 4, rows: 4, price: 2000,  desc: '16 格基础战术双肩包，均衡轻便。' },
+    bag_patrol:   { id: 'bag_patrol',   lv: 2, rarity: 'uncommon', color: 0x2ee6b8, w: 2, h: 3, name: '巡界折叠背包 (6×3)',   cols: 6, rows: 3, price: 5800,  desc: '18 格窄型卷口折叠包，适合收纳长条武器与战术配件。' },
+    bag_lv2:      { id: 'bag_lv2',      lv: 2, rarity: 'rare',     color: 0x38a8ff, w: 3, h: 3, name: '折跃扩容舱 (5×4)',     cols: 5, rows: 4, price: 9500,  desc: '20 格硬壳棱面扩容背包，能装下更多星核遗物。' },
+    bag_tactical: { id: 'bag_tactical', lv: 3, rarity: 'epic',     color: 0x00f0ff, w: 3, h: 3, name: '裂隙远征行军包 (5×5)', cols: 5, rows: 5, price: 16800, desc: '25 格多层织物外挂远征包，适合一次搜刮多个物资点。' },
+    bag_lv3:      { id: 'bag_lv3',      lv: 4, rarity: 'epic',     color: 0xc070ff, w: 3, h: 4, name: '虚空重型背匣 (6×5)',   cols: 6, rows: 5, price: 24000, desc: '30 格重装装甲货柜背匣，满载星核归航！' },
+    bag_lv4:      { id: 'bag_lv4',      lv: 5, rarity: 'gold',     color: 0xffd038, w: 4, h: 4, name: '深域货运远征箱 (6×6)', cols: 6, rows: 6, price: 46000, desc: '36 格石墨硬壳外骨骼货运母箱，高价值遗物一网打尽！' },
+    bag_lv5:      { id: 'bag_lv5',      lv: 5, rarity: 'red',      color: 0xff3b4e, w: 4, h: 4, name: '零号奇点空间舱 (7×6)', cols: 7, rows: 6, price: 78000, desc: '42 格顶配相位折叠大红级空间背舱，全服最高随身容量！' }
   },
 
   SUPPLIES: {
@@ -3108,9 +3165,51 @@ Object.assign(window.GameData, {
   MOD_SLOTS: ['optic', 'muzzle', 'barrel', 'rail', 'grip', 'mag', 'stock'],
   MOD_SLOT_NAMES: { optic: '瞄具', muzzle: '枪口', barrel: '枪管', rail: '导轨', grip: '下挂', mag: '弹匣', stock: '枪托' },
 
+  // 武器口徑對照表（供購物籃購買彈匣自動裝彈與胸掛檢視顯示）
+  WEAPON_CALIBERS: {
+    ak47: '7.62×39mm 重击口径',
+    m4a1: '5.56×45mm 步枪口径',
+    scar: '7.62×51mm 全威力口径',
+    mp5: '9×19mm 冲锋口径',
+    vector: '.45 ACP 高速口径',
+    p90: '5.7×28mm 穿甲口径',
+    m870: '12 Gauge 霰弹口径',
+    m24: '.338 Lapua 狙击口径',
+    m249: '5.56×45mm 机枪弹链',
+    revolver357: '.357 Magnum 转轮口径',
+    frostlance: '5.56mm 极寒电浆口径',
+    stormmaw: '7.62mm 裂变电弧口径',
+    starfall: '9mm 星落脉冲口径',
+    sunwheel: '5.56mm 曜轮聚能口径',
+    stygian: '.408 冥河磁轨口径'
+  },
+
+  getWeaponCaliber(weaponId) {
+    return (weaponId && this.WEAPON_CALIBERS[weaponId]) || '5.56×45mm 通用标准口径';
+  },
+
+  getMagCapacityForWeapon(magId, weaponId, mods = {}) {
+    const mag = this.MAGAZINES && this.MAGAZINES[magId];
+    const baseW = (weaponId && this.WEAPONS && this.WEAPONS[weaponId]) ? this.getModifiedWeapon(weaponId, mods) : null;
+    const baseCap = baseW ? (baseW.magSize || 30) : 30;
+    return Math.max(1, Math.round(baseCap * ((mag && mag.magMult) || 1)));
+  },
+
+  // 戰術胸掛收納白名單：僅允許彈匣、彈藥及戰術消耗品（醫療／護盾／投擲物）放入胸掛
+  canItemGoInRig(item) {
+    if (!item || typeof item !== 'object') return false;
+    const gt = String(item.gearType || '').toLowerCase();
+    if (gt === 'magazine' || gt === 'ammo' || gt === 'supply') return true;
+    if (item.usable === 'heal' || item.usable === 'shield') return true;
+    const rawId = String(item.gearId || item.id || '').toLowerCase().replace(/^gear_/, '');
+    if (this.SUPPLIES && this.SUPPLIES[rawId]) return true;
+    if (['med_gel', 'shield_mod', 'phase_cell', 'molotov', 'incendiary'].includes(rawId)) return true;
+    return false;
+  },
+
   // 單格堆疊上限：Lv1~3 每格 60 發，Lv4~5 高階彈每格 30 發
   AMMO_STACK_MAX: { ammo_lv1: 60, ammo_lv2: 60, ammo_lv3: 60, ammo_lv4: 30, ammo_lv5: 30 },
-  // 戰術彈掛：只收「已裝配彈匣＋備彈」，不占背包格
+  // 戰術彈掛預設基準（未指定特定胸掛時之相容回退尺寸）
   RIG_GRID: { cols: 6, rows: 2 },
 
   // 武器箱戰利品池（重複 id＝權重較高）。箱體為 4×4，故不放 5 格寬的長槍。
@@ -3124,14 +3223,16 @@ Object.assign(window.GameData, {
       'fast_pull', 'fast_pull', 'extended', 'transparent_45', 'dual_drum', 'skeleton_fold', 'skeleton_fold', 'sniper_cheek', 'recoil_buffer'
     ],
     mags: ['mag_std', 'mag_std', 'mag_std', 'mag_std', 'mag_fast', 'mag_fast', 'mag_fast', 'mag_ext', 'mag_ext', 'mag_drum'],
+    rigs: ['rig_lv1', 'rig_lv1', 'rig_lv1', 'rig_lv2', 'rig_lv2', 'rig_lv3', 'rig_lv4'],
+    backpacks: ['bag_scout', 'bag_scout', 'bag_lv1', 'bag_patrol', 'bag_lv2', 'bag_tactical', 'bag_lv3', 'bag_lv4'],
     ammo: ['ammo_lv1', 'ammo_lv1', 'ammo_lv1', 'ammo_lv2', 'ammo_lv2', 'ammo_lv2', 'ammo_lv3', 'ammo_lv3', 'ammo_lv4', 'ammo_lv5']
   },
 
   // 快速整裝的系統預設方案（玩家沒有出擊紀錄時使用）
   DEFAULT_KITS: [
-    { id: 'sys_light', name: '轻装侦察', weapon: 'ak47', mag: 'mag_std', helmet: 'helmet_lv1', armor: 'armor_lv1', backpack: 'bag_lv1', ammo: 'ammo_lv1', ammoAmt: 120, mods: {} },
-    { id: 'sys_assault', name: '均衡突击', weapon: 'm4a1', mag: 'mag_std', helmet: 'helmet_lv2', armor: 'armor_lv2', backpack: 'bag_lv1', ammo: 'ammo_lv2', ammoAmt: 180, mods: { optic: 'red_dot', grip: 'vertical' } },
-    { id: 'sys_heavy', name: '重装攻坚', weapon: 'scar', mag: 'mag_ext', helmet: 'helmet_lv3', armor: 'armor_lv3', backpack: 'bag_lv2', ammo: 'ammo_lv3', ammoAmt: 180, mods: { optic: 'holo_2x', muzzle: 'compensator', grip: 'vertical' } }
+    { id: 'sys_light', name: '轻装侦察', weapon: 'ak47', mag: 'mag_std', rig: 'rig_lv1', helmet: 'helmet_lv1', armor: 'armor_lv1', backpack: 'bag_lv1', ammo: 'ammo_lv1', ammoAmt: 120, mods: {} },
+    { id: 'sys_assault', name: '均衡突击', weapon: 'm4a1', mag: 'mag_std', rig: 'rig_lv2', helmet: 'helmet_lv2', armor: 'armor_lv2', backpack: 'bag_lv2', ammo: 'ammo_lv2', ammoAmt: 180, mods: { optic: 'red_dot', grip: 'vertical' } },
+    { id: 'sys_heavy', name: '重装攻坚', weapon: 'scar', mag: 'mag_ext', rig: 'rig_lv3', helmet: 'helmet_lv3', armor: 'armor_lv3', backpack: 'bag_tactical', ammo: 'ammo_lv3', ammoAmt: 180, mods: { optic: 'holo_2x', muzzle: 'compensator', grip: 'vertical' } }
   ],
 
   emptyMods() {
@@ -3189,6 +3290,37 @@ Object.assign(window.GameData, {
     return item;
   },
 
+  // 建立實體備用彈匣（含各自獨立的裝彈發數、口徑與彈種，避免與庫存重複計算）
+  makeLoadedMagItem(magId, ammoId = '', rounds = 0, maxRounds = 0, extra = {}) {
+    const mag = this.MAGAZINES && this.MAGAZINES[magId];
+    if (!mag) return null;
+    const am = ammoId && this.AMMO_TIERS ? this.AMMO_TIERS[ammoId] : null;
+    const r = Math.max(0, Math.floor(Number(rounds) || 0));
+    const cap = Math.max(r, Math.floor(Number(maxRounds) || 0));
+    const ammoVal = (am && r > 0) ? Math.round((am.price / (am.packSize || 60)) * r * 0.7) : 0;
+    return {
+      id: 'gear_' + mag.id,
+      uid: 'mag_' + Math.random().toString(36).slice(2, 10),
+      name: mag.name,
+      icon: '📦',
+      w: mag.w || 1,
+      h: mag.h || 2,
+      value: Math.round((mag.price || 3500) * 0.65) + ammoVal,
+      rarity: mag.rarity || 'common',
+      gearType: 'magazine',
+      gearId: mag.id,
+      ammoId: am ? am.id : '',
+      loadedAmmoId: am ? am.id : '',
+      loadedAmmoName: am ? am.name : '',
+      rounds: r,
+      ammoCount: r,
+      loadedRounds: r,
+      maxRounds: cap,
+      firVerified: true,
+      ...extra
+    };
+  },
+
   // 依序首位擺放（可轉向）；回傳 { placed, overflow }，與引擎入場擺放規則一致
   packGrid(items, cols, rows) {
     const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
@@ -3213,17 +3345,19 @@ Object.assign(window.GameData, {
     return { placed, overflow };
   },
 
-  // 彈掛擺放：先放已裝配彈匣，剩餘格放備彈。overflow＝裝不下的發數
-  planRig(magId, ammoId, rounds) {
-    const { cols, rows } = this.RIG_GRID;
+  // 彈掛擺放：支援依已裝備胸掛（rigId）動態決定網格大小；先放已裝配彈匣，剩餘格放備彈。overflow＝裝不下的發數
+  planRig(magId, ammoId, rounds, rigId) {
+    const rigCfg = (rigId && this.TACTICAL_RIGS && this.TACTICAL_RIGS[rigId]) || null;
+    const cols = rigCfg ? rigCfg.cols : this.RIG_GRID.cols;
+    const rows = rigCfg ? rigCfg.rows : this.RIG_GRID.rows;
     const mag = this.MAGAZINES[magId];
     const items = mag ? [{ id: mag.id, name: mag.name, gearType: 'magazine', gearId: mag.id, rarity: mag.rarity, w: mag.w, h: mag.h }] : [];
-    const free = cols * rows - (mag ? mag.w * mag.h : 0);
+    const free = Math.max(0, cols * rows - (mag ? mag.w * mag.h : 0));
     const capacity = free * this.getAmmoStackMax(ammoId);
     const total = this.AMMO_TIERS[ammoId] ? Math.max(0, Math.floor(Number(rounds) || 0)) : 0;
     const fit = Math.min(total, capacity);
     const { placed } = this.packGrid(items.concat(this.makeAmmoStacks(ammoId, fit)), cols, rows);
-    return { cols, rows, items: placed, usedCells: placed.reduce((s, it) => s + it.w * it.h, 0), capacity, rounds: fit, overflow: total - fit };
+    return { cols, rows, rigId: rigCfg ? rigCfg.id : '', rigName: rigCfg ? rigCfg.name : '基础战术弹袋', items: placed, usedCells: placed.reduce((s, it) => s + it.w * it.h, 0), capacity, rounds: fit, overflow: total - fit };
   },
 
   // 【引擎介面】把網格內某彈種的總發數同步為 total：增減疊數並保持單格上限。回傳放不下的發數

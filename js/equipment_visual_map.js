@@ -84,6 +84,19 @@
     'frostlance', 'stormmaw', 'starfall', 'sunwheel', 'stygian'
   ]);
   const magazineArt = new Set(['mag_std', 'mag_fast', 'mag_ext', 'mag_drum', 'mag_quantum']);
+  const rigArt = new Set(['rig_lv1', 'rig_lv2', 'rig_lv3', 'rig_lv4']);
+  const rigPngMap = {
+    rig_lv1: 'assets/戰術胸掛美術/輕型偵察胸掛.png',
+    rig_lv2: 'assets/戰術胸掛美術/標準突擊胸掛.png',
+    rig_lv3: 'assets/戰術胸掛美術/重型多聯裝彈掛.png',
+    rig_lv4: 'assets/戰術胸掛美術/高階戰術模組胸掛.png'
+  };
+  const backpackArt = new Set(['bag_scout', 'bag_lv1', 'bag_patrol', 'bag_lv2', 'bag_tactical', 'bag_lv3', 'bag_lv4', 'bag_lv5']);
+  const backpackPngMap = {
+    bag_patrol: 'assets/戰術胸掛美術/巡界折疊背包.png',
+    bag_tactical: 'assets/戰術胸掛美術/裂隙遠征背包.png',
+    bag_lv4: 'assets/戰術胸掛美術/深域貨運背包.png'
+  };
 
   // hd=true 取展示大圖（icons/…/hd/），其餘為卡片縮圖。
   function getWeaponImage(id, hd = false) {
@@ -96,6 +109,18 @@
     return known ? 'icons/attachments/' + (hd ? 'hd/' : '') + key + '.webp?v=' + (root.GameData?.APP_BUILD || 0) : '';
   }
 
+  function getRigImage(id) {
+    const key = String(id || '').replace(/^gear_/, '');
+    if (rigPngMap[key]) return rigPngMap[key] + '?v=' + (root.GameData?.APP_BUILD || 0);
+    return rigArt.has(key) ? 'icons/rigs/' + key + '.svg?v=' + (root.GameData?.APP_BUILD || 0) : '';
+  }
+
+  function getBackpackImage(id) {
+    const key = String(id || '').replace(/^gear_/, '');
+    if (backpackPngMap[key]) return backpackPngMap[key] + '?v=' + (root.GameData?.APP_BUILD || 0);
+    return backpackArt.has(key) ? 'icons/backpacks/' + key + '.svg?v=' + (root.GameData?.APP_BUILD || 0) : '';
+  }
+
   // 只有原廠塗裝且未改裝的槍使用靜態圖；帶塗裝或配件者交給即時 3D 縮圖，確保所見即所得。
   function getItemImage(item, hd = false) {
     if (!item) return '';
@@ -103,6 +128,12 @@
       const modded = Object.values(item.mods || {}).some(v => v && v !== 'none');
       if (modded || (item.skinId && item.skinId !== 'default')) return '';
       return getWeaponImage(item.unlockWeaponId || item.gearId, hd);
+    }
+    if (item.gearType === 'rig' || rigArt.has(String(item.gearId || item.id || '').replace(/^gear_/, ''))) {
+      return getRigImage(item.gearId || item.id);
+    }
+    if (item.gearType === 'backpack' || backpackArt.has(String(item.gearId || item.id || '').replace(/^gear_/, ''))) {
+      return getBackpackImage(item.gearId || item.id);
     }
     if (item.attId || item.gearType === 'attachment') return getPartImage(item.attId || item.gearId || item.id, hd);
     if (item.gearType === 'magazine' || item.gearType === 'mag') return getPartImage(item.gearId || item.id, hd);
@@ -112,6 +143,8 @@
   root.EquipmentVisuals = Object.freeze({
     getWeaponImage,
     getPartImage,
+    getRigImage,
+    getBackpackImage,
     getItemImage,
     helmetKits: true, // models/helmet_<id>.glb 全數交付後改 true
     levelFx,

@@ -72,6 +72,7 @@ window.GameStorage = (function () {
     ownedHelmets: [],
     ownedArmors: [],
     ownedBackpacks: [],
+    ownedRigs: ['rig_lv1'],
     ownedSkins: ['default'],
     ownedKnives: ['knife_default'],
     ownedOperatorSkins: ['op_default'],
@@ -89,6 +90,8 @@ window.GameStorage = (function () {
     equippedHelmet: '',
     equippedArmor: '',
     equippedBackpack: '',
+    equippedRig: 'rig_lv1',
+    rigItems: [],
     equippedAmmo: '',
     equippedOperator: 'phantom',
     equippedOperatorSkin: 'op_default',
@@ -260,6 +263,8 @@ window.GameStorage = (function () {
     if (typeof next.stats.duelWins !== 'number') next.stats.duelWins = 0;
     if (!Array.isArray(next.stash)) next.stash = [];
     if (!Array.isArray(next.soloStash)) next.soloStash = [];
+    if (!Array.isArray(next.ownedRigs)) next.ownedRigs = ['rig_lv1'];
+    if (!Array.isArray(next.rigItems)) next.rigItems = [];
     if (!next.lootCollection || typeof next.lootCollection !== 'object') next.lootCollection = {};
     if (!Array.isArray(next.collectionMilestonesClaimed)) next.collectionMilestonesClaimed = [];
     if (!Array.isArray(next.futuresPositions)) next.futuresPositions = [];
@@ -380,6 +385,7 @@ window.GameStorage = (function () {
       if (next.equippedHelmet && !GameData.HELMETS[next.equippedHelmet]) next.equippedHelmet = '';
       if (next.equippedArmor && !GameData.ARMORS[next.equippedArmor]) next.equippedArmor = '';
       if (next.equippedBackpack && !GameData.BACKPACKS[next.equippedBackpack]) next.equippedBackpack = '';
+      if (next.equippedRig && (!GameData.TACTICAL_RIGS || !GameData.TACTICAL_RIGS[next.equippedRig])) next.equippedRig = '';
       // 下架枪皮：转换 + 一次性补偿（读档与云端同步共用入口，离线玩家自动补发）
       if (GameData.applySkinCompensation && GameData.applySkinCompensation(next).changed) skinCompDirty = true;
       migrateGear(next, !parsed.partsPhysicalV1);
@@ -462,7 +468,10 @@ window.GameStorage = (function () {
     });
     s.stash = splitAmmo(s.stash);
     s.backpackItems = splitAmmo(s.backpackItems);
+    if (!Array.isArray(s.rigItems)) s.rigItems = [];
+    s.rigItems = splitAmmo(s.rigItems);
     settleBackpack(s);
+    settleRig(s);
     mergeAmmoVault(s);
   }
 
@@ -498,6 +507,315 @@ window.GameStorage = (function () {
   function canFitInBackpack(item) {
     const s = get(), { cols, rows } = backpackSize(s);
     return !GameData.packGrid((s.backpackItems || []).concat(item), cols, rows).overflow.length;
+  }
+
+  function rigSize(s) {
+    s = s || get();
+    const rg = s.equippedRig && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[s.equippedRig];
+    return rg ? { cols: rg.cols, rows: rg.rows } : { cols: 0, rows: 0 };
+  }
+
+  // 戰術胸掛容器整理：未裝備胸掛或換小胸掛時，保留合法格位物品，超界／不合規物品安全退回倉庫（絕不吞物）
+  function settleRig(s) {
+    s = s || get();
+    if (!Array.isArray(s.rigItems)) s.rigItems = [];
+    if (!s.rigItems.length) return 0;
+    const { cols, rows } = rigSize(s);
+    if (cols <= 0 || rows <= 0) {
+      const moved = s.rigItems.length;
+      s.rigItems.forEach(it => {
+        const clean = { ...it };
+        delete clean.gx; delete clean.gy;
+        s.stash.push(clean);
+      });
+      s.rigItems = [];
+      return moved;
+    }
+    const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
+    const mark = (gx, gy, w, h) => {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) occ[gy + y][gx + x] = true;
+    };
+    const fitsAt = (gx, gy, w, h) => {
+      if (!Number.isInteger(gx) || !Number.isInteger(gy) || gx < 0 || gy < 0 || gx + w > cols || gy + h > rows) return false;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (occ[gy + y][gx + x]) return false;
+      return true;
+    };
+    const kept = [], needRepack = [], rejected = [];
+    s.rigItems.forEach(it => {
+      if (!it || (GameData.canItemGoInRig && !GameData.canItemGoInRig(it))) {
+        if (it) rejected.push(it);
+        return;
+      }
+      const w = Math.max(1, it.w || 1), h = Math.max(1, it.h || 1);
+      if (fitsAt(it.gx, it.gy, w, h)) {
+        mark(it.gx, it.gy, w, h);
+        kept.push({ ...it, w, h, uid: it.uid || ('rg_' + Math.random().toString(36).slice(2, 9)) });
+      } else {
+        needRepack.push({ ...it, w, h });
+      }
+    });
+    needRepack.forEach(it => {
+      let placedPos = null;
+      const tryDims = [[it.w, it.h]];
+      if (it.w !== it.h) tryDims.push([it.h, it.w]);
+      for (const [tw, th] of tryDims) {
+        for (let r = 0; r <= rows - th && !placedPos; r++) {
+          for (let c = 0; c <= cols - tw; c++) {
+            if (fitsAt(c, r, tw, th)) {
+              mark(c, r, tw, th);
+              placedPos = { gx: c, gy: r, w: tw, h: th };
+              break;
+            }
+          }
+        }
+        if (placedPos) break;
+      }
+      if (placedPos) {
+        kept.push({ ...it, ...placedPos, uid: it.uid || ('rg_' + Math.random().toString(36).slice(2, 9)) });
+      } else {
+        rejected.push(it);
+      }
+    });
+    rejected.forEach(it => {
+      const clean = { ...it };
+      delete clean.gx; delete clean.gy;
+      s.stash.push(clean);
+    });
+    s.rigItems = kept;
+    return rejected.length;
+  }
+
+  function canPlaceInRigAt(item, gx, gy, ignoreItem = null) {
+    const s = get();
+    const { cols, rows } = rigSize(s);
+    if (cols <= 0 || rows <= 0 || !item) return false;
+    if (GameData.canItemGoInRig && !GameData.canItemGoInRig(item)) return false;
+    const w = Math.max(1, item.w || 1), h = Math.max(1, item.h || 1);
+    if (!Number.isInteger(gx) || !Number.isInteger(gy) || gx < 0 || gy < 0 || gx + w > cols || gy + h > rows) return false;
+    for (const ex of (s.rigItems || [])) {
+      if (!ex || ex === ignoreItem || (ignoreItem && ignoreItem.uid && ex.uid === ignoreItem.uid)) continue;
+      const ew = Math.max(1, ex.w || 1), eh = Math.max(1, ex.h || 1);
+      if (gx < ex.gx + ew && gx + w > ex.gx && gy < ex.gy + eh && gy + h > ex.gy) return false;
+    }
+    return true;
+  }
+
+  function placeItemInRigAt(item, gx, gy, ignoreItem = null) {
+    const s = get();
+    if (!Array.isArray(s.rigItems)) s.rigItems = [];
+    if (!canPlaceInRigAt(item, gx, gy, ignoreItem)) return false;
+    if (ignoreItem) {
+      const idx = s.rigItems.findIndex(x => x === ignoreItem || (ignoreItem.uid && x.uid === ignoreItem.uid));
+      if (idx >= 0) s.rigItems.splice(idx, 1);
+    }
+    const w = Math.max(1, item.w || 1), h = Math.max(1, item.h || 1);
+    const placed = { ...item, gx, gy, w, h, uid: item.uid || ('rg_' + Math.random().toString(36).slice(2, 9)) };
+    s.rigItems.push(placed);
+    return placed;
+  }
+
+  function findFirstRigSlot(item) {
+    const s = get();
+    const { cols, rows } = rigSize(s);
+    if (cols <= 0 || rows <= 0 || !item) return null;
+    if (GameData.canItemGoInRig && !GameData.canItemGoInRig(item)) return null;
+    const w = Math.max(1, item.w || 1), h = Math.max(1, item.h || 1);
+    const dims = [[w, h]];
+    if (w !== h) dims.push([h, w]);
+    for (const [tw, th] of dims) {
+      const probe = { ...item, w: tw, h: th };
+      for (let r = 0; r <= rows - th; r++) {
+        for (let c = 0; c <= cols - tw; c++) {
+          if (canPlaceInRigAt(probe, c, r)) return { gx: c, gy: r, w: tw, h: th };
+        }
+      }
+    }
+    return null;
+  }
+
+  function autoPlaceItemInRig(item) {
+    const s = get();
+    if (!s.equippedRig || !(GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[s.equippedRig])) {
+      return { ok: false, reason: 'no_rig' };
+    }
+    if (GameData.canItemGoInRig && !GameData.canItemGoInRig(item)) {
+      return { ok: false, reason: 'invalid_type' };
+    }
+    const slot = findFirstRigSlot(item);
+    if (!slot) return { ok: false, reason: 'rig_full' };
+    const placed = placeItemInRigAt({ ...item, w: slot.w, h: slot.h }, slot.gx, slot.gy);
+    return placed ? { ok: true, item: placed, gx: slot.gx, gy: slot.gy } : { ok: false, reason: 'rig_full' };
+  }
+
+  function removeItemFromRig(uidOrIdx) {
+    const s = get();
+    if (!Array.isArray(s.rigItems)) return null;
+    let idx = -1;
+    if (typeof uidOrIdx === 'number') idx = uidOrIdx;
+    else idx = s.rigItems.findIndex(it => it && it.uid === uidOrIdx);
+    if (idx < 0 || idx >= s.rigItems.length) return null;
+    const removed = s.rigItems.splice(idx, 1)[0];
+    if (removed) {
+      delete removed.gx;
+      delete removed.gy;
+    }
+    return removed;
+  }
+
+  // 購物籃買彈匣報價（零副作用，供裝彈確認彈窗預覽；未配主武器時以標準 30 發步槍口徑為基準，確保隨時買彈匣皆可詢問裝彈）
+  function quoteMagCartPurchase(magId, ammoId) {
+    const s = get();
+    const mag = GameData.MAGAZINES && GameData.MAGAZINES[magId];
+    if (!mag) return null;
+    const hasWeapon = !!(s.equippedWeapon && GameData.WEAPONS && GameData.WEAPONS[s.equippedWeapon]);
+    const weapon = hasWeapon ? GameData.WEAPONS[s.equippedWeapon] : null;
+    const caliber = GameData.getWeaponCaliber ? GameData.getWeaponCaliber(s.equippedWeapon) : '5.56×45mm 通用标准口径';
+    const needRounds = GameData.getMagCapacityForWeapon
+      ? GameData.getMagCapacityForWeapon(magId, hasWeapon ? s.equippedWeapon : '', hasWeapon ? getWeaponMods(s.equippedWeapon) : {})
+      : Math.max(1, Math.round(30 * (mag.magMult || 1)));
+    let defaultAmmo = (s.equippedAmmo && GameData.AMMO_TIERS && GameData.AMMO_TIERS[s.equippedAmmo]) ? s.equippedAmmo : '';
+    if (!defaultAmmo && GameData.AMMO_TIERS) {
+      const stocked = Object.keys(GameData.AMMO_TIERS).find(k => ((s.ammoStock && s.ammoStock[k]) || 0) > 0);
+      defaultAmmo = stocked || 'ammo_lv1';
+    }
+    const effAmmoId = (ammoId && GameData.AMMO_TIERS && GameData.AMMO_TIERS[ammoId]) ? ammoId : (defaultAmmo || 'ammo_lv1');
+    const ammoCfg = GameData.AMMO_TIERS && GameData.AMMO_TIERS[effAmmoId];
+    const poolStock = Math.max(0, (s.ammoStock && s.ammoStock[effAmmoId]) || 0);
+    const stashBoxesStock = (s.stash || []).reduce((sum, it) => (it && it.gearType === 'ammo' && it.gearId === effAmmoId) ? sum + Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0) : sum, 0);
+    const stockAvail = poolStock + stashBoxesStock;
+    const useStock = Math.min(stockAvail, needRounds);
+    const shortfall = Math.max(0, needRounds - useStock);
+    const packSize = (ammoCfg && ammoCfg.packSize) || 60;
+    const boxesToBuy = shortfall > 0 ? Math.ceil(shortfall / packSize) : 0;
+    const extraToStock = boxesToBuy * packSize - shortfall;
+    const ammoCost = ammoCfg ? boxesToBuy * ammoCfg.price : 0;
+    const magCost = mag.price || 3500;
+    const totalWithAmmo = magCost + ammoCost;
+    const creditsBefore = s.credits || 0;
+    const hasRig = !!(s.equippedRig && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[s.equippedRig]);
+    const rigCfg = hasRig ? GameData.TACTICAL_RIGS[s.equippedRig] : null;
+    const rigSlot = hasRig ? findFirstRigSlot({ gearType: 'magazine', gearId: mag.id, w: mag.w || 1, h: mag.h || 2 }) : null;
+    return {
+      mag,
+      hasWeapon,
+      weaponName: weapon ? weapon.name : '通用制式步枪基准',
+      caliber,
+      needRounds,
+      ammoCfg,
+      ammoId: effAmmoId,
+      poolStock,
+      stashBoxesStock,
+      stockAvail,
+      useStock,
+      shortfall,
+      packSize,
+      boxesToBuy,
+      extraToStock,
+      magCost,
+      ammoCost,
+      totalWithAmmo,
+      creditsBefore,
+      creditsAfterWithAmmo: creditsBefore - totalWithAmmo,
+      creditsAfterEmpty: creditsBefore - magCost,
+      canAffordWithAmmo: creditsBefore >= totalWithAmmo,
+      canAffordEmpty: creditsBefore >= magCost,
+      hasRig,
+      rigName: rigCfg ? rigCfg.name : '',
+      rigSlot
+    };
+  }
+
+  // 購物籃買彈匣原子交易：先檢查餘額與落點（胸掛 → 倉庫），全部成立才一次性扣款／扣彈／入格／存檔
+  function purchaseMagFromCart({ magId, loadAmmo = true, ammoId = '' } = {}) {
+    const s = get();
+    const q = quoteMagCartPurchase(magId, ammoId);
+    if (!q) return { ok: false, reason: 'invalid_mag' };
+    const doLoad = !!(loadAmmo && q.ammoCfg && q.needRounds > 0);
+    const totalCost = doLoad ? q.totalWithAmmo : q.magCost;
+    if ((s.credits || 0) < totalCost) {
+      return { ok: false, reason: 'insufficient_credits', shortage: totalCost - (s.credits || 0), totalCost };
+    }
+    const magItem = GameData.makeLoadedMagItem(
+      q.mag.id,
+      doLoad ? q.ammoId : '',
+      doLoad ? q.needRounds : 0,
+      q.needRounds,
+      { caliber: q.caliber }
+    );
+    const hasRig = !!(s.equippedRig && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[s.equippedRig]);
+    let destination = '';
+    let fallbackReason = '';
+    let rigSlot = null;
+    if (hasRig) {
+      rigSlot = findFirstRigSlot(magItem);
+      if (rigSlot) {
+        destination = 'rig';
+      } else if (canFitInStash(magItem)) {
+        destination = 'stash';
+        fallbackReason = 'rig_full';
+      } else {
+        return { ok: false, reason: 'both_full', w: magItem.w, h: magItem.h };
+      }
+    } else {
+      if (canFitInStash(magItem)) {
+        destination = 'stash';
+        fallbackReason = 'no_rig';
+      } else {
+        return { ok: false, reason: 'both_full', w: magItem.w, h: magItem.h };
+      }
+    }
+    // 全部前置條件成立 → 一次性原子扣款、扣彈（優先扣 ammoStock，再扣 stash 散裝彈藥盒）、放置與存檔
+    s.credits = (s.credits || 0) - totalCost;
+    if (doLoad) {
+      if (!s.ammoStock) s.ammoStock = {};
+      let remDeduct = q.useStock;
+      const fromPool = Math.min(q.poolStock, remDeduct);
+      s.ammoStock[q.ammoId] = Math.max(0, q.poolStock - fromPool);
+      remDeduct -= fromPool;
+      if (remDeduct > 0 && Array.isArray(s.stash)) {
+        s.stash = s.stash.filter(it => {
+          if (remDeduct <= 0 || !it || it.gearType !== 'ammo' || it.gearId !== q.ammoId) return true;
+          const curCnt = Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0);
+          const take = Math.min(curCnt, remDeduct);
+          remDeduct -= take;
+          const left = curCnt - take;
+          if (left > 0 && GameData.setAmmoCount) {
+            GameData.setAmmoCount(it, left);
+            return true;
+          }
+          return left > 0;
+        });
+      }
+      if (q.extraToStock > 0) {
+        s.ammoStock[q.ammoId] = (s.ammoStock[q.ammoId] || 0) + q.extraToStock;
+      }
+      if (!s.equippedAmmo) s.equippedAmmo = q.ammoId;
+    }
+    let placedItem = magItem;
+    if (destination === 'rig' && rigSlot) {
+      placedItem = placeItemInRigAt({ ...magItem, w: rigSlot.w, h: rigSlot.h }, rigSlot.gx, rigSlot.gy) || magItem;
+    } else {
+      addItemToStash(magItem);
+    }
+    save();
+    return {
+      ok: true,
+      destination,
+      fallbackReason,
+      item: placedItem,
+      loaded: doLoad,
+      caliber: q.caliber,
+      roundsLoaded: doLoad ? q.needRounds : 0,
+      ammoName: (doLoad && q.ammoCfg) ? q.ammoCfg.name : '',
+      totalCost,
+      magCost: q.magCost,
+      ammoCost: doLoad ? q.ammoCost : 0,
+      boxesToBuy: doLoad ? q.boxesToBuy : 0,
+      extraToStock: doLoad ? q.extraToStock : 0,
+      useStock: doLoad ? q.useStock : 0,
+      w: magItem.w,
+      h: magItem.h
+    };
   }
 
   function mergeAmmoVault(s) {
@@ -793,21 +1111,25 @@ window.GameStorage = (function () {
     return { ok: true, destination: 'equip', spent, weaponName: quote.weaponName, weaponSource: quote.weaponSource };
   }
 
-  const GEAR_FIELDS = { weapon: 'equippedWeapon', magazine: 'equippedMag', helmet: 'equippedHelmet', armor: 'equippedArmor', backpack: 'equippedBackpack' };
-  const GEAR_ICONS = { weapon: '🔫', magazine: '📦', helmet: '⛑️', armor: '🛡️', backpack: '🎒' };
-  const gearTable = type => ({ weapon: GameData.WEAPONS, magazine: GameData.MAGAZINES, helmet: GameData.HELMETS, armor: GameData.ARMORS, backpack: GameData.BACKPACKS })[type];
+  const GEAR_FIELDS = { weapon: 'equippedWeapon', magazine: 'equippedMag', helmet: 'equippedHelmet', armor: 'equippedArmor', backpack: 'equippedBackpack', rig: 'equippedRig' };
+  const GEAR_ICONS = { weapon: '🔫', magazine: '📦', helmet: '⛑️', armor: '🛡️', backpack: '🎒', rig: '🦺' };
+  const gearTable = type => ({ weapon: GameData.WEAPONS, magazine: GameData.MAGAZINES, helmet: GameData.HELMETS, armor: GameData.ARMORS, backpack: GameData.BACKPACKS, rig: GameData.TACTICAL_RIGS })[type];
 
-  function unequipToStash(type) {
+  function unequipToStash(type, keepRigContents = false) {
     const s = get(), field = GEAR_FIELDS[type], id = field && s[field];
     if (!id) return true;
     s[field] = '';
-    const cfg = gearTable(type)[id];
+    if (type === 'rig' && !keepRigContents) {
+      settleRig(s);
+    }
+    const tbl = gearTable(type);
+    const cfg = tbl && tbl[id];
     if (!cfg) return true;
     const price = cfg.price || 3000;
     const item = {
       id: 'gear_' + id, name: cfg.name, icon: GEAR_ICONS[type], ...getItemGridSize(type, id),
       value: Math.round(price * 0.65),
-      rarity: (cfg.lv >= 4 || price >= 20000) ? 'gold' : ((cfg.lv >= 3 || price >= 10000) ? 'epic' : 'rare'),
+      rarity: cfg.rarity || ((cfg.lv >= 4 || price >= 20000) ? 'gold' : ((cfg.lv >= 3 || price >= 10000) ? 'epic' : 'rare')),
       gearType: type, gearId: id, firVerified: true
     };
     if (type === 'weapon') {
@@ -818,11 +1140,17 @@ window.GameStorage = (function () {
     return addItemToStash(item);
   }
 
-  // 穿上一件已離開倉庫的裝備；改槍台上替該槍裝好的配件會一併併入，被取代的退回倉庫
+  // 穿上一件已離開倉庫的裝備；換胸掛時自動保留放得下的胸掛內物品，溢出者安全退回倉庫
   function wearGear(type, item) {
     const s = get();
-    unequipToStash(type);
+    unequipToStash(type, type === 'rig');
     s[GEAR_FIELDS[type]] = item.gearId;
+    if (type === 'rig') {
+      if (!Array.isArray(s.ownedRigs)) s.ownedRigs = [];
+      if (!s.ownedRigs.includes(item.gearId)) s.ownedRigs.push(item.gearId);
+      settleRig(s);
+      return;
+    }
     if (type !== 'weapon') return;
     const bench = getWeaponMods(item.gearId);
     const own = { ...GameData.emptyMods(), ...(item.mods || {}) };
@@ -835,7 +1163,7 @@ window.GameStorage = (function () {
     if (item.skinId && GameData.SKINS[item.skinId]) s.weaponSkins[item.gearId] = item.skinId;
   }
 
-  // 目前配置實際會帶多少彈入場：槍內一匣＋彈掛備彈（同時受槍械備彈上限與彈掛格數限制）
+  // 目前配置實際會帶多少彈入場：槍內一匣＋胸掛內彈匣載彈＋胸掛備彈（同時受槍械備彈上限與胸掛格數限制）
   function getRaidAmmoPlan() {
     const s = get();
     const stock = (s.ammoStock[s.equippedAmmo] || 0) + ((s.ammoVault || {})[s.equippedAmmo] || 0);
@@ -847,19 +1175,37 @@ window.GameStorage = (function () {
       loaded = Math.min(stock, Math.max(1, Math.round(w.magSize * (mag ? mag.magMult : 1))));
       reserveCap = w.reserve + (mag ? Math.round(w.magSize * mag.extraMags) : 0);
     }
-    const rig = GameData.planRig(s.equippedMag, s.equippedAmmo, Math.min(stock - loaded, reserveCap));
-    return { ...rig, stock, loaded, reserveCap, carry: loaded + rig.rounds, stay: stock - loaded - rig.rounds };
+    const rigItems = Array.isArray(s.rigItems) ? s.rigItems : [];
+    const rigMagRounds = rigItems.reduce((sum, it) => sum + (it && it.gearType === 'magazine' ? Math.max(0, Number(it.rounds ?? it.loadedRounds ?? it.ammoCount) || 0) : 0), 0);
+    const rigLooseAmmo = rigItems.reduce((sum, it) => sum + (it && it.gearType === 'ammo' ? Math.max(0, Number(it.ammoCount ?? it.ammoAmt) || 0) : 0), 0);
+    const rigUsedCells = rigItems.reduce((sum, it) => sum + (it ? Math.max(1, (it.w || 1) * (it.h || 1)) : 0), 0);
+    const rig = GameData.planRig(s.equippedMag, s.equippedAmmo, Math.min(Math.max(0, stock - loaded), Math.max(0, reserveCap - rigMagRounds - rigLooseAmmo)), s.equippedRig || undefined);
+    const stockCarry = loaded + rig.rounds;
+    return {
+      ...rig,
+      equippedRig: s.equippedRig || '',
+      rigItems,
+      rigUsedCells,
+      rigMagRounds,
+      rigLooseAmmo,
+      stock,
+      loaded,
+      reserveCap,
+      stockCarry,
+      carry: stockCarry + rigMagRounds + rigLooseAmmo,
+      stay: Math.max(0, stock - stockCarry)
+    };
   }
 
-  // 出擊前：退回背包溢出物、留存整裝快照、把帶不走的彈藥鎖在倉庫（陣亡不損失）
+  // 出擊前：退回背包與胸掛溢出物、留存整裝快照、把帶不走的彈藥鎖在倉庫（陣亡不損失）
   function prepareRaid() {
     const s = get();
     mergeAmmoVault(s);
-    const movedItems = settleBackpack(s);
+    const movedItems = settleBackpack(s) + settleRig(s);
     if (s.equippedWeapon) s.lastRaidKit = captureKit('上次出击配置');
     const plan = getRaidAmmoPlan();
     if (s.equippedAmmo && plan.stay > 0) {
-      s.ammoStock[s.equippedAmmo] = plan.carry;
+      s.ammoStock[s.equippedAmmo] = plan.stockCarry;
       s.ammoVault = { [s.equippedAmmo]: plan.stay };
     }
     save();
@@ -876,6 +1222,8 @@ window.GameStorage = (function () {
     if (!success) {
       s.equippedMag = '';
       s.equippedAmmo = '';
+      s.equippedRig = '';
+      s.rigItems = [];
       s.backpackItems = [];
       return;
     }
@@ -904,7 +1252,7 @@ window.GameStorage = (function () {
     const s = get(), sup = s.supplies || {};
     return {
       name, weapon: s.equippedWeapon, mods: s.equippedWeapon ? { ...getWeaponMods(s.equippedWeapon) } : {},
-      mag: s.equippedMag, helmet: s.equippedHelmet, armor: s.equippedArmor, backpack: s.equippedBackpack,
+      mag: s.equippedMag, rig: s.equippedRig, helmet: s.equippedHelmet, armor: s.equippedArmor, backpack: s.equippedBackpack,
       ammo: s.equippedAmmo, ammoAmt: getRaidAmmoPlan().carry,
       supplies: { medkit: Math.min(3, sup.medkit || 0), shield_cell: Math.min(3, sup.shield_cell || 0) }
     };
@@ -916,7 +1264,7 @@ window.GameStorage = (function () {
     const push = (kind, slot, id, name, status, price, extra) =>
       rows.push({ kind, slot, id, name, status, cost: status === 'buy' ? price : 0, ...extra });
     let gunMods = {};
-    [['weapon', 'weapon'], ['magazine', 'mag'], ['helmet', 'helmet'], ['armor', 'armor'], ['backpack', 'backpack']].forEach(([type, key]) => {
+    [['weapon', 'weapon'], ['magazine', 'mag'], ['rig', 'rig'], ['helmet', 'helmet'], ['armor', 'armor'], ['backpack', 'backpack']].forEach(([type, key]) => {
       const id = kit[key], cfg = id && gearTable(type)[id];
       if (!cfg) return;
       let status = 'ok', item = null;
@@ -980,8 +1328,11 @@ window.GameStorage = (function () {
       if (r.kind === 'gear') {
         if (r.item) s.stash.splice(s.stash.indexOf(r.item), 1); else pay(r);
         wearGear(r.slot, r.item || { gearId: r.id });
-        const owned = { weapon: 'ownedWeapons', helmet: 'ownedHelmets', armor: 'ownedArmors', backpack: 'ownedBackpacks' }[r.slot];
-        if (owned && !s[owned].includes(r.id)) s[owned].push(r.id);
+        const owned = { weapon: 'ownedWeapons', helmet: 'ownedHelmets', armor: 'ownedArmors', backpack: 'ownedBackpacks', rig: 'ownedRigs' }[r.slot];
+        if (owned) {
+          if (!Array.isArray(s[owned])) s[owned] = [];
+          if (!s[owned].includes(r.id)) s[owned].push(r.id);
+        }
       } else if (r.kind === 'mod') {
         const res = setMod(kit.weapon, r.slot, r.id, { buy });
         if (res.ok) spent += res.cost; else skipped++;
@@ -1023,8 +1374,15 @@ window.GameStorage = (function () {
       return lv >= 5 ? { w: 3, h: 4 } : (lv >= 3 ? { w: 3, h: 3 } : { w: 2, h: 3 }); // 6 / 9 / 12格
     }
     if (type === 'backpack') {
-      const lv = (GameData.BACKPACKS[id] && GameData.BACKPACKS[id].lv) || 1;
-      return lv >= 3 ? { w: 3, h: 4 } : (lv >= 2 ? { w: 3, h: 3 } : { w: 2, h: 3 }); // 6 / 9 / 12格
+      const b = GameData.BACKPACKS && GameData.BACKPACKS[id];
+      if (b && b.w && b.h) return { w: b.w, h: b.h };
+      const lv = (b && b.lv) || 1;
+      return lv >= 3 ? { w: 3, h: 4 } : (lv >= 2 ? { w: 3, h: 3 } : { w: 2, h: 3 });
+    }
+    if (type === 'rig') {
+      const rg = GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[id];
+      if (rg && rg.w && rg.h) return { w: rg.w, h: rg.h };
+      return { w: 3, h: 2 };
     }
     if (type === 'magazine' && GameData.MAGAZINES[id]) {
       return { w: GameData.MAGAZINES[id].w, h: GameData.MAGAZINES[id].h }; // 2 / 4格
@@ -1067,12 +1425,14 @@ window.GameStorage = (function () {
     const s = get();
     let total = (s.stash || []).reduce((sum, it) => sum + (it.value || 0), 0);
     total += (s.backpackItems || []).reduce((sum, it) => sum + (it.value || 0), 0);
+    total += (s.rigItems || []).reduce((sum, it) => sum + (it.value || 0), 0);
     // Also include equipped gear value so total asset value never drops to 0 when equipping purchased weapons/armor!
     if (window.GameData) {
       if (s.equippedWeapon && GameData.WEAPONS && GameData.WEAPONS[s.equippedWeapon]) total += (GameData.WEAPONS[s.equippedWeapon].price || 0);
       if (s.equippedHelmet && GameData.HELMETS && GameData.HELMETS[s.equippedHelmet]) total += (GameData.HELMETS[s.equippedHelmet].price || 0);
       if (s.equippedArmor && GameData.ARMORS && GameData.ARMORS[s.equippedArmor]) total += (GameData.ARMORS[s.equippedArmor].price || 0);
       if (s.equippedBackpack && GameData.BACKPACKS && GameData.BACKPACKS[s.equippedBackpack]) total += (GameData.BACKPACKS[s.equippedBackpack].price || 0);
+      if (s.equippedRig && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[s.equippedRig]) total += (GameData.TACTICAL_RIGS[s.equippedRig].price || 0);
     }
     return Math.round(total);
   }
@@ -1410,6 +1770,15 @@ window.GameStorage = (function () {
     unequipToStash,
     wearGear,
     canFitInBackpack,
+    rigSize,
+    settleRig,
+    canPlaceInRigAt,
+    placeItemInRigAt,
+    findFirstRigSlot,
+    autoPlaceItemInRig,
+    removeItemFromRig,
+    quoteMagCartPurchase,
+    purchaseMagFromCart,
     getRaidAmmoPlan,
     prepareRaid,
     settleRaidLoadout,

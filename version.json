@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 278,
+  "build": 283,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "UE5 次世代全管線六大模組重製：槍械/配件 ORM 與曲率磨損、投擲物雙圈拉環與燃燒彈、五階瓶頸穿甲彈與池化彈孔火花、地圖 Lumen 光影體積光束與 LOD、賽博戰術 UI/HUD 重構及 UE 5.9 Nanite/Lumen/UMG 同步"
+  "notes": "v1.0.0 #283：戰術胸掛系統與賽博龐克霓虹UI、UI去Emoji戰術SVG圖示與字號/文案濃縮、修復爆破背包頁空白"
 }

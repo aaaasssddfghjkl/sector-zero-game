@@ -343,9 +343,11 @@ window.GameMap = (function () {
     weapons: ['mp5', 'm4a1', 'ak47', 'scar', 'vector', 'p90', 'm870', 'm24', 'm249', 'revolver357'],
     attachments: ['red_dot', 'holo_2x', 'acog_4x', 'suppressor', 'compensator', 'flash_hider', 'vertical', 'angled', 'laser'],
     mags: ['mag_std', 'mag_fast', 'mag_ext', 'mag_drum'],
+    rigs: ['rig_lv1', 'rig_lv2', 'rig_lv3'],
+    backpacks: ['bag_scout', 'bag_lv1', 'bag_patrol', 'bag_lv2', 'bag_tactical'],
     ammo: ['ammo_lv1', 'ammo_lv2', 'ammo_lv3', 'ammo_lv4']
   };
-  const WEAPON_BOX_WEIGHT = { weapons: 30, attachments: 28, mags: 18, ammo: 24 };
+  const WEAPON_BOX_WEIGHT = { weapons: 26, attachments: 24, mags: 16, rigs: 8, backpacks: 6, ammo: 20 };
 
   function weaponBoxItem(kind, id, mapTier) {
     const D = window.GameData || {};
@@ -378,6 +380,20 @@ window.GameMap = (function () {
       return { id: 'mag_' + id, uid, name: c.name, icon: '🧱', w: sz.w, h: sz.h,
         value: Math.round((c.price || 3500) * 0.7 * mult), rarity: c.rarity || 'rare',
         gearType: 'magazine', gearId: id };
+    }
+    if (kind === 'rigs' || kind === 'rig') {
+      const c = D.TACTICAL_RIGS?.[id]; if (!c) return null;
+      const sz = grid('rig', id, { w: c.w || 3, h: c.h || 2 });
+      return { id: 'gear_' + id, uid, name: c.name, icon: '🦺', w: sz.w, h: sz.h,
+        value: Math.round((c.price || 4200) * 0.7 * mult), rarity: c.rarity || 'uncommon',
+        gearType: 'rig', gearId: id };
+    }
+    if (kind === 'backpacks' || kind === 'backpack') {
+      const c = D.BACKPACKS?.[id]; if (!c) return null;
+      const sz = grid('backpack', id, { w: c.w || 3, h: c.h || 3 });
+      return { id: 'gear_' + id, uid, name: c.name, icon: '🎒', w: sz.w, h: sz.h,
+        value: Math.round((c.price || 3500) * 0.7 * mult), rarity: c.rarity || 'uncommon',
+        gearType: 'backpack', gearId: id };
     }
     const c = D.AMMO_TIERS?.[id]; if (!c) return null;
     const sz = grid('ammo', id, { w: 1, h: 1 });

@@ -6,17 +6,18 @@
   <meta name="theme-color" content="#00f0ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="manifest.json?v=278" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=278" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=278" />
+  <link rel="manifest" href="manifest.json?v=283" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=283" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=283" />
   <title>星蚀回响：断层协议 | 3D 科幻断层夺宝 FPS</title>
-  <link rel="stylesheet" href="css/ui_tokens.css?v=278" />
-  <link rel="stylesheet" href="css/style.css?v=278" />
-  <link rel="stylesheet" href="css/tactical_v212.css?v=278" />
-  <link rel="stylesheet" href="css/stitch_tabs_v213.css?v=278" />
-  <link rel="stylesheet" href="css/cyberpunk_v226.css?v=278" />
-  <link rel="stylesheet" href="css/mobile_buttons.css?v=278" />
-  <script src="js/three.min.js?v=278"></script>
+  <link rel="stylesheet" href="css/ui_tokens.css?v=283" />
+  <link rel="stylesheet" href="css/style.css?v=283" />
+  <link rel="stylesheet" href="css/tactical_v212.css?v=283" />
+  <link rel="stylesheet" href="css/stitch_tabs_v213.css?v=283" />
+  <link rel="stylesheet" href="css/cyberpunk_v226.css?v=283" />
+  <link rel="stylesheet" href="css/mobile_buttons.css?v=283" />
+  <link rel="stylesheet" href="assets/戰術胸掛美術/胸掛格網與拖曳.css?v=283" />
+  <script src="js/three.min.js?v=283"></script>
 </head>
 <body>
   <!-- Minimalist Cinematic Opening Splash (Auto-dismisses cleanly & click-to-skip) -->
@@ -45,6 +46,40 @@
     </div>
   </div>
 
+  <!-- Unified Tactical SVG Icon Sprite (Zero Emoji) -->
+  <svg id="ui-icon-sprite" style="display:none" aria-hidden="true">
+    <symbol id="ico-hp" viewBox="0 0 16 16"><path d="M8 14.2 2.4 8.7A3.7 3.7 0 0 1 7.6 3.5L8 3.9l.4-.4a3.7 3.7 0 0 1 5.2 5.2L8 14.2Z"/></symbol>
+    <symbol id="ico-shield" viewBox="0 0 16 16"><path d="M8 1.5 2.5 3.8v4c0 3.3 2.3 5.9 5.5 6.7 3.2-.8 5.5-3.4 5.5-6.7v-4L8 1.5Zm0 2.1 3.6 1.5v2.7c0 2.3-1.4 4.2-3.6 4.9V3.6Z"/></symbol>
+    <symbol id="ico-helmet" viewBox="0 0 16 16"><path d="M8 2C4.7 2 2 4.6 2 7.8V11h2.2V8.8h7.6V11H14V7.8C14 4.6 11.3 2 8 2Zm-3 8.5v2h6v-2H5Z"/></symbol>
+    <symbol id="ico-weight" viewBox="0 0 16 16"><path d="M6.2 3.2a1.8 1.8 0 1 1 3.6 0V5h1.9l1.6 8.5H2.7L4.3 5h1.9V3.2Zm1.8-.6a.6.6 0 0 0-.6.6V5h1.2V3.2a.6.6 0 0 0-.6-.6Z"/></symbol>
+    <symbol id="ico-speed" viewBox="0 0 16 16"><path d="M2 11.5 7.2 8 2 4.5v2.1L4.6 8 2 9.4v2.1Zm6.2 0L14 8 8.2 4.5v2.1L10.8 8 8.2 9.4v2.1Z"/></symbol>
+    <symbol id="ico-bag" viewBox="0 0 16 16"><path d="M5.5 2h5A1.5 1.5 0 0 1 12 3.5V4h1a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 3 4h1v-.5A1.5 1.5 0 0 1 5.5 2Zm1 1.5V4h3v-.5h-3ZM4.5 7v2h7V7h-7Z"/></symbol>
+    <symbol id="ico-rig" viewBox="0 0 16 16"><path d="M3 2h2.5v2.5h5V2H13v3.5l1 1.2V14H2V6.7l1-1.2V2Zm1.2 6v4.2h2.1V8H4.2Zm2.8 0v4.2h2V8H7Zm2.7 0v4.2h2.1V8H9.7Z"/></symbol>
+    <symbol id="ico-cart" viewBox="0 0 16 16"><path d="M1.5 2.5h2l1.6 7.5h7.4l1.5-5.2H5.2l-.3-1.3h10.4L13.5 11H4.4L2.9 3.8H1.5V2.5ZM5.5 12a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6Zm6.5 0a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6Z"/></symbol>
+    <symbol id="ico-bolt" viewBox="0 0 16 16"><path d="M9.4 1.5 3.2 9h4.1l-1 5.5L12.8 7H8.6l.8-5.5Z"/></symbol>
+    <symbol id="ico-target" viewBox="0 0 16 16"><path d="M7.3 1.5h1.4v2a4.6 4.6 0 0 1 3.8 3.8h2v1.4h-2a4.6 4.6 0 0 1-3.8 3.8v2H7.3v-2a4.6 4.6 0 0 1-3.8-3.8h-2V7.3h2a4.6 4.6 0 0 1 3.8-3.8v-2ZM8 4.8A3.2 3.2 0 1 0 8 11.2 3.2 3.2 0 0 0 8 4.8Zm0 2a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Z"/></symbol>
+    <symbol id="ico-keyboard" viewBox="0 0 16 16"><path d="M2 3.5h12A1.5 1.5 0 0 1 15.5 5v6a1.5 1.5 0 0 1-1.5 1.5H2A1.5 1.5 0 0 1 .5 11V5A1.5 1.5 0 0 1 2 3.5Zm1.2 2v1.5h1.5V5.5H3.2Zm2.5 0v1.5h1.5V5.5H5.7Zm2.6 0v1.5h1.5V5.5H8.3Zm2.5 0v1.5h2V5.5h-2ZM4.5 9v1.5h7V9h-7Z"/></symbol>
+    <symbol id="ico-squad" viewBox="0 0 16 16"><path d="M5.8 7.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2Zm5.2.4a2.1 2.1 0 1 1 0-4.2 2.1 2.1 0 0 1 0 4.2ZM1.5 13.5c0-2.2 1.9-3.9 4.3-3.9s4.3 1.7 4.3 3.9H1.5Zm9.3 0c0-1.4-.5-2.6-1.4-3.4.5-.2 1-.3 1.6-.3 2 0 3.5 1.5 3.5 3.7h-3.7Z"/></symbol>
+    <symbol id="ico-mic" viewBox="0 0 16 16"><path d="M8 1.8a2.4 2.4 0 0 0-2.4 2.4v3.6a2.4 2.4 0 1 0 4.8 0V4.2A2.4 2.4 0 0 0 8 1.8ZM3.8 7.5a.7.7 0 0 1 1.4 0 2.8 2.8 0 0 0 5.6 0 .7.7 0 1 1 1.4 0 4.2 4.2 0 0 1-3.5 4.1v1.7h1.8v1.2h-5v-1.2h1.8v-1.7A4.2 4.2 0 0 1 3.8 7.5Z"/></symbol>
+    <symbol id="ico-mic-off" viewBox="0 0 16 16"><path d="M2.2 1.5 14.5 13.8l-1 1-2.5-2.5a4.2 4.2 0 0 1-2.3.9v1.3h1.8v1.2h-5v-1.2h1.8v-1.3a4.2 4.2 0 0 1-3.5-4.1.7.7 0 1 1 1.4 0 2.8 2.8 0 0 0 4.7 2l-1.1-1.1a2.4 2.4 0 0 1-3.2-2.2V6.3L1.2 2.5l1-1Zm5.8.3a2.4 2.4 0 0 1 2.4 2.4v3.4l-4.4-4.4A2.4 2.4 0 0 1 8 1.8Z"/></symbol>
+    <symbol id="ico-spk" viewBox="0 0 16 16"><path d="M2 5.8h2.8L8.8 2.5v11L4.8 10.2H2V5.8Zm8.4-.7a4.2 4.2 0 0 1 0 5.8l-1-1a2.8 2.8 0 0 0 0-3.8l1-1Zm2-2a7 7 0 0 1 0 9.8l-1-1a5.6 5.6 0 0 0 0-7.8l1-1Z"/></symbol>
+    <symbol id="ico-spk-off" viewBox="0 0 16 16"><path d="M2 5.8h2.8L8.8 2.5v11L4.8 10.2H2V5.8Zm8.4.4 1.6 1.6 1.6-1.6 1 1-1.6 1.6 1.6 1.6-1 1L12 9.8l-1.6 1.6-1-1L11 8.8 9.4 7.2l1-1Z"/></symbol>
+    <symbol id="ico-globe" viewBox="0 0 16 16"><path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm4.9 5.8h-2.2a9.5 9.5 0 0 0-.9-3.9 5.2 5.2 0 0 1 3.1 3.9ZM8 2.9c.7.9 1.3 2.5 1.4 4.4H6.6C6.7 5.4 7.3 3.8 8 2.9ZM3.1 7.3a5.2 5.2 0 0 1 3.1-3.9 9.5 9.5 0 0 0-.9 3.9H3.1Zm0 1.4h2.2c.1 1.4.4 2.8.9 3.9a5.2 5.2 0 0 1-3.1-3.9Zm4.9 4.4c-.7-.9-1.3-2.5-1.4-4.4h2.8c-.1 1.9-.7 3.5-1.4 4.4Zm1.8-.5c.5-1.1.8-2.5.9-3.9h2.2a5.2 5.2 0 0 1-3.1 3.9Z"/></symbol>
+    <symbol id="ico-switch" viewBox="0 0 16 16"><path d="M2 5.2h9.2L9.3 3.3l1-1L14 6l-3.7 3.7-1-1 1.9-1.9H2V5.2Zm12 5.6H4.8l1.9 1.9-1 1L2 10l3.7-3.7 1 1-1.9 1.9H14v1.6Z"/></symbol>
+    <symbol id="ico-gear" viewBox="0 0 16 16"><path d="M6.8 1.5h2.4l.4 1.8c.5.2 1 .4 1.4.7l1.7-.7 1.2 2.1-1.4 1.2c.1.5.1 1 0 1.5l1.4 1.2-1.2 2.1-1.7-.7c-.4.3-.9.5-1.4.7l-.4 1.8H6.8l-.4-1.8a5 5 0 0 1-1.4-.7l-1.7.7-1.2-2.1 1.4-1.2a5 5 0 0 1 0-1.5L2.1 5.4l1.2-2.1 1.7.7c.4-.3.9-.5 1.4-.7l.4-1.8ZM8 5.6A2.4 2.4 0 1 0 8 10.4 2.4 2.4 0 0 0 8 5.6Z"/></symbol>
+    <symbol id="ico-radar" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 0 6 6h-1.4A4.6 4.6 0 1 1 8 3.4V2Zm0 2.6A3.4 3.4 0 1 0 11.4 8H10A2 2 0 1 1 8 6V4.6ZM8 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></symbol>
+    <symbol id="ico-chart" viewBox="0 0 16 16"><path d="M2 13.5h12V12H2v1.5ZM3 10.8h2V6.5H3v4.3Zm4 0h2V3H7v7.8Zm4 0h2V5h-2v5.8Z"/></symbol>
+    <symbol id="ico-stock" viewBox="0 0 16 16"><path d="M2 12.5 6.2 8.2l2.6 2.3L13.5 5v2.5H15V2.5h-5V4h2.5L8.7 8.4 6.1 6.1 1 11.5l1 1Z"/></symbol>
+    <symbol id="ico-bank" viewBox="0 0 16 16"><path d="M8 1.5 1.5 5v1.3h13V5L8 1.5ZM3 7.5v4.5h1.8V7.5H3Zm4.1 0v4.5h1.8V7.5H7.1Zm4.1 0v4.5H13V7.5h-1.8ZM1.5 13v1.5h13V13h-13Z"/></symbol>
+    <symbol id="ico-news" viewBox="0 0 16 16"><path d="M2 2.5h10a1 1 0 0 1 1 1V12a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 12V3.5a1 1 0 0 1 .5-1Zm1.8 2.2v1.6h6.4V4.7H3.8Zm0 3v1.3h6.4V7.7H3.8Zm0 2.6v1.3h4.2v-1.3H3.8Z"/></symbol>
+    <symbol id="ico-up" viewBox="0 0 16 16"><path d="M8 3 2.5 11.5h11L8 3Z"/></symbol>
+    <symbol id="ico-down" viewBox="0 0 16 16"><path d="M8 13 2.5 4.5h11L8 13Z"/></symbol>
+    <symbol id="ico-list" viewBox="0 0 16 16"><path d="M3 3h10v1.8H3V3Zm0 4.1h10v1.8H3V7.1Zm0 4.1h7v1.8H3v-1.8Z"/></symbol>
+    <symbol id="ico-wrench" viewBox="0 0 16 16"><path d="M13.7 4.7a3.6 3.6 0 0 1-4.7 3.4L4.2 13a1.3 1.3 0 0 1-1.9-1.9l4.9-4.8a3.6 3.6 0 0 1 3.4-4.7L8.9 3.3l1.8 1.8 1.7-1.7c.7.4 1.1.8 1.3 1.3Z"/></symbol>
+    <symbol id="ico-vault" viewBox="0 0 16 16"><path d="M8 1.5 2 5v8.5h12V5L8 1.5Zm0 3.2 2.8 3.3L8 11.3 5.2 8 8 4.7Z"/></symbol>
+    <symbol id="ico-drag" viewBox="0 0 16 16"><path d="M8 1.5 5.8 3.8h1.5v3.5H3.8V5.8L1.5 8l2.3 2.2V8.7h3.5v3.5H5.8L8 14.5l2.2-2.3H8.7V8.7h3.5v1.5L14.5 8l-2.3-2.2v1.5H8.7V3.8h1.5L8 1.5Z"/></symbol>
+  </svg>
+
   <!-- 3D Main Viewport -->
   <canvas id="game-canvas"></canvas>
 
@@ -56,7 +91,7 @@
         <div class="brand-badge">RIFT-01</div>
         <div>
           <h1>星蚀回响 <span class="accent">断层协议</span></h1>
-          <p class="subtitle">ECLIPSE ECHO · <span id="ui-app-ver" style="color:var(--cyan);cursor:pointer;" title="点击检查更新">v1.0.0</span> · <span id="ui-node-badge" class="stitch-node-badge" title="自动优选最快云端节点（点击重新测速）">● 自动测速中...</span></p>
+          <p class="subtitle"><span id="ui-app-ver" style="color:var(--cyan);cursor:pointer;" title="点击检查更新">v1.0.0</span> · <span id="ui-node-badge" class="stitch-node-badge" title="自动优选最快云端节点（点击重新测速）">● 测速中</span></p>
         </div>
       </div>
       <div class="player-stats-bar stitch-clean-bar">
@@ -100,7 +135,7 @@
           </button>
           <button id="btn-open-megaphone" class="mail-top-btn" title="全服广播喇叭">广播</button>
           <button id="btn-open-settings" class="btn-outline sm-btn" title="灵敏度、画质与键位设置">设置</button>
-          <button id="btn-install-pwa" class="btn-amber sm-btn" title="下载电脑端安装包或手机 App">安装 App</button>
+          <button id="btn-install-pwa" class="btn-amber sm-btn" title="下载电脑端安装包或手机 App">下载</button>
           <button id="btn-mobile-hub-drawer" class="mobile-hub-trigger" title="打开功能统整菜单">菜单</button>
         </div>
       </div>
@@ -131,16 +166,16 @@
       <!-- TAB: SOLO PRACTICE (Secondary) -->
       <section id="tab-deploy" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_intro_hero.jpg?v=278')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_intro_hero.jpg?v=283')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
               <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-09 // SIM-DECK ONLINE</div>
               <div class="ee-tab-hero-kicker">SOLO PRACTICE // 3D RANGE</div>
-              <h2 class="ee-tab-hero-title">单人演习与 3D 战术靶场</h2>
+              <h2 class="ee-tab-hero-title">单人演习</h2>
             </div>
             <div class="ee-tab-hero-actions">
-              <span class="ee-hero-pill-cyan">离线 AI 演习 · 自由配装</span>
+              <span class="ee-hero-pill-cyan">离线 · 靶场</span>
             </div>
           </div>
         </div>
@@ -150,46 +185,42 @@
         <div class="deploy-grid">
           <div class="mode-cards">
             <div class="mode-card selected" data-mode="extraction">
-              <div class="ee-mc-art" style="background-image:url('icons/art_extraction.jpg?v=278')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_extraction.jpg?v=283')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag hot">搜打撤离</div>
                 <h2>断层突袭</h2>
                 <p>搜物资 · 活着撤离</p>
-                <div class="mode-meta">10:00 · 2×2 保险匣 · 4 信标</div>
               </div>
             </div>
 
             <div class="mode-card" data-mode="arena">
-              <div class="ee-mc-art" style="background-image:url('icons/art_arena.jpg?v=278')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_arena.jpg?v=283')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
-                <div class="mode-tag">独创 · 超频演武</div>
-                <h2>星穹超频演武 · 4v4</h2>
-                <p>击杀超频 · 地面捡枪</p>
-                <div class="mode-meta">25 杀决胜 · 击杀超频 · 零损耗</div>
+                <div class="mode-tag">超频演武</div>
+                <h2>星穹演武 · 4v4</h2>
+                <p>25 杀决胜 · 零损耗</p>
               </div>
             </div>
 
             <div class="mode-card" data-mode="duel">
-              <div class="ee-mc-art" style="background-image:url('icons/art_duel.jpg?v=278')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_duel.jpg?v=283')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
-                <div class="mode-tag hot">独创 · 武器进化</div>
-                <h2>1v1 宿命轮换对决</h2>
-                <p>5 阶段武器自动进化</p>
-                <div class="mode-meta">5 阶段轮换 · 2 秒重塑 · 零损耗</div>
+                <div class="mode-tag hot">武器进化</div>
+                <h2>1v1 宿命对决</h2>
+                <p>5 阶进化 · 零损耗</p>
               </div>
             </div>
 
             <div class="mode-card" data-mode="bomb">
-              <div class="ee-mc-art" style="background-image:url('icons/art_bomb.jpg?v=278')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_bomb.jpg?v=283')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
-                <div class="mode-tag hot">独创 · 击杀加速引爆</div>
-                <h2>5v5 星核爆破 · α/β 塔</h2>
-                <p>击杀加速引爆 · 抢 5 胜</p>
-                <div class="mode-meta">抢 5 胜 · α/β 攻防 · 零损耗</div>
+                <div class="mode-tag hot">加速引爆</div>
+                <h2>5v5 星核爆破</h2>
+                <p>抢 5 胜 · 零损耗</p>
               </div>
             </div>
           </div>
@@ -197,29 +228,28 @@
           <div class="loadout-summary-card">
             <h3>当前出战配置</h3>
             <div id="deploy-loadout-preview" class="loadout-mini-list"></div>
-            <div class="controls-guide">
-              <h4>操作指南</h4>
+            <details class="controls-guide controls-guide-fold">
+              <summary><svg class="ui-ico" aria-hidden="true"><use href="#ico-keyboard"/></svg> 操作键位</summary>
               <div class="key-grid">
-                <span><kbd>W A S D</kbd> 移动</span>
+                <span><kbd>WASD</kbd> 移动</span>
                 <span><kbd>Shift</kbd> 冲刺</span>
                 <span><kbd>Space</kbd> 跳跃</span>
-                <span><kbd>左键</kbd> 射击/挥刀</span>
-                <span><kbd>右键</kbd> 精确瞄准</span>
+                <span><kbd>左/右</kbd> 射/瞄</span>
                 <span><kbd>R</kbd> 换弹</span>
-                <span><kbd>1 / 2</kbd> 主枪 / 太刀</span>
-                <span><kbd>E</kbd> 搜索宝箱</span>
-                <span><kbd>Tab</kbd> 战术背包</span>
-                <span><kbd>Q</kbd> 脉冲扫描</span>
-                <span><kbd>4 / 5</kbd> 急救包 / 护盾</span>
-                <span><kbd>U</kbd> 紧急脱困</span>
-                <span><kbd>P</kbd> 暂停菜单</span>
+                <span><kbd>1/2</kbd> 枪/刀</span>
+                <span><kbd>E</kbd> 搜索</span>
+                <span><kbd>Tab</kbd> 背包</span>
+                <span><kbd>Q</kbd> 技能</span>
+                <span><kbd>4/5</kbd> 补给</span>
+                <span><kbd>U</kbd> 脱困</span>
+                <span><kbd>P</kbd> 暂停</span>
               </div>
-            </div>
+            </details>
             <button id="btn-start-game" class="btn-primary-glow">
               <span>▶ 启动部署</span>
             </button>
             <button id="btn-enter-range" class="btn-amber" style="width:100%;margin-top:6px;">
-              🎯 3D 战术靶场（无限弹药）
+              <svg class="ui-ico" aria-hidden="true"><use href="#ico-target"/></svg> 3D 靶场
             </button>
           </div>
         </div>
@@ -229,8 +259,8 @@
       <section id="tab-multi" class="tab-panel active">
         <div class="aaa-lobby-stage">
           <div class="lobby-dynamic-bg" aria-hidden="true">
-            <div id="ldb-art-a" class="ldb-art-layer ldb-art-a is-visible" style="background-image:url('icons/art_intro_hero.jpg?v=278')"></div>
-            <div id="ldb-art-b" class="ldb-art-layer ldb-art-b" style="background-image:url('icons/art_extraction.jpg?v=278')"></div>
+            <div id="ldb-art-a" class="ldb-art-layer ldb-art-a is-visible" style="background-image:url('icons/art_intro_hero.jpg?v=283')"></div>
+            <div id="ldb-art-b" class="ldb-art-layer ldb-art-b" style="background-image:url('icons/art_extraction.jpg?v=283')"></div>
             <canvas id="ldb-live-canvas" class="ldb-live-canvas"></canvas>
             <div class="ldb-light-sweep"></div>
             <div class="ldb-vignette"></div>
@@ -238,7 +268,7 @@
           <!-- LEFT RAIL: Image-Led Minimalist Cards -->
           <aside class="aaa-left-rail">
             <div class="aaa-rail-card aaa-bp-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
-              <div class="aaa-card-art" style="background-image:url('icons/art_battlepass.jpg?v=278')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_battlepass.jpg?v=283')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">S1 赛季手册</div>
@@ -247,7 +277,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-event-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
-              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=278')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=283')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">限时特惠</div>
@@ -256,7 +286,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-price-card ee-art-card" data-ext-only="1" data-jump-tab="exchange">
-              <div class="aaa-card-art" style="background-image:url('icons/art_market.jpg?v=278')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_market.jpg?v=283')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">24小时行情</div>
@@ -265,7 +295,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-mission-card ee-art-card" data-ext-only="1" data-jump-tab="missions">
-              <div class="aaa-card-art" style="background-image:url('icons/art_missions.jpg?v=278')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_missions.jpg?v=283')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">每日悬赏</div>
@@ -274,7 +304,7 @@
               </div>
             </div>
             <div id="lobby-cod-loadout-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="cod-loadout">
-              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=278')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=283')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div id="lobby-cod-loadout-tag" class="aaa-card-tag">配装方案 · 01</div>
@@ -283,7 +313,7 @@
               </div>
             </div>
             <div id="lobby-cod-range-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="deploy">
-              <div class="aaa-card-art" style="background-image:url('icons/art_intro_hero.jpg?v=278')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_intro_hero.jpg?v=283')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">模拟靶场</div>
@@ -302,7 +332,7 @@
             <div id="lobby-hero-showcase" class="aaa-hero-pedestal-box">
               <div class="stitch-pedestal-ring ring-outer"></div>
               <div class="stitch-pedestal-ring ring-inner"></div>
-              <button id="btn-lobby-toggle-gear" class="lobby-gear-toggle-btn" type="button" title="一键在大厅隐藏或显示人物身上的头盔、护甲与背包（仓库与局内始终显示）">👁️ 隐藏装备</button>
+              <button id="btn-lobby-toggle-gear" class="lobby-gear-toggle-btn" type="button" title="一键在大厅隐藏或显示人物身上的头盔、护甲与背包（仓库与局内始终显示）">👁️ 装备</button>
               <div id="lobby-hero-art" class="lobby-hero-art aaa-hero-3d-main"></div>
               <div id="lobby-teammates-stage" class="lobby-teammates-stage"></div>
               <div class="aaa-hero-overlay-meta">
@@ -320,7 +350,7 @@
 
           <!-- RIGHT-TOP: COLLAPSIBLE SQUAD / FRIENDS INVITE / VOICE DOCK -->
           <aside id="lobby-squad-dock" class="lobby-squad-dock">
-            <button id="btn-lobby-squad-toggle" class="lobby-squad-toggle" type="button">👥 组队 1/4 · 好友邀请</button>
+            <button id="btn-lobby-squad-toggle" class="lobby-squad-toggle" type="button"><svg class="ui-ico" aria-hidden="true"><use href="#ico-squad"/></svg> 组队 1/4</button>
             <div id="lobby-squad-panel" class="lobby-squad-panel">
               <div class="lobby-squad-head">
                 <div id="lobby-squad-size-pills" class="squad-pills">
@@ -338,9 +368,9 @@
                 </div>
               </div>
               <div id="lobby-voice-bar" class="lobby-voice-bar">
-                <button id="btn-lobby-mic" class="lobby-voice-btn" type="button" title="大厅开麦/闭麦">🔇 闭麦</button>
-                <button id="btn-lobby-voice-ch" class="lobby-voice-btn" type="button" title="切换组队麦 / 全部麦">👥 组队麦</button>
-                <button id="btn-lobby-speaker" class="lobby-voice-btn" type="button" title="开关队伍语音听筒">🔊 听筒开</button>
+                <button id="btn-lobby-mic" class="lobby-voice-btn" type="button" title="大厅开麦/闭麦"><svg class="ui-ico" aria-hidden="true"><use href="#ico-mic-off"/></svg> 闭麦</button>
+                <button id="btn-lobby-voice-ch" class="lobby-voice-btn" type="button" title="切换组队麦 / 全部麦"><svg class="ui-ico" aria-hidden="true"><use href="#ico-squad"/></svg> 组队麦</button>
+                <button id="btn-lobby-speaker" class="lobby-voice-btn" type="button" title="开关队伍语音听筒"><svg class="ui-ico" aria-hidden="true"><use href="#ico-spk"/></svg> 听筒开</button>
               </div>
               <div class="lobby-friend-head">
                 <span>好友邀请</span>
@@ -353,7 +383,7 @@
           <!-- BOTTOM-RIGHT AAA DEPLOY CORNER (Delta Force × Arena Breakout × CODM Fusion) -->
           <div id="lobby-deploy-corner" class="lobby-deploy-corner">
             <div id="lobby-qd-card" class="lobby-qd-card" role="button" tabindex="0" title="点击打开战前整备与地图配置">
-              <img id="lobby-qd-img" class="lobby-qd-img" src="icons/art_extraction.jpg?v=278" alt="当前模式" />
+              <img id="lobby-qd-img" class="lobby-qd-img" src="icons/art_extraction.jpg?v=283" alt="当前模式" />
               <div class="lobby-qd-scrim"></div>
               <div class="lobby-qd-body">
                 <div class="lobby-qd-top">
@@ -362,7 +392,7 @@
                 </div>
                 <div class="lobby-qd-title-row">
                   <span id="lobby-qd-title" class="lobby-qd-title">断层突袭</span>
-                  <span class="lobby-qd-gear">整备配置 ▸</span>
+                  <span class="lobby-qd-gear"><svg class="ui-ico" aria-hidden="true"><use href="#ico-gear"/></svg> ▸</span>
                 </div>
                 <div id="lobby-qd-meta" class="lobby-qd-meta">浮空转运港 · 四排 · 排位</div>
               </div>
@@ -372,8 +402,8 @@
               <span>出战准备</span>
             </button>
             <div class="lobby-qd-sub-actions">
-              <button id="btn-quick-solo-home" class="lobby-qd-ghost" type="button">⚡ 单人秒开</button>
-              <button id="btn-quick-switch-mode" class="lobby-qd-ghost" type="button">🔀 切换模式</button>
+              <button id="btn-quick-solo-home" class="lobby-qd-ghost" type="button"><svg class="ui-ico" aria-hidden="true"><use href="#ico-bolt"/></svg> 单人秒开</button>
+              <button id="btn-quick-switch-mode" class="lobby-qd-ghost" type="button"><svg class="ui-ico" aria-hidden="true"><use href="#ico-switch"/></svg> 切换模式</button>
             </div>
           </div>
         </div><!-- /.aaa-lobby-stage -->
@@ -382,18 +412,17 @@
       <!-- TAB: COD-STYLE MODE LOADOUT & BACKPACKS (Bomb / Arena / Duel) -->
       <section id="tab-cod-loadout" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div id="cod-hero-art" class="ee-tab-hero-art" style="background-image:url('icons/art_bomb.jpg?v=278')"></div>
+          <div id="cod-hero-art" class="ee-tab-hero-art" style="background-image:url('icons/art_bomb.jpg?v=283')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
               <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-00 // TACTICAL ARMORY</div>
               <div id="cod-loadout-kicker" class="ee-tab-hero-kicker">TACTICAL ARMORY // 5V5 STARCORE BOMB</div>
-              <h2 id="cod-loadout-title" class="ee-tab-hero-title">爆破仓库与战术背包</h2>
-              <p id="cod-loadout-sub" class="ee-tab-hero-sub">5 组战术背包随时切换 · 全枪械配件、防爆头甲与装拆包套件免费自由配装</p>
+              <h2 id="cod-loadout-title" class="ee-tab-hero-title">爆破背包</h2>
             </div>
             <div class="ee-tab-hero-actions">
-              <button id="btn-cod-reset-slot" class="btn-outline sm" type="button">重置当前背包</button>
-              <button id="btn-cod-go-match" class="btn-amber sm" type="button">▶ 返回大厅出战</button>
+              <button id="btn-cod-reset-slot" class="btn-outline sm" type="button">重置</button>
+              <button id="btn-cod-go-match" class="btn-amber sm" type="button">▶ 出战</button>
             </div>
           </div>
         </div>
@@ -404,33 +433,33 @@
       <!-- TAB: STASH & LOADOUT (Tactical Paper-Doll + Leader Lines) -->
       <section id="tab-stash" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_extraction.jpg?v=278')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_extraction.jpg?v=283')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
               <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-01 // ORBITAL ARMORY</div>
               <div class="ee-tab-hero-kicker">ARMORY // LOADOUT</div>
-              <h2 class="ee-tab-hero-title">特工整备与战术仓库</h2>
+              <h2 class="ee-tab-hero-title">战术仓库</h2>
             </div>
             <div class="ee-tab-hero-actions">
-              <button id="btn-expand-stash" class="btn-outline sm" style="border-color:#ffd038;color:#ffd038;">+ 扩容仓库</button>
-              <button id="btn-unequip-all" class="btn-outline sm">卸下入仓</button>
-              <button data-open-kit class="btn-amber sm">⚡ 一键整装</button>
-              <button id="btn-go-market-gear" class="btn-amber sm">前往交易行买装</button>
+              <button id="btn-expand-stash" class="btn-outline sm hidden" style="border-color:#ffd038;color:#ffd038;">+ 扩容</button>
+              <button id="btn-unequip-all" class="btn-outline sm">全卸</button>
+              <button data-open-kit class="btn-amber sm"><svg class="ui-ico" aria-hidden="true"><use href="#ico-bolt"/></svg> 整装</button>
+              <button id="btn-go-market-gear" class="btn-amber sm">交易行</button>
             </div>
           </div>
         </div>
         <div class="stash-layout">
           <div class="equip-column paperdoll-col">
             <div class="ee-section-head">
-              <span>战术穿戴配置</span>
+              <span>穿戴</span>
             </div>
 
             <div id="stash-player-stats-bar" class="stash-player-stats-bar"></div>
             <!-- Center Tactical Paper-Doll with Live 3D Equipped Character & Leader Lines -->
             <div class="paperdoll-stage" id="stash-paperdoll">
               <div class="sf-scan-beam" aria-hidden="true"></div>
-              <div id="pd-skin-banner" class="pd-skin-banner">📡 聆渊 · 断层制式战服</div>
+              <div id="pd-skin-banner" class="pd-skin-banner">聆渊 · 断层制式战服</div>
               <div id="stash-hero-3d" class="stash-hero-3d" title="按住左右拖动 360° 查看穿戴效果"></div>
               <svg class="paperdoll-svg" viewBox="0 0 460 360" preserveAspectRatio="xMidYMid meet">
                 <defs>
@@ -469,78 +498,91 @@
 
               <!-- 4 Corner Interactive Equipment Cards (with direct Quick-Buy buttons!) -->
               <div class="pd-slot pd-tl" id="pd-card-helmet">
-                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M8 2C4.7 2 2 4.6 2 7.8V11h2.2V8.8h7.6V11H14V7.8C14 4.6 11.3 2 8 2zm-3 8.5v2h6v-2H5z"/></svg> 战术头盔</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="helmet" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-helmet" class="pd-badge">未配备</span></span></div>
+                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M8 2C4.7 2 2 4.6 2 7.8V11h2.2V8.8h7.6V11H14V7.8C14 4.6 11.3 2 8 2zm-3 8.5v2h6v-2H5z"/></svg> 头盔</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="helmet" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-helmet" class="pd-badge">未配</span></span></div>
                 <select id="select-helmet" class="cyber-select"></select>
-                <div id="helmet-stats-box" class="pd-mini-stat">头部无防护</div>
+                <div id="helmet-stats-box" class="pd-mini-stat">无防护</div>
               </div>
 
               <div class="pd-slot pd-bl" id="pd-card-armor">
-                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M3 2l2.5 1.2L8 2l2.5 1.2L13 2v4.5c0 3.7-2.2 6.8-5 7.5-2.8-.7-5-3.8-5-7.5V2z"/></svg> 战术护甲</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="armor" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-armor" class="pd-badge">未配备</span></span></div>
+                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M3 2l2.5 1.2L8 2l2.5 1.2L13 2v4.5c0 3.7-2.2 6.8-5 7.5-2.8-.7-5-3.8-5-7.5V2z"/></svg> 护甲</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="armor" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-armor" class="pd-badge">未配</span></span></div>
                 <select id="select-armor" class="cyber-select"></select>
-                <div id="armor-stats-box" class="pd-mini-stat">躯干无护甲</div>
+                <div id="armor-stats-box" class="pd-mini-stat">无护甲</div>
               </div>
 
               <div class="pd-slot pd-tr" id="pd-card-weapon">
-                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M1 6h11.5l1.5 1.5L12.5 9H9l-1 4H5.8l.8-4H3.5L2 11H1V6z"/></svg> 主战武器</span> <span style="display:flex;gap:4px;align-items:center;"><button id="btn-mod-equipped" class="btn-outline" style="padding:1px 6px;font-size:10px;" title="直接改装身上的枪">改</button><button class="btn-amber" data-quick-buy="weapon" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-weapon" class="pd-badge">未配备</span></span></div>
+                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M1 6h11.5l1.5 1.5L12.5 9H9l-1 4H5.8l.8-4H3.5L2 11H1V6z"/></svg> 主武</span> <span style="display:flex;gap:4px;align-items:center;"><button id="btn-mod-equipped" class="btn-outline" style="padding:1px 6px;font-size:10px;" title="直接改装身上的枪">改</button><button class="btn-amber" data-quick-buy="weapon" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-weapon" class="pd-badge">未配</span></span></div>
                 <select id="select-weapon" class="cyber-select"></select>
-                <div id="weapon-stats-box" class="pd-mini-stat">仅携带近战刀</div>
+                <div id="weapon-stats-box" class="pd-mini-stat">仅近战</div>
               </div>
 
               <div class="pd-slot pd-br" id="pd-card-bag">
-                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M5.5 2h5A1.5 1.5 0 0112 3.5V4h1a1.5 1.5 0 011.5 1.5v7A1.5 1.5 0 0113 14H3a1.5 1.5 0 01-1.5-1.5v-7A1.5 1.5 0 013 4h1v-.5A1.5 1.5 0 015.5 2zm1 1.5V4h3v-.5h-3zM4.5 7v2h7V7h-7z"/></svg> 战术背包</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="backpack" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-bag" class="pd-badge">未配备</span></span></div>
+                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M5.5 2h5A1.5 1.5 0 0112 3.5V4h1a1.5 1.5 0 011.5 1.5v7A1.5 1.5 0 0113 14H3a1.5 1.5 0 01-1.5-1.5v-7A1.5 1.5 0 013 4h1v-.5A1.5 1.5 0 015.5 2zm1 1.5V4h3v-.5h-3zM4.5 7v2h7V7h-7z"/></svg> 背包</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="backpack" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-bag" class="pd-badge">未配</span></span></div>
                 <select id="select-backpack" class="cyber-select"></select>
-                <div id="bag-stats-box" class="pd-mini-stat">仅 2×2 贴身口袋</div>
+                <div id="bag-stats-box" class="pd-mini-stat">2×2 口袋</div>
               </div>
             </div>
 
             <div class="equip-slot-card" style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
-              <div id="stash-readiness-box" style="padding:7px 9px;border-radius:6px;background:rgba(12,24,42,0.92);border:1px solid rgba(255,208,56,0.38);font-size:11.5px;"></div>
-              <div id="stash-safebox-row" style="display:flex;flex-direction:column;gap:6px;padding:7px 9px;border-radius:6px;background:rgba(16,32,54,0.88);border:1px solid rgba(255,208,56,0.32);font-size:11.5px;"></div>
+              <div id="stash-readiness-box" style="padding:7px 9px;border-radius:6px;background:rgba(12,24,42,0.92);border:1px solid rgba(255,208,56,0.38);font-size:12px;"></div>
+              <div id="stash-safebox-row" style="display:flex;flex-direction:column;gap:6px;padding:7px 9px;border-radius:6px;background:rgba(16,32,54,0.88);border:1px solid rgba(255,208,56,0.32);font-size:12px;"></div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="font-size:12px;font-weight:700;white-space:nowrap;">弹匣</span>
-                <select id="select-mag" class="cyber-select" style="flex:1;min-width:140px;"></select>
-                <button id="btn-buy-mag" data-quick-buy="magazine" class="btn-amber sm" style="padding:5px 9px;font-size:11px;white-space:nowrap;">买弹匣</button>
+                <span style="font-size:12.5px;font-weight:700;white-space:nowrap;">弹匣</span>
+                <select id="select-mag" class="cyber-select" style="flex:1;min-width:130px;"></select>
+                <button id="btn-buy-mag" data-quick-buy="magazine" class="btn-amber sm" style="padding:5px 9px;font-size:12px;white-space:nowrap;" title="购买备匣并可选装填子弹入胸挂"><svg class="ui-ico" aria-hidden="true"><use href="#ico-cart"/></svg> 备匣</button>
               </div>
-              <div id="mag-stats-box" style="font-size:11px;color:var(--cyan);"></div>
+              <div id="mag-stats-box" style="font-size:12px;color:var(--cyan);"></div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="font-size:12px;font-weight:700;white-space:nowrap;">弹药</span>
-                <select id="select-ammo" class="cyber-select" style="flex:1;min-width:140px;"></select>
-                <button id="btn-stash-buy-ammo" data-quick-buy="ammo" class="btn-amber sm" style="padding:5px 9px;font-size:11px;white-space:nowrap;">买子弹</button>
+                <span style="font-size:12.5px;font-weight:700;white-space:nowrap;">弹药</span>
+                <select id="select-ammo" class="cyber-select" style="flex:1;min-width:130px;"></select>
+                <button id="btn-stash-buy-ammo" data-quick-buy="ammo" class="btn-amber sm" style="padding:5px 9px;font-size:12px;white-space:nowrap;">+弹</button>
               </div>
-              <div id="stash-rig-box" class="rig-box"></div>
+              <div id="pd-card-rig" class="rig-slot-card">
+                <div class="rig-slot-top">
+                  <span class="rig-slot-title"><svg class="ui-ico" aria-hidden="true"><use href="#ico-rig"/></svg> 胸挂</span>
+                  <span style="display:flex;gap:5px;align-items:center;">
+                    <button id="btn-buy-rig" class="btn-amber" data-quick-buy="rig" style="padding:2px 8px;font-size:11.5px;">+买</button>
+                    <span id="pd-badge-rig" class="pd-badge">未配</span>
+                  </span>
+                </div>
+                <div class="rig-slot-select-row">
+                  <img id="rig-slot-thumb" class="rig-slot-thumb hidden" alt="战术胸挂" />
+                  <select id="select-rig" class="cyber-select" style="flex:1;min-width:0;"></select>
+                </div>
+                <div id="rig-stats-box" class="pd-mini-stat">未装备</div>
+              </div>
+              <div id="stash-rig-box" class="rig-box rig-cyber-box"></div>
               <div class="supply-row" style="align-items:center;flex-wrap:wrap;gap:6px;">
                 <span>愈合：<b id="stash-medkits">0</b></span>
                 <span>护盾：<b id="stash-shields">0</b></span>
-                <button data-quick-buy="supply" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;margin-left:auto;">+ 补给</button>
+                <button data-quick-buy="supply" class="btn-outline sm" style="padding:3px 9px;font-size:11.5px;margin-left:auto;">+ 补给</button>
               </div>
             </div>
           </div>
 
           <div class="warehouse-column">
             <div class="panel-header-row" style="flex-wrap:wrap;gap:6px;">
-              <h3>多人仓库</h3>
+              <h3>仓库</h3>
               <div id="stash-scope-tabs" style="display:flex;gap:6px;">
-                <button class="subtab-btn active" data-stash-scope="multi" style="padding:4px 10px;font-size:11.5px;">多人仓库</button>
-                <button class="subtab-btn" data-stash-scope="solo" style="padding:4px 10px;font-size:11.5px;">单人仓库</button>
+                <button class="subtab-btn active" data-stash-scope="multi" style="padding:4px 10px;font-size:12px;">多人</button>
+                <button class="subtab-btn" data-stash-scope="solo" style="padding:4px 10px;font-size:12px;">单人</button>
               </div>
-              <button id="btn-sell-all" class="btn-amber">一键回收</button>
+              <button id="btn-sell-all" class="btn-amber">回收</button>
             </div>
             <!-- Persistent Tactical Backpack Box (Items stay in backpack after extraction; transfer freely with warehouse!) -->
             <div id="stash-backpack-box" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(12,22,38,0.88);border:1px solid rgba(44,244,255,0.35);">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
-                <span style="font-size:12px;font-weight:800;color:var(--cyan);">随身背包 <small id="stash-backpack-cap" style="color:#ffd038;font-weight:700;">(0/4格)</small></span>
-                <button id="btn-bag-to-stash-all" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;">全部入仓</button>
+                <span style="font-size:12.5px;font-weight:800;color:var(--cyan);"><svg class="ui-ico" aria-hidden="true"><use href="#ico-bag"/></svg> 背包 <small id="stash-backpack-cap" style="color:#ffd038;font-weight:700;">(0/4)</small></span>
+                <button id="btn-bag-to-stash-all" class="btn-outline sm" style="padding:3px 9px;font-size:11.5px;">全入仓</button>
               </div>
               <div id="stash-backpack-list" style="display:flex;flex-wrap:wrap;gap:6px;min-height:28px;"></div>
             </div>
-            <div id="stash-rarity-legend" class="stash-rarity-legend">
-              <span class="srl-title">品阶图鉴</span>
-              <span class="rarity-tag r-red">红 · 传说(最高)</span>
-              <span class="rarity-tag r-gold">金 · 史诗</span>
-              <span class="rarity-tag r-epic">紫 · 稀有</span>
-              <span class="rarity-tag r-rare">蓝 · 精良</span>
-              <span class="rarity-tag r-uncommon">绿 · 优良</span>
-              <span class="rarity-tag r-common">白 · 普通</span>
+            <div id="stash-rarity-legend" class="stash-rarity-legend" title="品阶：红传说 / 金史诗 / 紫稀有 / 蓝精良 / 绿优良 / 白普通">
+              <span class="rarity-tag r-red" title="红 · 传说(最高)">红</span>
+              <span class="rarity-tag r-gold" title="金 · 史诗">金</span>
+              <span class="rarity-tag r-epic" title="紫 · 稀有">紫</span>
+              <span class="rarity-tag r-rare" title="蓝 · 精良">蓝</span>
+              <span class="rarity-tag r-uncommon" title="绿 · 优良">绿</span>
+              <span class="rarity-tag r-common" title="白 · 普通">白</span>
             </div>
             <div id="stash-selected-bar" class="stash-selected-bar"></div>
             <div id="stash-items-grid" class="stash-items-grid"></div>
@@ -552,7 +594,7 @@
       <section id="tab-collection" class="tab-panel">
         <div class="collection-shell">
           <div class="collection-header-banner ee-tab-hero ee-tab-hero-collection">
-            <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=278')"></div>
+            <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=283')"></div>
             <div class="ee-tab-hero-scrim"></div>
             <div class="ee-tab-hero-inner ee-tab-hero-col-inner">
               <div class="collection-title-block">
@@ -606,7 +648,7 @@
       <!-- TAB: GLOBAL LEADERBOARD & INDEPENDENT MODE RANKS -->
       <section id="tab-leaderboard" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim" style="max-width:980px;margin:0 auto 10px;">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_arena.jpg?v=278')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_arena.jpg?v=283')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -641,7 +683,7 @@
       <!-- TAB: BLACK MARKET (SELL-ONLY RECYCLE COUNTER) -->
       <section id="tab-market" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=278')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=283')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -667,24 +709,24 @@
       <!-- TAB: REAL-TIME EXCHANGE / K-LINE / FUTURES / AUCTION HOUSE -->
       <section id="tab-exchange" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=278')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=283')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
               <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-05 // QUANTUM EXCHANGE</div>
               <div class="ee-tab-hero-kicker">24H LIVE EXCHANGE // K-LINE &amp; DERIVATIVES</div>
-              <h2 class="ee-tab-hero-title">断层实时交易行</h2>
+              <h2 class="ee-tab-hero-title">交易行</h2>
             </div>
             <div class="ee-tab-hero-actions">
-              <span id="ex-live-dot" class="ee-ex-status-pill cyan">● 实时自动更新</span>
-              <span id="ex-24h-timer" class="ee-ex-status-pill green">24H 交易 · 刷新 23:59:59</span>
+              <span id="ex-live-dot" class="ee-ex-status-pill cyan">● 实时</span>
+              <span id="ex-24h-timer" class="ee-ex-status-pill green">刷新 23:59:59</span>
             </div>
           </div>
         </div>
         <div class="exchange-layout">
           <div class="multi-panel exchange-board-panel">
-            <div id="ex-news-ticker" style="margin-bottom:8px;padding:6px 10px;border-radius:8px;background:rgba(12,20,34,0.88);border:1px solid rgba(255,208,56,0.35);font-size:11.5px;display:flex;flex-direction:column;gap:3px;">
-              <span style="color:#ffd038;font-weight:800;">📡 实时监控大盘异动、银行动态与全服玩家专栏快报...</span>
+            <div id="ex-news-ticker" style="margin-bottom:8px;padding:6px 10px;border-radius:8px;background:rgba(12,20,34,0.88);border:1px solid rgba(255,208,56,0.35);font-size:12px;display:flex;flex-direction:column;gap:3px;">
+              <span style="color:#ffd038;font-weight:800;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-radar"/></svg> 快报同步中</span>
             </div>
 
             <!-- 金融中心（期货/股票/期权/银行）：默认收起 -->
@@ -692,25 +734,25 @@
               <div class="ex-futures-box">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;flex-wrap:wrap;">
                   <div style="display:flex;gap:4px;flex-wrap:wrap;">
-                    <button id="btn-ex-desk-futures" class="subtab-btn active" style="padding:2px 6px;font-size:10px;">📊 期货</button>
-                    <button id="btn-ex-desk-stocks" class="subtab-btn" style="padding:2px 6px;font-size:10px;">🏛️ 股票</button>
-                    <button id="btn-ex-desk-options" class="subtab-btn" style="padding:2px 6px;font-size:10px;">🎯 期权</button>
-                    <button id="btn-ex-desk-banks" class="subtab-btn" style="padding:2px 6px;font-size:10px;">🏦 银行</button>
-                    <button id="btn-ex-desk-column" class="subtab-btn" style="padding:2px 6px;font-size:10px;">📰 专家/Top3</button>
+                    <button id="btn-ex-desk-futures" class="subtab-btn active" style="padding:3px 8px;font-size:11.5px;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-chart"/></svg> 期货</button>
+                    <button id="btn-ex-desk-stocks" class="subtab-btn" style="padding:3px 8px;font-size:11.5px;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-stock"/></svg> 股票</button>
+                    <button id="btn-ex-desk-options" class="subtab-btn" style="padding:3px 8px;font-size:11.5px;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-target"/></svg> 期权</button>
+                    <button id="btn-ex-desk-banks" class="subtab-btn" style="padding:3px 8px;font-size:11.5px;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-bank"/></svg> 银行</button>
+                    <button id="btn-ex-desk-column" class="subtab-btn" style="padding:3px 8px;font-size:11.5px;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-news"/></svg> 专家/Top3</button>
                   </div>
                 </div>
 
                 <!-- Sub-panel A: Multi-Leverage Futures (Single Item OR Category Index Futures!) -->
                 <div id="ex-desk-futures-panel">
                   <div style="display:flex;gap:5px;margin-bottom:5px;flex-wrap:wrap;">
-                    <select id="ex-futures-target" class="cyber-select" style="flex:1.3;padding:4px 6px;font-size:11px;">
-                      <option value="IDX_WEAPON">🔫 枪械板块指数期货</option>
-                      <option value="IDX_ARMOR">🛡️ 护甲板块指数期货</option>
-                      <option value="IDX_ATT">🔧 配件板块指数期货</option>
-                      <option value="IDX_BAG">🎒 背包板块指数期货</option>
-                      <option value="IDX_LOOT">💎 战利品板块指数期货</option>
+                    <select id="ex-futures-target" class="cyber-select" style="flex:1.3;padding:4px 6px;font-size:12px;">
+                      <option value="IDX_WEAPON">枪械板块指数期货</option>
+                      <option value="IDX_ARMOR">护甲板块指数期货</option>
+                      <option value="IDX_ATT">配件板块指数期货</option>
+                      <option value="IDX_BAG">背包板块指数期货</option>
+                      <option value="IDX_LOOT">战利品板块指数期货</option>
                     </select>
-                    <select id="ex-futures-leverage" class="cyber-select" style="width:74px;padding:4px 6px;font-size:11px;">
+                    <select id="ex-futures-leverage" class="cyber-select" style="width:82px;padding:4px 6px;font-size:12px;">
                       <option value="1">1× 稳健</option>
                       <option value="2">2× 低杠</option>
                       <option value="5" selected>5× 常规</option>
@@ -719,12 +761,12 @@
                     </select>
                   </div>
                   <div style="display:flex;gap:5px;margin-bottom:5px;align-items:center;">
-                    <input id="ex-futures-margin" type="number" min="1" step="500" value="5000" class="cyber-input" style="flex:1;padding:4px 7px;font-size:11.5px;" placeholder="任意保证金（不限额）" />
-                    <button class="btn-outline ex-m-preset" data-m="1000" style="padding:3px 5px;font-size:10px;">1k</button>
-                    <button class="btn-outline ex-m-preset" data-m="10000" style="padding:3px 5px;font-size:10px;">1w</button>
-                    <button class="btn-outline ex-m-preset" data-m="50000" style="padding:3px 5px;font-size:10px;">5w</button>
-                    <button id="btn-futures-long" class="btn-primary-glow sm-btn" style="padding:4px 8px;font-size:11px;background:linear-gradient(135deg,#ff4d66,#cc1433)!important;color:#fff!important;">📈 多</button>
-                    <button id="btn-futures-short" class="btn-primary-glow sm-btn" style="padding:4px 8px;font-size:11px;background:linear-gradient(135deg,#18ffa8,#0ea870)!important;color:#041a10!important;">📉 空</button>
+                    <input id="ex-futures-margin" type="number" min="1" step="500" value="5000" class="cyber-input" style="flex:1;padding:4px 7px;font-size:12px;" placeholder="保证金" />
+                    <button class="btn-outline ex-m-preset" data-m="1000" style="padding:3px 6px;font-size:11.5px;">1k</button>
+                    <button class="btn-outline ex-m-preset" data-m="10000" style="padding:3px 6px;font-size:11.5px;">1w</button>
+                    <button class="btn-outline ex-m-preset" data-m="50000" style="padding:3px 6px;font-size:11.5px;">5w</button>
+                    <button id="btn-futures-long" class="btn-primary-glow sm-btn" style="padding:4px 9px;font-size:12px;background:linear-gradient(135deg,#ff4d66,#cc1433)!important;color:#fff!important;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-up"/></svg> 多</button>
+                    <button id="btn-futures-short" class="btn-primary-glow sm-btn" style="padding:4px 9px;font-size:12px;background:linear-gradient(135deg,#18ffa8,#0ea870)!important;color:#041a10!important;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-down"/></svg> 空</button>
                   </div>
                   <div id="ex-futures-list" class="ex-futures-list"></div>
                 </div>
@@ -732,13 +774,13 @@
                 <!-- Sub-panel B: Sector Stocks (现货 + 融资交易 · 手续费 + 融资利息) -->
                 <div id="ex-desk-stocks-panel" class="hidden">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;flex-wrap:wrap;">
-                    <select id="ex-stock-margin-lev" class="cyber-select" style="flex:1;padding:3px 6px;font-size:11px;">
-                      <option value="1">💵 1× 现金买入（无融资利息）</option>
-                      <option value="2">📈 2× 融资买入（融资息 0.08%/分）</option>
-                      <option value="3">🔥 3× 融资买入（融资息 0.08%/分）</option>
-                      <option value="5">⚡ 5× 高倍融资（融资息 0.08%/分）</option>
+                    <select id="ex-stock-margin-lev" class="cyber-select" style="flex:1;padding:3px 6px;font-size:12px;">
+                      <option value="1">1× 现金买入（无融资息）</option>
+                      <option value="2">2× 融资买入（息 0.08%/分）</option>
+                      <option value="3">3× 融资买入（息 0.08%/分）</option>
+                      <option value="5">5× 高倍融资（息 0.08%/分）</option>
                     </select>
-                    <span style="font-size:10px;color:var(--amber);">买0.3%/卖0.5%手续费</span>
+                    <span style="font-size:11.5px;color:var(--amber);">买0.3%/卖0.5%手续费</span>
                   </div>
                   <div id="ex-stocks-list" class="ex-futures-list" style="max-height:138px;"></div>
                 </div>
@@ -746,30 +788,30 @@
                 <!-- Sub-panel C: Options Desk (看涨 Call / 看跌 Put 期权合约) -->
                 <div id="ex-desk-options-panel" class="hidden">
                   <div style="display:flex;gap:4px;margin-bottom:5px;flex-wrap:wrap;">
-                    <select id="ex-opt-target" class="cyber-select" style="flex:1.2;padding:3px 6px;font-size:10.5px;">
-                      <option value="IDX_WEAPON">🔫 枪械指数期权</option>
-                      <option value="IDX_ARMOR">🛡️ 护甲指数期权</option>
-                      <option value="IDX_ATT">🔧 配件指数期权</option>
-                      <option value="IDX_BAG">🎒 背包指数期权</option>
-                      <option value="IDX_LOOT">💎 战利品指数期权</option>
-                      <option value="IDX_AMMO">🔥 弹药指数期权</option>
-                      <option value="IDX_BANK">🏦 银行指数期权</option>
+                    <select id="ex-opt-target" class="cyber-select" style="flex:1.2;padding:3px 6px;font-size:12px;">
+                      <option value="IDX_WEAPON">枪械指数期权</option>
+                      <option value="IDX_ARMOR">护甲指数期权</option>
+                      <option value="IDX_ATT">配件指数期权</option>
+                      <option value="IDX_BAG">背包指数期权</option>
+                      <option value="IDX_LOOT">战利品指数期权</option>
+                      <option value="IDX_AMMO">弹药指数期权</option>
+                      <option value="IDX_BANK">银行指数期权</option>
                     </select>
-                    <select id="ex-opt-expiry" class="cyber-select" style="width:76px;padding:3px 5px;font-size:10.5px;">
+                    <select id="ex-opt-expiry" class="cyber-select" style="width:76px;padding:3px 5px;font-size:12px;">
                       <option value="60">1分钟</option>
                       <option value="180" selected>3分钟</option>
                       <option value="300">5分钟</option>
                     </select>
-                    <select id="ex-opt-strike-mode" class="cyber-select" style="width:82px;padding:3px 5px;font-size:10.5px;">
+                    <select id="ex-opt-strike-mode" class="cyber-select" style="width:86px;padding:3px 5px;font-size:12px;">
                       <option value="atm">平值 (稳)</option>
                       <option value="otm3">虚值3% (高)</option>
                       <option value="otm8">虚值8% (暴)</option>
                     </select>
                   </div>
                   <div style="display:flex;gap:4px;margin-bottom:5px;align-items:center;flex-wrap:wrap;">
-                    <input id="ex-opt-notional" type="number" min="1" step="1000" value="5000" class="cyber-input" style="flex:1;min-width:85px;padding:3px 6px;font-size:11px;" placeholder="任意投入（不限额）" />
-                    <button id="btn-opt-buy-call" class="btn-primary-glow sm-btn" style="padding:3px 7px;font-size:10.5px;background:linear-gradient(135deg,#ff4d66,#cc1433)!important;color:#fff!important;">📈 买看涨</button>
-                    <button id="btn-opt-buy-put" class="btn-primary-glow sm-btn" style="padding:3px 7px;font-size:10.5px;background:linear-gradient(135deg,#18ffa8,#0ea870)!important;color:#041a10!important;">📉 买看跌</button>
+                    <input id="ex-opt-notional" type="number" min="1" step="1000" value="5000" class="cyber-input" style="flex:1;min-width:85px;padding:3px 6px;font-size:12px;" placeholder="投入金额" />
+                    <button id="btn-opt-buy-call" class="btn-primary-glow sm-btn" style="padding:3px 8px;font-size:11.5px;background:linear-gradient(135deg,#ff4d66,#cc1433)!important;color:#fff!important;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-up"/></svg> 买看涨</button>
+                    <button id="btn-opt-buy-put" class="btn-primary-glow sm-btn" style="padding:3px 8px;font-size:11.5px;background:linear-gradient(135deg,#18ffa8,#0ea870)!important;color:#041a10!important;"><svg class="ui-ico" aria-hidden="true"><use href="#ico-down"/></svg> 买看跌</button>
                     <button id="btn-opt-sell-call" class="btn-outline" style="padding:3px 6px;font-size:10px;border-color:#ffd038;color:#ffd038;" title="卖出看涨期权赚权利金（爆涨时无限风险反噬本金）">卖涨</button>
                     <button id="btn-opt-sell-put" class="btn-outline" style="padding:3px 6px;font-size:10px;border-color:#c070ff;color:#e0b8ff;" title="卖出看跌期权赚权利金（暴跌时无限风险反噬本金）">卖跌</button>
                   </div>
@@ -796,20 +838,21 @@
 
             <div class="exchange-toolbar">
               <div id="exchange-cat-tabs" class="exchange-cat-bar">
-                <button class="subtab-btn active" data-excat="all">全部物品</button>
-                <button class="subtab-btn" data-excat="weapon">武器/星刃</button>
-                <button class="subtab-btn" data-excat="attachment">枪械配件</button>
-                <button class="subtab-btn" data-excat="armor">护甲头盔</button>
+                <button class="subtab-btn active" data-excat="all">全部</button>
+                <button class="subtab-btn" data-excat="weapon">武器</button>
+                <button class="subtab-btn" data-excat="attachment">配件</button>
+                <button class="subtab-btn" data-excat="armor">头甲</button>
+                <button class="subtab-btn" data-excat="rig">胸挂</button>
                 <button class="subtab-btn" data-excat="backpack">背包</button>
                 <button class="subtab-btn" data-excat="magazine">弹匣</button>
                 <button class="subtab-btn" data-excat="ammo">弹药</button>
-                <button class="subtab-btn" data-excat="supply">补给投掷</button>
+                <button class="subtab-btn" data-excat="supply">补给</button>
                 <button class="subtab-btn" data-excat="loot">战利品</button>
               </div>
-              <button id="btn-ex-toggle-finance" class="subtab-btn ex-finance-toggle" aria-expanded="false" aria-controls="ex-finance-bar">📊 金融中心</button>
+              <button id="btn-ex-toggle-finance" class="subtab-btn ex-finance-toggle" aria-expanded="false" aria-controls="ex-finance-bar"><svg class="ui-ico" aria-hidden="true"><use href="#ico-chart"/></svg> 金融</button>
               <div class="exchange-search-box">
-                <input id="ex-search-input" class="cyber-input" placeholder="🔍 搜索全服商品名称…" />
-                <span id="ex-items-count">在售 146 件</span>
+                <input id="ex-search-input" class="cyber-input" placeholder="搜索商品…" />
+                <span id="ex-items-count">146 件</span>
               </div>
             </div>
             <div id="exchange-items-list" class="exchange-items-grid"></div>
@@ -820,28 +863,28 @@
               <span>挂单上架</span>
             </div>
             <div class="exchange-sell-form">
-              <label style="font-size:12px;color:var(--cyan);">选择物品</label>
+              <label style="font-size:12px;color:var(--cyan);">物品</label>
               <select id="ex-sell-select" class="cyber-select"></select>
-              <div id="ex-sell-price-guide" class="ex-price-guide">选择物品查看实时均价</div>
-              <label style="font-size:12px;color:var(--cyan);">挂单售价 (80%~125%)</label>
+              <div id="ex-sell-price-guide" class="ex-price-guide">均价 --</div>
+              <label style="font-size:12px;color:var(--cyan);">售价 (80~125%)</label>
               <input id="ex-sell-price-input" type="number" class="cyber-input" placeholder="输入售价" />
-              <label style="font-size:12px;color:var(--cyan);">上架时长 (过期自动退回邮箱)</label>
+              <label style="font-size:12px;color:var(--cyan);" title="到期自动退回邮箱">时长</label>
               <select id="ex-sell-duration" class="cyber-select">
-                <option value="6">6 小时</option>
-                <option value="12">12 小时</option>
-                <option value="24" selected>24 小时（推荐）</option>
-                <option value="48">48 小时</option>
-                <option value="72">72 小时</option>
+                <option value="6">6h</option>
+                <option value="12">12h</option>
+                <option value="24" selected>24h</option>
+                <option value="48">48h</option>
+                <option value="72">72h</option>
               </select>
-              <div id="ex-sell-fee-preview" style="font-size:11.5px;color:var(--amber);min-height:16px;"></div>
+              <div id="ex-sell-fee-preview" style="font-size:12px;color:var(--amber);min-height:14px;"></div>
               <button id="btn-ex-submit-sell" class="btn-primary-glow" style="width:100%;">挂单上架</button>
               <div style="display:flex;gap:6px;margin-top:4px;">
-                <button id="btn-ex-batch-list" class="btn-amber sm" style="flex:1;font-size:11.5px;">全部上架</button>
-                <button id="btn-ex-recycle-all" class="btn-outline" style="flex:1;font-size:11.5px;border-color:#ff6b81;color:#ff8fa3;">回收黑市</button>
+                <button id="btn-ex-batch-list" class="btn-amber sm" style="flex:1;font-size:12px;">全上架</button>
+                <button id="btn-ex-recycle-all" class="btn-outline" style="flex:1;font-size:12px;border-color:#ff6b81;color:#ff8fa3;">回收</button>
               </div>
               <div style="margin-top:8px;border-top:1px solid rgba(44,244,255,0.16);padding-top:8px;">
-                <div style="font-size:11.5px;color:var(--cyan);font-weight:800;margin-bottom:4px;">📋 我的挂单（到期自动退邮箱）</div>
-                <div id="ex-my-listings-box" style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;font-size:11px;color:var(--muted);">暂无进行中的挂单</div>
+                <div style="font-size:12px;color:var(--cyan);font-weight:800;margin-bottom:4px;" title="到期自动退回邮箱"><svg class="ui-ico" aria-hidden="true"><use href="#ico-list"/></svg> 我的挂单</div>
+                <div id="ex-my-listings-box" style="display:flex;flex-direction:column;gap:4px;max-height:140px;overflow-y:auto;font-size:12px;color:var(--muted);">暂无挂单</div>
               </div>
             </div>
           </div>
@@ -870,7 +913,7 @@
       <!-- TAB: NPC MISSIONS, BATTLE PASS TASKS & CYBERPUNK STATIC MEGAPHONE -->
       <section id="tab-missions" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_missions.jpg?v=278')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_missions.jpg?v=283')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -904,7 +947,7 @@
       <!-- TAB: GUNSMITH & 5-TIER SKINS WORKSHOP -->
       <section id="tab-skins" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim sf-skins-hero">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_skins_promo.jpg?v=278')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_skins_promo.jpg?v=283')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -973,7 +1016,7 @@
       <!-- TAB: EVENT REWARDS, REDEEM CODE & SEASON BATTLE PASS (100% Store-Compliant, No Unofficial IAP!) -->
       <section id="tab-topup" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=278')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=283')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -1054,7 +1097,7 @@
         <div class="deploy-prep-content">
           <div class="aaa-right-rail">
             <div id="zone-visual-hero" class="zone-visual-hero" data-zone="extraction">
-              <img id="zone-visual-img" class="zone-visual-img" src="icons/art_extraction.jpg?v=278" alt="Mode Artwork" />
+              <img id="zone-visual-img" class="zone-visual-img" src="icons/art_extraction.jpg?v=283" alt="Mode Artwork" />
               <div class="zone-visual-scrim"></div>
               <div class="zone-visual-overlay">
                 <span id="zone-visual-tag" class="zone-visual-tag">RIFT EXTRACTION</span>
@@ -1513,15 +1556,15 @@
         <div id="hud-walker-pose-tag" class="hud-walker-pose-tag">待命</div>
       </div>
 
-      <div id="hud-weight-pill" class="hud-weight-pill light">⚖️ 0.0/34kg · 移速 100%</div>
+      <div id="hud-weight-pill" class="hud-weight-pill light"><svg class="ui-ico" aria-hidden="true"><use href="#ico-weight"/></svg> <span id="hud-weight-val">0.0/34kg · 移速 100%</span></div>
       <div class="bars-box">
         <div class="bar-row">
-          <span class="bar-icon">🛡️</span>
+          <span class="bar-icon"><svg class="ui-ico" style="color:#2cf4ff" aria-hidden="true"><use href="#ico-shield"/></svg></span>
           <div class="bar-track"><div id="hud-armor-bar" class="bar-fill armor"></div></div>
           <span id="hud-armor-text" class="bar-num">50</span>
         </div>
         <div class="bar-row">
-          <span class="bar-icon">❤️</span>
+          <span class="bar-icon"><svg class="ui-ico" style="color:#ff5c7c" aria-hidden="true"><use href="#ico-hp"/></svg></span>
           <div class="bar-track"><div id="hud-hp-bar" class="bar-fill hp"></div></div>
           <span id="hud-hp-text" class="bar-num">100</span>
         </div>
@@ -1944,7 +1987,7 @@
             <label style="margin:0;">🖱️ 鼠标镜头灵敏度：<span id="set-sens-val" style="color:var(--cyan);font-weight:800;">1.00</span></label>
             <div class="sens-preset-row">
               <button type="button" class="sens-preset-btn" data-sens-preset="0.60" data-ads-preset="0.45">🎯 低敏精确</button>
-              <button type="button" class="sens-preset-btn" data-sens-preset="1.00" data-ads-preset="0.55">⚖️ 标准</button>
+              <button type="button" class="sens-preset-btn" data-sens-preset="1.00" data-ads-preset="0.55">标准</button>
               <button type="button" class="sens-preset-btn" data-sens-preset="1.60" data-ads-preset="0.70">⚡ 高敏疾转</button>
             </div>
           </div>
@@ -2184,7 +2227,7 @@
       </div>
       <div class="gw-mode-grid">
         <button class="gw-mode-card" data-gw-mode="extraction">
-          <img class="gw-card-bg" src="icons/art_extraction.jpg?v=278" alt="断层突袭" />
+          <img class="gw-card-bg" src="icons/art_extraction.jpg?v=283" alt="断层突袭" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill amber">独立排位</span>
@@ -2193,7 +2236,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="bomb">
-          <img class="gw-card-bg" src="icons/art_bomb.jpg?v=278" alt="5v5 星核爆破" />
+          <img class="gw-card-bg" src="icons/art_bomb.jpg?v=283" alt="5v5 星核爆破" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill pink">独立排位</span>
@@ -2202,7 +2245,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="arena">
-          <img class="gw-card-bg" src="icons/art_arena.jpg?v=278" alt="4v4 星穹演武" />
+          <img class="gw-card-bg" src="icons/art_arena.jpg?v=283" alt="4v4 星穹演武" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill cyan">独立排位</span>
@@ -2211,7 +2254,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="br">
-          <img class="gw-card-bg" src="icons/art_arena.jpg?v=278" alt="星蚀猎场" />
+          <img class="gw-card-bg" src="icons/art_arena.jpg?v=283" alt="星蚀猎场" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill amber">21区域·6载具</span>
@@ -2220,7 +2263,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="duel">
-          <img class="gw-card-bg" src="icons/art_duel.jpg?v=278" alt="1v1 宿命单挑" />
+          <img class="gw-card-bg" src="icons/art_duel.jpg?v=283" alt="1v1 宿命单挑" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill violet">娱乐切磋</span>
@@ -2241,7 +2284,7 @@
       </div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
         <button class="btn-outline mhub-item" id="mhub-btn-multi" data-mhub-tab="multi">🎮 对局大厅</button>
-        <button class="btn-outline mhub-item hidden" id="mhub-btn-cod-loadout" data-comp-only="1" data-mhub-tab="cod-loadout">🎒 爆破背包</button>
+        <button class="btn-outline mhub-item hidden" id="mhub-btn-cod-loadout" data-comp-only="1" data-mhub-tab="cod-loadout"><svg class="ui-ico"><use href="#ico-bag"/></svg> 爆破背包</button>
         <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="stash">🎒 仓库整备</button>
         <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="collection">🏛️ 红色收藏大厅</button>
         <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="market">♻️ 黑市回收</button>
@@ -2603,6 +2646,26 @@
     </div>
   </div>
 
+  <div id="mag-load-confirm-modal" class="modal-overlay hidden" style="z-index:9700;">
+    <div class="modal-card compact mag-load-modal-card">
+      <div class="mag-load-head">
+        <h2 id="mlc-title">⚡ 是否为此弹匣装填子弹？</h2>
+        <button id="btn-mlc-close" class="btn-outline sm" style="padding:2px 8px;">✕</button>
+      </div>
+      <div id="mlc-summary" class="mag-load-summary"></div>
+      <div class="mag-load-ammo-row">
+        <label for="mlc-ammo-select">弹种：</label>
+        <select id="mlc-ammo-select" class="cyber-select" style="flex:1;"></select>
+      </div>
+      <div id="mlc-breakdown" class="mag-load-breakdown"></div>
+      <div class="mag-load-actions">
+        <button id="btn-mlc-load" class="btn-amber">装填并放入胸挂</button>
+        <button id="btn-mlc-empty" class="btn-outline">只买空弹匣</button>
+        <button id="btn-mlc-cancel" class="btn-outline" style="border-color:rgba(255,42,109,0.55);color:#ff6b96;">取消购买</button>
+      </div>
+    </div>
+  </div>
+
   <div id="predeploy-modal" class="modal-overlay hidden" style="z-index:9500;">
     <div class="modal-card compact" style="max-width:470px;border:1px solid rgba(255,208,56,0.6);">
       <h2 style="color:#ffd038;margin-bottom:6px;">⚠️ 出战前战备与安全核查</h2>
@@ -2718,22 +2781,22 @@
     </div>
   </div>
 
-  <!-- Scripts (classic order, works via file:// and http://; cache-busted ?v=278 for iOS Safari) -->
-  <script src="js/sensitive_word.js?v=278"></script>
-  <script src="js/data.js?v=278"></script>
-  <script src="js/equipment_visual_map.js?v=278"></script>
-  <script src="js/storage.js?v=278"></script>
-  <script src="js/i18n.js?v=278"></script>
-  <script src="js/auth.js?v=278"></script>
-  <script src="js/audio.js?v=278"></script>
-  <script src="js/net.js?v=278"></script>
-  <script src="js/glb_loader.js?v=278"></script>
-  <script src="js/models.js?v=278"></script>
-  <script src="js/map.js?v=278"></script>
-  <script src="js/combat_fx.js?v=278"></script>
-  <script src="js/engine.js?v=278"></script>
-  <script src="js/ui.js?v=278"></script>
-  <script src="js/main.js?v=278"></script>
+  <!-- Scripts (classic order, works via file:// and http://; cache-busted ?v=283 for iOS Safari) -->
+  <script src="js/sensitive_word.js?v=283"></script>
+  <script src="js/data.js?v=283"></script>
+  <script src="js/equipment_visual_map.js?v=283"></script>
+  <script src="js/storage.js?v=283"></script>
+  <script src="js/i18n.js?v=283"></script>
+  <script src="js/auth.js?v=283"></script>
+  <script src="js/audio.js?v=283"></script>
+  <script src="js/net.js?v=283"></script>
+  <script src="js/glb_loader.js?v=283"></script>
+  <script src="js/models.js?v=283"></script>
+  <script src="js/map.js?v=283"></script>
+  <script src="js/combat_fx.js?v=283"></script>
+  <script src="js/engine.js?v=283"></script>
+  <script src="js/ui.js?v=283"></script>
+  <script src="js/main.js?v=283"></script>
   <script>
   (function () {
     var slider = document.getElementById('set-master-vol-slider');

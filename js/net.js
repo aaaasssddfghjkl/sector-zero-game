@@ -654,38 +654,39 @@ window.GameVoice = (() => {
   }
 
   function refreshVoiceUI() {
+    const ico = id => `<svg class="ui-ico" aria-hidden="true"><use href="#${id}"/></svg>`;
     const micBtn = document.getElementById('btn-hud-mic');
     const spkBtn = document.getElementById('btn-hud-spk');
     const chBtn = document.getElementById('btn-hud-channel');
     if (micBtn) {
       const isMobVoice = !!(document.body && (document.body.classList.contains('mobile-mode') || document.body.classList.contains('virtual-landscape')));
-      micBtn.textContent = micOn
-        ? (isTalking ? (isMobVoice ? '🎙️ 说话中' : '🎙️ 说话中 [T]') : (isMobVoice ? '🎤 已开麦' : '🎤 已开麦 [T]'))
-        : (isMobVoice ? '🔇 闭麦' : '🔇 闭麦 [T]');
+      micBtn.innerHTML = micOn
+        ? (isTalking ? `${ico('ico-mic')} ${isMobVoice ? '说话中' : '说话中 [T]'}` : `${ico('ico-mic')} ${isMobVoice ? '已开麦' : '已开麦 [T]'}`)
+        : `${ico('ico-mic-off')} ${isMobVoice ? '闭麦' : '闭麦 [T]'}`;
       micBtn.classList.toggle('mic-live', micOn);
       micBtn.classList.toggle('mic-talking', micOn && isTalking);
     }
     if (spkBtn) {
-      spkBtn.textContent = speakerMuted ? '🔇 听筒关' : '🔊 听筒开';
+      spkBtn.innerHTML = speakerMuted ? `${ico('ico-spk-off')} 听筒关` : `${ico('ico-spk')} 听筒开`;
       spkBtn.classList.toggle('spk-muted', speakerMuted);
     }
     if (chBtn) {
-      chBtn.textContent = channel === 'team' ? '👥 队伍' : '🌐 全部';
+      chBtn.innerHTML = channel === 'team' ? `${ico('ico-squad')} 队伍` : `${ico('ico-globe')} 全部`;
     }
     const lbMic = document.getElementById('btn-lobby-mic');
     const lbSpk = document.getElementById('btn-lobby-speaker');
     const lbCh = document.getElementById('btn-lobby-voice-ch');
     if (lbMic) {
-      lbMic.textContent = micOn ? (isTalking ? '🎙️ 说话中' : '🎤 已开麦') : '🔇 闭麦';
+      lbMic.innerHTML = micOn ? (isTalking ? `${ico('ico-mic')} 说话中` : `${ico('ico-mic')} 已开麦`) : `${ico('ico-mic-off')} 闭麦`;
       lbMic.classList.toggle('mic-live', micOn);
       lbMic.classList.toggle('mic-talking', micOn && isTalking);
     }
     if (lbSpk) {
-      lbSpk.textContent = speakerMuted ? '🔇 听筒关' : '🔊 听筒开';
+      lbSpk.innerHTML = speakerMuted ? `${ico('ico-spk-off')} 听筒关` : `${ico('ico-spk')} 听筒开`;
       lbSpk.classList.toggle('spk-muted', speakerMuted);
     }
     if (lbCh) {
-      lbCh.textContent = channel === 'team' ? '👥 组队麦' : '🌐 全部麦';
+      lbCh.innerHTML = channel === 'team' ? `${ico('ico-squad')} 组队麦` : `${ico('ico-globe')} 全部麦`;
     }
     const spkBar = document.getElementById('hud-voice-speakers');
     if (spkBar) {
@@ -693,7 +694,7 @@ window.GameVoice = (() => {
       if (micOn && isTalking) names.push('你');
       activeSpeakers.forEach(v => names.push(v.name));
       if (names.length) {
-        spkBar.textContent = `🎙️ 正在语音：${names.join('、')}`;
+        spkBar.innerHTML = `${ico('ico-mic')} 正在语音：${names.join('、')}`;
         spkBar.classList.remove('hidden');
       } else {
         spkBar.classList.add('hidden');

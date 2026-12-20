@@ -281,10 +281,20 @@ const exchangeItems = {
   armor_lv3: {"id":"armor_lv3","category":"armor","name":"Lv3 断层重甲","icon":"🛡️","rarity":"rare","gearType":"armor","gearId":"armor_lv3","w":3,"h":3,"basePrice":26000,"currentPrice":26000},
   armor_lv4: {"id":"armor_lv4","category":"armor","name":"Lv4 磐岳动力甲","icon":"🛡️","rarity":"epic","gearType":"armor","gearId":"armor_lv4","w":3,"h":3,"basePrice":54000,"currentPrice":54000},
   armor_lv5: {"id":"armor_lv5","category":"armor","name":"Lv5 蚀日圣甲","icon":"🛡️","rarity":"gold","gearType":"armor","gearId":"armor_lv5","w":3,"h":4,"basePrice":98000,"currentPrice":98000},
-  // 🎒 全 3 级战术背包 (3)
-  bag_lv1: {"id":"bag_lv1","category":"backpack","name":"星旅轻囊 (4×4)","icon":"🎒","rarity":"common","gearType":"backpack","gearId":"bag_lv1","w":2,"h":2,"basePrice":2000,"currentPrice":2000},
-  bag_lv2: {"id":"bag_lv2","category":"backpack","name":"折跃扩容舱 (5×4)","icon":"🎒","rarity":"uncommon","gearType":"backpack","gearId":"bag_lv2","w":3,"h":3,"basePrice":9500,"currentPrice":9500},
-  bag_lv3: {"id":"bag_lv3","category":"backpack","name":"虚空重型背匣 (6×5)","icon":"🎒","rarity":"rare","gearType":"backpack","gearId":"bag_lv3","w":3,"h":4,"basePrice":24000,"currentPrice":24000},
+  // 🦺 全 4 级战术胸挂 (4)
+  rig_lv1: {"id":"rig_lv1","category":"rig","name":"Lv1 轻型侦察胸挂 (4×2)","icon":"🦺","rarity":"uncommon","gearType":"rig","gearId":"rig_lv1","w":2,"h":2,"basePrice":4200,"currentPrice":4200},
+  rig_lv2: {"id":"rig_lv2","category":"rig","name":"Lv2 标准突击胸挂 (6×2)","icon":"🦺","rarity":"rare","gearType":"rig","gearId":"rig_lv2","w":3,"h":2,"basePrice":11500,"currentPrice":11500},
+  rig_lv3: {"id":"rig_lv3","category":"rig","name":"Lv3 重型多联装弹挂 (6×3)","icon":"🦺","rarity":"epic","gearType":"rig","gearId":"rig_lv3","w":3,"h":3,"basePrice":26500,"currentPrice":26500},
+  rig_lv4: {"id":"rig_lv4","category":"rig","name":"Lv4 高阶战术模组胸挂 (8×3)","icon":"🦺","rarity":"gold","gearType":"rig","gearId":"rig_lv4","w":4,"h":3,"basePrice":54000,"currentPrice":54000},
+  // 🎒 全 8 款阶梯战术背包 (8)
+  bag_scout: {"id":"bag_scout","category":"backpack","name":"掠影斜挎战术包 (4×3)","icon":"🎒","rarity":"common","gearType":"backpack","gearId":"bag_scout","w":2,"h":2,"basePrice":1200,"currentPrice":1200},
+  bag_lv1: {"id":"bag_lv1","category":"backpack","name":"星旅轻囊 (4×4)","icon":"🎒","rarity":"uncommon","gearType":"backpack","gearId":"bag_lv1","w":2,"h":3,"basePrice":2000,"currentPrice":2000},
+  bag_patrol: {"id":"bag_patrol","category":"backpack","name":"巡界折叠背包 (6×3)","icon":"🎒","rarity":"uncommon","gearType":"backpack","gearId":"bag_patrol","w":2,"h":3,"basePrice":5800,"currentPrice":5800},
+  bag_lv2: {"id":"bag_lv2","category":"backpack","name":"折跃扩容舱 (5×4)","icon":"🎒","rarity":"rare","gearType":"backpack","gearId":"bag_lv2","w":3,"h":3,"basePrice":9500,"currentPrice":9500},
+  bag_tactical: {"id":"bag_tactical","category":"backpack","name":"裂隙远征行军包 (5×5)","icon":"🎒","rarity":"epic","gearType":"backpack","gearId":"bag_tactical","w":3,"h":3,"basePrice":16800,"currentPrice":16800},
+  bag_lv3: {"id":"bag_lv3","category":"backpack","name":"虚空重型背匣 (6×5)","icon":"🎒","rarity":"epic","gearType":"backpack","gearId":"bag_lv3","w":3,"h":4,"basePrice":24000,"currentPrice":24000},
+  bag_lv4: {"id":"bag_lv4","category":"backpack","name":"深域货运远征箱 (6×6)","icon":"🎒","rarity":"gold","gearType":"backpack","gearId":"bag_lv4","w":4,"h":4,"basePrice":46000,"currentPrice":46000},
+  bag_lv5: {"id":"bag_lv5","category":"backpack","name":"零号奇点空间舱 (7×6)","icon":"🎒","rarity":"red","gearType":"backpack","gearId":"bag_lv5","w":4,"h":4,"basePrice":78000,"currentPrice":78000},
   // 📦 全 5 级独立战术弹匣 (5)
   mag_std: {"id":"mag_std","category":"magazine","name":"Lv1 制式标准弹匣","icon":"📦","rarity":"common","gearType":"magazine","gearId":"mag_std","w":1,"h":2,"basePrice":3500,"currentPrice":3500},
   mag_fast: {"id":"mag_fast","category":"magazine","name":"Lv2 碳纤快拔弹匣","icon":"📦","rarity":"uncommon","gearType":"magazine","gearId":"mag_fast","w":1,"h":2,"basePrice":12000,"currentPrice":12000},

@@ -2907,11 +2907,32 @@ window.GameEngine = (function () {
     gunInspectAnim = 0;
 
     if (mode === 'extraction') {
+      const rigItems = Array.isArray(save.rigItems) ? save.rigItems : [];
+      if (!ammoCfg && rigItems.length && GameData.AMMO_TIERS) {
+        const firstLoadedMag = rigItems.find(it => it && it.gearType === 'magazine' && (it.ammoId || it.loadedAmmoId) && (Number(it.rounds ?? it.loadedRounds) || 0) > 0);
+        const fbAid = firstLoadedMag ? (firstLoadedMag.ammoId || firstLoadedMag.loadedAmmoId) : '';
+        if (fbAid && GameData.AMMO_TIERS[fbAid]) {
+          ammoCfg = GameData.AMMO_TIERS[fbAid];
+          player.ammoCfg = ammoCfg;
+        }
+      }
+      const rigEntryRounds = rigItems.reduce((sum, it) => {
+        if (!it) return sum;
+        if (it.gearType === 'magazine') {
+          const mAid = it.ammoId || it.loadedAmmoId || '';
+          if (!ammoCfg || !mAid || mAid === ammoCfg.id) return sum + Math.max(0, Number(it.rounds ?? it.loadedRounds ?? 0) || 0);
+        } else if (it.gearType === 'ammo' && ammoCfg && it.gearId === ammoCfg.id) {
+          return sum + Math.max(0, Number(it.ammoCount ?? it.ammoAmt ?? 0) || 0);
+        }
+        return sum;
+      }, 0);
       const stock = (ammoCfg && save.ammoStock && save.ammoStock[ammoCfg.id]) || 0;
+      const fromStock = wCfg ? Math.min(stock, Math.max(0, wCfg.magSize + wCfg.reserve - rigEntryRounds)) : 0;
+      raidLedger.rigEntryRounds = rigEntryRounds;
       raidLedger.entry = {
         weaponId: player.weaponId,
         ammoId: ammoCfg ? ammoCfg.id : '',
-        rounds: wCfg ? Math.min(stock, wCfg.magSize + wCfg.reserve) : 0
+        rounds: fromStock
       };
       Object.entries(wMods || {}).forEach(([slot, id]) => {
         const key = slot + ':' + id;
@@ -2927,15 +2948,16 @@ window.GameEngine = (function () {
         player.reserve = 9999;
       } else if (mode === 'extraction') {
         const stock = (ammoCfg && save.ammoStock && save.ammoStock[ammoCfg.id]) ? save.ammoStock[ammoCfg.id] : 0;
-        const loadMag = Math.min(wCfg.magSize, stock);
-        const loadRes = Math.min(wCfg.reserve, Math.max(0, stock - loadMag));
+        const totalAvail = stock + (raidLedger.rigEntryRounds || 0);
+        const loadMag = Math.min(wCfg.magSize, totalAvail);
+        const loadRes = Math.min(wCfg.reserve + (raidLedger.rigEntryRounds || 0), Math.max(0, totalAvail - loadMag));
         player.mag = loadMag;
         player.reserve = loadRes;
         raidLedger.carriedRounds = loadMag + loadRes;
-        if (stock <= 0) {
+        if (totalAvail <= 0) {
           setTimeout(() => showToast(isMobileTouchUI() ? '🚨 子弹打光了！点「切刀」换近战' : '🚨 子弹打光了！按 2 换刀'), 600);
-        } else if (stock < 30) {
-          setTimeout(() => showToast(`⚠️ 只剩 ${stock} 发，省着打`), 600);
+        } else if (totalAvail < 30) {
+          setTimeout(() => showToast(`⚠️ 只剩 ${totalAvail} 发，省着打`), 600);
         }
         if (!options?.isTutorial) {
           if (!save.raidHintsSeen || typeof save.raidHintsSeen !== 'object') save.raidHintsSeen = {};
@@ -5409,12 +5431,24 @@ window.GameEngine = (function () {
         }
         const label = bot.isBoss ? `${bot.name} 的神装战利品箱` : `${bot.name} 的装备盒子`;
         const bLv = bot.armorCfg ? bot.armorCfg.lv : 1;
+        if (bot.isBoss || (bLv >= 3 && Math.random() < 0.45)) {
+          const dropRigId = bot.isBoss ? 'rig_lv4' : (bLv >= 4 ? 'rig_lv3' : 'rig_lv2');
+          const rCfg = GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[dropRigId];
+          if (rCfg) {
+            extraGear.push({
+              id: 'gear_' + rCfg.id, uid: 'rig_' + Math.random().toString(36).slice(2, 9),
+              name: rCfg.name, icon: '🦺', w: rCfg.w || 3, h: rCfg.h || 2,
+              value: Math.round((rCfg.price || 11500) * 0.7), rarity: rCfg.rarity || 'rare',
+              gearType: 'rig', gearId: rCfg.id
+            });
+          }
+        }
         const botLoadout = {
           name: bot.name,
           helmetId: 'helmet_lv' + Math.min(5, Math.max(1, bLv)),
           armorId: bot.armorCfg ? bot.armorCfg.id : 'armor_lv1',
           weaponId: bot.weaponCfg ? bot.weaponCfg.id : 'ak47',
-          backpackId: bLv >= 4 ? 'bag_lv3' : (bLv >= 2 ? 'bag_lv2' : 'bag_lv1')
+          backpackId: bot.isBoss ? 'bag_lv4' : (bLv >= 4 ? 'bag_lv3' : (bLv === 3 ? 'bag_tactical' : (bLv === 2 ? 'bag_lv2' : 'bag_lv1')))
         };
         mapData.addDynamicCrate(bot.pos.x, bot.pos.z, label, tier, extraGear, botLoadout);
         if (bot.isBoss) showToast('🔥 BOSS 已击败！快去摸取他的高级神甲与满改枪械！');
@@ -5949,7 +5983,9 @@ window.GameEngine = (function () {
 
   // 彈掛最多能收幾發（扣掉彈匣占格）；只有斷層突襲受此限制
   function rigCapacity() {
-    return mode === 'extraction' && player.ammoCfg ? GameData.planRig(player.magId, player.ammoCfg.id, 0).capacity : Infinity;
+    if (mode !== 'extraction' || !player.ammoCfg) return Infinity;
+    const eqRig = GameStorage && GameStorage.get ? GameStorage.get().equippedRig : '';
+    return GameData.planRig(player.magId, player.ammoCfg.id, 0, eqRig || undefined).capacity + (raidLedger.rigEntryRounds || 0);
   }
 
   function storeInBagOrDrop(item, toGround = false) {
@@ -8130,15 +8166,43 @@ window.GameEngine = (function () {
       if (save.equippedHelmet) save.ownedHelmets = save.ownedHelmets.filter(id => id !== save.equippedHelmet);
       if (save.equippedArmor) save.ownedArmors = save.ownedArmors.filter(id => id !== save.equippedArmor);
       if (save.equippedBackpack) save.ownedBackpacks = save.ownedBackpacks.filter(id => id !== save.equippedBackpack);
+      if (save.equippedRig) save.ownedRigs = (save.ownedRigs || []).filter(id => id !== save.equippedRig);
       save.equippedWeapon = '';
       save.equippedHelmet = '';
       save.equippedArmor = '';
       save.equippedBackpack = '';
+      save.equippedRig = '';
+      save.rigItems = [];
+    }
+    let settleRoundsLeft = raidLedger.infAmmo ? raidLedger.entry.rounds : (player.mag + player.reserve);
+    if (success && !raidLedger.infAmmo && Array.isArray(save.rigItems) && (raidLedger.rigEntryRounds || 0) > 0) {
+      const curAid = player.ammoCfg ? player.ammoCfg.id : '';
+      save.rigItems.forEach(it => {
+        if (!it) return;
+        if (it.gearType === 'magazine') {
+          const mAid = it.ammoId || it.loadedAmmoId || '';
+          if (!curAid || !mAid || mAid === curAid) {
+            const origCap = Math.max(0, Number(it.rounds ?? it.loadedRounds ?? 0) || 0);
+            const refill = Math.min(origCap, settleRoundsLeft);
+            it.rounds = refill;
+            it.loadedRounds = refill;
+            it.ammoCount = refill;
+            settleRoundsLeft -= refill;
+          }
+        } else if (it.gearType === 'ammo' && curAid && it.gearId === curAid) {
+          const origCnt = Math.max(0, Number(it.ammoCount ?? it.ammoAmt ?? 0) || 0);
+          const refill = Math.min(origCnt, settleRoundsLeft);
+          if (GameData.setAmmoCount && refill > 0) GameData.setAmmoCount(it, refill);
+          else it.ammoCount = refill;
+          settleRoundsLeft -= refill;
+        }
+      });
+      save.rigItems = save.rigItems.filter(it => !(it && it.gearType === 'ammo' && (it.ammoCount || 0) <= 0));
     }
     GameStorage.settleRaidLoadout({
       success, entry: raidLedger.entry, weaponId: player.weaponId, mods: player.weaponMods, magId: player.magId,
       ammoId: raidLedger.infAmmo ? raidLedger.entry.ammoId : (player.ammoCfg ? player.ammoCfg.id : ''),
-      rounds: raidLedger.infAmmo ? raidLedger.entry.rounds : player.mag + player.reserve,
+      rounds: settleRoundsLeft,
       partsOut: Object.keys(raidLedger.boundOut).filter(k => raidLedger.boundOut[k])
     });
     if (!Array.isArray(save.soloStash)) save.soloStash = [];
@@ -11992,9 +12056,10 @@ window.GameEngine = (function () {
       const wi = getWeightInfo();
       const pctSpd = Math.round(wi.speedMult * 100);
       const wTxt = mob
-        ? (pctSpd < 95 ? `⚖️ ${wi.weight}/${wi.maxWeight}kg · ${pctSpd}%` : `⚖️ ${wi.weight}/${wi.maxWeight}kg`)
-        : `⚖️ ${wi.weight}/${wi.maxWeight}kg · 移速 ${pctSpd}%`;
-      _hudTxt('wtT', E.weight, wTxt);
+        ? (pctSpd < 95 ? `${wi.weight}/${wi.maxWeight}kg · ${pctSpd}%` : `${wi.weight}/${wi.maxWeight}kg`)
+        : `${wi.weight}/${wi.maxWeight}kg · 移速 ${pctSpd}%`;
+      const wtTarget = document.getElementById('hud-weight-val') || E.weight;
+      _hudTxt('wtT', wtTarget, wTxt);
       const wCls = 'hud-weight-pill ' + wi.state;
       if (_hudCache.wtC !== wCls) { _hudCache.wtC = wCls; E.weight.className = wCls; }
     }

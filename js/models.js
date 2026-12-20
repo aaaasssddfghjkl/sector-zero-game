@@ -4288,7 +4288,11 @@ window.GameModels = (function () {
 
   // 裝備自發光強度統一查表（Lv1 為 0）；背包無 lv 欄位，依格數換算
   const gearGlow = lv => window.EquipmentVisuals?.getLevelFx(lv).emissive ?? (lv > 1 ? 0.35 * (lv - 1) : 0);
-  const backpackLv = cfg => { const c = ((cfg && cfg.cols) || 4) * ((cfg && cfg.rows) || 4); return c >= 30 ? 3 : c >= 20 ? 2 : 1; };
+  const backpackLv = cfg => {
+    if (cfg && cfg.lv) return Math.max(1, Math.min(5, cfg.lv));
+    const c = ((cfg && cfg.cols) || 4) * ((cfg && cfg.rows) || 4);
+    return c >= 36 ? 5 : (c >= 30 ? 4 : (c >= 24 ? 3 : (c >= 18 ? 2 : 1)));
+  };
 
   function buildCyberHelmetGroup(hCfg, baseR, styleId) {
     const st = window.EquipmentVisuals?.getStyle(styleId) || { shell: true, visor: true, cheek: true, antenna: true, crest: true };
@@ -4705,6 +4709,44 @@ window.GameModels = (function () {
       grp.add(new THREE.Mesh(new THREE.TubeGeometry(cable,12,0.005*s,6,false),pal.titaniumM));
     }
     pal.neonM.emissiveIntensity = gearGlow(backpackLv(bCfg));
+    return batchStaticGear(grp);
+  }
+
+  function buildCyberRigGroup(rigCfg) {
+    const lv = (rigCfg && rigCfg.lv) || 1;
+    const cols = (rigCfg && rigCfg.cols) || 4;
+    const pal = makeCyberGearPalette((rigCfg && rigCfg.color) || 0x38d986);
+    pal.neonM.emissiveIntensity = gearGlow(Math.min(5, lv + 1));
+    const grp = new THREE.Group();
+    grp.name = 'Gear_TacticalRig';
+    const w = 0.32 + Math.min(0.14, (cols - 4) * 0.025);
+    const h = lv >= 3 ? 0.25 : 0.20;
+    // 主戰術胸板與MOLLE織帶層
+    grp.add(bevelBox(w, h, 0.06, pal.carbonM, 0, 0, 0, 0.012));
+    grp.add(bevelBox(w * 0.94, 0.016, 0.068, pal.titaniumM, 0, h * 0.32, 0.004, 0.003));
+    grp.add(bevelBox(w * 0.92, 0.008, 0.072, pal.neonM, 0, h * 0.16, 0.006, 0.002));
+    // 雙肩戰術背帶與快拆金屬扣具
+    [-1, 1].forEach(side => {
+      const strap = bevelBox(0.052, 0.20, 0.032, pal.carbonM, side * (w * 0.34), h * 0.5 + 0.085, -0.006, 0.006);
+      strap.rotation.z = -side * (lv === 1 ? 0.16 : 0.05);
+      grp.add(strap);
+      grp.add(bevelBox(0.058, 0.024, 0.042, pal.titaniumM, side * (w * 0.34), h * 0.5 + 0.018, 0.004, 0.004));
+    });
+    // 差異化彈匣快拔袋與重型彈鼓倉陣列
+    const pouchCount = lv >= 4 ? 4 : (lv === 2 ? 4 : 3);
+    const span = w * 0.76;
+    for (let i = 0; i < pouchCount; i++) {
+      const px = pouchCount === 1 ? 0 : (-span / 2 + (span * i) / (pouchCount - 1));
+      const isCenterDrum = lv === 3 && i === 1;
+      const pw = isCenterDrum ? 0.105 : 0.064;
+      const ph = isCenterDrum ? 0.135 : 0.125;
+      grp.add(bevelBox(pw, ph, 0.054, pal.alloyM, px, -0.022, 0.052, 0.008));
+      grp.add(bevelBox(pw * 0.82, 0.022, 0.026, pal.titaniumM, px, ph * 0.5 - 0.015, 0.060, 0.004));
+      grp.add(bevelBox(pw * 0.70, 0.008, 0.058, pal.neonM, px, -0.022, 0.054, 0.002));
+    }
+    if (lv >= 4) {
+      grp.add(cyl(0.024, 0.024, 0.018, 8, pal.neonM, 0, h * 0.34, 0.042, Math.PI / 2));
+    }
     return batchStaticGear(grp);
   }
 
@@ -6234,6 +6276,12 @@ window.GameModels = (function () {
       helmet.scale.setScalar(1.9);
       helmet.position.y = 0.21;
       body.add(helmet);
+    } else if (gType === 'rig' || idStr.includes('rig_')) {
+      const rigCfg = (GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[idStr]) || { color: rCol, lv: 2, cols: 6 };
+      const rigMesh = buildCyberRigGroup(rigCfg);
+      rigMesh.scale.setScalar(1.35);
+      rigMesh.position.y = 0.25;
+      body.add(rigMesh);
     } else if (gType === 'backpack' || idStr.includes('bag_')) {
       const bag = buildCyberBackpackGroup(GameData.BACKPACKS[idStr],1.5);
       bag.rotation.y = Math.PI;
