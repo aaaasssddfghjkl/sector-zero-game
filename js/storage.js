@@ -599,6 +599,200 @@ window.GameStorage = (function () {
     return { missing, cost: missing.reduce((n, m) => n + m.price, 0) };
   }
 
+  function makeWeaponStashItem(wid) {
+    const s = get();
+    const cfg = GameData.WEAPONS && GameData.WEAPONS[wid];
+    if (!cfg) return null;
+    const price = cfg.price || 3000;
+    return {
+      id: 'gear_' + wid,
+      name: cfg.name,
+      icon: '🔫',
+      ...getItemGridSize('weapon', wid),
+      value: Math.round(price * 0.65),
+      rarity: (cfg.lv >= 4 || price >= 20000) ? 'gold' : ((cfg.lv >= 3 || price >= 10000) ? 'epic' : 'rare'),
+      gearType: 'weapon',
+      gearId: wid,
+      firVerified: true,
+      mods: GameData.emptyMods(),
+      skinId: (s.weaponSkins && s.weaponSkins[wid]) || 'default'
+    };
+  }
+
+  // 改槍台原子報價：支援「改現有槍（身上/倉庫）」與「買全新改裝槍」
+  function quoteGunsmithBuild(weaponId, targetMods = {}, opts = {}) {
+    const cfg = GameData.WEAPONS && GameData.WEAPONS[weaponId];
+    if (!cfg) return null;
+    const s = get();
+    const mode = opts.mode || 'auto'; // 'auto' | 'buy_new' | 'mods_only'
+    const want = GameData.emptyMods();
+    GameData.MOD_SLOTS.forEach(slot => {
+      const mid = (targetMods && targetMods[slot]) || 'none';
+      want[slot] = GameData.getAttachment(slot, mid) ? mid : 'none';
+    });
+
+    let weaponSource = 'buy'; // 'equipped' | 'stash' | 'buy'
+    let weaponPrice = 0;
+    let stashWeaponItem = null;
+    let baseMods = GameData.emptyMods();
+
+    if (mode === 'mods_only') {
+      weaponSource = 'equipped';
+      weaponPrice = 0;
+      baseMods = { ...GameData.emptyMods(), ...getWeaponMods(weaponId) };
+    } else if (mode !== 'buy_new' && s.equippedWeapon === weaponId) {
+      weaponSource = 'equipped';
+      weaponPrice = 0;
+      baseMods = { ...GameData.emptyMods(), ...getWeaponMods(weaponId) };
+    } else if (mode !== 'buy_new') {
+      const matchCount = it => GameData.MOD_SLOTS.filter(sl => ((it.mods || {})[sl] || 'none') === want[sl] && want[sl] !== 'none').length;
+      const candidates = (s.stash || []).filter(it => it && it.gearType === 'weapon' && it.gearId === weaponId);
+      if (candidates.length) {
+        candidates.sort((a, b) => matchCount(b) - matchCount(a));
+        stashWeaponItem = candidates[0];
+        weaponSource = 'stash';
+        weaponPrice = 0;
+        const bench = getWeaponMods(weaponId);
+        baseMods = { ...GameData.emptyMods(), ...(stashWeaponItem.mods || {}) };
+        GameData.MOD_SLOTS.forEach(sl => {
+          if (GameData.getAttachment(sl, bench[sl])) baseMods[sl] = bench[sl];
+        });
+      } else {
+        weaponSource = 'buy';
+        weaponPrice = cfg.price || 3000;
+        baseMods = { ...GameData.emptyMods(), ...getWeaponMods(weaponId) };
+      }
+    } else {
+      weaponSource = 'buy';
+      weaponPrice = cfg.price || 3000;
+      baseMods = GameData.emptyMods();
+    }
+
+    const parts = [];
+    const missingParts = [];
+    const stashParts = [];
+    GameData.MOD_SLOTS.forEach(slot => {
+      const nextId = want[slot] || 'none';
+      const curId = baseMods[slot] || 'none';
+      if (nextId === 'none') {
+        if (curId !== 'none' && GameData.getAttachment(slot, curId)) {
+          const curAtt = GameData.getAttachment(slot, curId);
+          parts.push({ slot, id: 'none', name: curAtt.name, status: 'remove', price: 0 });
+        }
+        return;
+      }
+      const att = GameData.getAttachment(slot, nextId);
+      if (!att) return;
+      if (curId === nextId) {
+        parts.push({ slot, id: nextId, name: att.name, status: 'equipped', price: 0 });
+      } else if (countAttachment(slot, nextId) > 0) {
+        const entry = { slot, id: nextId, name: att.name, status: 'stash', price: 0 };
+        parts.push(entry);
+        stashParts.push(entry);
+      } else {
+        const entry = { slot, id: nextId, name: att.name, status: 'buy', price: att.price || 0 };
+        parts.push(entry);
+        missingParts.push(entry);
+      }
+    });
+
+    const modsCost = missingParts.reduce((sum, p) => sum + (p.price || 0), 0);
+    const totalCost = weaponPrice + modsCost;
+    const modsChanged = GameData.MOD_SLOTS.some(sl => (want[sl] || 'none') !== (baseMods[sl] || 'none'));
+    const hasChanges = (mode === 'mods_only') ? modsChanged : (weaponSource !== 'equipped' || modsChanged);
+
+    return {
+      weaponId,
+      weaponName: cfg.name,
+      weaponSource,
+      weaponPrice,
+      stashWeaponItem,
+      wantMods: want,
+      baseMods,
+      parts,
+      missingParts,
+      stashParts,
+      modsCost,
+      totalCost,
+      hasChanges
+    };
+  }
+
+  // 改槍台一鍵原子結帳：支援直接裝配身上（equip）或買全新改裝槍放入倉庫（stash）
+  function purchaseGunsmithBuild(weaponId, targetMods = {}, opts = {}) {
+    const destination = opts.destination === 'stash' ? 'stash' : 'equip';
+    const mode = destination === 'stash' ? 'buy_new' : (opts.mode || 'auto');
+    const quote = quoteGunsmithBuild(weaponId, targetMods, { mode });
+    if (!quote) return { ok: false, reason: 'invalid' };
+    const s = get();
+    if (!Array.isArray(s.ownedWeapons)) s.ownedWeapons = [];
+    if ((s.credits || 0) < quote.totalCost) {
+      return { ok: false, reason: 'credits', cost: quote.totalCost, have: s.credits || 0 };
+    }
+
+    if (destination === 'stash') {
+      if (!canFitInStash(getItemGridSize('weapon', weaponId))) {
+        return { ok: false, reason: 'stash_full' };
+      }
+      const newItem = makeWeaponStashItem(weaponId);
+      if (!newItem) return { ok: false, reason: 'invalid' };
+      s.credits = (s.credits || 0) - quote.weaponPrice;
+      let spent = quote.weaponPrice;
+      GameData.MOD_SLOTS.forEach(slot => {
+        const res = setMod(newItem, slot, quote.wantMods[slot], { buy: true });
+        if (res && res.ok) spent += res.cost || 0;
+      });
+      addItemToStash(newItem);
+      if (!s.ownedWeapons.includes(weaponId)) s.ownedWeapons.push(weaponId);
+      save();
+      return { ok: true, destination: 'stash', spent, weaponName: quote.weaponName, weaponSource: 'buy', item: newItem };
+    }
+
+    // destination === 'equip'
+    const needsUnequipCurrent = mode !== 'mods_only' && s.equippedWeapon && (s.equippedWeapon !== weaponId || mode === 'buy_new');
+    if (needsUnequipCurrent && quote.weaponSource === 'buy') {
+      if (!canFitInStash(getItemGridSize('weapon', s.equippedWeapon))) {
+        return { ok: false, reason: 'stash_full' };
+      }
+    }
+
+    let spent = 0;
+    if (quote.weaponSource === 'buy') {
+      if (needsUnequipCurrent) {
+        if (!unequipToStash('weapon')) return { ok: false, reason: 'stash_full' };
+      }
+      if (mode === 'buy_new') {
+        detachMods(getWeaponMods(weaponId));
+      }
+      s.credits = (s.credits || 0) - quote.weaponPrice;
+      spent += quote.weaponPrice;
+      wearGear('weapon', {
+        gearId: weaponId,
+        mods: GameData.emptyMods(),
+        skinId: (s.weaponSkins && s.weaponSkins[weaponId]) || 'default'
+      });
+      if (!s.ownedWeapons.includes(weaponId)) s.ownedWeapons.push(weaponId);
+    } else if (quote.weaponSource === 'stash' && quote.stashWeaponItem) {
+      const idx = s.stash.indexOf(quote.stashWeaponItem);
+      if (idx >= 0) s.stash.splice(idx, 1);
+      if (needsUnequipCurrent && !unequipToStash('weapon')) {
+        if (idx >= 0) s.stash.splice(idx, 0, quote.stashWeaponItem);
+        return { ok: false, reason: 'stash_full' };
+      }
+      wearGear('weapon', quote.stashWeaponItem);
+      if (!s.ownedWeapons.includes(weaponId)) s.ownedWeapons.push(weaponId);
+    } else if (s.equippedWeapon === weaponId && !s.ownedWeapons.includes(weaponId)) {
+      s.ownedWeapons.push(weaponId);
+    }
+
+    GameData.MOD_SLOTS.forEach(slot => {
+      const res = setMod(weaponId, slot, quote.wantMods[slot], { buy: true });
+      if (res && res.ok) spent += res.cost || 0;
+    });
+    save();
+    return { ok: true, destination: 'equip', spent, weaponName: quote.weaponName, weaponSource: quote.weaponSource };
+  }
+
   const GEAR_FIELDS = { weapon: 'equippedWeapon', magazine: 'equippedMag', helmet: 'equippedHelmet', armor: 'equippedArmor', backpack: 'equippedBackpack' };
   const GEAR_ICONS = { weapon: '🔫', magazine: '📦', helmet: '⛑️', armor: '🛡️', backpack: '🎒' };
   const gearTable = type => ({ weapon: GameData.WEAPONS, magazine: GameData.MAGAZINES, helmet: GameData.HELMETS, armor: GameData.ARMORS, backpack: GameData.BACKPACKS })[type];
@@ -1211,6 +1405,8 @@ window.GameStorage = (function () {
     setMod,
     detachMods,
     quoteMods,
+    quoteGunsmithBuild,
+    purchaseGunsmithBuild,
     unequipToStash,
     wearGear,
     canFitInBackpack,

@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 273,
+  "build": 274,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "單人裝備來源隔離修復與發版：局內搜得裝備換下/卸下正確進隔離倉，防止撤離繞過"
+  "notes": "3D改枪台自由试配草稿、改完一键买下装配/入库、12套方案与EEGS1改枪分享码"
 }

@@ -6264,11 +6264,141 @@ window.GameUI = (function () {
       <div class="rig-foot">出击携带 <b>${p.carry}</b> 发（枪内 ${p.loaded} ＋ 弹挂 ${p.rounds}）${p.stay > 0 ? ` · ${p.stay} 发留在仓库` : ''}</div>`;
   }
 
+  const GUNSMITH_PRESET_MAX = 12;
+  const gunsmithDrafts = {};
+  let gunsmithBuyNewMode = false;
+
+  function gsEscapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getGunsmithEquippedMods(wid) {
+    return { ...GameData.emptyMods(), ...GameStorage.getWeaponMods(wid) };
+  }
+
+  function getGunsmithActiveMods(wid) {
+    if (gunsmithDrafts[wid]) return { ...GameData.emptyMods(), ...gunsmithDrafts[wid] };
+    return getGunsmithEquippedMods(wid);
+  }
+
+  function isGunsmithDraftDirty(wid) {
+    if (!gunsmithDrafts[wid]) return false;
+    const eq = getGunsmithEquippedMods(wid);
+    const dr = getGunsmithActiveMods(wid);
+    return GameData.MOD_SLOTS.some(sl => (dr[sl] || 'none') !== (eq[sl] || 'none'));
+  }
+
+  function setGunsmithDraftSlot(wid, slotKey, modId) {
+    const base = gunsmithDrafts[wid] ? { ...gunsmithDrafts[wid] } : getGunsmithEquippedMods(wid);
+    base[slotKey] = modId || 'none';
+    const eq = getGunsmithEquippedMods(wid);
+    const dirty = GameData.MOD_SLOTS.some(sl => (base[sl] || 'none') !== (eq[sl] || 'none'));
+    if (dirty) gunsmithDrafts[wid] = base;
+    else delete gunsmithDrafts[wid];
+  }
+
+  function applyGunsmithDraftObject(wid, modsObj) {
+    const next = GameData.emptyMods();
+    GameData.MOD_SLOTS.forEach(sl => {
+      const mid = (modsObj && modsObj[sl]) || 'none';
+      next[sl] = GameData.getAttachment(sl, mid) ? mid : 'none';
+    });
+    const eq = getGunsmithEquippedMods(wid);
+    const dirty = GameData.MOD_SLOTS.some(sl => (next[sl] || 'none') !== (eq[sl] || 'none'));
+    if (dirty) gunsmithDrafts[wid] = next;
+    else delete gunsmithDrafts[wid];
+  }
+
+  function clearGunsmithDraft(wid) {
+    delete gunsmithDrafts[wid];
+  }
+
+  function encodeGunsmithCode(preset) {
+    if (!preset || !GameData.WEAPONS[preset.weaponId]) return '';
+    const nonNone = {};
+    GameData.MOD_SLOTS.forEach(sl => {
+      const mid = preset.mods && preset.mods[sl];
+      if (mid && mid !== 'none' && GameData.getAttachment(sl, mid)) nonNone[sl] = mid;
+    });
+    const payload = { n: String(preset.name || '').slice(0, 14), w: preset.weaponId, m: nonNone };
+    const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return 'EEGS1-' + b64;
+  }
+
+  function decodeGunsmithCode(codeStr) {
+    try {
+      const raw = String(codeStr || '').trim();
+      if (!raw.startsWith('EEGS1-')) return null;
+      let b64 = raw.slice(6).replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const jsonStr = decodeURIComponent(escape(atob(b64)));
+      const data = JSON.parse(jsonStr);
+      if (!data || typeof data !== 'object' || !data.w || !GameData.WEAPONS[data.w]) return null;
+      const mods = GameData.emptyMods();
+      if (data.m && typeof data.m === 'object') {
+        GameData.MOD_SLOTS.forEach(sl => {
+          const mid = data.m[sl];
+          if (mid && mid !== 'none' && GameData.getAttachment(sl, mid)) mods[sl] = mid;
+        });
+      }
+      const wShort = (GameData.WEAPONS[data.w].name || data.w).split(' ')[0];
+      let name = String(data.n || `${wShort} 导入方案`).trim().slice(0, 14) || `${wShort} 导入方案`;
+      if (window.GameData && ((GameData.isBlockedNickname && GameData.isBlockedNickname(name)) || (GameData.containsSensitiveWord && GameData.containsSensitiveWord(name)))) {
+        name = `${wShort} 导入方案`;
+      }
+      return { name, weaponId: data.w, mods };
+    } catch {
+      return null;
+    }
+  }
+
+  function filterPresetModsForZone(weaponId, rawMods, isBombZone, save) {
+    const curLv = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo((save.weaponXp && save.weaponXp[weaponId]) || 0).lv : 1;
+    const appliedMods = GameData.emptyMods();
+    const skippedLocked = [];
+    GameData.MOD_SLOTS.forEach(sk => {
+      const mid = rawMods && rawMods[sk];
+      if (!mid || mid === 'none') return;
+      const att = GameData.ATTACHMENTS && GameData.ATTACHMENTS[sk] && GameData.ATTACHMENTS[sk][mid];
+      if (!att) return;
+      if (isBombZone && att.reqLv && curLv < att.reqLv) {
+        skippedLocked.push(`${att.name}(需Lv.${att.reqLv})`);
+        return;
+      }
+      appliedMods[sk] = mid;
+    });
+    return { appliedMods, skippedLocked };
+  }
+
+  function formatGunsmithBillText(quote) {
+    const lines = [];
+    if (quote.weaponSource === 'buy' && quote.weaponPrice > 0) {
+      lines.push(`· 裸枪：${quote.weaponName} ✦${quote.weaponPrice.toLocaleString()}`);
+    } else if (quote.weaponSource === 'stash') {
+      lines.push(`· 裸枪：从仓库调出 ${quote.weaponName}（免费）`);
+    }
+    quote.missingParts.forEach(m => {
+      lines.push(`· 配件：${m.name} ✦${m.price.toLocaleString()}`);
+    });
+    if (quote.stashParts.length) {
+      lines.push(`· 复用仓库库存配件 ×${quote.stashParts.length}（免费）`);
+    }
+    return lines.join('\n');
+  }
+
   function renderGunsmithMods() {
     const panel = document.getElementById('workshop-mods-panel');
     if (!panel) return;
     const save = GameStorage.get();
-    const curMods = GameStorage.getWeaponMods(skinWeaponId);
+    const curMods = getGunsmithEquippedMods(skinWeaponId);
+    const draftMods = getGunsmithActiveMods(skinWeaponId);
+    const dirty = isGunsmithDraftDirty(skinWeaponId);
     const slotLabels = {
       optic:  '瞄具 · OPTIC',
       rail:   '战术磁轨 · RAIL',
@@ -6283,7 +6413,6 @@ window.GameUI = (function () {
     const presets = Array.isArray(save.gunsmithPresets) ? save.gunsmithPresets : [];
     const wXpMap = save.weaponXp || {};
     const wLvInfo = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo(wXpMap[skinWeaponId] || 0) : { lv: 1, curXp: 0, nextNeed: 100, maxLv: 10 };
-    const wPower = GameData.getWeaponPowerScore ? GameData.getWeaponPowerScore(skinWeaponId, save) : { score: 100, lv: 1, kills: 0, tierName: '新晋射手', tierColor: '#9aa7b8' };
     const wDispName = GameData.getWeaponDisplayName ? GameData.getWeaponDisplayName(skinWeaponId, save) : skinWeaponId;
     const freeRenameUsed = !!(save.weaponFreeRenameUsed && save.weaponFreeRenameUsed[skinWeaponId]);
     const xpCards = save.weaponXpCards != null ? save.weaponXpCards : 0;
@@ -6293,10 +6422,24 @@ window.GameUI = (function () {
       ? 'Lv.5 改名'
       : (!freeRenameUsed ? '免费改名' : '改名 (✦8,000)');
 
+    const autoQuote = GameStorage.quoteGunsmithBuild(skinWeaponId, draftMods, { mode: isBombZone ? 'mods_only' : 'auto' });
+    const hasExistingGun = !isBombZone && autoQuote && autoQuote.weaponSource !== 'buy';
+    if (!hasExistingGun && gunsmithBuyNewMode) gunsmithBuyNewMode = false;
+    const quote = GameStorage.quoteGunsmithBuild(skinWeaponId, draftMods, {
+      mode: isBombZone ? 'mods_only' : (gunsmithBuyNewMode ? 'buy_new' : 'auto')
+    }) || { weaponId: skinWeaponId, weaponName: wDispName, weaponSource: 'equipped', weaponPrice: 0, parts: [], missingParts: [], stashParts: [], modsCost: 0, totalCost: 0, hasChanges: false };
+    const buyNewQuote = isBombZone ? null : GameStorage.quoteGunsmithBuild(skinWeaponId, draftMods, { mode: 'buy_new' });
+    const credits = save.credits || 0;
+    const canAfford = credits >= quote.totalCost;
+    const ownBadgeCls = quote.weaponSource === 'equipped' ? 'equipped' : (quote.weaponSource === 'stash' ? 'stash' : 'buy');
+    const ownBadgeTxt = isBombZone
+      ? '5v5 爆破改枪'
+      : (quote.weaponSource === 'equipped' ? '已装配在身' : (quote.weaponSource === 'stash' ? '仓库有现货' : (gunsmithBuyNewMode ? '另购全新枪' : '未持有 · 需购裸枪')));
+
     const xpMasteryHtml = isBombZone ? `
       <div class="mod-group stitch-preset-group">
         <div class="mod-group-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;color:#f1f5f9;">
-          <span>5v5 爆破专属 · <b>${wDispName}</b> · <b style="color:#e8a838;">Lv.${wLvInfo.lv}/${wLvInfo.maxLv}</b> · 经验卡 <b>${xpCards}</b></span>
+          <span>5v5 爆破专属 · <b>${gsEscapeHtml(wDispName)}</b> · <b style="color:#e8a838;">Lv.${wLvInfo.lv}/${wLvInfo.maxLv}</b> · 经验卡 <b>${xpCards}</b></span>
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
             <button id="btn-use-wxp-card" class="btn-amber sm" style="padding:3px 8px;font-size:10.5px;">+100XP</button>
             <button id="btn-buy-wxp-card" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;">买卡 ✦3,500</button>
@@ -6312,42 +6455,106 @@ window.GameUI = (function () {
         <input id="inp-glb-file" type="file" accept=".glb" style="display:none;" />
       </div>` : `<input id="inp-glb-file" type="file" accept=".glb" style="display:none;" />`;
 
-    const benchNote = save.equippedWeapon === skinWeaponId
-      ? '正在改装身上这把枪 · 未持有的配件点击即可购买'
-      : '此枪未穿戴：配件先装在改枪台，穿上同型号枪时自动并入（也可到仓库直接改装）';
-    const presetsHtml = xpMasteryHtml + `
-      <div class="parts-hint">${benchNote}<b>✦${(save.credits || 0).toLocaleString()}</b></div>
-      <div class="mod-group stitch-preset-group">
-        <div class="mod-group-title" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;color:#e8a838;">
-          <span>PRESETS // 配装 (${presets.length}/5)</span>
-          <div style="display:flex;gap:5px;align-items:center;">
-            ${!isBombZone ? `<button id="btn-import-glb" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;" title="导入本地真实 .glb 3D 枪械模型">${hasCustomGlb ? '换 .glb' : '导入 .glb'}</button>${hasCustomGlb ? '<button id="btn-reset-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;color:#f87171;">还原</button>' : ''}` : ''}
-            <button id="btn-save-gs-preset" class="btn-amber sm" style="padding:3px 9px;font-size:10.5px;">+ 保存配装</button>
+    const billChips = [];
+    if (quote.weaponSource === 'buy' && quote.weaponPrice > 0) {
+      billChips.push(`<span class="gs-bill-chip buy">🔫 裸枪 ✦${quote.weaponPrice.toLocaleString()}</span>`);
+    } else if (quote.weaponSource === 'stash') {
+      billChips.push(`<span class="gs-bill-chip stash">📦 调取仓库现货（免枪钱）</span>`);
+    }
+    quote.missingParts.forEach(m => {
+      billChips.push(`<span class="gs-bill-chip buy">${gsEscapeHtml(m.name)} ✦${m.price.toLocaleString()}</span>`);
+    });
+    if (quote.stashParts.length) {
+      billChips.push(`<span class="gs-bill-chip stash">仓库免费复用 ×${quote.stashParts.length}</span>`);
+    }
+    const billHtml = billChips.length
+      ? billChips.join('')
+      : `<span class="gs-bill-chip ok">自由点击下方配件即可免费 3D 试配预览 · 改完一键买下</span>`;
+
+    const canApplyEquip = quote.hasChanges || (quote.weaponSource !== 'equipped' && !isBombZone);
+    const buyEquipLabel = !canApplyEquip
+      ? '✓ 已装配当前配置'
+      : (quote.totalCost > 0
+        ? `🛒 一键买下并装配 · ✦${quote.totalCost.toLocaleString()}`
+        : '✅ 免费应用并装配');
+
+    const checkoutHtml = `
+      <div class="gs-checkout-bar ${dirty ? 'dirty' : ''}">
+        <div class="gs-checkout-head">
+          <div class="gs-checkout-head-left">
+            <b>${gsEscapeHtml(wDispName)}</b>
+            <span class="gs-own-badge ${ownBadgeCls}">${ownBadgeTxt}</span>
+            ${dirty ? '<span class="gs-draft-badge">试配未结账</span>' : ''}
+          </div>
+          <div class="gs-checkout-head-right">
+            ${hasExistingGun ? `<button id="btn-gs-toggle-buynew" class="btn-outline sm" style="padding:2px 7px;font-size:10px;">${gunsmithBuyNewMode ? '切回改现有枪' : '切换买全新枪'}</button>` : ''}
+            <span style="color:#fbbf24;font-weight:700;">✦${credits.toLocaleString()}</span>
           </div>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;">
-          ${presets.length ? presets.map((p, i) => `
-            <div style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:3px;background:#0c0d11;border:1px solid rgba(255,255,255,0.12);font-size:11px;">
-              <button data-load-preset="${i}" style="background:none;border:none;color:#38bdf8;font-weight:700;cursor:pointer;padding:0;">${p.name}</button>
-              <button data-del-preset="${i}" style="background:none;border:none;color:#f87171;cursor:pointer;font-size:10px;padding:0 2px;">✕</button>
-            </div>`).join('') : '<span style="font-size:10.5px;color:#71717a;">暂无预设 · 配好后点击保存</span>'}
+        <div class="gs-bill-items">${billHtml}</div>
+        <div class="gs-checkout-actions">
+          <button id="btn-gs-buy-equip" class="btn-amber sm gs-buy-btn ${quote.totalCost > 0 && !canAfford ? 'insufficient' : ''}" ${!canApplyEquip ? 'disabled' : ''}>${buyEquipLabel}</button>
+          ${buyNewQuote ? `<button id="btn-gs-buy-stash" class="btn-outline sm" style="padding:5px 9px;font-size:10.5px;" title="不覆盖身上现有武器，直接买一把全新改装枪放入仓库">📦 买新枪入库 ✦${buyNewQuote.totalCost.toLocaleString()}</button>` : ''}
+          <button id="btn-save-gs-preset" class="btn-outline sm" style="padding:5px 9px;font-size:10.5px;">💾 存为方案</button>
+          <button id="btn-gs-reset-draft" class="btn-outline sm" style="padding:5px 8px;font-size:10.5px;" ${!dirty ? 'disabled' : ''}>↺ 还原</button>
+          <button id="btn-gs-strip-draft" class="btn-outline sm" style="padding:5px 8px;font-size:10.5px;">🧹 裸枪</button>
+        </div>
+      </div>`;
+
+    const presetsHtml = xpMasteryHtml + checkoutHtml + `
+      <div class="mod-group stitch-preset-group">
+        <div class="mod-group-title" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;color:#e8a838;">
+          <span>PRESETS // 改枪方案 (${presets.length}/${GUNSMITH_PRESET_MAX})</span>
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+            ${!isBombZone ? `<button id="btn-import-glb" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;" title="导入本地真实 .glb 3D 枪械模型">${hasCustomGlb ? '换 .glb' : '导入 .glb'}</button>${hasCustomGlb ? '<button id="btn-reset-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;color:#f87171;">还原</button>' : ''}` : ''}
+            <button id="btn-import-gs-code" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;">📥 导入方案码</button>
+          </div>
+        </div>
+        <div class="gs-preset-list">
+          ${presets.length ? presets.map((p, i) => {
+            const wObj = GameData.WEAPONS && GameData.WEAPONS[p.weaponId];
+            const wShort = wObj ? wObj.name.split(' ')[0] : p.weaponId;
+            return `
+            <div class="gs-preset-card">
+              <span class="gs-preset-wtag">${gsEscapeHtml(wShort)}</span>
+              <button class="gs-preset-name" data-preview-preset="${i}" title="点击载入 3D 试配预览（不扣款）">${gsEscapeHtml(p.name)}</button>
+              <div class="gs-preset-ops">
+                <button class="gs-preset-op buy" data-buy-preset="${i}" title="一键结账并装配此方案">买/装</button>
+                <button class="gs-preset-op" data-share-preset="${i}" title="复制改枪分享码">码</button>
+                <button class="gs-preset-op" data-rename-preset="${i}" title="重命名方案">改</button>
+                <button class="gs-preset-op del" data-del-preset="${i}" title="删除方案">✕</button>
+              </div>
+            </div>`;
+          }).join('') : '<span style="font-size:10.5px;color:#71717a;">暂无方案 · 未买也能自由试配后点击「存为方案」，或导入改枪码</span>'}
         </div>
       </div>`;
 
     panel.innerHTML = presetsHtml + Object.keys(slotLabels).map(slotKey => {
       const optsHtml = Object.values(GameData.ATTACHMENTS[slotKey] || {}).map(att => {
-        const eq = (curMods[slotKey] || 'none') === att.id;
+        const isEq = (curMods[slotKey] || 'none') === att.id;
+        const isDraftSel = (draftMods[slotKey] || 'none') === att.id;
         const lockedByLv = isBombZone && att.reqLv && wLvInfo.lv < att.reqLv;
         const cleanDesc = isBombZone ? att.desc : String(att.desc || '').replace(/^【枪械\s*Lv\.\d+\s*解锁】/, '');
         const art = att.id === 'none' ? window.EquipmentVisuals?.getWeaponImage?.(skinWeaponId) : window.EquipmentVisuals?.getPartImage?.(att.id);
+        let badgeTxt = '';
+        if (isEq && isDraftSel) badgeTxt = '已装配';
+        else if (isDraftSel && !isEq) {
+          badgeTxt = att.id === 'none' ? '试配·拆下' : (GameStorage.countAttachment(slotKey, att.id) ? '试配·库存' : `试配·✦${att.price.toLocaleString()}`);
+        } else if (isEq && !isDraftSel) {
+          badgeTxt = '当前已装';
+        } else if (lockedByLv) {
+          badgeTxt = `Lv.${att.reqLv}`;
+        } else {
+          badgeTxt = partTag(slotKey, att.id);
+        }
         return `
-          <button class="mod-btn has-art ${eq ? 'equipped' : ''}" data-mod-slot="${slotKey}" data-mod-id="${att.id}" title="${cleanDesc}" style="${lockedByLv ? 'opacity:0.6;' : ''}">
+          <button class="mod-btn has-art ${isEq ? 'equipped' : ''} ${isDraftSel && !isEq ? 'draft-selected' : ''}" data-mod-slot="${slotKey}" data-mod-id="${att.id}" title="${gsEscapeHtml(cleanDesc)}" style="${lockedByLv ? 'opacity:0.6;' : ''}">
             <img class="mod-art" src="${art || ''}" alt="" loading="lazy" decoding="async" />
             <div class="mod-btn-top">
-              <b>${att.name}</b>
-              <span class="m-price" style="${lockedByLv ? 'color:#f87171;' : ''}">${eq ? '已装配' : (lockedByLv ? `Lv.${att.reqLv}` : partTag(slotKey, att.id))}</span>
+              <b>${gsEscapeHtml(att.name)}</b>
+              <span class="m-price" style="${lockedByLv ? 'color:#f87171;' : ''}">${badgeTxt}</span>
             </div>
-            <span class="m-desc">${cleanDesc}</span>
+            <span class="m-desc">${gsEscapeHtml(cleanDesc)}</span>
           </button>
         `;
       }).join('');
@@ -6455,21 +6662,156 @@ window.GameUI = (function () {
       });
     }
 
+    const toggleBuyNewBtn = panel.querySelector('#btn-gs-toggle-buynew');
+    if (toggleBuyNewBtn) {
+      toggleBuyNewBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        gunsmithBuyNewMode = !gunsmithBuyNewMode;
+        renderGunsmithMods();
+      });
+    }
+
+    const buyEquipBtn = panel.querySelector('#btn-gs-buy-equip');
+    if (buyEquipBtn) {
+      buyEquipBtn.addEventListener('click', async () => {
+        const s = GameStorage.get();
+        const mode = isBombZone ? 'mods_only' : (gunsmithBuyNewMode ? 'buy_new' : 'auto');
+        const q = GameStorage.quoteGunsmithBuild(skinWeaponId, draftMods, { mode });
+        if (!q) return;
+        if (q.totalCost > (s.credits || 0)) {
+          return alert(`✦ 断层币不足！本次结账共需 ✦${q.totalCost.toLocaleString()}，当前仅有 ✦${(s.credits || 0).toLocaleString()}。\n你可以先点击「💾 存为方案」保留这套改枪！`);
+        }
+        if (q.totalCost > 0) {
+          const billDesc = formatGunsmithBillText(q);
+          const ok = await showUiConfirm(`确认结账并装配【${q.weaponName}】？\n${billDesc}\n\n合计：✦${q.totalCost.toLocaleString()}`, {
+            title: '改枪一键结账',
+            confirmText: `支付 ✦${q.totalCost.toLocaleString()} 并装配`
+          });
+          if (!ok) return;
+        }
+        const res = GameStorage.purchaseGunsmithBuild(skinWeaponId, draftMods, { mode, destination: 'equip' });
+        if (!res.ok) {
+          if (res.reason === 'stash_full') return alert('仓库空间不足，无法卸下当前武器！');
+          if (res.reason === 'credits') return alert(`✦ 断层币不足！需要 ✦${(res.cost || 0).toLocaleString()}。`);
+          return alert('装配失败，请稍后重试。');
+        }
+        clearGunsmithDraft(skinWeaponId);
+        gunsmithBuyNewMode = false;
+        GameAudio.lootReveal(res.spent > 0 ? 'gold' : 'rare');
+        showUiToast(res.spent > 0 ? `✅ 已购入并装配【${res.weaponName}】(-✦${res.spent.toLocaleString()})` : `✅ 已应用【${res.weaponName}】改枪配置`, 'success');
+        updateSkinPreviewModel();
+        renderGunsmithMods();
+        refreshLobby();
+      });
+    }
+
+    const buyStashBtn = panel.querySelector('#btn-gs-buy-stash');
+    if (buyStashBtn) {
+      buyStashBtn.addEventListener('click', async () => {
+        const s = GameStorage.get();
+        const q = GameStorage.quoteGunsmithBuild(skinWeaponId, draftMods, { mode: 'buy_new' });
+        if (!q) return;
+        if (q.totalCost > (s.credits || 0)) {
+          return alert(`✦ 断层币不足！买新枪入库共需 ✦${q.totalCost.toLocaleString()}，当前仅有 ✦${(s.credits || 0).toLocaleString()}。\n你可以先点击「💾 存为方案」保留！`);
+        }
+        const billDesc = formatGunsmithBillText(q);
+        const ok = await showUiConfirm(`确认购买全新改装【${q.weaponName}】并放入仓库？（不会替换身上武器）\n${billDesc}\n\n合计：✦${q.totalCost.toLocaleString()}`, {
+          title: '购买新枪入库',
+          confirmText: `支付 ✦${q.totalCost.toLocaleString()} 入库`
+        });
+        if (!ok) return;
+        const res = GameStorage.purchaseGunsmithBuild(skinWeaponId, draftMods, { mode: 'buy_new', destination: 'stash' });
+        if (!res.ok) {
+          if (res.reason === 'stash_full') return alert('仓库空间不足，请先清理后再入库！');
+          return alert(`✦ 断层币不足！需要 ✦${(res.cost || 0).toLocaleString()}。`);
+        }
+        GameAudio.lootReveal('gold');
+        showUiToast(`📦 全新改装【${res.weaponName}】已放入仓库 (-✦${res.spent.toLocaleString()})`, 'success');
+        renderGunsmithMods();
+        refreshLobby();
+      });
+    }
+
+    const resetDraftBtn = panel.querySelector('#btn-gs-reset-draft');
+    if (resetDraftBtn) {
+      resetDraftBtn.addEventListener('click', () => {
+        clearGunsmithDraft(skinWeaponId);
+        GameAudio.uiClick();
+        renderGunsmithMods();
+        updateSkinPreviewModel();
+      });
+    }
+
+    const stripDraftBtn = panel.querySelector('#btn-gs-strip-draft');
+    if (stripDraftBtn) {
+      stripDraftBtn.addEventListener('click', () => {
+        applyGunsmithDraftObject(skinWeaponId, GameData.emptyMods());
+        GameAudio.uiClick();
+        renderGunsmithMods();
+        updateSkinPreviewModel();
+      });
+    }
+
     const savePreBtn = panel.querySelector('#btn-save-gs-preset');
     if (savePreBtn) {
       savePreBtn.addEventListener('click', async () => {
         const s = GameStorage.get();
         if (!Array.isArray(s.gunsmithPresets)) s.gunsmithPresets = [];
-        if (s.gunsmithPresets.length >= 5) return alert('最多保存 5 套改枪预设方案，请先删除旧方案！');
         const wN = (GameData.WEAPONS && GameData.WEAPONS[skinWeaponId] && GameData.WEAPONS[skinWeaponId].name.split(' ')[0]) || skinWeaponId;
-        const pName = await showUiPrompt('为这套改枪方案起个名字：', `${wN} 满改方案#${s.gunsmithPresets.length + 1}`, { title: '保存改枪预设', maxLength: 14 });
-        if (!pName) return;
-        s.gunsmithPresets.push({ name: pName.slice(0, 14), weaponId: skinWeaponId, mods: { ...GameStorage.getWeaponMods(skinWeaponId) } });
+        const defName = `${wN} 方案#${s.gunsmithPresets.length + 1}`;
+        const pName = await showUiPrompt('为当前改枪（含未购买的试配）起个名字：', defName, { title: '保存改枪方案', maxLength: 14 });
+        if (!pName || !pName.trim()) return;
+        const cleanName = pName.trim().slice(0, 14);
+        if (window.GameData && ((GameData.isBlockedNickname && GameData.isBlockedNickname(cleanName)) || (GameData.containsSensitiveWord && GameData.containsSensitiveWord(cleanName)))) {
+          return alert('⚠️ 方案名称包含敏感或违规词汇，请换一个名称！');
+        }
+        const dupIdx = s.gunsmithPresets.findIndex(p => p && p.name === cleanName);
+        if (dupIdx >= 0) {
+          if (!(await showUiConfirm(`已存在同名方案【${cleanName}】，是否覆盖更新？`, { title: '覆盖方案', confirmText: '覆盖保存' }))) return;
+          s.gunsmithPresets[dupIdx] = { name: cleanName, weaponId: skinWeaponId, mods: { ...draftMods }, updatedAt: Date.now() };
+        } else {
+          if (s.gunsmithPresets.length >= GUNSMITH_PRESET_MAX) {
+            return alert(`最多保存 ${GUNSMITH_PRESET_MAX} 套改枪方案，请先删除旧方案或覆盖同名方案！`);
+          }
+          s.gunsmithPresets.push({ name: cleanName, weaponId: skinWeaponId, mods: { ...draftMods }, updatedAt: Date.now() });
+        }
         GameStorage.save();
         GameAudio.lootReveal('gold');
+        showUiToast(`💾 已保存改枪方案【${cleanName}】`, 'success');
         renderGunsmithMods();
       });
     }
+
+    const importCodeBtn = panel.querySelector('#btn-import-gs-code');
+    if (importCodeBtn) {
+      importCodeBtn.addEventListener('click', async () => {
+        const code = await showUiPrompt('粘贴以 EEGS1- 开头的改枪分享码：', '', { title: '导入改枪方案码', maxLength: 512 });
+        if (!code || !code.trim()) return;
+        const parsed = decodeGunsmithCode(code);
+        if (!parsed) return alert('❌ 改枪码格式无效或已损坏（需以 EEGS1- 开头）。');
+        const s = GameStorage.get();
+        const { appliedMods, skippedLocked } = filterPresetModsForZone(parsed.weaponId, parsed.mods, isBombZone, s);
+        skinWeaponId = parsed.weaponId;
+        const wSel = document.getElementById('skin-weapon-select');
+        if (wSel) wSel.value = skinWeaponId;
+        applyGunsmithDraftObject(skinWeaponId, appliedMods);
+        updateSkinPreviewModel();
+        renderGunsmithMods();
+        renderSkinsGrid();
+        showUiToast(`📥 已导入【${parsed.name}】到 3D 试配预览${skippedLocked.length ? `（跳过未解锁 ${skippedLocked.length} 件）` : ''}`, 'success');
+        if (await showUiConfirm(`已将【${parsed.name}】载入 3D 试配预览！\n是否同时保存到你的方案列表？`, { title: '保存导入方案', confirmText: '存为方案' })) {
+          if (!Array.isArray(s.gunsmithPresets)) s.gunsmithPresets = [];
+          if (s.gunsmithPresets.length < GUNSMITH_PRESET_MAX) {
+            s.gunsmithPresets.push({ name: parsed.name, weaponId: parsed.weaponId, mods: { ...appliedMods }, updatedAt: Date.now() });
+            GameStorage.save();
+            renderGunsmithMods();
+          } else {
+            alert(`方案已满（${GUNSMITH_PRESET_MAX}/${GUNSMITH_PRESET_MAX}），请先删除旧方案后再保存。`);
+          }
+        }
+      });
+    }
+
     panel.querySelectorAll('button[data-del-preset]').forEach(btn => {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.dataset.delPreset, 10);
@@ -6480,41 +6822,107 @@ window.GameUI = (function () {
         renderGunsmithMods();
       });
     });
-    panel.querySelectorAll('button[data-load-preset]').forEach(btn => {
+
+    panel.querySelectorAll('button[data-rename-preset]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const idx = parseInt(btn.dataset.loadPreset, 10);
+        const idx = parseInt(btn.dataset.renamePreset, 10);
         const s = GameStorage.get();
         const pre = s.gunsmithPresets && s.gunsmithPresets[idx];
         if (!pre) return;
-        const curLv = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo((s.weaponXp && s.weaponXp[pre.weaponId]) || 0).lv : 1;
-        const appliedMods = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none' };
-        const skippedLocked = [];
-        Object.entries(pre.mods || {}).forEach(([sk, mid]) => {
-          if (!mid || mid === 'none') return;
-          const att = GameData.ATTACHMENTS && GameData.ATTACHMENTS[sk] && GameData.ATTACHMENTS[sk][mid];
-          if (!att) return;
-          if (isBombZone && att.reqLv && curLv < att.reqLv) {
-            skippedLocked.push(`${att.name}(需Lv.${att.reqLv})`);
-            return;
-          }
-          appliedMods[sk] = mid;
-        });
-        const bill = GameStorage.quoteMods(pre.weaponId, appliedMods);
-        if (bill.cost > (s.credits || 0)) {
-          return alert(`✦ 断层币不足！本方案缺 ${bill.missing.length} 件配件，共需 ✦${bill.cost.toLocaleString()}，当前仅有 ✦${(s.credits || 0).toLocaleString()}。`);
+        const nextN = await showUiPrompt('输入新的方案名称：', pre.name, { title: '重命名方案', maxLength: 14 });
+        if (!nextN || !nextN.trim()) return;
+        const cleanName = nextN.trim().slice(0, 14);
+        if (window.GameData && ((GameData.isBlockedNickname && GameData.isBlockedNickname(cleanName)) || (GameData.containsSensitiveWord && GameData.containsSensitiveWord(cleanName)))) {
+          return alert('⚠️ 方案名称包含敏感或违规词汇，请换一个名称！');
         }
-        if (bill.cost && !(await showUiConfirm(`方案【${pre.name}】还缺 ${bill.missing.length} 件配件：\n${bill.missing.map(m => `· ${m.name} ✦${m.price.toLocaleString()}`).join('\n')}\n\n合计 ✦${bill.cost.toLocaleString()}，确认结账并装配？`, { title: '改枪结账', confirmText: `支付 ✦${bill.cost.toLocaleString()}` }))) return;
+        pre.name = cleanName;
+        pre.updatedAt = Date.now();
+        GameStorage.save();
+        GameAudio.uiClick();
+        renderGunsmithMods();
+      });
+    });
+
+    panel.querySelectorAll('button[data-share-preset]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const idx = parseInt(btn.dataset.sharePreset, 10);
+        const s = GameStorage.get();
+        const pre = s.gunsmithPresets && s.gunsmithPresets[idx];
+        if (!pre) return;
+        const code = encodeGunsmithCode(pre);
+        if (!code) return alert('生成分享码失败。');
+        let copied = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(code);
+            copied = true;
+          }
+        } catch {}
+        GameAudio.uiClick();
+        if (copied) {
+          showUiToast(`📋 已复制【${pre.name}】改枪码`, 'success');
+        } else {
+          await showUiPrompt(`方案【${pre.name}】的分享码（全选复制）：`, code, { title: '改枪分享码', maxLength: 512 });
+        }
+      });
+    });
+
+    panel.querySelectorAll('button[data-preview-preset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.previewPreset, 10);
+        const s = GameStorage.get();
+        const pre = s.gunsmithPresets && s.gunsmithPresets[idx];
+        if (!pre || !GameData.WEAPONS[pre.weaponId]) return;
+        const { appliedMods, skippedLocked } = filterPresetModsForZone(pre.weaponId, pre.mods, isBombZone, s);
         skinWeaponId = pre.weaponId;
         const wSel = document.getElementById('skin-weapon-select');
         if (wSel) wSel.value = skinWeaponId;
-        Object.entries(appliedMods).forEach(([sk, mid]) => GameStorage.setMod(skinWeaponId, sk, mid, { buy: true }));
-        GameStorage.save();
+        applyGunsmithDraftObject(skinWeaponId, appliedMods);
+        GameAudio.uiClick();
+        updateSkinPreviewModel();
+        renderGunsmithMods();
+        renderSkinsGrid();
+        showUiToast(skippedLocked.length
+          ? `👁 已载入【${pre.name}】试配（爆破跳过未解锁：${skippedLocked.length} 件）`
+          : `👁 已载入【${pre.name}】3D 试配预览，可微调或一键买下`, 'info');
+      });
+    });
+
+    panel.querySelectorAll('button[data-buy-preset]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const idx = parseInt(btn.dataset.buyPreset, 10);
+        const s = GameStorage.get();
+        const pre = s.gunsmithPresets && s.gunsmithPresets[idx];
+        if (!pre || !GameData.WEAPONS[pre.weaponId]) return;
+        const { appliedMods, skippedLocked } = filterPresetModsForZone(pre.weaponId, pre.mods, isBombZone, s);
+        const mode = isBombZone ? 'mods_only' : 'auto';
+        const q = GameStorage.quoteGunsmithBuild(pre.weaponId, appliedMods, { mode });
+        if (!q) return;
+        if (q.totalCost > (s.credits || 0)) {
+          return alert(`✦ 断层币不足！方案【${pre.name}】共需 ✦${q.totalCost.toLocaleString()}，当前仅有 ✦${(s.credits || 0).toLocaleString()}。`);
+        }
+        if (q.totalCost > 0) {
+          const billDesc = formatGunsmithBillText(q);
+          if (!(await showUiConfirm(`方案【${pre.name}】结账明细：\n${billDesc}\n\n合计 ✦${q.totalCost.toLocaleString()}，确认一键买下并装配？`, { title: '方案一键购买', confirmText: `支付 ✦${q.totalCost.toLocaleString()}` }))) return;
+        }
+        const res = GameStorage.purchaseGunsmithBuild(pre.weaponId, appliedMods, { mode, destination: 'equip' });
+        if (!res.ok) {
+          if (res.reason === 'stash_full') return alert('仓库空间不足，无法卸下当前武器！');
+          return alert(`购买失败：需要 ✦${(res.cost || 0).toLocaleString()}。`);
+        }
+        skinWeaponId = pre.weaponId;
+        const wSel = document.getElementById('skin-weapon-select');
+        if (wSel) wSel.value = skinWeaponId;
+        clearGunsmithDraft(skinWeaponId);
+        gunsmithBuyNewMode = false;
         GameAudio.lootReveal('gold');
         updateSkinPreviewModel();
+        renderGunsmithMods();
+        renderSkinsGrid();
         refreshLobby();
-        alert(skippedLocked.length
-          ? `✅ 已应用【${pre.name}】！以下配件在 5v5 爆破中尚未达到解锁等级已跳过：${skippedLocked.join('、')}`
-          : `✅ 已一键复刻【${pre.name}】全部 7 槽位配件！`);
+        showUiToast(skippedLocked.length
+          ? `✅ 已装配【${pre.name}】（爆破跳过未解锁 ${skippedLocked.length} 件）`
+          : `✅ 已一键复刻并装配【${pre.name}】！`, 'success');
       });
     });
 
@@ -6529,11 +6937,10 @@ window.GameUI = (function () {
             return alert(`🔒【${att.name}】在 5v5 爆破模式中需要将该枪械升级至 Lv.${att.reqLv} 解锁！\n请点击上方「⬆️ 吃经验卡 (+100XP)」或使用该枪实战升级。`);
           }
         }
-        installPart(skinWeaponId, slotKey, modId).then(ok => {
-          if (!ok) return;
-          updateSkinPreviewModel();
-          refreshLobby();
-        });
+        setGunsmithDraftSlot(skinWeaponId, slotKey, modId);
+        GameAudio.uiClick();
+        renderGunsmithMods();
+        updateSkinPreviewModel();
       });
     });
   }
@@ -6715,7 +7122,8 @@ window.GameUI = (function () {
 
     const w = canvas.clientWidth || 420;
     const h = canvas.clientHeight || 280;
-    const curMods = GameStorage.getWeaponMods(skinWeaponId);
+    const curMods = getGunsmithActiveMods(skinWeaponId);
+    const eqMods = getGunsmithEquippedMods(skinWeaponId);
     const anchors = skinModel.userData.slotAnchors;
     skinModel.updateMatrixWorld(true);
 
@@ -6754,14 +7162,17 @@ window.GameUI = (function () {
     botSlots.forEach((s, i) => { s.px = botXs[i] || 0.5; s.py = 0.91; });
     const allSlots = topSlots.concat(botSlots);
 
-    const keySig = skinWeaponId + ':' + allSlots.map(s => `${s.key}@${Math.round(s.px * 100)}:${curMods[s.key] || 'none'}`).join('|');
+    const keySig = skinWeaponId + ':' + allSlots.map(s => `${s.key}@${Math.round(s.px * 100)}:${curMods[s.key] || 'none'}:${eqMods[s.key] || 'none'}`).join('|');
     if (_calloutPillsKey !== keySig) {
       _calloutPillsKey = keySig;
       layer.innerHTML = allSlots.map(m => {
         const mId = curMods[m.key] || 'none';
+        const isDraftDiff = mId !== (eqMods[m.key] || 'none');
         const att = (GameData.ATTACHMENTS[m.key] && GameData.ATTACHMENTS[m.key][mId]) || { name: '原厂' };
         const isUp = mId !== 'none';
-        return `<button data-callout-slot="${m.key}" style="position:absolute;left:${m.px * 100}%;top:${m.py * 100}%;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;padding:2px 7px;border-radius:4px;font-size:10.5px;line-height:1.25;white-space:nowrap;background:rgba(8,16,30,0.9);border:1px solid ${isUp ? 'rgba(44,244,255,0.85)' : 'rgba(130,160,195,0.45)'};color:${isUp ? '#e8fbff' : '#9eb7d8'};"><b style="color:${isUp ? '#2cf4ff' : '#cbd5e1'};">${m.label}</b>·${att.name.slice(0, 6)}</button>`;
+        const borderCol = isDraftDiff ? 'rgba(251,191,36,0.92)' : (isUp ? 'rgba(44,244,255,0.85)' : 'rgba(130,160,195,0.45)');
+        const lblCol = isDraftDiff ? '#fbbf24' : (isUp ? '#2cf4ff' : '#cbd5e1');
+        return `<button data-callout-slot="${m.key}" style="position:absolute;left:${m.px * 100}%;top:${m.py * 100}%;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;padding:2px 7px;border-radius:4px;font-size:10.5px;line-height:1.25;white-space:nowrap;background:rgba(8,16,30,0.9);border:1px solid ${borderCol};color:${isDraftDiff ? '#fef3c7' : (isUp ? '#e8fbff' : '#9eb7d8')};"><b style="color:${lblCol};">${isDraftDiff ? '试·' : ''}${m.label}</b>·${gsEscapeHtml(att.name.slice(0, 6))}</button>`;
       }).join('');
       layer.querySelectorAll('button[data-callout-slot]').forEach(btn => {
         btn.addEventListener('click', e => {
@@ -6782,10 +7193,11 @@ window.GameUI = (function () {
     for (const m of allSlots) {
       const lx = m.px * w;
       const ly = m.py * h + (m.side === 'top' ? 12 : -12);
+      const isDraftDiff = (curMods[m.key] || 'none') !== (eqMods[m.key] || 'none');
       const isUp = (curMods[m.key] || 'none') !== 'none';
-      const stroke = isUp ? '#2cf4ff' : 'rgba(148,176,208,0.55)';
-      linesSvg += `<line x1="${m.ax.toFixed(1)}" y1="${m.ay.toFixed(1)}" x2="${lx.toFixed(1)}" y2="${ly.toFixed(1)}" stroke="${stroke}" stroke-width="${isUp ? 1.25 : 0.9}" stroke-dasharray="${isUp ? '' : '3 2'}" />`;
-      linesSvg += `<circle cx="${m.ax.toFixed(1)}" cy="${m.ay.toFixed(1)}" r="${isUp ? 3.2 : 2.4}" fill="${stroke}" stroke="#06101f" stroke-width="1" />`;
+      const stroke = isDraftDiff ? '#fbbf24' : (isUp ? '#2cf4ff' : 'rgba(148,176,208,0.55)');
+      linesSvg += `<line x1="${m.ax.toFixed(1)}" y1="${m.ay.toFixed(1)}" x2="${lx.toFixed(1)}" y2="${ly.toFixed(1)}" stroke="${stroke}" stroke-width="${isUp || isDraftDiff ? 1.25 : 0.9}" stroke-dasharray="${isUp || isDraftDiff ? '' : '3 2'}" />`;
+      linesSvg += `<circle cx="${m.ax.toFixed(1)}" cy="${m.ay.toFixed(1)}" r="${isUp || isDraftDiff ? 3.2 : 2.4}" fill="${stroke}" stroke="#06101f" stroke-width="1" />`;
     }
     svg.innerHTML = linesSvg;
   }
@@ -6796,20 +7208,25 @@ window.GameUI = (function () {
     const save = GameStorage.get();
     const isBombZone = (activeHubZone === 'bomb');
     const curLv = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo((save.weaponXp && save.weaponXp[skinWeaponId]) || 0).lv : 1;
-    const curMods = GameStorage.getWeaponMods(skinWeaponId);
+    const curMods = getGunsmithEquippedMods(skinWeaponId);
+    const draftMods = getGunsmithActiveMods(skinWeaponId);
     const names = { optic: '🎯 瞄具', rail: '🛤️ 战术导轨', barrel: '📏 枪管', muzzle: '🔇 枪口', grip: '✊ 下挂/镭射', mag: '🔋 弹匣', stock: '📐 枪托' };
     const opts = Object.values(GameData.ATTACHMENTS[slotKey]);
     pop.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <b style="color:#2cf4ff;font-size:12px;">${names[slotKey] || slotKey} · 点击直接选配</b>
+        <b style="color:#2cf4ff;font-size:12px;">${names[slotKey] || slotKey} · 点击试配（右侧一键结账）</b>
         <button id="btn-pop-close" class="btn-outline" style="padding:1px 7px;font-size:10.5px;">✕</button>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:5px;">
         ${opts.map(att => {
-          const eq = (curMods[slotKey] || 'none') === att.id;
+          const isEq = (curMods[slotKey] || 'none') === att.id;
+          const isDraftSel = (draftMods[slotKey] || 'none') === att.id;
           const lockedByLv = isBombZone && att.reqLv && curLv < att.reqLv;
-          return `<button data-pop-mod="${att.id}" style="padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;opacity:${lockedByLv ? '0.6' : '1'};background:${eq ? 'rgba(44,244,255,0.22)' : 'rgba(18,32,54,0.92)'};border:1px solid ${eq ? '#2cf4ff' : (lockedByLv ? 'rgba(255,92,114,0.5)' : 'rgba(120,155,195,0.4)')};color:#e6f4ff;">
-            <b>${att.name}</b> <small style="color:${eq ? '#18ffa8' : (lockedByLv ? '#ff7b8e' : '#ffd038')};">${eq ? '✓已装' : (lockedByLv ? `🔒Lv.${att.reqLv}` : partTag(slotKey, att.id))}</small>
+          const tagTxt = (isEq && isDraftSel) ? '✓已装'
+            : (isDraftSel && !isEq) ? (att.id === 'none' ? '试·拆下' : (GameStorage.countAttachment(slotKey, att.id) ? '试·库存' : `试·✦${att.price.toLocaleString()}`))
+            : (lockedByLv ? `🔒Lv.${att.reqLv}` : partTag(slotKey, att.id));
+          return `<button data-pop-mod="${att.id}" style="padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;opacity:${lockedByLv ? '0.6' : '1'};background:${isDraftSel && !isEq ? 'rgba(245,158,11,0.22)' : (isDraftSel ? 'rgba(44,244,255,0.22)' : 'rgba(18,32,54,0.92)')};border:1px solid ${isDraftSel && !isEq ? '#fbbf24' : (isDraftSel ? '#2cf4ff' : (lockedByLv ? 'rgba(255,92,114,0.5)' : 'rgba(120,155,195,0.4)'))};color:#e6f4ff;">
+            <b>${gsEscapeHtml(att.name)}</b> <small style="color:${isEq && isDraftSel ? '#18ffa8' : (isDraftSel && !isEq ? '#fde68a' : (lockedByLv ? '#ff7b8e' : '#ffd038'))};">${tagTxt}</small>
           </button>`;
         }).join('')}
       </div>`;
@@ -6823,12 +7240,11 @@ window.GameUI = (function () {
         if (isBombZone && att && att.reqLv && curLv < att.reqLv) {
           return alert(`🔒【${att.name}】在 5v5 爆破模式中需要将该枪械升级至 Lv.${att.reqLv} 解锁！`);
         }
-        installPart(skinWeaponId, slotKey, modId).then(ok => {
-          if (!ok) return;
-          updateSkinPreviewModel();
-          refreshLobby();
-          openGunsmithSlotPopover(slotKey);
-        });
+        setGunsmithDraftSlot(skinWeaponId, slotKey, modId);
+        GameAudio.uiClick();
+        renderGunsmithMods();
+        updateSkinPreviewModel();
+        openGunsmithSlotPopover(slotKey);
       });
     });
   }
@@ -6914,7 +7330,9 @@ window.GameUI = (function () {
     }
 
     const skinId = save.weaponSkins[skinWeaponId] || 'default';
-    const mods = GameStorage.getWeaponMods(skinWeaponId);
+    const isModsDraftView = workshopSubtab === 'mods';
+    const mods = isModsDraftView ? getGunsmithActiveMods(skinWeaponId) : GameStorage.getWeaponMods(skinWeaponId);
+    const draftDirty = isModsDraftView && isGunsmithDraftDirty(skinWeaponId);
     const rawWep = GameModels.createWeaponModel(skinWeaponId, skinId, mods);
     const box = new THREE.Box3().setFromObject(rawWep);
     const sz = new THREE.Vector3();
@@ -6945,19 +7363,28 @@ window.GameUI = (function () {
     skinScene.add(skinModel);
 
     const eff = GameData.getModifiedWeapon(skinWeaponId, mods);
+    const baseEff = draftDirty ? GameData.getModifiedWeapon(skinWeaponId, getGunsmithEquippedMods(skinWeaponId)) : eff;
+    const fmtDelta = (val, baseVal, lowerBetter = false, digits = 0) => {
+      if (!draftDirty) return '';
+      const diff = Number((val - baseVal).toFixed(digits));
+      if (!diff) return '';
+      const good = lowerBetter ? diff < 0 : diff > 0;
+      const txt = diff > 0 ? `+${diff.toFixed(digits)}` : `${diff.toFixed(digits)}`;
+      return `<em class="${good ? 'gs-delta-up' : 'gs-delta-down'}">(${txt})</em>`;
+    };
     const s = GameData.SKINS[skinId] || GameData.SKINS.default;
     const tInfo = GameData.SKIN_TIERS[s.tier] || GameData.SKIN_TIERS.green;
     document.getElementById('skin-preview-info').innerHTML =
-      `<b>${eff.name}</b> · 涂装：<span style="color:${tInfo.color}">[${tInfo.name}] ${s.name}</span>`;
+      `<b>${gsEscapeHtml(eff.name)}</b> · 涂装：<span style="color:${tInfo.color}">[${tInfo.name}] ${s.name}</span>${draftDirty ? '<span class="gs-draft-badge">试配预览中</span>' : ''}`;
 
     const statsEl = document.getElementById('gunsmith-live-stats');
     if (statsEl) {
       statsEl.innerHTML = `
-        <div class="gs-metric"><span class="gs-m-lbl">伤害</span><b class="gs-m-val">${eff.damage}${eff.pellets > 1 ? '×' + eff.pellets : ''}</b></div>
-        <div class="gs-metric"><span class="gs-m-lbl">射速</span><b class="gs-m-val">${eff.rpm}</b><span class="gs-m-sub">RPM</span></div>
-        <div class="gs-metric"><span class="gs-m-lbl">弹匣</span><b class="gs-m-val">${eff.magSize}</b><span class="gs-m-sub">发</span></div>
-        <div class="gs-metric"><span class="gs-m-lbl">换弹</span><b class="gs-m-val">${eff.reloadTime}s</b></div>
-        <div class="gs-metric"><span class="gs-m-lbl">后坐力</span><b class="gs-m-val" style="color:#38bdf8;">${(eff.recoil * 1000).toFixed(1)}</b></div>
+        <div class="gs-metric"><span class="gs-m-lbl">伤害</span><b class="gs-m-val">${eff.damage}${eff.pellets > 1 ? '×' + eff.pellets : ''}${fmtDelta(eff.damage, baseEff.damage, false, 0)}</b></div>
+        <div class="gs-metric"><span class="gs-m-lbl">射速</span><b class="gs-m-val">${eff.rpm}${fmtDelta(eff.rpm, baseEff.rpm, false, 0)}</b><span class="gs-m-sub">RPM</span></div>
+        <div class="gs-metric"><span class="gs-m-lbl">弹匣</span><b class="gs-m-val">${eff.magSize}${fmtDelta(eff.magSize, baseEff.magSize, false, 0)}</b><span class="gs-m-sub">发</span></div>
+        <div class="gs-metric"><span class="gs-m-lbl">换弹</span><b class="gs-m-val">${eff.reloadTime}s${fmtDelta(eff.reloadTime, baseEff.reloadTime, true, 2)}</b></div>
+        <div class="gs-metric"><span class="gs-m-lbl">后坐力</span><b class="gs-m-val" style="color:#38bdf8;">${(eff.recoil * 1000).toFixed(1)}${fmtDelta(eff.recoil * 1000, baseEff.recoil * 1000, true, 1)}</b></div>
         <div class="gs-metric"><span class="gs-m-lbl">消音</span><b class="gs-m-val" style="color:${eff.silenced ? '#e8a838' : '#71717a'};">${eff.silenced ? '开启' : '关闭'}</b></div>
       `;
     }
