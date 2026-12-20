@@ -1,7 +1,7 @@
 ﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 266,
+  APP_BUILD: 273,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -1353,6 +1353,8 @@ window.GameData = {
   },
 
   // Original Melee Star-Blades (星刃)
+  // motion：每把刀獨立的持刀個性。pos／rot＝第一人稱握姿相對基準的偏移；cadence＝步頻；sway／flick／bob＝左右擺、腕部翻轉、上下起伏；
+  // swing＝揮擊動畫速率；third＝第三人稱（pitch／yaw／roll 靜止刀向、trail 奔跑時刀身後拖、sweep 手臂後掠、elbow 屈肘、reach 前擺）
   KNIFE_SKINS: {
     knife_default: {
       id: 'knife_default',
@@ -1367,6 +1369,8 @@ window.GameData = {
         { name: '直刺突袭', style: 'thrust', dmgMult: 1.28, rangeMult: 1.12, cd: 0.48 }
       ],
       heavy: { name: '重击劈砍', style: 'overhead', dmgMult: 1.45, rangeMult: 1.15, cd: 0.62 },
+      motion: { pos: [-0.05, 0.02, -0.02], rot: [0.10, 0.88, -0.10], cadence: 1, sway: 1, flick: 0.8, bob: 1, swing: 1,
+        third: { pitch: 0.42, yaw: -0.14, roll: -0.06, trail: 0.15, sweep: 0.12, elbow: -0.75, reach: 0.75 } },
       inspectType: 'tilt',
       inspectName: '侧翻刃锋检视',
       body: 0x263145,
@@ -1389,6 +1393,8 @@ window.GameData = {
         { name: '蝶影穿刺', style: 'thrust', dmgMult: 1.38, rangeMult: 1.15, cd: 0.42 }
       ],
       heavy: { name: '蝶翼重劈', style: 'overhead', dmgMult: 1.50, rangeMult: 1.16, cd: 0.58 },
+      motion: { pos: [-0.02, -0.01, 0], rot: [0.85, 0.60, 0.65], cadence: 1.16, sway: 0.8, flick: 1.9, bob: 0.75, swing: 1.22,
+        third: { pitch: 0.85, yaw: 0.10, roll: 0.35, trail: 0.55, sweep: 0.45, elbow: -0.55, reach: 0.45 } },
       inspectType: 'butterfly',
       inspectName: '360° 双翼折光旋舞',
       body: 0x22103b,
@@ -1411,6 +1417,8 @@ window.GameData = {
         { name: '蚀月终结', style: 'overhead', dmgMult: 1.40, rangeMult: 1.14, cd: 0.45 }
       ],
       heavy: { name: '蚀月断腕重击', style: 'overhead', dmgMult: 1.55, rangeMult: 1.16, cd: 0.58 },
+      motion: { pos: [-0.07, 0.045, 0.05], rot: [0.10, 0.62, -0.62], cadence: 1.08, sway: 1.15, flick: 1.25, bob: 0.6, swing: 1.12,
+        third: { pitch: 1.75, yaw: 0.30, roll: -0.45, trail: 0.25, sweep: 0.05, elbow: -1.15, reach: 0.35 } },
       inspectType: 'karambit',
       inspectName: '蚀月弧环高速回旋',
       body: 0xd4a024,
@@ -1431,6 +1439,8 @@ window.GameData = {
         { name: '逆袈裟纵劈', style: 'overhead', dmgMult: 1.38, rangeMult: 1.14, cd: 0.52 }
       ],
       heavy: { name: '星蚀天翔重劈', style: 'overhead', dmgMult: 1.58, rangeMult: 1.18, cd: 0.66 },
+      motion: { pos: [0.02, -0.05, 0], rot: [0.20, 1.05, -0.05], cadence: 0.86, sway: 0.7, flick: 0.45, bob: 1.35, swing: 0.88,
+        third: { pitch: 0.42, yaw: -0.14, roll: -0.06, trail: 1.55, sweep: 1, elbow: 0.07, reach: 0.12 } },
       inspectType: 'katana',
       inspectName: '居合拂刃 · 紫电弧光',
       body: 0x1a1230,
@@ -1908,8 +1918,8 @@ window.GameData = {
       type: 'REVOLVER',
       price: 11500,
       damage: 78,
-      headMult: 2.3,
-      rpm: 220,
+      headMult: 2.4,
+      rpm: 230,
       magSize: 6,
       reserve: 60,
       reloadTime: 1.65,
@@ -1926,7 +1936,7 @@ window.GameData = {
       pellets: 1,
       range: 138,
       adsFov: 50,
-      desc: '六发大口径磁爆转轮手炮，高机动 + 2.3× 超高爆头倍率，精准点射一发入魂。'
+      desc: '六发大口径磁爆转轮手炮，高机动 + 2.4× 爆头倍率；中键 / N 扇射打空弹巢（手机长按开火）。'
     },
     m870: {
       id: 'm870',
@@ -1993,7 +2003,7 @@ window.GameData = {
       reserve: 165,
       reloadTime: 1.55,
       spread: 0.014,
-      adsSpread: 0.0225,
+      adsSpread: 0.015,
       bloomPerShot: 0.0088,
       maxBloom: 0.072,
       bloomRecover: 0.25,
@@ -2012,7 +2022,7 @@ window.GameData = {
       name: '旋穹-50 顶置冲锋',
       type: 'SMG',
       price: 15800,
-      damage: 26,
+      damage: 23,
       headMult: 1.8,
       rpm: 900,
       magSize: 50,
@@ -2038,7 +2048,7 @@ window.GameData = {
       name: '焚城-H2 重型战步',
       type: 'AR',
       price: 21500,
-      damage: 42,
+      damage: 40,
       headMult: 2.1,
       rpm: 500,
       magSize: 25,
@@ -2057,7 +2067,7 @@ window.GameData = {
       pellets: 1,
       range: 168,
       adsFov: 48,
-      desc: '大口径 7.62 重型战斗步枪，单发 42 高伤与极佳中远距点射精度。'
+      desc: '大口径 7.62 重型战斗步枪，单发 40 高伤与极佳中远距点射精度。'
     },
     m249: {
       id: 'm249',
@@ -2084,6 +2094,137 @@ window.GameData = {
       range: 155,
       adsFov: 52,
       desc: '100 发超大弹鼓链式轻机枪，强力火力压制与守点利器，全队推进核心。'
+    },
+    frostlance: {
+      id: 'frostlance',
+      name: '霜棱-S5 精确步枪',
+      type: 'AR',
+      price: 18500,
+      damage: 46,
+      headMult: 2.2,
+      rpm: 360,
+      magSize: 20,
+      reserve: 120,
+      reloadTime: 1.85,
+      spread: 0.024,
+      adsSpread: 0.0046,
+      bloomPerShot: 0.017,
+      maxBloom: 0.07,
+      bloomRecover: 0.22,
+      moveSpreadMult: 1.2,
+      recoilH: 0.004,
+      recoil: 0.026,
+      mobility: 76,
+      auto: false,
+      pellets: 1,
+      range: 205,
+      adsFov: 38,
+      desc: '半自动长管精确步枪，46 单发高伤 + 2.2× 爆头倍率，补足步枪与狙击之间的中远距离点杀。'
+    },
+    stormmaw: {
+      id: 'stormmaw',
+      name: '雷殛-24 连发霰弹',
+      type: 'SHOTGUN',
+      price: 19800,
+      damage: 12,
+      headMult: 1.35,
+      rpm: 200,
+      magSize: 12,
+      reserve: 60,
+      reloadTime: 0.34,
+      spread: 0.076,
+      adsSpread: 0.034,
+      bloomPerShot: 0.013,
+      maxBloom: 0.06,
+      bloomRecover: 0.24,
+      moveSpreadMult: 0.55,
+      recoilH: 0.006,
+      recoil: 0.032,
+      mobility: 78,
+      auto: true,
+      pellets: 7,
+      range: 34,
+      adsFov: 58,
+      desc: '全自动 7 枚弹丸霰弹枪（总伤 84），以射速换单发威力，适合破门与连续清房。'
+    },
+    starfall: {
+      id: 'starfall',
+      name: '星坠-P2 连发手枪',
+      type: 'REVOLVER',
+      price: 7200,
+      damage: 21,
+      headMult: 1.6,
+      rpm: 720,
+      magSize: 20,
+      reserve: 160,
+      reloadTime: 1.15,
+      spread: 0.018,
+      adsSpread: 0.0165,
+      bloomPerShot: 0.0105,
+      maxBloom: 0.066,
+      bloomRecover: 0.3,
+      moveSpreadMult: 0.45,
+      recoilH: 0.005,
+      recoil: 0.012,
+      mobility: 98,
+      auto: true,
+      pellets: 1,
+      range: 64,
+      adsFov: 57,
+      desc: '全自动轻型手枪，机动 98 为全武器最高，换弹仅 1.15 秒，低价跑图与残局补枪首选。'
+    },
+    sunwheel: {
+      id: 'sunwheel',
+      name: '曜轮-H9 旋管机枪',
+      type: 'LMG',
+      price: 36000,
+      damage: 19,
+      headMult: 1.5,
+      rpm: 1020,
+      magSize: 120,
+      reserve: 360,
+      reloadTime: 3.6,
+      spread: 0.056,
+      adsSpread: 0.03,
+      bloomPerShot: 0.0058,
+      maxBloom: 0.082,
+      bloomRecover: 0.13,
+      moveSpreadMult: 1.7,
+      recoilH: 0.0075,
+      recoil: 0.0125,
+      mobility: 50,
+      auto: true,
+      pellets: 1,
+      range: 138,
+      adsFov: 54,
+      desc: '三管旋转轻机枪，120 发弹鼓与 1020 RPM 持续倾泻，代价是全武器最低机动与最长换弹。'
+    },
+    stygian: {
+      id: 'stygian',
+      name: '冥河-Z1 磁轨重狙',
+      type: 'SNIPER',
+      price: 39000,
+      damage: 128,
+      headMult: 2.4,
+      rpm: 38,
+      magSize: 4,
+      reserve: 24,
+      reloadTime: 2.9,
+      spread: 0.095,
+      adsSpread: 0.0014,
+      bloomPerShot: 0.04,
+      maxBloom: 0.105,
+      bloomRecover: 0.18,
+      moveSpreadMult: 2.0,
+      recoilH: 0.003,
+      recoil: 0.072,
+      mobility: 48,
+      auto: false,
+      pellets: 1,
+      range: 290,
+      adsFov: 18,
+      hasScope: true,
+      desc: '双轨加速反器材狙击枪，单发 128 伤害与 290 米最远射程，每一发都要慎重。'
     }
   },
 
@@ -2325,6 +2466,42 @@ window.GameData = {
     ammo_lv5: { id: 'ammo_lv5', lv: 5, name: 'Lv5 星蚀裂界弹', pen: 0.96, dmgMult: 1.38, packSize: 60, price: 18000, color: '#ff3b4e', desc: '顶级红弹！96% 无视护甲穿透 + 38% 伤害增幅！' }
   },
 
+  // 管式霰彈槍的時間單位為每發，其他武器為整個彈匣。
+  modifiedReloadTime(weapon, multiplier = 1) {
+    const seconds = weapon.reloadTime * multiplier;
+    return Number((weapon.type === 'SHOTGUN'
+      ? Math.max(0.28, Math.min(0.45, seconds))
+      : Math.max(0.65, seconds)).toFixed(2));
+  },
+
+  hitMultipliers: { upper: 1, lower: 0.85, arm: 0.70, leg: 0.55 },
+  hitMultiplier(weapon, zone) {
+    return zone === 'head' ? (weapon.headMult || 1.8) : (this.hitMultipliers[zone] || 1);
+  },
+
+  // 回傳散布錐半徑與射距的比值，供實戰射線與改槍台共用。
+  weaponSpread(w, ads, bloom = 0, movement = 0, steady = false, leaning = false) {
+    const shotgun = w.type === 'SHOTGUN';
+    let base = ads ? (w.adsSpread ?? 0.014) * (w.type === 'SNIPER' ? 1.4 : shotgun ? 1.05 : 2.15)
+      : (w.spread ?? 0.024) * 2.25;
+    if (!ads && w.type === 'SNIPER') base = Math.max(base, 0.13);
+    let total = base + movement + bloom * (ads ? 1.15 : 1.55);
+    if (steady) total *= 0.85;
+    if (leaning && ads) total *= 0.90;
+    if (ads) total *= 0.67;
+    const adsCap = (shotgun ? Math.max(0.11, (w.adsSpread || 0.056) * 2.1)
+      : Math.max(0.068, (w.adsSpread || 0.014) * 2.4 + (w.maxBloom || 0.065) * 1.15)) * 0.67;
+    return Math.min(ads ? adsCap : 0.28, Math.max(0.0015, total));
+  },
+
+  distanceMultiplier(weapon, dist) {
+    const dropStart = weapon.range * 0.28;
+    if (dist <= dropStart) return 1;
+    const min = weapon.type === 'SNIPER' ? 0.75 : (weapon.type === 'SHOTGUN' ? 0.30 : 0.45);
+    const t = Math.min(1, (dist - dropStart) / Math.max(1, weapon.range - dropStart));
+    return 1 - t * (1 - min);
+  },
+
   // Calculate effective weapon stats with equipped 7-Slot Gunsmith attachments
   getModifiedWeapon(weaponId, mods = {}) {
     const base = this.WEAPONS[weaponId] || this.WEAPONS.ak47;
@@ -2341,7 +2518,7 @@ window.GameData = {
       damage: Math.round(base.damage * (muz.dmgMult || 1) * (bar.dmgMult || 1)),
       range: Math.round(base.range * (bar.rangeMult || 1)),
       magSize: Math.max(base.magSize, Math.round(base.magSize * (mag.magMult || 1))),
-      reloadTime: Number(Math.max(0.65, base.reloadTime * (mag.reloadMult || 1)).toFixed(2)),
+      reloadTime: this.modifiedReloadTime(base, mag.reloadMult || 1),
       spread: base.spread * (grp.spreadMult || 1) * (rl.spreadMult || 1),
       adsSpread: base.adsSpread * (opt.adsSpreadMult || 1) * (stk.adsSpreadMult || 1),
       recoil: base.recoil * (muz.recoilMult || 1) * (bar.recoilMult || 1) * (rl.recoilMult || 1) * (grp.recoilMult || 1) * (stk.recoilMult || 1),
@@ -2925,3 +3102,152 @@ window.GameData = {
     }
   }
 };
+
+// ===== 彈藥／彈匣占格、實體配件、武器箱戰利品（純資料與純函式，引擎／地圖／介面共用）=====
+Object.assign(window.GameData, {
+  MOD_SLOTS: ['optic', 'muzzle', 'barrel', 'rail', 'grip', 'mag', 'stock'],
+  MOD_SLOT_NAMES: { optic: '瞄具', muzzle: '枪口', barrel: '枪管', rail: '导轨', grip: '下挂', mag: '弹匣', stock: '枪托' },
+
+  // 單格堆疊上限：Lv1~3 每格 60 發，Lv4~5 高階彈每格 30 發
+  AMMO_STACK_MAX: { ammo_lv1: 60, ammo_lv2: 60, ammo_lv3: 60, ammo_lv4: 30, ammo_lv5: 30 },
+  // 戰術彈掛：只收「已裝配彈匣＋備彈」，不占背包格
+  RIG_GRID: { cols: 6, rows: 2 },
+
+  // 武器箱戰利品池（重複 id＝權重較高）。箱體為 4×4，故不放 5 格寬的長槍。
+  WEAPON_BOX_LOOT_TABLE: {
+    weapons: ['ak47', 'ak47', 'ak47', 'mp5', 'mp5', 'mp5', 'm4a1', 'm4a1', 'm4a1', 'revolver357', 'revolver357', 'vector', 'vector', 'starfall', 'm870', 'p90', 'scar', 'm249'],
+    attachments: [
+      'red_dot', 'red_dot', 'reflex_coyote', 'reflex_coyote', 'holo_2x', 'acog_4x', 'lpvo_6x', 'thermal_8x',
+      'flash_hider', 'flash_hider', 'suppressor', 'suppressor', 'compensator', 'heavy_brake', 'plasma_amp', 'quantum_sil',
+      'short_cqb', 'short_cqb', 'heavy_fluted', 'carbon_match', 'picatinny_quad', 'picatinny_quad', 'mlok_carbon', 'cyber_chassis',
+      'stubby_ergo', 'stubby_ergo', 'vertical', 'vertical', 'angled', 'laser', 'bipod_grip', 'gyro_stab',
+      'fast_pull', 'fast_pull', 'extended', 'transparent_45', 'dual_drum', 'skeleton_fold', 'skeleton_fold', 'sniper_cheek', 'recoil_buffer'
+    ],
+    mags: ['mag_std', 'mag_std', 'mag_std', 'mag_std', 'mag_fast', 'mag_fast', 'mag_fast', 'mag_ext', 'mag_ext', 'mag_drum'],
+    ammo: ['ammo_lv1', 'ammo_lv1', 'ammo_lv1', 'ammo_lv2', 'ammo_lv2', 'ammo_lv2', 'ammo_lv3', 'ammo_lv3', 'ammo_lv4', 'ammo_lv5']
+  },
+
+  // 快速整裝的系統預設方案（玩家沒有出擊紀錄時使用）
+  DEFAULT_KITS: [
+    { id: 'sys_light', name: '轻装侦察', weapon: 'ak47', mag: 'mag_std', helmet: 'helmet_lv1', armor: 'armor_lv1', backpack: 'bag_lv1', ammo: 'ammo_lv1', ammoAmt: 120, mods: {} },
+    { id: 'sys_assault', name: '均衡突击', weapon: 'm4a1', mag: 'mag_std', helmet: 'helmet_lv2', armor: 'armor_lv2', backpack: 'bag_lv1', ammo: 'ammo_lv2', ammoAmt: 180, mods: { optic: 'red_dot', grip: 'vertical' } },
+    { id: 'sys_heavy', name: '重装攻坚', weapon: 'scar', mag: 'mag_ext', helmet: 'helmet_lv3', armor: 'armor_lv3', backpack: 'bag_lv2', ammo: 'ammo_lv3', ammoAmt: 180, mods: { optic: 'holo_2x', muzzle: 'compensator', grip: 'vertical' } }
+  ],
+
+  emptyMods() {
+    return { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none' };
+  },
+
+  getAttachment(slot, id) {
+    const a = id && id !== 'none' && this.ATTACHMENTS[slot] && this.ATTACHMENTS[slot][id];
+    return a || null;
+  },
+
+  findAttachmentSlot(id) {
+    return this.MOD_SLOTS.find(s => this.getAttachment(s, id)) || '';
+  },
+
+  priceToRarity(price) {
+    return price >= 20000 ? 'gold' : (price >= 10000 ? 'epic' : (price >= 5000 ? 'rare' : 'uncommon'));
+  },
+
+  getAmmoStackMax(ammoId) {
+    return this.AMMO_STACK_MAX[ammoId] || 60;
+  },
+
+  makeAttachmentItem(slot, id, extra = {}) {
+    const a = this.getAttachment(slot, id);
+    if (!a) return null;
+    return {
+      id: 'att_' + id, uid: 'att_' + Math.random().toString(36).slice(2, 10), name: a.name, icon: '🔧', w: 1, h: 1,
+      value: Math.round(a.price * 0.65), rarity: this.priceToRarity(a.price),
+      gearType: 'attachment', gearId: id, attSlot: slot, attId: id, firVerified: true, ...extra
+    };
+  },
+
+  // 彈藥依堆疊上限切成數個 1×1 物品；extra 會帶到每一疊
+  makeAmmoStacks(ammoId, count, extra = {}) {
+    const am = this.AMMO_TIERS[ammoId];
+    const out = [];
+    if (!am) return out;
+    const max = this.getAmmoStackMax(ammoId);
+    for (let left = Math.max(0, Math.floor(Number(count) || 0)); left > 0; left -= max) {
+      out.push(this.setAmmoCount({
+        id: ammoId, uid: 'am_' + Math.random().toString(36).slice(2, 10), icon: '🔥', w: 1, h: 1,
+        rarity: ['common', 'uncommon', 'rare', 'epic', 'gold'][am.lv - 1] || 'common',
+        gearType: 'ammo', gearId: ammoId, firVerified: true, ...extra
+      }, Math.min(max, left)));
+    }
+    return out;
+  },
+
+  setAmmoCount(item, count) {
+    const am = this.AMMO_TIERS[item.gearId];
+    item.ammoCount = count;
+    item.name = `${am.name} ×${count}`;
+    item.value = Math.max(1, Math.round(am.price / am.packSize * count * 0.7));
+    return item;
+  },
+
+  // 依序首位擺放（可轉向）；回傳 { placed, overflow }，與引擎入場擺放規則一致
+  packGrid(items, cols, rows) {
+    const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
+    const fit = (w, h) => {
+      for (let r = 0; r <= rows - h; r++) {
+        for (let c = 0; c <= cols - w; c++) {
+          let ok = true;
+          for (let y = 0; y < h && ok; y++) for (let x = 0; x < w; x++) if (occ[r + y][c + x]) { ok = false; break; }
+          if (!ok) continue;
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) occ[r + y][c + x] = true;
+          return { gx: c, gy: r, w, h };
+        }
+      }
+      return null;
+    };
+    const placed = [], overflow = [];
+    (items || []).forEach(it => {
+      const w = Math.max(1, it.w || 1), h = Math.max(1, it.h || 1);
+      const pos = fit(w, h) || (w !== h ? fit(h, w) : null);
+      if (pos) placed.push({ ...it, ...pos }); else overflow.push(it);
+    });
+    return { placed, overflow };
+  },
+
+  // 彈掛擺放：先放已裝配彈匣，剩餘格放備彈。overflow＝裝不下的發數
+  planRig(magId, ammoId, rounds) {
+    const { cols, rows } = this.RIG_GRID;
+    const mag = this.MAGAZINES[magId];
+    const items = mag ? [{ id: mag.id, name: mag.name, gearType: 'magazine', gearId: mag.id, rarity: mag.rarity, w: mag.w, h: mag.h }] : [];
+    const free = cols * rows - (mag ? mag.w * mag.h : 0);
+    const capacity = free * this.getAmmoStackMax(ammoId);
+    const total = this.AMMO_TIERS[ammoId] ? Math.max(0, Math.floor(Number(rounds) || 0)) : 0;
+    const fit = Math.min(total, capacity);
+    const { placed } = this.packGrid(items.concat(this.makeAmmoStacks(ammoId, fit)), cols, rows);
+    return { cols, rows, items: placed, usedCells: placed.reduce((s, it) => s + it.w * it.h, 0), capacity, rounds: fit, overflow: total - fit };
+  },
+
+  // 【引擎介面】把網格內某彈種的總發數同步為 total：增減疊數並保持單格上限。回傳放不下的發數
+  syncAmmoToGrid(grid, ammoId, total) {
+    if (!grid || !Array.isArray(grid.items) || !this.AMMO_TIERS[ammoId]) return Math.max(0, total || 0);
+    const max = this.getAmmoStackMax(ammoId);
+    let left = Math.max(0, Math.floor(Number(total) || 0));
+    grid.items = grid.items.filter(it => {
+      if (it.gearType !== 'ammo' || it.gearId !== ammoId) return true;
+      const n = Math.min(max, left);
+      left -= n;
+      if (n > 0) this.setAmmoCount(it, n);
+      return n > 0;
+    });
+    const used = new Set();
+    grid.items.forEach(it => {
+      for (let y = 0; y < (it.h || 1); y++) for (let x = 0; x < (it.w || 1); x++) used.add((it.gy + y) * grid.cols + it.gx + x);
+    });
+    for (let i = 0; i < grid.cols * grid.rows && left > 0; i++) {
+      if (used.has(i)) continue;
+      const n = Math.min(max, left);
+      grid.items.push({ ...this.makeAmmoStacks(ammoId, n)[0], gx: i % grid.cols, gy: Math.floor(i / grid.cols), searched: true });
+      left -= n;
+    }
+    return left;
+  }
+});

@@ -1064,9 +1064,9 @@ body .lobby-nav .nav-btn:not(.hidden).active {
 
 .cod-weapon-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
-  max-height: 300px;
+  max-height: 430px;
   overflow-y: auto;
   padding-right: 2px;
 }
@@ -1101,8 +1101,14 @@ body .lobby-nav .nav-btn:not(.hidden).active {
 
 .cod-wc-top { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 800; }
 .cod-wc-eq { color: #04101a; background: #00f0ff; padding: 1px 6px; font-family: 'JetBrains Mono', monospace; }
+.cod-wc-art { height: 62px; display: flex; align-items: center; justify-content: center; }
+.cod-wc-art img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.6)); }
 .cod-wc-name { font-size: 12.5px; font-weight: 800; color: #f8fafc; }
 .cod-wc-stats { font-size: 10.5px; font-family: 'JetBrains Mono', monospace; color: #94a3b8; }
+
+/* 改枪配件卡：左侧为零件实物图，右侧为名称与数值 */
+#tab-skins .mod-btn.has-art { display: grid; grid-template-columns: 74px minmax(0, 1fr); column-gap: 10px; align-items: center; }
+#tab-skins .mod-btn .mod-art { grid-row: 1 / span 2; width: 74px; height: 46px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6)); }
 
 .cod-mods-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 
@@ -1221,6 +1227,8 @@ body.virtual-landscape #range-quick-bar {
   .cod-armory-layout { grid-template-columns: 1fr; }
   .cod-slot-bar { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
   .cod-mods-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cod-weapon-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cod-wc-art { height: 48px; }
   #tab-skins .skins-layout { height: auto; }
 }
 

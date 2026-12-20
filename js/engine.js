@@ -85,6 +85,7 @@ window.GameEngine = (function () {
   function disposeTransientObject(obj) {
     if (!obj) return;
     const disposeMesh = m => {
+      if (m.isSkinnedMesh) m.skeleton.dispose();
       if (m.geometry && !(m.userData && (m.userData.sharedGeo || m.userData.isGlbAsset))) {
         try { m.geometry.dispose(); } catch {}
       }
@@ -126,6 +127,7 @@ window.GameEngine = (function () {
     targetScene.traverse(ch => {
       const ud = ch.userData || {};
       const isGlb = !!ud.isGlbAsset;
+      if (ch.isSkinnedMesh) ch.skeleton.dispose();
       if ((ch.isMesh || ch.isLine || ch.isPoints) && ch.geometry && !ud.sharedGeo && !isGlb) {
         if (!seenGeo.has(ch.geometry)) {
           seenGeo.add(ch.geometry);
@@ -155,11 +157,46 @@ window.GameEngine = (function () {
       const hm = new THREE.Mesh(vfx.boxGeo, vfx.hitProxyMat);
       hm.position.set(px, py, pz);
       hm.scale.set(sx, sy, sz);
-      hm.userData = Object.assign({}, ownerData, { hitbox: zone, isHitProxy: true, sharedGeo: true, sharedMat: true });
+      hm.userData = Object.assign({}, ownerData, { hitbox: zone, standY: py, standZ: pz, standHeight: sy, standDepth: sz, isHitProxy: true, sharedGeo: true, sharedMat: true });
+      if (zone === 'upper') rootMesh._chestProxy = hm;
+      if (zone === 'head') rootMesh._headProxy = hm;
       rootMesh.add(hm);
       proxies.push(hm);
     }
+    rootMesh._hitProxies = proxies;
+    rootMesh._crouchDrop = 0;
+    rootMesh._slideWeight = 0;
     return proxies;
+  }
+
+  // 滑鏟時骨盆落到 0.27m，上身向後仰，前腿沿本地 +Z 伸出。
+  // 命中區與動作使用同一條進出滑鏟曲線，起身時從站姿基準還原，避免累積偏移。
+  const slideCenters = {
+    head: [0.88, -0.24], upper: [0.56, -0.14], lower: [0.28, 0],
+    arm: [0.58, 0.03], leg: [0.18, 0.43]
+  };
+  function syncPoseHitboxes(mesh, drop, slide = 0) {
+    if (!mesh._hitProxies || (mesh._crouchDrop === drop && mesh._slideWeight === slide)) return;
+    mesh._crouchDrop = drop;
+    mesh._slideWeight = slide;
+    for (const part of mesh._hitProxies) {
+      const data = part.userData;
+      const leg = data.hitbox === 'leg';
+      const [y,z] = slideCenters[data.hitbox];
+      part.position.y = data.standY + (y - data.standY) * slide - (leg ? drop * 0.5 : drop);
+      part.position.z = data.standZ + (z - data.standZ) * slide;
+      if (leg) {
+        part.scale.y = data.standHeight + (0.34 - data.standHeight) * slide - drop;
+        part.scale.z = data.standDepth + (1.02 - data.standDepth) * slide;
+      }
+    }
+  }
+
+  // 命中代理盒直接掛在角色根節點。用本幀的位置和朝向，不依賴上一幀的繪製矩陣。
+  function hitboxCenter(actor, out, head = false) {
+    const mesh = actor.mesh, part = head ? mesh?._headProxy : mesh?._chestProxy;
+    if (!part) return out.copy(actor.pos).setY(actor.pos.y + (head ? 1.66 : 1.24) + (actor.jumpY || 0));
+    return out.copy(part.position).multiply(mesh.scale).applyQuaternion(mesh.quaternion).add(mesh.position);
   }
 
   let fpArmsIkRig = null;
@@ -176,7 +213,7 @@ window.GameEngine = (function () {
     const opId = (player.operator && player.operator.id) || curS.equippedOperator || 'phantom';
     const skId = (curS.operatorSkinsByWalker && curS.operatorSkinsByWalker[opId]) || curS.equippedOperatorSkin || 'op_default';
     const opSkin = (GameData.OPERATOR_SKINS && GameData.OPERATOR_SKINS[skId]) || null;
-    const arms = GameModels.createFirstPersonArms(opSkin, opId, weaponId || player.weaponId || 'm4a1');
+    const arms = GameModels.createFirstPersonArms(opSkin, opId, weaponId || player.weaponId || 'm4a1', targetGun.userData);
     if (arms && arms.gunHandsGroup) {
       targetGun.add(arms.gunHandsGroup);
       if (viewmodelGroup && arms.ikRig) {
@@ -187,6 +224,26 @@ window.GameEngine = (function () {
       targetGun.userData.fpLeftHand = arms.lHand;
       targetGun.userData.fpLeftArm = arms.lHand;
       targetGun.userData.fpIkRig = arms.ikRig;
+      // 開局或撿槍時模型尚在下載：到位後就地換成正式槍模，不必等下次切槍。
+      const rebuild = targetGun.userData.assetsReady;
+      if (rebuild) {
+        targetGun.userData.assetsReady = null;
+        rebuild.then(ok => {
+          if (!ok || gunMesh !== targetGun || !viewmodelGroup || targetGun.parent !== viewmodelGroup) return;
+          const id = weaponId || player.weaponId;
+          const mods = targetGun.userData.buildMods;
+          const next = GameModels.createWeaponModel(id, targetGun.userData.buildSkin || 'default', mods);
+          next.position.copy(targetGun.position);
+          next.rotation.copy(targetGun.rotation);
+          next.visible = targetGun.visible;
+          if (arms.ikRig && arms.ikRig.parent) arms.ikRig.parent.remove(arms.ikRig);
+          viewmodelGroup.remove(targetGun);
+          gunMesh = next;
+          viewmodelGroup.add(next);
+          attachFPArms(next, id);
+          syncGunReactiveStage(false);
+        });
+      }
       if (GameModels.updateFirstPersonArmsIK && arms.ikRig) {
         GameModels.updateFirstPersonArmsIK(arms.ikRig, targetGun);
       }
@@ -213,6 +270,8 @@ window.GameEngine = (function () {
   const player = {
     pos: new THREE.Vector3(0, 1.7, 50),
     vel: new THREE.Vector3(),
+    pushVelocity: new THREE.Vector3(),
+    climbing: null,
     yaw: 0,
     pitch: 0,
     onGround: true,
@@ -224,6 +283,8 @@ window.GameEngine = (function () {
     slot: 1, // 1 = primary gun, 2 = melee knife
     weaponId: 'ak47',
     weaponCfg: null,
+    get weaponMods() { return (this.weaponCfg && this.weaponCfg.mods) || GameData.emptyMods(); },
+    magId: '', // 實際裝著的戰術彈匣；magCfg 在未裝備時退回制式數值
     knifeCfg: null,
     mag: 30,
     reserve: 180,
@@ -263,6 +324,13 @@ window.GameEngine = (function () {
   // In-raid inventory grids (Backpack + 2x2 Safe Container)
   let bagGrid = { cols: 4, rows: 4, items: [] };
   let safeGrid = { cols: 2, rows: 2, items: [] };
+  // 本局帳目：entry＝入場帶走的槍與彈藥；boundOut＝舊版綁定配件是否已從槍上拆下；gunsWithAmmo＝不再附送彈匣的槍；
+  // slotCarried／modCarried／carriedRounds＝記錄身上各裝備槽、槍上配件與隨身子彈的來源（true=自帶 carried，false=局內 raid）
+  let raidLedger = {
+    entry: {}, boundOut: {}, gunsWithAmmo: new Set(), infAmmo: false,
+    slotCarried: { helmet: false, armor: false, backpack: false, weapon: false, magazine: false },
+    modCarried: {}, carriedRounds: 0
+  };
   let activeCrate = null;
   let nearbyCrate = null;
   let nearbyTerminal = null;
@@ -279,6 +347,7 @@ window.GameEngine = (function () {
   let raidTimeLeft = 600;
   let extractTimer = 0;
   let extractTickAccum = 0;
+  let currentExtractPoint = null;
   let extractingAnim = false;
   let extractAnimTime = 0;
   let warpFxGroup = null;
@@ -371,6 +440,7 @@ window.GameEngine = (function () {
   let _lastEspHtml = '';
   const _shellRotVel = new THREE.Vector3(18, 22, 14);
   const _shootMuzzleTmp = new THREE.Vector3();
+  const _shortTracerStart = new THREE.Vector3();
   const _shootDirTmp = new THREE.Vector3();
   const _shootEndTmp = new THREE.Vector3();
   const _tracerDirTmp = new THREE.Vector3();
@@ -433,8 +503,10 @@ window.GameEngine = (function () {
 
   // 第一人稱持刀動態：步伐擺動＋彈簧慣性（轉視角／橫移／起跳／落地回彈），疊加在各動畫基準姿勢上
   const knifeLoco = { init: false };
+  const vmStride = { w: 0, bank: 0 };
   function applyKnifeLocomotion(mesh, dt) {
     const s = knifeLoco;
+    const m = (player.knifeCfg || GameData.KNIFE_SKINS.knife_default).motion;
     const vy = player.vel.y;
     if (!s.init) {
       Object.assign(s, {
@@ -461,7 +533,7 @@ window.GameEngine = (function () {
     s.strafe = blend(s.strafe, clamp(lat / 10, 1), 9);
     s.air = blend(s.air, grounded ? 0 : clamp(-vy * 0.007, 0.055), 12);
     s.slide = blend(s.slide, sliding ? 1 : 0, 12);
-    if (moving) s.phase += h * (10.5 + 3.5 * s.sprint);
+    if (moving) s.phase += h * (10.5 + 3.5 * s.sprint) * m.cadence;
 
     // 彈簧慣性：刀身落後視角與橫移，停下後過衝回彈
     const yawD = Math.atan2(Math.sin(player.yaw - s.yaw), Math.cos(player.yaw - s.yaw));
@@ -486,12 +558,25 @@ window.GameEngine = (function () {
     const breath = Math.sin(s.t * 1.7);
     const tremor = Math.sin(s.t * 38) * s.slide;
 
-    mesh.position.x += w * (s.x + sn * (0.022 * walk + 0.048 * run) - 0.035 * run + s.strafe * 0.012 - 0.04 * s.slide);
-    mesh.position.y += w * (s.y + s.air + dip * (0.030 * walk + 0.050 * run) - 0.018 * run + breath * 0.005 * idle + 0.02 * s.slide + tremor * 0.0035);
-    mesh.position.z += w * (sn * (0.018 * walk - 0.085 * run) - Math.abs(s.x) * 0.2);
-    mesh.rotation.x += w * (sn2 * 0.06 * walk + (0.20 + sn * 0.30) * run - s.y * 2.2 - s.air * 2.4 + breath * 0.012 * idle);
-    mesh.rotation.y += w * (sn * (0.10 * walk + 0.17 * run) + s.x * 2.4);
-    mesh.rotation.z += w * (sn * (0.09 * walk + 0.16 * run) - 0.22 * run - s.strafe * 0.14 + s.x * 2.0 + 0.35 * s.slide + tremor * 0.012 + Math.sin(s.t * 1.1) * 0.014 * idle);
+    // 各刀自有握姿與擺幅；出刀時隨 w 歸零，讓位給揮砍曲線
+    mesh.position.x += w * (m.pos[0] + s.x + sn * (0.022 * walk + 0.048 * run) * m.sway - 0.035 * run + s.strafe * 0.012 - 0.04 * s.slide);
+    mesh.position.y += w * (m.pos[1] + s.y + s.air + dip * (0.030 * walk + 0.050 * run) * m.bob - 0.018 * run + breath * 0.005 * idle + 0.02 * s.slide + tremor * 0.0035);
+    mesh.position.z += w * (m.pos[2] + sn * (0.018 * walk - 0.085 * run) * m.sway - Math.abs(s.x) * 0.2);
+    mesh.rotation.x += w * (m.rot[0] + sn2 * 0.06 * walk * m.bob + (0.20 + sn * 0.30 * m.sway) * run - s.y * 2.2 - s.air * 2.4 + breath * 0.012 * idle);
+    mesh.rotation.y += w * (m.rot[1] + sn * (0.10 * walk + 0.17 * run) * m.sway + s.x * 2.4);
+    mesh.rotation.z += w * (m.rot[2] + sn * (0.09 * walk + 0.16 * run) * m.flick - 0.22 * run - s.strafe * 0.14 + s.x * 2.0 + 0.35 * s.slide + tremor * 0.012 + Math.sin(s.t * 1.1) * 0.014 * m.flick * idle);
+  }
+
+  function equipKnifeMesh() {
+    const last = katanaMesh && katanaMesh.parent === viewmodelGroup ? katanaMesh : null;
+    if (last) viewmodelGroup.remove(last);
+    const mesh = katanaMesh = GameModels.createKnifeModel(player.knifeCfg.id, { withHand: true });
+    mesh.position.set(0.32, -0.25, -0.45);
+    mesh.rotation.set(0.15, -0.3, 0.25);
+    mesh.visible = last ? last.visible : player.slot === 2;
+    viewmodelGroup.add(mesh);
+    // 開局時刀模尚在下載：到位後就地換上，不必等下一局
+    mesh.userData.assetsReady?.then(ok => { if (ok && katanaMesh === mesh && mesh.parent === viewmodelGroup) equipKnifeMesh(); });
   }
 
   function startKnifeDrawAnim() {
@@ -640,13 +725,16 @@ window.GameEngine = (function () {
       E.mInteract.classList.add('hidden');
     }
   }
-  function showExtractBox(pct, text) {
+  function showExtractBox(pct, text, blocked = false) {
     const E = _getHudEls();
     if (!E.exBox) return;
     if (_hudCache.exVis !== true) {
       _hudCache.exVis = true;
       E.exBox.classList.remove('hidden');
     }
+    const title = blocked ? '暂时无法撤离' : '撤离中 · 请留在信标范围内';
+    _hudTxt('exTitle', E.exTitle, title);
+    E.exBox.classList.toggle('blocked', blocked);
     _hudWidth('exW', E.exFill, pct);
     _hudTxt('exCd', E.exCd, text);
   }
@@ -759,16 +847,31 @@ window.GameEngine = (function () {
     }
     if (code === kb('resonance')) { activateResonanceModule(); matched = true; }
     if (code === kb('buyMenu') && mode === 'bomb') { toggleBombBuyModal(); matched = true; }
+    // 左轮扇射：中键或 N（玩家若已把该键绑给其他动作则让位）
+    if (!matched && (code === 'KeyN' || code === 'Mouse2') && canFanFire()) { startFanFire(); matched = true; }
     return matched;
   }
 
   function bindInputs() {
+    document.getElementById('btn-range-free')?.addEventListener('click', () => finishRangeChallenge(true));
+    for (const id of ['range-quick-bar', 'range-challenge-bar']) {
+      document.getElementById(id)?.addEventListener('wheel', event => {
+        const bar = event.currentTarget;
+        if (event.ctrlKey || event.deltaX || bar.scrollWidth <= bar.clientWidth) return;
+        event.preventDefault();
+        bar.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 18 : 1);
+      }, { passive: false });
+    }
     window.addEventListener('keydown', e => {
       if (!running) return;
       if (window.__keybindCapturing) return;
       const activeTag = document.activeElement ? document.activeElement.tagName : '';
       if (!chatOpen && (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT')) return;
       const code = e.code;
+      if (chatOpen && code !== 'Escape' && code !== 'Enter') return;
+      if (paused && code !== 'Escape' && code !== kb('pause')) return;
+      if (mapOpen && code !== 'Escape' && code !== kb('map')) return;
+      if (invOpen && code !== 'Escape' && code !== kb('inventory')) return;
       if (!paused && !invOpen && !chatOpen && (code === 'Space' || code === 'Tab' || code === kb('jump') || code === kb('inventory'))) {
         e.preventDefault();
       }
@@ -776,7 +879,7 @@ window.GameEngine = (function () {
 
       if (code === kb('inventory')) {
         e.preventDefault();
-        if ((mode === 'extraction' || mode === 'br') && !paused && player.hp > 0) {
+        if (!e.repeat && (mode === 'extraction' || mode === 'br') && !paused && !mapOpen && !chatOpen && player.hp > 0) {
           if (invOpen) closeInventory();
           else openInventory(null);
         }
@@ -801,7 +904,7 @@ window.GameEngine = (function () {
 
       if (code === kb('map') && !paused && !invOpen && !chatOpen && player.hp > 0) {
         e.preventDefault();
-        toggleTacticalMap();
+        if (!e.repeat) toggleTacticalMap();
         return;
       }
 
@@ -886,6 +989,7 @@ window.GameEngine = (function () {
 
       if (code === kb('pause') && !invOpen && !chatOpen && !mapOpen && player.hp > 0) {
         e.preventDefault();
+        if (e.repeat) return;
         if (!paused) openPauseMenu();
         else resume();
         return;
@@ -937,6 +1041,7 @@ window.GameEngine = (function () {
       }
 
       if (paused || invOpen || mapOpen || chatOpen || player.hp <= 0) return;
+      if (e.repeat && mode === 'range' && ['KeyG', 'KeyH', 'KeyJ'].includes(code)) return;
       handleBoundGameplayPress(code);
     });
 
@@ -944,13 +1049,7 @@ window.GameEngine = (function () {
       keys[e.code] = false;
     });
 
-    window.addEventListener('blur', () => {
-      Object.keys(keys).forEach(k => keys[k] = false);
-      mouseDown = false;
-      forceExitAds();
-      smoothMouseDx = 0;
-      smoothMouseDy = 0;
-    });
+    window.addEventListener('blur', resetGameplayInput);
 
     window.addEventListener('mousedown', e => {
       if (e.button === 3 || e.button === 4) e.preventDefault();
@@ -975,14 +1074,10 @@ window.GameEngine = (function () {
             if (player.fireCooldown <= 0) performMelee(true);
             return;
           }
-          if (player.slot === 1) {
+          if (player.slot === 1 && (!player.reloading || player.ads)) {
             if (player.ads) {
               forceExitAds();
             } else {
-              if (thirdPerson) {
-                thirdPerson = false;
-                syncCamViewButton();
-              }
               cancelInspect();
               player.ads = true;
               player._windowedAdsToggle = true;
@@ -1001,7 +1096,7 @@ window.GameEngine = (function () {
       }
       if (e.button === 0) {
         const s = GameStorage.get();
-        if (s.codmProUnlocked && s.codmAutoAdsFire && player.slot === 1 && gunInspectAnim <= 0 && inspectAnim <= 0) {
+        if (s.codmProUnlocked && s.codmAutoAdsFire && player.slot === 1 && !player.reloading && gunInspectAnim <= 0 && inspectAnim <= 0) {
           player.ads = true;
           player._codmAutoAds = true;
         }
@@ -1013,7 +1108,7 @@ window.GameEngine = (function () {
           if (player.fireCooldown <= 0) performMelee(true);
         } else if (player.slot === 1) {
           if (player.ads) forceExitAds();
-          else { cancelInspect(); player.ads = true; }
+          else if (!player.reloading) { cancelInspect(); player.ads = true; }
         }
       }
     });
@@ -1058,7 +1153,7 @@ window.GameEngine = (function () {
         dy = smoothMouseDy;
       }
       const baseSens = Math.max(0.1, Math.min(3.0, Number(save.sensitivity) || 1.0));
-      const adsMult = player.ads ? Math.max(0.15, Math.min(1.5, Number(save.adsSensitivity) || 0.55)) : 1.0;
+      const adsMult = player.ads ? Math.max(0.1, Math.min(2, Number(save.adsSensitivity) || 0.55)) : 1.0;
       // Calibrated FPS sensitivity curve (0.00175 rad/px @ 1.0 feels crisp & controlled)
       const sens = baseSens * adsMult * 0.00175;
       const ySign = save.invertY ? -1 : 1;
@@ -1192,7 +1287,7 @@ window.GameEngine = (function () {
           const dy = isVL ? -rawDx : rawDy;
           const save = GameStorage.get();
           const touchBase = save.touchSensitivity || 1.0;
-          const adsMult = player.ads ? (save.adsSensitivity || 0.5) : 1.0;
+          const adsMult = player.ads ? Math.max(0.1, Math.min(2, Number(save.adsSensitivity) || 0.55)) : 1.0;
           const sens = touchBase * adsMult * 0.0052;
           player.yaw -= dx * sens;
           player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - dy * sens));
@@ -1226,8 +1321,12 @@ window.GameEngine = (function () {
       meleeHoldDone = false;
       mouseDown = true;
       tryAttack();
+      // 手机：左轮长按开火键触发扇射
+      clearTimeout(fanHoldTimer);
+      fanHoldTimer = setTimeout(startFanFire, 320);
     }, { passive: false });
-    const stopFire = () => { mouseDown = false; meleeHoldDone = false; };
+    let fanHoldTimer = null;
+    const stopFire = () => { mouseDown = false; meleeHoldDone = false; clearTimeout(fanHoldTimer); };
     fireBtn.addEventListener('touchend', stopFire);
     fireBtn.addEventListener('touchcancel', stopFire);
     fireBtn.addEventListener('mousedown', () => { if (!isEditingMobileLayout() && running && !paused && !invOpen) { meleeHoldDone = false; mouseDown = true; tryAttack(); } });
@@ -1254,7 +1353,7 @@ window.GameEngine = (function () {
     };
 
     bindTap('m-btn-ads', el => {
-      if (player.slot === 1 && !player.reloading) {
+      if (player.slot === 1 && (!player.reloading || player.ads)) {
         player.ads = !player.ads;
         if (player.ads) cancelInspect();
         el.classList.toggle('active-toggle', player.ads);
@@ -1264,11 +1363,7 @@ window.GameEngine = (function () {
     bindTap('m-btn-jump', () => {
       if (activeVehicle) return;
       if (!paused && !invOpen && player.hp > 0) {
-        if (tryStartClimb()) return;
-        if (player.onGround) {
-          player.vel.y = 7.4;
-          player.onGround = false;
-        }
+        jumpOrClimb(getWeightInfo().jumpMult);
       }
     });
     bindTap('m-btn-slide', () => {
@@ -1363,7 +1458,9 @@ window.GameEngine = (function () {
     }
     const setTmapZoom = z => {
       tmapZoom = Math.max(1.0, Math.min(3.2, Number(z.toFixed(1))));
-      if (tmapZoom <= 1.0) { tmapPanX = 0; tmapPanZ = 0; }
+      const maxPan = tacticalHalf() * (1 - 1 / tmapZoom);
+      tmapPanX = Math.max(-maxPan, Math.min(maxPan, tmapPanX));
+      tmapPanZ = Math.max(-maxPan, Math.min(maxPan, tmapPanZ));
       const lbl = document.getElementById('tmap-zoom-lbl');
       if (lbl) lbl.textContent = tmapZoom.toFixed(1) + '×';
       drawTacticalMap();
@@ -1371,6 +1468,21 @@ window.GameEngine = (function () {
     const zIn = document.getElementById('btn-tmap-zoom-in');
     const zOut = document.getElementById('btn-tmap-zoom-out');
     const zReset = document.getElementById('btn-tmap-reset');
+    const radarBtn = document.getElementById('btn-tmap-radar');
+    radarBtn?.addEventListener('click', () => {
+      const dest = mapWaypoint?.extract;
+      if (!mapOpen || dest?.exType !== 'lever' || window.__leverExtractUnlocked) return;
+      let radar = null, nearest = Infinity;
+      for (const term of mapData.terminals) {
+        if (term.type !== 'radar' || term.used) continue;
+        const d = Math.hypot(player.pos.x - term.x, player.pos.z - term.z);
+        if (d < nearest) { radar = term; nearest = d; }
+      }
+      if (radar) {
+        mapWaypoint = { x: radar.x, z: radar.z, returnTo: dest };
+        setTmapZoom(1);
+      }
+    });
     if (zIn) zIn.addEventListener('click', () => setTmapZoom(tmapZoom + 0.5));
     if (zOut) zOut.addEventListener('click', () => setTmapZoom(tmapZoom - 0.5));
     if (zReset) zReset.addEventListener('click', () => { tmapPanX = 0; tmapPanZ = 0; setTmapZoom(1.0); });
@@ -1384,22 +1496,27 @@ window.GameEngine = (function () {
         setTmapZoom(tmapZoom + (e.deltaY < 0 ? 0.3 : -0.3));
       }, { passive: false });
       tmapCanvas.addEventListener('pointerdown', e => {
-        dragStart = { x: e.clientX, y: e.clientY, px: tmapPanX, pz: tmapPanZ };
+        if (!e.isPrimary || e.button !== 0) return;
+        tmapCanvas.setPointerCapture(e.pointerId);
+        dragStart = { id: e.pointerId, x: e.clientX, y: e.clientY, px: tmapPanX, pz: tmapPanZ };
         dragged = false;
       });
+      tmapCanvas.addEventListener('lostpointercapture', e => {
+        if (dragStart?.id === e.pointerId) dragStart = null;
+      });
       tmapCanvas.addEventListener('pointermove', e => {
-        if (!dragStart || !mapData || tmapZoom <= 1.0) return;
+        if (!dragStart || e.pointerId !== dragStart.id || !mapData) return;
         const isVL = window.isVirtualLandscape && window.isVirtualLandscape();
         const rawDx = e.clientX - dragStart.x;
         const rawDy = e.clientY - dragStart.y;
         const dx = isVL ? rawDy : rawDx;
         const dy = isVL ? -rawDx : rawDy;
         if (Math.hypot(dx, dy) > 6) dragged = true;
-        if (dragged) {
+        if (dragged && tmapZoom > 1) {
           const rect = tmapCanvas.getBoundingClientRect();
           const logW = Math.max(1, isVL ? rect.height : rect.width);
           const logH = Math.max(1, isVL ? rect.width : rect.height);
-          const half = (mapData && mapData.mapHalfSize) ? mapData.mapHalfSize + 18 : 112;
+          const half = tacticalHalf();
           const worldSpan = (half * 2) / tmapZoom;
           const maxPan = half - worldSpan / 2;
           tmapPanX = Math.max(-maxPan, Math.min(maxPan, dragStart.px - (dx / logW) * worldSpan));
@@ -1408,7 +1525,7 @@ window.GameEngine = (function () {
         }
       });
       tmapCanvas.addEventListener('pointerup', e => {
-        if (!dragStart || !mapData) return;
+        if (!dragStart || e.pointerId !== dragStart.id || !mapData || !mapOpen) return;
         if (!dragged) {
           const rect = tmapCanvas.getBoundingClientRect();
           const isVL = window.isVirtualLandscape && window.isVirtualLandscape();
@@ -1418,12 +1535,8 @@ window.GameEngine = (function () {
           const ny = isVL
             ? (rect.right - e.clientX) / Math.max(1, rect.width)
             : (e.clientY - rect.top) / Math.max(1, rect.height);
-          const half = (mapData && mapData.mapHalfSize) ? mapData.mapHalfSize + 18 : 112;
-          const viewHalf = half / tmapZoom;
-          mapWaypoint = {
-            x: tmapPanX + (nx * 2 - 1) * viewHalf,
-            z: tmapPanZ + (ny * 2 - 1) * viewHalf
-          };
+          if (nx < 0 || nx > 1 || ny < 0 || ny > 1) { dragStart = null; return; }
+          mapWaypoint = tacticalPin(nx, ny, Math.max(1, isVL ? rect.height : rect.width));
           if (window.GameAudio && GameAudio.uiClick) GameAudio.uiClick();
           drawTacticalMap();
         }
@@ -1440,12 +1553,7 @@ window.GameEngine = (function () {
       if (!running) return;
       if (mapOpen) { closeTacticalMap(); return; }
       if (invOpen) { closeInventory(); return; }
-      paused = true;
-      mouseDown = false;
-      forceExitAds();
-      exitLock();
-      const po = document.getElementById('pause-overlay');
-      if (po) po.classList.remove('hidden');
+      openPauseMenu();
     };
     bindTap('m-btn-pause', triggerPauseMenu);
     bindTap('btn-hud-quick-pause', triggerPauseMenu);
@@ -1616,16 +1724,16 @@ window.GameEngine = (function () {
   }
 
   function openTacticalMap() {
-    if (!running || !mapData) return;
+    if (!running || !mapData || paused || invOpen || chatOpen) return;
     cancelInspect();
     mapOpen = true;
-    mouseDown = false;
-    forceExitAds();
+    resetGameplayInput();
     clearEspOverlay();
     exitLock();
     const ov = document.getElementById('tactical-map-overlay');
     if (ov) ov.classList.remove('hidden');
     const titleEl = document.getElementById('tmap-title');
+    document.getElementById('tmap-extract-legend')?.classList.toggle('hidden', !mapData.extractPoints.length);
     if (titleEl) {
       const mInfo = (GameData.MAPS && GameData.MAPS[currentMapId]) || {};
       titleEl.textContent = `🗺️ 战术星图 · ${mInfo.name || '断层战区'}`;
@@ -1718,53 +1826,44 @@ window.GameEngine = (function () {
   }
 
   // ── 第三人称移动动画：跑步／跳跃／滑铲（以旁观者观感为准）──
-  // 双腿是无膝关节的整段刚体：用「靴底贴地解算」移动髋枢轴模拟屈伸；步相只由实测位移推进，脚不打滑。
-  const _locoV = new THREE.Vector3();
+  // 雙腿為「髖—膝—踝」三節，以兩段 IK 追蹤腳踝目標；步相只由實測位移推進，支撐腳不打滑。
+  const _locoE = new THREE.Euler(), _locoQ = new THREE.Quaternion(), _locoP = new THREE.Quaternion();
   const locoSmooth = t => { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); };
   const locoClamp = (v, a, b) => v < a ? a : (v > b ? b : v);
   const locoRamp = (v, on, dt, inT, outT) => on ? Math.min(1, v + dt / inT) : Math.max(0, v - dt / outT);
 
-  function locoSole(leg) {
-    const pts = [];
-    let minY = Infinity;
-    leg.obj.traverse(o => {
-      if (!o.isMesh || !(/^Lower_Leg/.test(o.name) || (o.parent && /^Lower_Leg/.test(o.parent.name)))) return;
-      const p = o.geometry.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const y = p.getY(i) + o.position.y;
-        pts.push(p.getX(i) + o.position.x, y, p.getZ(i) + o.position.z);
-        if (y < minY) minY = y;
-      }
-    });
-    if (!pts.length) return { len: leg.y, pts: [new THREE.Vector3(0, -leg.y, -0.08), new THREE.Vector3(0, -leg.y, 0.16)] };
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (let i = 0; i < pts.length; i += 3) {
-      if (pts[i + 1] > minY + 0.05) continue;
-      x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]);
-      z0 = Math.min(z0, pts[i + 2]); z1 = Math.max(z1, pts[i + 2]);
+  // 單腿步態（相對髖部的腳底軌跡）：支撐期與實際位移等速後移，由腳跟滾到腳尖離地；擺動期收腿、提膝、前送。
+  // 回傳 z＝腳掌前後位置、lift＝離地淨高、pitch＝腳掌俯仰（正值為腳尖朝下）
+  function locoStep(p, g) {
+    if (p < g.beta) {
+      const u = p / g.beta;
+      return {
+        z: g.front - (g.front + g.rear) * u, lift: 0,
+        pitch: g.strike * (1 - locoSmooth(u / 0.22)) + g.push * Math.pow(locoSmooth((u - 0.5) / 0.5), 1.3)
+      };
     }
+    const v = (p - g.beta) / (1 - g.beta);
     return {
-      len: -minY,
-      pts: [new THREE.Vector3(x0, minY, z0), new THREE.Vector3(x1, minY, z0), new THREE.Vector3(x0, minY, z1), new THREE.Vector3(x1, minY, z1)]
+      z: -g.rear + (g.front + g.rear) * (1 - Math.cos(Math.PI * v)) / 2 + 0.05 * g.run * Math.sin(Math.PI * v) * v,
+      lift: g.lift * Math.pow(Math.sin(Math.PI * v), 0.9),
+      pitch: g.push * (1 - locoSmooth(v / 0.75)) + 0.35 * g.run * Math.sin(Math.PI * Math.min(1, v / 0.6))
+        + g.strike * locoSmooth((v - 0.6) / 0.4)
     };
   }
 
-  // 靴底最低点（相对髋枢轴）；yaw／roll 为整身转向与内倾，内倾时外伸的脚会高低不一
-  function locoLowest(obj, sole, yaw, roll) {
-    let low = Infinity;
-    const cy = Math.cos(yaw), sy = Math.sin(yaw), tr = Math.tan(roll);
-    for (const c of sole.pts) {
-      const v = _locoV.copy(c).applyEuler(obj.rotation);
-      low = Math.min(low, v.y + ((obj.position.x + v.x) * cy + (obj.position.z + v.z) * sy) * tr);
-    }
-    return low;
-  }
-
-  // 单腿步态：支撑期脚掌相对身体匀速后移（与实际位移抵消），摆动期抬脚前送
-  function locoStep(p, beta, amp, lift) {
-    if (p < beta) return { z: amp * (1 - 2 * p / beta), lift: 0 };
-    const v = (p - beta) / (1 - beta);
-    return { z: -amp * Math.cos(Math.PI * v), lift: lift * Math.pow(Math.sin(Math.PI * v), 0.6) };
+  // 兩段 IK：foot 為腳掌相對髖樞軸的目標（y 為地面高度），以腳尖或腳跟為支點換算腳踝，再反解髖、膝、踝角度
+  function locoLeg(rig, foot) {
+    const { x, z, pitch } = foot, sin = Math.sin(pitch), cos = Math.cos(pitch);
+    const tip = pitch > 0 ? rig.toe : rig.heel;
+    const az = z + tip * (1 - cos) + rig.sole * sin;
+    let h = Math.hypot(x, Math.min(-0.05, foot.y + rig.sole * cos + tip * sin));
+    const max = (rig.thigh + rig.shin) * 0.998, min = Math.abs(rig.thigh - rig.shin) + 0.10;
+    // 搆不到時保留前後位置、抬高腳踝，支撐腳才不會被身體拖著滑
+    if (Math.hypot(h, az) > max) h = Math.sqrt(Math.max(max * max - az * az, 0.04));
+    const d = locoClamp(Math.hypot(h, az), min, max);
+    const knee = Math.PI - Math.acos(locoClamp((rig.thigh ** 2 + rig.shin ** 2 - d * d) / (2 * rig.thigh * rig.shin), -1, 1));
+    const hip = -Math.atan2(az, h) - Math.acos(locoClamp((rig.thigh ** 2 + d * d - rig.shin ** 2) / (2 * rig.thigh * d), -1, 1));
+    return { hip, out: Math.atan2(x, h), knee, ankle: pitch - hip - knee };
   }
 
   function updateLocoState(mesh, isCrouching, animExtra) {
@@ -1780,8 +1879,7 @@ window.GameEngine = (function () {
         phase: st ? st.phase : 0, moveW: 0, hipYaw: 0, bank: 0, dir: 1, tilt: null,
         slideP: sliding ? 1 : 0, crouchP: isCrouching && !sliding ? 1 : 0, airP: airborne ? 1 : 0,
         air: airborne, airT: 0, minVy: 0, landT: 9, landS: 0, takeT: 9, lead: 0,
-        knifeW: st && animExtra.melee ? 1 : 0, fwdW: 1, slashW: 0,
-        soles: st ? st.soles : null
+        knifeW: st && animExtra.melee ? 1 : 0, fwdW: 1, slashW: 0, aim: animExtra.pitch || 0
       };
       return st;
     }
@@ -1843,7 +1941,7 @@ window.GameEngine = (function () {
     const knifeSprint = locoSmooth((knifeSpeed - 8.2) / 3);
 
     // 二次物理（发丝／披风／靴底贴地）须读取本帧最终骨架，故在主姿势写完后调用
-    const runSecondary = airborne => {
+    const runSecondary = (airborne, soleLift = 0) => {
       if (window.GameModels && GameModels.updateCharacterSecondaryMotion) {
         GameModels.updateCharacterSecondaryMotion(mesh, {
           dt: animExtra.dt,
@@ -1851,6 +1949,7 @@ window.GameEngine = (function () {
           moveSpeed: isSliding ? 0.95 : (sw >= 0.08 ? sw : 0),
           velY: animExtra.velY || 0,
           airborne,
+          soleLift,
           time: nowT,
           isLobby: false
         });
@@ -1858,10 +1957,12 @@ window.GameEngine = (function () {
     };
 
     const rootChild = mesh.children && mesh.children[0];
-    if (!ap || !ap.legL || !ap.legR || !rootChild) {
+    if (!ap || !ap.legL?.rig || !ap.legR?.rig || !rootChild) {
+      // 完整模型載入前，暫用角色也必須在滑鏟結束後恢復命中區。
+      const slide = locoSmooth(st.slideP);
+      syncPoseHitboxes(mesh, 0.30 * locoSmooth(st.crouchP) * (1 - slide), slide);
       // 旧版程序化人形：仅保留基础摆腿（二次物理的步幅先算，再由下面覆盖）
       if (mesh.userData.knifeMotion) {
-        const slide = locoSmooth(st.slideP);
         const free = isMelee && !slashVal && !isAiming && !isInspecting ? 1 : 0;
         const stride = Math.sin(walkPhase);
         const run = locoSmooth(st.knifeW) * sw * (1 - slide) * (1 - locoSmooth(st.airP)) * free;
@@ -1883,15 +1984,16 @@ window.GameEngine = (function () {
       base._baseRY = rootChild.rotation.y;
       base._baseRZ = rootChild.rotation.z;
     }
-    if (!st.soles) st.soles = [locoSole(ap.legL), locoSole(ap.legR)];
     const dt = st.dt;
     const legs = [ap.legL, ap.legR];
-    const H = ap.legL.y, L = st.soles[0].len;
+    const H = ap.legL.y, size = H / 0.91;
 
     // ── 状态权重 ──
     const slide = locoSmooth(st.slideP);
     const air = locoSmooth(st.airP) * (1 - slide);
     const crouch = locoSmooth(st.crouchP) * (1 - slide);
+    // 跟隨實際下蹲過渡，腿部代理盒底端維持在腳底。
+    syncPoseHitboxes(mesh, 0.30 * crouch, slide);
     const getUp = (!isSliding && st.slideP > 0) ? Math.sin(Math.PI * (1 - st.slideP)) : 0;
     const take = st.takeT < 0.2 ? Math.sin(Math.PI * st.takeT / 0.2) : 0;
     let land = 0;
@@ -1917,56 +2019,61 @@ window.GameEngine = (function () {
     st.slashW = slashVal > 0 ? 1 : locoRamp(st.slashW, isAiming || isInspecting, dt, 0.08, 0.2);
     const knife = locoSmooth(st.knifeW) * st.fwdW * st.moveW * (1 - slide);
     const knifeArm = knife * (1 - locoSmooth(st.slashW));
-    const beta = 0.58 - 0.28 * kSpd;
-    const amp = L * Math.sin((0.36 + 0.26 * kSpd) * (1 + 0.10 * knife) * (1 - 0.22 * Math.abs(Math.sin(res))));
+    const back = 1 - st.fwdW;
+    const kSpr = locoSmooth((speed - 8.5) / 4);
+    const side = size * (1 - 0.22 * Math.abs(Math.sin(res)));
+    const stride = {
+      beta: 0.60 - 0.35 * kSpd - 0.05 * kSpr, run: kSpd,
+      front: side * (0.30 - 0.03 * kSpd + 0.10 * back),
+      rear: side * (0.40 + 0.14 * kSpd + 0.06 * kSpr - 0.16 * back),
+      lift: 0.05 + 0.15 * kSpd + 0.03 * kSpr,
+      strike: -0.24 + 0.17 * kSpd, push: (0.62 + 0.20 * kSpd) * (1 - 0.45 * back)
+    };
     if (!st.air && !isSliding && st.moveW > 0.02) {
-      st.phase = ((st.phase + st.dir * st.dist * beta / (2 * amp)) % 1 + 1) % 1;
+      st.phase = ((st.phase + st.dir * st.dist * stride.beta / (stride.front + stride.rear)) % 1 + 1) % 1;
     }
-    const liftMax = 0.03 + 0.075 * kSpd;
-    const steps = [locoStep(st.phase, beta, amp, liftMax), locoStep((st.phase + 0.5) % 1, beta, amp, liftMax)];
+    const steps = [locoStep(st.phase, stride), locoStep((st.phase + 0.5) % 1, stride)];
     const gait = st.moveW * (1 - slide) * (1 - air);
-    const sLeg = locoClamp((steps[0].z - steps[1].z) / (2 * amp), -1, 1);
+    const sLeg = locoClamp((steps[0].z - steps[1].z) / (stride.front + stride.rear), -1, 1);
 
-    // 跑步重心：着地压缩、腾空上浮
-    const q = (st.phase * 2) % 1, duty = Math.min(0.96, beta * 2);
+    // 重心：走路在支撐中段最高，跑步則在支撐中段壓縮、離地時上浮
+    const q = (st.phase * 2) % 1, duty = Math.min(0.96, stride.beta * 2);
     const bounce = q < duty ? -Math.sin(Math.PI * q / duty) : 0.7 * Math.sin(Math.PI * (q - duty) / (1 - duty));
-    let drop = gait * (-(0.025 + 0.035 * kSpd) + bounce * (0.018 + 0.024 * kSpd) * (1 - 0.35 * knife))
-      - 0.05 * knife * (1 - air) - 0.22 * crouch - (H - 0.27) * slide - 0.20 * land - 0.12 * take;
+    const drop = gait * (-0.020 - 0.030 * kSpd + bounce * (-0.010 + 0.040 * kSpd))
+      - 0.04 * knife * (1 - air) - 0.30 * crouch - (H - 0.27) * slide - 0.22 * land - 0.14 * take;
 
     // ── 双腿 ──
-    const airLift = [];
-    for (let i = 0; i < 2; i++) {
-      const leg = legs[i], out = i === 0 ? -1 : 1, side = i === 0 ? -1 : 1;
-      let tx = gait * -Math.asin(locoClamp(steps[i].z * Math.cos(res) / L, -0.9, 0.9));
-      let tz = gait * Math.asin(locoClamp(steps[i].z * Math.sin(res) / L, -0.7, 0.7));
-      tx += side * (0.04 * (1 - st.moveW) + 0.55 * crouch * (1 - 0.7 * st.moveW));
-      tx += land * (i === 0 ? -0.38 : 0.32);
-      tz += out * 0.11 * land;
-      // 滑铲：脚先行，前腿贴地直伸、另一腿略屈外展垫在侧边
-      tx += ((i === 0 ? -1.33 : -1.08) - tx) * slide;
-      tz += (out * (i === 0 ? 0.06 : 0.50) - tz) * slide;
-      // 跳跃：领先腿上提收膝、后腿蹬直拖尾；下落时双脚前探备地
-      const lead = i === st.lead;
-      const ax = lead ? (-0.52 * up - 0.58 * apex - 0.26 * fall) : (0.44 * up + 0.24 * apex - 0.02 * fall);
-      tx += (ax - tx) * air;
-      tz += (out * (0.05 + 0.09 * apex) - tz) * air;
-      airLift[i] = lead ? (0.16 * up + 0.18 * apex + 0.04 * fall) : (0.10 * apex);
-      leg.obj.rotation.set(leg.rx + tx, leg.ry, leg.rz + tz);
-    }
-    // ── 全身：髋部朝移动方向、转弯与横移内倾 ──
     const bankT = locoClamp(-st.yawVel * speed * 0.004 - st.vs * 0.016, -0.17, 0.17) * st.moveW * (1 - 0.5 * air);
     st.bank += (bankT - st.bank) * (1 - Math.exp(-9 * dt));
     const hip = st.hipYaw * (1 - slide) * (1 - 0.6 * air) + 0.48 * slide;
     const roll = st.bank * (1 - slide);
-    const hipTwist = 0.09 * knife * (1 - air) * sLeg;
-    const low = [0, 1].map(i => locoLowest(legs[i].obj, st.soles[i], base._baseRY + hip + hipTwist, base._baseRZ + roll));
-    const lift = [steps[0].lift * gait, steps[1].lift * gait];
-    const reach = Math.min(0.07 - H - low[0] + lift[0], 0.07 - H - low[1] + lift[1]);
-    if (reach < drop) drop += (reach - drop) * (1 - air);
+    const hipTwist = (0.10 * gait + 0.05 * knife * (1 - air)) * sLeg;
+    const mixT = (a, b, w) => a + (b - a) * w;
     for (let i = 0; i < 2; i++) {
-      const ground = locoClamp(lift[i] - H - drop - low[i], -0.075, st.slideP > 0 ? 0.34 : 0.18);
-      legs[i].obj.position.y = legs[i].y + ground * (1 - air) + (airLift[i] + 0.05 * take) * air;
+      const leg = legs[i], rig = leg.rig, out = i === 0 ? -1 : 1, step = steps[i], w = st.moveW;
+      // 站姿前後微錯，蹲下時轉為一前一後的半跪
+      const restZ = -out * (0.045 + (i === 0 ? 0.17 : 0.20) * crouch);
+      const restPitch = i === 1 ? 0.55 * crouch : 0;
+      const p = locoLeg(rig, {
+        x: mixT(out * (0.025 + 0.03 * crouch), step.z * Math.sin(res) - out * 0.022 * kSpd, w) + out * 0.07 * land,
+        y: mixT(0, step.lift, w) - (H + drop) + (leg.obj.position.x * Math.sin(roll)),
+        z: mixT(restZ, step.z * Math.cos(res), w) + (i === 0 ? 0.10 : -0.10) * land,
+        pitch: mixT(restPitch, step.pitch, w)
+      });
+      // 滑铲：前腿贴地伸直，后腿屈膝立起
+      const slidePose = i === 0 ? { hip: -1.40, out: -0.05, knee: 0.10, ankle: 0.05 } : { hip: -1.88, out: 0.16, knee: 1.82, ankle: 0.12 };
+      // 跳跃：领先腿提膝，后腿蹬直后收拢；下落时双脚前探备地
+      const lead = i === st.lead;
+      const airPose = lead
+        ? { hip: -(1.00 * up + 0.95 * apex + 0.55 * fall), out: out * 0.05, knee: 1.45 * up + 1.35 * apex + 0.55 * fall }
+        : { hip: 0.32 * up - 0.10 * apex - 0.22 * fall, out: out * 0.08, knee: 0.45 * up + 1.15 * apex + 0.42 * fall };
+      airPose.ankle = (lead ? 0.10 : 0.55) * up + 0.35 * apex + 0.10 * fall - 0.35 * (airPose.hip + airPose.knee);
+      for (const k of ['hip', 'out', 'knee', 'ankle']) p[k] = mixT(mixT(p[k], slidePose[k], slide), airPose[k], air);
+      leg.obj.rotation.set(leg.rx + p.hip, leg.ry, leg.rz + p.out);
+      rig.knee.rotation.x = p.knee;
+      rig.ankle.rotation.set(p.ankle, 0, -p.out - roll);
     }
+    const soleLift = gait * Math.min(steps[0].lift, steps[1].lift);
 
     rootChild.position.y = base._baseY + drop;
     rootChild.rotation.order = 'ZXY';
@@ -1980,19 +2087,28 @@ window.GameEngine = (function () {
     const stDir = (animExtra.slashStyle === 'slash_l') ? -1 : 1;
     const slashYaw = slashVal > 0 ? Math.sin(slashVal * Math.PI) * 0.52 * stDir : 0;
     // 肩胯反扭：肩线随步伐对向扭转，持刀肩略后收
-    const chestYaw = 0.14 * knifeArm - (0.13 * gait + 0.09 * knife * (1 - air)) * sLeg;
+    const chestYaw = 0.14 * knifeArm * (mesh.userData.knifeMotion?.hold.sweep || 0) - ((twoHanded ? 0.07 : 0.13) * gait + 0.09 * knife * (1 - air)) * sLeg;
+    // 抬頭／低頭由腰、肩、頸分攤，槍口與視線都跟著準星走
+    st.aim += (locoClamp(animExtra.pitch || 0, -1.2, 1.2) * (1 - slide) - st.aim) * (1 - Math.exp(-16 * dt));
     if (ap.upper && ap.upper.obj) {
       ap.upper.obj.rotation.order = 'YXZ';
       ap.upper.obj.rotation.set(
-        ap.upper.rx + lean - recoil * 0.09,
+        ap.upper.rx + lean - 0.36 * st.aim - recoil * 0.09 - (animExtra.flinch || 0) * 0.065,
         ap.upper.ry - hip - hipTwist + 0.10 * slide + slashYaw + chestYaw + air * 0.12 * (st.lead === 0 ? -1 : 1),
-        ap.upper.rz + 0.15 * slide + gait * 0.045 * sLeg + idleSway * 0.016 * (1 - st.moveW)
+        ap.upper.rz + 0.15 * slide + gait * 0.028 * sLeg + idleSway * 0.016 * (1 - st.moveW)
       );
     }
-    if (ap.head && ap.head.obj) {
-      ap.head.obj.rotation.x = ap.head.rx - lean * (0.6 + 0.25 * knife) + (isInspecting ? 0.14 : 0);
-      ap.head.obj.rotation.y = ap.head.ry - chestYaw * 0.8 * knife;
-      ap.head.obj.rotation.z = ap.head.rz - 0.09 * slide - st.bank * 0.5 + (isInspecting ? Math.sin(nowT * 1.9) * 0.10 : 0);
+    if (ap.head && ap.head.obj && ap.upper && ap.upper.obj) {
+      // 視線穩定：先抵銷骨盆與胸腔的晃動，再把臉對準前進視線，只留少量點頭與內傾
+      _locoE.set(-0.62 * st.aim + 0.10 * lean + (isInspecting ? 0.14 : 0), 0,
+        0.35 * st.bank + (isInspecting ? Math.sin(nowT * 1.9) * 0.10 : 0), 'YXZ');
+      _locoQ.setFromEuler(_locoE);
+      const rest = st.headRest || (st.headRest = new THREE.Quaternion()
+        .setFromEuler(_locoE.set(rootChild.rotation.x, base._baseRY, base._baseRZ, 'ZXY'))
+        .multiply(_locoP.setFromEuler(_locoE.set(ap.upper.rx, ap.upper.ry, ap.upper.rz, 'YXZ')))
+        .multiply(_locoP.setFromEuler(_locoE.set(ap.head.rx, ap.head.ry, ap.head.rz, 'XYZ'))));
+      _locoP.copy(rootChild.quaternion).multiply(ap.upper.obj.quaternion).invert();
+      ap.head.obj.quaternion.copy(_locoP).multiply(_locoQ).multiply(rest);
     }
 
     // ── 手臂与武器 ──
@@ -2007,8 +2123,9 @@ window.GameEngine = (function () {
         rig.palm = elbow.worldToLocal(ap.upper.obj.localToWorld(rig.obj.position.clone()));
       }
       // 双臂与枪架同量俯仰（绕同一肩轴刚体旋转），双手始终扣住握把与护木
-      const move = gait * 0.075 * Math.cos(st.phase * Math.PI * 4) + 0.48 * slide
-        + air * (0.14 * fall - 0.20 * up) + 0.18 * land + 0.14 * take;
+      const move = gait * 0.035 * Math.cos(st.phase * Math.PI * 4) + 0.48 * slide
+        + air * (0.14 * fall - 0.20 * up) + 0.18 * land + 0.14 * take
+        - 0.60 * gait * lean - 0.44 * st.aim;
       if (ap.armL && ap.armL.obj) ap.armL.obj.rotation.set(ap.armL.rx + st.tilt + move + (isReloading ? 0.34 : (isInspecting ? -0.18 : 0)), ap.armL.ry, ap.armL.rz);
       if (ap.armR && ap.armR.obj) ap.armR.obj.rotation.set(ap.armR.rx + st.tilt + move + (isInspecting ? -0.36 : 0), ap.armR.ry, ap.armR.rz);
       if (elbowL && elbowL.obj) elbowL.obj.rotation.x = elbowL.rx;
@@ -2016,7 +2133,7 @@ window.GameEngine = (function () {
       if (rig && rig.obj) {
         const inspTwist = isInspecting ? Math.sin(nowT * 2.4) * 0.48 : 0;
         const inspRoll = isInspecting ? 0.42 : (isReloading ? -0.32 : 0);
-        rig.obj.rotation.x = rig.rx + st.tilt * 0.85 + move + (isReloading ? 0.22 : 0) + recoil * 0.10;
+        rig.obj.rotation.x = rig.rx + st.tilt + move + (isReloading ? 0.22 : 0) + recoil * 0.10;
         rig.obj.rotation.y = rig.ry + inspTwist;
         rig.obj.rotation.z = rig.rz + inspRoll;
         if (rig.palm) {
@@ -2043,6 +2160,7 @@ window.GameEngine = (function () {
       const spread = 0.55 * air * (apex + fall) + 0.30 * air * up + 0.22 * land;
       const mix = (v, to, w) => v + (to - v) * w;
       const pump = gait * sLeg;
+      const carry = mesh.userData.knifeMotion?.hold || GameData.KNIFE_SKINS.knife_default.motion.third;
       if (ap.armL && ap.armL.obj) {
         // 副手：大幅前后摆动保持平衡
         ap.armL.obj.rotation.set(
@@ -2056,21 +2174,21 @@ window.GameEngine = (function () {
         // 持刀臂：后掠侧收，随步频小幅起伏
         ap.armR.obj.rotation.set(
           mix(ap.armR.rx + (slashSwing ? rSlashOff : (isInspecting ? -0.45 : (isAiming ? -0.58 : -swing * 0.65 + extra - 0.25 * slide - idleBreath * 0.025 * (1 - st.moveW)))),
-            ap.armR.rx + 0.72 + 0.10 * kSpd - 0.12 * pump, knifeArm),
+            ap.armR.rx + (0.72 + 0.10 * kSpd) * carry.sweep - carry.reach * pump, knifeArm),
           ap.armR.ry + rSlashYaw,
           mix(ap.armR.rz + (slashSwing ? 0 : spread * 0.7 + 0.25 * slide), ap.armR.rz + 0.20, knifeArm)
         );
       }
       const bend = gait * (0.35 + 0.55 * kSpd) + 0.35 * air;
       if (elbowL && elbowL.obj) elbowL.obj.rotation.x = mix(elbowL.rx - bend, elbowL.rx - 0.80 - 0.35 * Math.max(0, -pump), knife);
-      if (elbowR && elbowR.obj) elbowR.obj.rotation.x = mix(elbowR.rx - (slashSwing ? 0 : bend * 0.6), elbowR.rx + 0.07, knifeArm);
+      if (elbowR && elbowR.obj) elbowR.obj.rotation.x = mix(elbowR.rx - (slashSwing ? 0 : bend * 0.6), elbowR.rx + carry.elbow - 0.25 * carry.reach * Math.max(0, pump), knifeArm);
       if (mesh.userData.knifeMotion) {
         const knifeSlide = isMelee ? slide * (1 - locoSmooth(st.slashW)) : 0;
         GameModels.updateThirdPersonKnifeMotion(mesh, dt, st.phase * Math.PI * 2, sLeg,
           knifeArm * (1 - air), knifeSprint, knifeSlide, nowT);
       }
     }
-    runSecondary(st.air);
+    runSecondary(st.air, soleLift);
   }
 
   function canUseThirdPerson() {
@@ -2099,8 +2217,24 @@ window.GameEngine = (function () {
     showToast(thirdPerson ? '已切换第三人称视角（开镜自动切一称 · 按 K 切回）' : '已切回第一人称战术视角');
   }
 
+  function carryWalkerMotion(previous, next) {
+    const state = previous?.userData._loco;
+    if (state) next.userData._loco = { ...state, headRest: null };
+    if (previous?._hitProxies) {
+      syncPoseHitboxes(next, previous._crouchDrop, previous._slideWeight);
+      refreshHitMatrices(next);
+    }
+  }
+
+  function refreshHitMatrices(mesh) {
+    // 換裝或重生後，下一次繪製之前也可能收到開火輸入。
+    mesh.updateWorldMatrix(true, false);
+    for (const proxy of mesh._hitProxies) proxy.updateWorldMatrix(false, false);
+  }
+
   function rebuildPlayer3pMesh() {
     if (!scene || !window.GameModels || !GameModels.createOperatorPreviewModel) return;
+    const previous = player3pMesh;
     if (player3pMesh) {
       scene.remove(player3pMesh);
       player3pMesh = null;
@@ -2126,6 +2260,7 @@ window.GameEngine = (function () {
       poseMode: 'combat'
     });
     if (m) {
+      carryWalkerMotion(previous, m);
       m.scale.setScalar(1); // 预览模型自带 0.68 展示缩放，实战须与队友／敌人同身高
       m.traverse(o => { if (o.isMesh) o.userData.ignoreHit = true; });
       m.userData._wKey = wId;
@@ -2149,6 +2284,13 @@ window.GameEngine = (function () {
   }
 
   if (typeof window !== 'undefined') {
+    // 正式刀模晚到：第三人稱與隊友手上的同款刀一併換新
+    window.addEventListener('knifeModelReady', e => {
+      if (!running || !scene) return;
+      const id = e.detail.key.slice(8);
+      if (player3pMesh && player3pMesh.userData._kKey === id) player3pMesh.userData._kKey = null;
+      for (const rp of Object.values(remotePlayers)) if (rp.slot === 2 && rp.knifeId === id) rp.effWeapon = null;
+    });
     window.addEventListener('animeWalkersReady', () => {
       if (!running || !scene) return;
       if (player3pMesh && needsWalkerRebuild(player3pMesh)) rebuildPlayer3pMesh();
@@ -2156,31 +2298,44 @@ window.GameEngine = (function () {
         if (!b || !b.alive || !b.mesh || !needsWalkerRebuild(b.mesh)) continue;
         const pos = b.mesh.position.clone();
         const rotY = b.mesh.rotation.y;
+        const previous = b.mesh;
         scene.remove(b.mesh);
         b.mesh = GameModels.createBotModel(b.team, b.isBoss, { ...b.loadout, walkerId: b.mesh.userData.operatorId || b.loadout?.walkerId });
         b.mesh.position.copy(pos);
         b.mesh.rotation.y = rotY;
         b.hitMeshes = attachHitboxProxies(b.mesh, { botRef: b });
-        b.hpBarFill = b.mesh.getObjectByName('hpBarFill');
+        carryWalkerMotion(previous, b.mesh);
+        b.hpBgMesh = b.mesh.getObjectByName('hpBarBg') || null;
+        b.hpFillMesh = b.hpBarFill = b.mesh.getObjectByName('hpBarFill') || null;
         scene.add(b.mesh);
       }
       for (const rp of Object.values(remotePlayers)) {
         if (!rp || !rp.mesh || !needsWalkerRebuild(rp.mesh)) continue;
         const pos = rp.mesh.position.clone();
         const rotY = rp.mesh.rotation.y;
+        const previous = rp.mesh;
         scene.remove(rp.mesh);
         rp.mesh = GameModels.createRemotePlayerModel(rp.tagName || rp.name || '玩家', rp.friendly ? 'blue' : 'rival', rp.walkerId, rp.opSkinId, rp.effWeapon, rp.skinId, rp.knifeId, { helmetId: rp.helmetId, armorId: rp.armorId, backpackId: rp.backpackId });
         rp.mesh.position.copy(pos);
         rp.mesh.rotation.y = rotY;
         rp.hitMeshes = attachHitboxProxies(rp.mesh, { remoteId: rp.id });
+        carryWalkerMotion(previous, rp.mesh);
+        rp._hpBarBg = rp._hpBarFill = undefined;
         scene.add(rp.mesh);
       }
     });
   }
 
+  function remoteFeetY(p) {
+    const eye = Number.isFinite(p.eyeHeight) ? Math.max(0.85, Math.min(1.7, p.eyeHeight))
+      : (p.sliding ? 0.85 : 1.7);
+    return Math.max(0, Math.round(((p.y ?? eye) - eye) * 100) / 100);
+  }
+
   function upsertRemotePlayer(p) {
     if (!scene || !p || p.id === GameNet.getSelfId()) return;
     let rp = remotePlayers[p.id];
+    const arriving = !rp;
     const pSlot = p.slot || 1;
     const pWeapon = p.weaponId || 'm4a1';
     const pSkin = p.skinId || 'default';
@@ -2189,21 +2344,23 @@ window.GameEngine = (function () {
     const pArmor = p.armorId || '';
     const pBag = p.backpackId || '';
     const effWeapon = pSlot === 2 ? 'melee_katana' : pWeapon;
-    if (!rp) {
+    if (arriving) {
       const mySquad = GameNet.getSelfSquadId();
       const pSquad = p.squadId || 2;
       const isFriendly = pSquad === mySquad;
       const tagPrefix = isFriendly ? '[队友] ' : `[${pSquad}号队] `;
       const tagName = tagPrefix + (p.name || '玩家');
-      const mesh = GameModels.createRemotePlayerModel(tagName, isFriendly ? 'blue' : 'rival', p.walkerId, p.opSkinId, effWeapon, pSkin, pKnife, { helmetId: pHelmet, armorId: pArmor, backpackId: pBag });
-      mesh.position.set(p.x || 0, 0, p.z || 0);
+      const walkerId = p.walkerId || p.operatorId || null;
+      const mesh = GameModels.createRemotePlayerModel(tagName, isFriendly ? 'blue' : 'rival', walkerId, p.opSkinId, effWeapon, pSkin, pKnife, { helmetId: pHelmet, armorId: pArmor, backpackId: pBag });
+      mesh.position.set(p.x || 0, remoteFeetY(p), p.z || 0);
+      mesh.rotation.y = (p.yaw || 0) + Math.PI;
       const hitMeshes = attachHitboxProxies(mesh, { remoteId: p.id });
       scene.add(mesh);
       rp = {
         id: p.id,
         name: p.name || '玩家',
         tagName,
-        walkerId: p.walkerId || null,
+        walkerId,
         opSkinId: p.opSkinId || 'op_default',
         weaponId: pWeapon,
         skinId: pSkin,
@@ -2218,8 +2375,8 @@ window.GameEngine = (function () {
         friendly: isFriendly,
         mesh,
         hitMeshes,
-        pos: new THREE.Vector3(p.x || 0, 0, p.z || 0),
-        targetPos: new THREE.Vector3(p.x || 0, 0, p.z || 0),
+        pos: mesh.position.clone(),
+        targetPos: mesh.position.clone(),
         targetYaw: p.yaw || 0,
         hp: p.hp != null ? p.hp : 100,
         alive: p.alive !== false,
@@ -2227,7 +2384,7 @@ window.GameEngine = (function () {
       };
       remotePlayers[p.id] = rp;
     } else {
-      const nextWalker = p.walkerId || rp.walkerId;
+      const nextWalker = p.walkerId || p.operatorId || rp.walkerId;
       const nextOpSkin = p.opSkinId || rp.opSkinId;
       const nextWeapon = p.weaponId || rp.weaponId || 'm4a1';
       const nextSkin = p.skinId || rp.skinId || 'default';
@@ -2248,48 +2405,63 @@ window.GameEngine = (function () {
         rp.armorId = nextArmor;
         rp.backpackId = nextBag;
         rp.effWeapon = nextEff;
+        const previous = rp.mesh;
         scene.remove(rp.mesh);
         rp.mesh = GameModels.createRemotePlayerModel(rp.tagName || rp.name, rp.friendly ? 'blue' : 'rival', rp.walkerId, rp.opSkinId, rp.effWeapon, rp.skinId, rp.knifeId, { helmetId: rp.helmetId, armorId: rp.armorId, backpackId: rp.backpackId });
         rp.mesh.position.copy(rp.pos);
+        rp.mesh.rotation.y = previous.rotation.y;
         rp.hitMeshes = attachHitboxProxies(rp.mesh, { remoteId: rp.id });
-        rp._hpBarBg = undefined;
+        carryWalkerMotion(previous, rp.mesh);
+        rp._hpBarBg = rp._hpBarFill = undefined;
         scene.add(rp.mesh);
       }
-      rp.targetPos.set(p.x || 0, Math.max(0, (p.y || 1.7) - (p.sliding ? 0.85 : 1.7)), p.z || 0);
-      rp.targetYaw = p.yaw || 0;
-      rp.hp = p.hp != null ? p.hp : rp.hp;
-      const wasAlive = rp.alive;
-      rp.alive = p.alive !== false;
-      rp.netSpeed = p.spd != null ? Number(p.spd) : rp.netSpeed;
-      rp.crouching = p.crouching != null ? !!p.crouching : rp.crouching;
-      rp.ads = p.ads != null ? !!p.ads : rp.ads;
-      rp.sliding = p.sliding != null ? !!p.sliding : rp.sliding;
-      rp.inspecting = p.inspecting != null ? !!p.inspecting : rp.inspecting;
-      rp.reloading = p.reloading != null ? !!p.reloading : rp.reloading;
-      rp.airborne = p.airborne != null ? !!p.airborne : rp.airborne;
-      rp.slot = p.slot != null ? p.slot : rp.slot;
-      rp.slash = p.slash != null ? Number(p.slash) : rp.slash;
-      rp.velY = p.velY != null ? Number(p.velY) : rp.velY;
-      if (rp.alive) {
-        if (rp.deathAnim) finishBotDeathAnim(rp);
-        if (!wasAlive) {
-          rp.pos.copy(rp.targetPos);
-          rp.mesh.position.copy(rp.pos);
-          rp.mesh.rotation.set(0, rp.targetYaw + Math.PI, 0);
-        }
-        const bg = rp._hpBarBg || (rp._hpBarBg = rp.mesh.getObjectByName('hpBarBg'));
-        if (bg) bg.visible = true;
-        rp.mesh.visible = true;
-      } else {
-        if (wasAlive && !rp.deathAnim) startBotDeathAnim(rp, false, false);
-        if (!rp.deathAnim) rp.mesh.visible = false;
+      rp.weaponId = nextWeapon;
+      rp.targetPos.set(p.x ?? rp.targetPos.x, p.y == null ? rp.targetPos.y : remoteFeetY(p), p.z ?? rp.targetPos.z);
+      rp.targetYaw = p.yaw ?? rp.targetYaw;
+    }
+    applyRemoteState(rp, p, arriving);
+  }
+
+  function applyRemoteState(rp, p, arriving) {
+    rp.pitch = Number(p.pitch ?? rp.pitch) || 0;
+    rp.hp = p.hp != null ? p.hp : rp.hp;
+    const wasAlive = rp.alive;
+    if (p.alive != null) rp.alive = !!p.alive;
+    rp.netSpeed = p.spd != null ? Number(p.spd) : rp.netSpeed;
+    rp.crouching = p.crouching != null ? !!p.crouching : rp.crouching;
+    rp.ads = p.ads != null ? !!p.ads : rp.ads;
+    rp.sliding = p.sliding != null ? !!p.sliding : rp.sliding;
+    rp.inspecting = p.inspecting != null ? !!p.inspecting : rp.inspecting;
+    rp.reloading = p.reloading != null ? !!p.reloading : rp.reloading;
+    rp.airborne = p.airborne != null ? !!p.airborne : rp.airborne;
+    rp.slot = p.slot != null ? p.slot : rp.slot;
+    rp.slash = p.slash != null ? Number(p.slash) : rp.slash;
+    rp.velY = p.velY != null ? Number(p.velY) : rp.velY;
+    if (rp.alive) {
+      if (rp.deathAnim) finishBotDeathAnim(rp);
+      if (arriving || !wasAlive) {
+        rp.shotPulse = 0;
+        rp.mesh.userData._loco = null;
+        const crouched = rp.crouching && !rp.sliding && !rp.airborne;
+        syncPoseHitboxes(rp.mesh, crouched ? 0.3 : 0, rp.sliding ? 1 : 0);
+        rp.pos.copy(rp.targetPos);
+        rp.mesh.position.copy(rp.pos);
+        rp.mesh.rotation.set(0, rp.targetYaw + Math.PI, 0);
+        refreshHitMatrices(rp.mesh);
       }
-      const fill = rp.mesh.getObjectByName('hpBarFill');
-      if (fill) {
-        const ratio = Math.max(0, Math.min(1, rp.hp / 100));
-        fill.scale.x = ratio;
-        fill.position.x = -(1 - ratio) * 0.43;
-      }
+      if (rp._hpBarBg === undefined) rp._hpBarBg = rp.mesh.getObjectByName('hpBarBg') || null;
+      if (rp._hpBarBg) rp._hpBarBg.visible = true;
+      rp.mesh.visible = true;
+    } else {
+      if (wasAlive && !rp.deathAnim) startBotDeathAnim(rp, false, false);
+      if (!rp.deathAnim) rp.mesh.visible = false;
+    }
+    if (rp._hpBarFill === undefined) rp._hpBarFill = rp.mesh.getObjectByName('hpBarFill') || null;
+    const fill = rp._hpBarFill;
+    if (fill) {
+      const ratio = Math.max(0, Math.min(1, rp.hp / 100));
+      fill.scale.x = ratio;
+      fill.position.x = -(1 - ratio) * 0.43;
     }
   }
 
@@ -2314,28 +2486,7 @@ window.GameEngine = (function () {
       const peerList = (msg && (msg.peers || msg.players)) || [];
       const selfNetId = GameNet.getSelfId ? GameNet.getSelfId() : null;
       peerList.forEach(p => { if (p && p.id !== selfNetId) upsertRemotePlayer(p); });
-      const curS = GameStorage.get();
-      const myOpId = (player.operator && player.operator.id) || curS.equippedOperator || 'phantom';
-      const mySkId = (curS.operatorSkinsByWalker && curS.operatorSkinsByWalker[myOpId]) || curS.equippedOperatorSkin || 'op_default';
-      GameNet.sendState({
-        x: Number(player.pos.x.toFixed(2)),
-        y: Number(player.pos.y.toFixed(2)),
-        z: Number(player.pos.z.toFixed(2)),
-        yaw: Number(player.yaw.toFixed(3)),
-        pitch: Number(player.pitch.toFixed(3)),
-        hp: Math.ceil(player.hp),
-        armor: Math.ceil(player.armor),
-        alive: player.hp > 0,
-        slot: player.slot,
-        weaponId: player.weaponId || 'm4a1',
-        skinId: player.activeSkinId || 'default',
-        knifeId: (player.knifeCfg && player.knifeCfg.id) || curS.equippedKnife || 'knife_default',
-        helmetId: player.helmetCfg ? player.helmetCfg.id : '',
-        armorId: player.armorCfg ? player.armorCfg.id : '',
-        backpackId: player.backpackCfg ? player.backpackCfg.id : '',
-        operatorId: myOpId,
-        opSkinId: mySkId
-      }, true);
+      GameNet.sendState(localPlayerState(), true);
       showToast('✅ 已无损重连回战局 · 装备与进度已保留！');
     });
     GameNet.on('player_joined', p => {
@@ -2359,6 +2510,7 @@ window.GameEngine = (function () {
     });
     GameNet.on('remote_shoot', msg => {
       if (!running || !isMultiplayer || !msg.from || !msg.to) return;
+      if (remotePlayers[msg.id]) remotePlayers[msg.id].shotPulse = 0.16;
       spawnTracer(
         new THREE.Vector3(msg.from[0], msg.from[1], msg.from[2]),
         new THREE.Vector3(msg.to[0], msg.to[1], msg.to[2]),
@@ -2525,6 +2677,12 @@ window.GameEngine = (function () {
     running = true;
     paused = false;
     invOpen = false;
+    mapOpen = false;
+    mapWaypoint = null;
+    tmapZoom = 1;
+    tmapPanX = tmapPanZ = 0;
+    document.getElementById('tmap-zoom-lbl').textContent = '1.0×';
+    cursorFree = false;
     activeCrate = null;
     nearbyCrate = null;
     nearbyHallPedestal = null;
@@ -2599,6 +2757,7 @@ window.GameEngine = (function () {
       mode === 'hall' ? { hallData: currentHallData } : (mode === 'extraction' ? { difficulty: currentExtractDiff } : null)
     );
     applyGraphicsSettings();
+    enhanceSkyAtmosphere();
 
     // Load player gear + Operator passives + Gunsmith modified stats
     // Hardcore Rule: System NEVER gives free weapons/helmets/armors/backpacks!
@@ -2698,26 +2857,20 @@ window.GameEngine = (function () {
     player.operator = opCfg;
     player.weaponId = hasGun ? wCfg.id : '';
     // Apply equipped Tactical Magazine (弹匣系统) stats!
-    const magCfg = (mode === 'extraction' && save.equippedMag && GameData.MAGAZINES)
-      ? GameData.MAGAZINES[save.equippedMag]
-      : (GameData.MAGAZINES ? GameData.MAGAZINES.mag_std : null);
-    player.magCfg = magCfg;
-    if (wCfg && magCfg) {
-      wCfg = {
-        ...wCfg,
-        magSize: Math.max(1, Math.round(wCfg.magSize * (magCfg.magMult || 1))),
-        reloadTime: Number(Math.max(0.65, wCfg.reloadTime * (magCfg.reloadMult || 1)).toFixed(2)),
-        reserve: wCfg.reserve + Math.round(wCfg.magSize * (magCfg.extraMags || 0))
-      };
-    }
-    if (mode === 'bomb' && wCfg && GameData.getWeaponLevelInfo) {
-      const wLv = GameData.getWeaponLevelInfo((save.weaponXp && save.weaponXp[wCfg.id]) || 0);
-      wCfg = {
-        ...wCfg,
-        damage: Math.round(wCfg.damage * wLv.dmgBonus),
-        recoil: +(wCfg.recoil * wLv.recoilBonus).toFixed(4)
-      };
-    }
+    setPlayerMagazine(mode === 'extraction' ? save.equippedMag : '');
+    if (wCfg) wCfg = finalizeWeaponCfg(wCfg);
+    raidLedger = {
+      entry: {}, boundOut: {}, gunsWithAmmo: new Set(), infAmmo: isRedeemInfAmmoOn(),
+      slotCarried: {
+        helmet: !!hCfg,
+        armor: !!aCfg,
+        backpack: !!bCfg,
+        weapon: !!hasGun,
+        magazine: !!player.magId
+      },
+      modCarried: buildModCarried(wCfg && wCfg.mods, !!hasGun),
+      carriedRounds: 0
+    };
     player.weaponCfg = wCfg;
     player.activeSkinId = skinId;
     player.ammoCfg = ammoCfg;
@@ -2728,6 +2881,21 @@ window.GameEngine = (function () {
     inspectAnim = 0;
     gunInspectAnim = 0;
 
+    if (mode === 'extraction') {
+      const stock = (ammoCfg && save.ammoStock && save.ammoStock[ammoCfg.id]) || 0;
+      raidLedger.entry = {
+        weaponId: player.weaponId,
+        ammoId: ammoCfg ? ammoCfg.id : '',
+        rounds: wCfg ? Math.min(stock, wCfg.magSize + wCfg.reserve) : 0
+      };
+      Object.entries(wMods || {}).forEach(([slot, id]) => {
+        const key = slot + ':' + id;
+        if ((save.boundParts || {})[key] > 0) raidLedger.boundOut[key] = false;
+      });
+      [{ gearType: 'weapon', gearId: player.weaponId }].concat(save.backpackItems || []).forEach(it => {
+        if (it && it.gearType === 'weapon' && it.gearId) raidLedger.gunsWithAmmo.add(it.gearId);
+      });
+    }
     if (wCfg) {
       if (isRedeemInfAmmoOn()) {
         player.mag = wCfg.magSize;
@@ -2738,6 +2906,7 @@ window.GameEngine = (function () {
         const loadRes = Math.min(wCfg.reserve, Math.max(0, stock - loadMag));
         player.mag = loadMag;
         player.reserve = loadRes;
+        raidLedger.carriedRounds = loadMag + loadRes;
         if (stock <= 0) {
           setTimeout(() => showToast('🚨 警告：当前没有子弹！可按 [2] 切换脉冲太刀近战！（卡住按 U 脱困）'), 600);
         } else if (stock < 30) {
@@ -2751,8 +2920,10 @@ window.GameEngine = (function () {
       player.mag = 0;
       player.reserve = 0;
     }
+    cancelReload();
     player.reloading = false;
     player.reloadTimer = 0;
+    player.fanShots = 0;
     player.fireCooldown = 0;
     player.ads = false;
     player.slot = hasGun ? 1 : 2;
@@ -2772,14 +2943,11 @@ window.GameEngine = (function () {
     player.umbraRushTimer = 0;  // 月絨·被动 击杀后加速
     player.regenTimer = 0;      // 陽絨·陽絨療癒 持续回复
     player.cryoSlowTimer = 0;
-    player.slideTimer = 0;
-    player.slideCd = 0;
-    player.eyeHeight = 1.7;
+    resetPlayerMotion();
     player.kills = 0;
     player.deaths = 0;
     player.killStreak = 0;
     player.respawnTimer = 0;
-    player.vel.set(0, 0, 0);
 
     // Supplies carried into raid (Aegis operator gets +1 bonus medkit!)
     const bonusMed = opCfg.id === 'aegis' ? 1 : 0;
@@ -2833,24 +3001,16 @@ window.GameEngine = (function () {
         }
         return null;
       };
-      let packedAmmoTotal = 0;
       save.backpackItems.forEach(it => {
         const iw = Math.min(bagGrid.cols, Math.max(1, it.w || 1));
         const ih = Math.min(bagGrid.rows, Math.max(1, it.h || 1));
         const pos = fitBag(iw, ih) || (iw !== ih ? fitBag(ih, iw) : null);
-        if (pos) bagGrid.items.push({ ...it, gx: pos.gx, gy: pos.gy, w: pos.w, h: pos.h, searched: true });
-        if (it.gearType === 'ammo' || (it.ammoCount && it.ammoCount > 0)) {
-          packedAmmoTotal += Math.max(30, Number(it.ammoCount) || 60);
-        }
+        if (pos) bagGrid.items.push({ ...it, gx: pos.gx, gy: pos.gy, w: pos.w, h: pos.h, searched: true, carried: true });
       });
-      // If player brought ammo boxes in backpack, ensure those rounds are immediately usable!
-      if (packedAmmoTotal > 0 && wCfg && !isRedeemInfAmmoOn()) {
-        if (player.mag <= 0) {
-          const fill = Math.min(wCfg.magSize, packedAmmoTotal);
-          player.mag = fill;
-          packedAmmoTotal -= fill;
-        }
-        player.reserve = Math.max(player.reserve || 0, packedAmmoTotal);
+      // 身上一發都沒有時，把背包裡的子彈上膛；其餘留在格子裡，換彈不足時才取用
+      if (wCfg && player.mag + player.reserve <= 0 && topUpReserve(wCfg.magSize + wCfg.reserve)) {
+        player.mag = Math.min(wCfg.magSize, player.reserve);
+        player.reserve -= player.mag;
       }
     }
     const scCfg = (GameData.getActiveSafeContainer ? GameData.getActiveSafeContainer(save) : (GameData.SAFE_CONTAINERS && GameData.SAFE_CONTAINERS[save.safeContainerId || 'safe_2x2'])) || { cols: 2, rows: 2 };
@@ -2951,11 +3111,7 @@ window.GameEngine = (function () {
       }
     }
 
-    katanaMesh = GameModels.createKnifeModel(player.knifeCfg.id, { withHand: true });
-    katanaMesh.position.set(0.32, -0.25, -0.45);
-    katanaMesh.rotation.set(0.15, -0.3, 0.25);
-    katanaMesh.visible = player.slot === 2;
-    viewmodelGroup.add(katanaMesh);
+    equipKnifeMesh();
     document.getElementById('slot-ind-1').classList.toggle('active', player.slot === 1);
     document.getElementById('slot-ind-2').classList.toggle('active', player.slot === 2);
     if (!wCfg && mode !== 'hall') showToast('⚠️ 未配备主武器！当前仅携带近战刀，可去击杀敌方摸取枪械与护甲！');
@@ -2964,6 +3120,7 @@ window.GameEngine = (function () {
     raidTimeLeft = 600;
     extractTimer = 0;
     extractTickAccum = 0;
+    currentExtractPoint = null;
     extractingAnim = false;
     extractAnimTime = 0;
     warpFxGroup = null;
@@ -3052,7 +3209,7 @@ window.GameEngine = (function () {
     document.getElementById('result-overlay').classList.add('hidden');
     document.getElementById('reload-ring-wrap').classList.add('hidden');
     document.getElementById('hud-extraction-bar').classList.toggle('hidden', mode !== 'extraction');
-    document.getElementById('hud-arena-bar').classList.toggle('hidden', mode !== 'arena' && mode !== 'duel' && mode !== 'bomb');
+    document.getElementById('hud-arena-bar').classList.toggle('hidden', isTutRun || (mode !== 'arena' && mode !== 'duel' && mode !== 'bomb'));
     const brBar = document.getElementById('hud-br-bar');
     if (brBar) brBar.classList.toggle('hidden', mode !== 'br');
     const isHallMode = (mode === 'hall');
@@ -3119,6 +3276,11 @@ window.GameEngine = (function () {
     if (mCons) mCons.classList.toggle('hidden', isHallMode);
     const rcBar = document.getElementById('range-challenge-bar');
     if (rcBar) rcBar.classList.toggle('hidden', mode !== 'range');
+    if (rcBar && mode === 'range') {
+      rcBar.classList.remove('in-challenge');
+      document.getElementById('range-challenge-status').textContent = '🎯 靶场';
+      rcBar.scrollLeft = 0;
+    }
     rangeChallenge = { active: false, type: '', timeLeft: 0, hits: 0, headshots: 0, shots: 0 };
     document.getElementById('hud-killfeed').innerHTML = '';
     document.getElementById('hud-chat-log').innerHTML = '';
@@ -3170,21 +3332,37 @@ window.GameEngine = (function () {
     hideDeployLoader(false);
   }
 
+  function endMatchInput() {
+    running = false;
+    paused = false;
+    const blind = document.getElementById('flash-blind-overlay');
+    if (blind) {
+      clearTimeout(blind._t);
+      blind.classList.remove('active');
+    }
+    rangeChallenge.active = false;
+    document.getElementById('pause-overlay')?.classList.add('hidden');
+    closeTacticalMap();
+    closeInventory();
+    cursorFree = false;
+    chatOpen = false;
+    const input = document.getElementById('hud-chat-input');
+    if (input) {
+      input.blur();
+      input.value = '';
+      input.classList.add('hidden');
+    }
+    resetGameplayInput();
+    cancelReload();
+    cancelInspect();
+    clearEspOverlay();
+    exitLock();
+  }
+
   function stopToLobby() {
     clearBombFinishTimer();
     hideDeployLoader(true);
-    running = false;
-    paused = false;
-    document.getElementById('pause-overlay')?.classList.add('hidden');
-    invOpen = false;
-    chatOpen = false;
-    joyInput.active = false;
-    joyInput.touchId = null;
-    joyInput.x = 0;
-    joyInput.y = 0;
-    joyInput.sprint = false;
-    lookTouch.active = false;
-    lookTouch.touchId = null;
+    endMatchInput();
     if (isMultiplayer && window.GameNet) GameNet.leaveRoom();
     isMultiplayer = false;
     currentHallData = null;
@@ -3214,7 +3392,6 @@ window.GameEngine = (function () {
     applyMobileModeUI();
     const mc = document.getElementById('mobile-controls');
     if (mc) mc.classList.add('hidden');
-    exitLock();
     if (tutorialActive) {
       tutorialActive = false;
       const tb = document.getElementById('tutorial-hud-banner');
@@ -3263,11 +3440,23 @@ window.GameEngine = (function () {
     if (window.GameUI) GameUI.refreshLobby();
   }
 
-  function openPauseMenu() {
-    if (!running || paused || player.hp <= 0) return;
-    paused = true;
+  function resetGameplayInput() {
+    Object.keys(keys).forEach(k => keys[k] = false);
     mouseDown = false;
+    smoothMouseDx = smoothMouseDy = 0;
+    Object.assign(joyInput, {active: false, touchId: null, x: 0, y: 0, sprint: false});
+    lookTouch.active = false;
+    lookTouch.touchId = null;
+    mobileClimbUp = mobileClimbDown = false;
+    const knob = document.getElementById('joy-knob');
+    if (knob) knob.style.transform = 'translate(0px, 0px)';
     forceExitAds();
+  }
+
+  function openPauseMenu() {
+    if (!running || paused || invOpen || mapOpen || chatOpen) return;
+    paused = true;
+    resetGameplayInput();
     exitLock();
     restoreCursor();
     const po = document.getElementById('pause-overlay');
@@ -3275,6 +3464,9 @@ window.GameEngine = (function () {
   }
 
   function resume() {
+    if (!running || !paused) return;
+    resetGameplayInput();
+    if (rangeChallenge.active) rangeChallenge.lastTick = performance.now();
     paused = false;
     document.getElementById('pause-overlay').classList.add('hidden');
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -3438,7 +3630,7 @@ window.GameEngine = (function () {
     if (mode === 'range') {
       // 3D Shooting Range: Static & Moving Humanoid Targets at 10m / 25m / 45m / 70m
       const rangeTargets = [
-        { x: -4.5, z: 6, name: '10m 静止靶 (无甲)', armorId: 'armor_lv1', hp: 100, moving: false },
+        { x: -4.5, z: 6, name: '10m 静止靶 (无甲)', armorId: '', hp: 100, moving: false },
         { x: 4.5, z: 6, name: '10m 护甲靶 (Lv3甲)', armorId: 'armor_lv3', hp: 160, moving: false },
         { x: -5, z: -9, name: '25m 移动靶', armorId: 'armor_lv2', hp: 120, moving: true, amp: 5.5, speed: 1.5, phase: 0 },
         { x: 5, z: -9, name: '25m 静止靶', armorId: 'armor_lv2', hp: 120, moving: false },
@@ -3675,7 +3867,7 @@ window.GameEngine = (function () {
         '红隼_04', '霓虹毒蛇', '极地银狐', '钴蓝锋刃', '碎星破阵',
         '以太行者', '夜鹰突击', '折光_02', '天顶精英'
       ];
-      const brWeapons = ['ak47', 'm4a1', 'mp5', 'scar', 'p90', 'vector', 'm870', 'm24'];
+      const brWeapons = ['ak47', 'm4a1', 'mp5', 'scar', 'p90', 'vector', 'm870', 'm24', 'frostlance', 'stormmaw', 'starfall'];
       const lim = (mapData && mapData.mapHalfSize ? mapData.mapHalfSize : 900) - 55;
       for (let i = 0; i < needBots; i++) {
         let bx, bz;
@@ -3774,6 +3966,8 @@ window.GameEngine = (function () {
     scene.add(mesh);
 
     const aCfg = (useLoadout.armorId && GameData.ARMORS[useLoadout.armorId]) || GameData.ARMORS.armor_lv1;
+    const unarmored = mode === 'range' && useLoadout.armorId === '';
+    const armorHp = unarmored || useLoadout.isTargetDummy ? 0 : Math.round((aCfg.shield || 40) * (isBoss ? 1.8 : 1));
     const wCfg = (useLoadout.weaponId && GameData.WEAPONS[useLoadout.weaponId]) || GameData.WEAPONS.ak47;
     const isElite = !!useLoadout.isElite;
     const baseHpRaw = useLoadout.hpOverride
@@ -3801,11 +3995,11 @@ window.GameEngine = (function () {
       skillActiveTimer: 0,
       grenadeCd: isBoss ? 6.5 : (isElite ? 10 : 14),
       loadout: useLoadout,
-      armorCfg: aCfg,
+      armorCfg: unarmored ? null : aCfg,
       weaponCfg: wCfg,
-      armorDR: isBoss ? Math.max(0.66, aCfg.dr) : (isElite ? Math.min(0.62, aCfg.dr * 0.92) : aCfg.dr * 0.85),
-      armorHp: (useLoadout && useLoadout.isTargetDummy) ? 0 : Math.round(((aCfg && aCfg.shield) || 40) * (isBoss ? 1.8 : 1.0)),
-      maxArmorHp: (useLoadout && useLoadout.isTargetDummy) ? 0 : Math.round(((aCfg && aCfg.shield) || 40) * (isBoss ? 1.8 : 1.0)),
+      armorDR: unarmored ? 0 : isBoss ? Math.max(0.66, aCfg.dr) : (isElite ? Math.min(0.62, aCfg.dr * 0.92) : aCfg.dr * 0.85),
+      armorHp,
+      maxArmorHp: armorHp,
       mesh,
       pos: new THREE.Vector3(x, 0, z),
       home: new THREE.Vector3(x, 0, z),
@@ -3819,6 +4013,7 @@ window.GameEngine = (function () {
       strafeTimer: 1.5,
       walkCycle: 0
     };
+    bot.baseArmorDR = bot.armorDR;
     bot.hitMeshes = attachHitboxProxies(mesh, { botRef: bot });
     bot.hpBarFill = mesh.getObjectByName('hpBarFill');
     bots.push(bot);
@@ -3860,6 +4055,7 @@ window.GameEngine = (function () {
     meleeComboTimer = 0;
     meleeHoldDone = false;
     cancelReload();
+    player.fanShots = 0;
     player.slot = slot;
     forceExitAds();
     if (gunMesh) gunMesh.visible = slot === 1;
@@ -3883,7 +4079,7 @@ window.GameEngine = (function () {
   // ==================== LIVE 6-STEP INTERACTIVE 3D TUTORIAL ====================
   let tutorialActive = false;
   let tutorialStep = 0;
-  let tutStartPos = null;
+  let tutKillBaseline = 0;
   let tutPrevPos = null;
   let tutMovedDist = 0;
   let tutAdsDone = false;
@@ -3897,16 +4093,15 @@ window.GameEngine = (function () {
     { badge: '实战教学 · 3/6', title: '实弹击倒 1 名敌方行者', desc: '左键（手机开火键）开枪击败任意 1 名红方目标', pct: 50 },
     { badge: '实战教学 · 4/6', title: '快速战术换弹', desc: '按 R 键（手机换弹键）完成一次战术换弹装填', pct: 68 },
     { badge: '实战教学 · 5/6', title: '释放行者核心技能 [Q]', desc: '按 Q 键（手机技能键）释放当前角色专属技能', pct: 84 },
-    { badge: '实战教学 · 6/6', title: '实战收尾 · 再淘汰 1 名敌人', desc: '再击败 1 名敌人即通关领取绿皮与全套战备券！', pct: 96 }
+    { badge: '实战教学 · 6/6', title: '实战收尾', desc: '再击败 1 名红方行者，完成本次特训。', pct: 96 }
   ];
 
   function computeTutLiveText() {
     if (tutorialStep === 0) return `已移动 ${Math.min(5, tutMovedDist).toFixed(1)} / 5.0 米`;
     if (tutorialStep === 1) return tutAdsDone ? '已开启瞄准镜！' : '请按右键 / 点击开镜按钮';
-    if (tutorialStep === 2) return `击倒进度 ${Math.min(1, player.kills || 0)} / 1`;
-    if (tutorialStep === 3) return tutReloadDone ? '换弹已启动！' : '请按 R / 点击换弹按钮';
+    if (tutorialStep === 3) return player.reloading ? '装填中，请稍候' : '请按 R / 点击换弹按钮';
     if (tutorialStep === 4) return tutSkillDone ? '技能已释放！' : '请按 Q / 点击技能按钮';
-    return `实战淘汰 ${Math.min(2, player.kills || 0)} / 2`;
+    return `本步击倒 ${Math.min(1, player.kills - tutKillBaseline)} / 1`;
   }
 
   const TUT_PULSE_IDS = ['m-btn-ads', 'm-btn-fire', 'm-btn-reload', 'm-btn-scan', 'skill-scan', 'joy-zone'];
@@ -3947,7 +4142,9 @@ window.GameEngine = (function () {
     if (badge) badge.textContent = st.badge;
     if (title) title.textContent = st.title;
     if (live)  live.textContent = computeTutLiveText();
-    if (desc)  desc.textContent = st.desc;
+    if (desc) desc.textContent = isMobileTouchUI()
+      ? ['拖动左摇杆，移动 5 米。', '点击开镜，瞄准敌方。', '按住开火，击败 1 名红方行者。', '点击换弹，等待装填完成。', '点击技能键，释放专属技能。', st.desc][tutorialStep]
+      : st.desc;
     if (fill)  fill.style.width = st.pct + '%';
     dots.forEach((d, idx) => {
       d.classList.toggle('done', idx < tutorialStep);
@@ -3956,16 +4153,17 @@ window.GameEngine = (function () {
     syncTutorialHighlights(true, tutorialStep);
   }
 
-  function completeTutorial() {
+  function completeTutorial(skipped = false) {
     if (!tutorialActive) return;
     tutorialActive = false;
     syncTutorialHighlights(false, -1);
     const b = document.getElementById('tutorial-hud-banner');
     if (b) b.classList.add('hidden');
     const s = GameStorage.get();
-    const firstTime = !s.tutorialDone;
+    const firstTime = !s.tutorialRewardClaimed;
     s.tutorialDone = true;
     if (firstTime) {
+      s.tutorialRewardClaimed = true;
       if (!Array.isArray(s.ownedSkins)) s.ownedSkins = ['default'];
       if (!s.ownedSkins.includes('green_jungle')) s.ownedSkins.push('green_jungle');
       if (!s.gearTickets) s.gearTickets = { basic: 1, elite: 1, legend: 1, lastBasicRefillAt: Date.now() };
@@ -3980,7 +4178,14 @@ window.GameEngine = (function () {
     GameAudio.lootReveal('gold');
     stopToLobby();
     const rm = document.getElementById('tutorial-reward-modal');
-    if (rm) rm.classList.remove('hidden');
+    if (rm) {
+      rm.querySelector('h2').textContent = skipped ? '已跳过实战特训' : '实战特训完成';
+      document.getElementById('tut-reward-message').textContent = firstTime
+        ? '新手奖励已存入仓库和账户。随时可在大厅重练。'
+        : '你已领取过新手奖励，重练不会重复发放。';
+      document.getElementById('tut-reward-items').classList.toggle('hidden', !firstTime);
+      rm.classList.remove('hidden');
+    }
   }
 
   function startTutorial() {
@@ -3995,11 +4200,14 @@ window.GameEngine = (function () {
     player.hp = player.maxHp;
     player.armor = player.maxArmor;
     player.scanCd = 0;
-    tutStartPos = player.pos.clone();
+    tutKillBaseline = 0;
     tutPrevPos = player.pos.clone();
     renderTutorialHUD(false);
     const skipBtn = document.getElementById('btn-tut-skip');
-    if (skipBtn) skipBtn.onclick = () => completeTutorial();
+    if (skipBtn) {
+      skipBtn.textContent = GameStorage.get().tutorialRewardClaimed ? '结束重练' : '跳过领奖';
+      skipBtn.onclick = () => completeTutorial(true);
+    }
     showToast('🎓 实战特训已开启！跟随上方 6 步真实操作指引完成特训');
   }
 
@@ -4025,16 +4233,17 @@ window.GameEngine = (function () {
       if (player.ads) tutAdsDone = true;
       if (tutAdsDone) {
         tutorialStep = 2;
+        tutKillBaseline = player.kills;
         GameAudio.lootReveal('common');
         showToast('✅ 2/6 完成！开火消灭任意 1 名红方行者！');
         renderTutorialHUD(true);
       }
     } else if (tutorialStep === 2) {
-      if ((player.kills || 0) >= 1) {
+      if (player.kills > tutKillBaseline) {
         tutorialStep = 3;
         tutReloadDone = false;
         if (player.weaponCfg && player.mag >= player.weaponCfg.magSize) {
-          player.mag = Math.max(1, player.weaponCfg.magSize - 1);
+          player.mag = Math.max(0, player.weaponCfg.magSize - 1);
           updateHudStatic();
         }
         GameAudio.lootReveal('common');
@@ -4042,6 +4251,9 @@ window.GameEngine = (function () {
         renderTutorialHUD(true);
       }
     } else if (tutorialStep === 3) {
+      const live = document.getElementById('tut-step-live');
+      const text = computeTutLiveText();
+      if (live && live.textContent !== text) live.textContent = text;
       if (tutReloadDone) {
         tutorialStep = 4;
         tutSkillDone = false;
@@ -4053,12 +4265,13 @@ window.GameEngine = (function () {
     } else if (tutorialStep === 4) {
       if (tutSkillDone) {
         tutorialStep = 5;
+        tutKillBaseline = player.kills;
         GameAudio.lootReveal('common');
         showToast('✅ 5/6 完成！再淘汰 1 名敌人即可通关领取全套新手大礼！');
         renderTutorialHUD(true);
       }
     } else if (tutorialStep === 5) {
-      if ((player.kills || 0) >= 2) {
+      if (player.kills > tutKillBaseline) {
         completeTutorial();
       }
     }
@@ -4096,16 +4309,37 @@ window.GameEngine = (function () {
       if (d < bestD) { bestD = d; best = [sx, sz]; }
     }
     player.pos.set(best[0], 1.7, best[1]);
-    player.vel.set(0, 0, 0);
+    resetPlayerMotion();
     GameAudio.scan();
     showToast('🆘 已执行紧急空间脱困，成功传送至附近安全开阔坐标！');
   }
 
+  let pumpTimer = 0;
   function cancelReload() {
+    pumpTimer = 0;
+    player.fanShots = 0; // 换枪路径共用：未打完的扇射一并中止
     if (!player.reloading) return;
+    gunSkinWasReloading = false;
+    const data = gunMesh?.userData;
+    if (data?.magObj) {
+      data.magObj.visible = true;
+      data.magObj.position.y = data.magBaseY ?? 0;
+    }
+    const hand = data?.fpLeftHand || data?.fpLeftArm;
+    if (hand) {
+      hand.userData.onMagazine = false;
+      if (hand.userData.basePos) hand.position.copy(hand.userData.basePos);
+    }
+    const surge = gunMesh?.getObjectByName('reloadSurge');
+    if (surge) surge.material.opacity = 0;
+    clearReloadState();
+  }
+
+  function clearReloadState() {
     player.reloading = false;
     player.isShellReload = false;
     player.reloadTimer = 0;
+    player.reloadStage = 0;
     const hint = document.getElementById('hud-reload-hint');
     const ring = document.getElementById('reload-ring-wrap');
     const rb = document.getElementById('hud-reload-bar');
@@ -4115,11 +4349,13 @@ window.GameEngine = (function () {
   }
 
   function startReload() {
-    if (player.slot !== 1 || player.reloading || !player.weaponCfg) return;
-    if (tutorialActive && tutorialStep === 3 && player.mag >= player.weaponCfg.magSize) {
-      player.mag = Math.max(1, player.weaponCfg.magSize - 1);
+    if (player.slot !== 1 || player.reloading || !player.weaponCfg || player.hp <= 0) return;
+    if (tutorialActive && tutorialStep === 3) {
+      player.mag = Math.min(player.mag, player.weaponCfg.magSize - 1);
+      player.reserve = Math.max(1, player.reserve);
     }
     if (player.mag >= player.weaponCfg.magSize) return;
+    topUpReserve(player.weaponCfg.magSize - player.mag);
     if (player.reserve <= 0) {
       const now = performance.now();
       if (now - lastEmptyWarnAt > 2500) {
@@ -4128,13 +4364,13 @@ window.GameEngine = (function () {
       }
       return;
     }
-    if (tutorialActive && tutorialStep === 3) tutReloadDone = true;
     cancelInspect();
+    pumpTimer = 0;
     player.reloading = true;
     const isShell = player.weaponCfg.type === 'SHOTGUN';
     player.isShellReload = isShell;
     const empMult = (mode === 'bomb' && bombAnomaly && bombAnomaly.id === 'emp_surge') ? 0.70 : 1.0;
-    const baseTime = isShell ? Math.min(0.45, Math.max(0.32, player.weaponCfg.reloadTime || 0.40)) : player.weaponCfg.reloadTime;
+    const baseTime = player.weaponCfg.reloadTime;
     const effReload = +(Math.max(0.28, baseTime * empMult)).toFixed(2);
     player.reloadTotal = effReload;
     player.reloadTimer = effReload;
@@ -4142,8 +4378,7 @@ window.GameEngine = (function () {
     if (!isShell) forceExitAds();
     document.getElementById('hud-reload-hint').classList.remove('hidden');
     document.getElementById('reload-ring-wrap').classList.remove('hidden');
-    if (isShell) GameAudio.reloadInsert();
-    else GameAudio.reload();
+    if (!isShell) GameAudio.reload();
   }
 
   const _vTmpA = new THREE.Vector3();
@@ -4272,10 +4507,11 @@ window.GameEngine = (function () {
     bar.classList.remove('hidden');
     const catOrder = (GameData.WEAPON_CATEGORIES || []).map(c => c.id);
     const weapons = Object.values(GameData.WEAPONS || {}).slice().sort((a, b) => catOrder.indexOf(a.type) - catOrder.indexOf(b.type));
-    bar.innerHTML = `<span style="font-size:11px;color:#ffd038;font-weight:800;align-self:center;margin-right:4px;">🎯 靶场切枪：</span>` +
+    bar.scrollLeft = 0;
+    bar.innerHTML = `<span style="font-size:11px;color:#ffd038;font-weight:800;align-self:center;margin-right:4px;">Alt 释放鼠标 · 滚轮浏览</span>` +
       weapons.map(w => {
         const cat = GameData.getWeaponCategory ? GameData.getWeaponCategory(w) : { tag: '', color: '#2cf4ff' };
-        return `<button data-range-w="${w.id}" style="padding:3px 7px;border-radius:4px;font-size:11px;cursor:pointer;background:${player.weaponId === w.id ? 'rgba(44,244,255,0.28)' : 'rgba(18,32,54,0.9)'};border:1px solid ${player.weaponId === w.id ? '#2cf4ff' : 'rgba(120,155,195,0.4)'};color:#e6f4ff;"><small style="color:${cat.color};font-weight:800;margin-right:2px;">[${cat.tag}]</small>${w.name.split(' ')[0]}</button>`;
+        return `<button data-range-w="${w.id}" aria-pressed="${player.weaponId === w.id}"><small style="color:${cat.color};font-weight:800;margin-right:2px;">[${cat.tag}]</small>${w.name.split(' ')[0]}</button>`;
       }).join('');
     bar.querySelectorAll('button[data-range-w]').forEach(btn => {
       btn.addEventListener('click', e => {
@@ -4285,21 +4521,22 @@ window.GameEngine = (function () {
         const wMods = GameStorage.getWeaponMods(wid);
         const skinId = (save.weaponSkins && save.weaponSkins[wid]) || 'default';
         const wCfg = GameData.getModifiedWeapon(wid, wMods);
+        if (mode !== 'range' || !wCfg) return;
+        cancelReload();
+        cancelInspect();
+        forceExitAds();
+        player.fireCooldown = 0;
         player.weaponId = wid;
-        if (mode === 'bomb' && wCfg && GameData.getWeaponLevelInfo) {
-      const wLv = GameData.getWeaponLevelInfo((save.weaponXp && save.weaponXp[wCfg.id]) || 0);
-      wCfg = {
-        ...wCfg,
-        damage: Math.round(wCfg.damage * wLv.dmgBonus),
-        recoil: +(wCfg.recoil * wLv.recoilBonus).toFixed(4)
-      };
-    }
-    player.weaponCfg = wCfg;
+        player.weaponCfg = wCfg;
         player.activeSkinId = skinId;
         player.mag = wCfg.magSize;
         player.reserve = 9999;
-        player.slot = 1;
-        if (gunMesh && viewmodelGroup) viewmodelGroup.remove(gunMesh);
+        if (player.slot !== 1) switchSlot(1);
+        if (gunMesh && viewmodelGroup) {
+          viewmodelGroup.remove(gunMesh);
+          disposeTransientObject(gunMesh);
+        }
+        if (fpArmsIkRig) disposeTransientObject(fpArmsIkRig);
         gunMesh = GameModels.createWeaponModel(wid, skinId, wMods);
         gunMesh.position.set(0.22, -0.34, -0.44);
         viewmodelGroup.add(gunMesh);
@@ -4308,7 +4545,9 @@ window.GameEngine = (function () {
         if (katanaMesh) katanaMesh.visible = false;
         GameAudio.uiClick();
         updateHudStatic();
-        renderRangeQuickBar();
+        // 保留横向滚动位置和键盘焦点，切换时只更新选中状态。
+        bar.querySelectorAll('[data-range-w]').forEach(item =>
+          item.setAttribute('aria-pressed', String(item.dataset.rangeW === wid)));
         showToast(`🔫 靶场已切换至【${wCfg.name}】（自动应用工坊当前 7 槽位配件）`);
       });
     });
@@ -4326,8 +4565,8 @@ window.GameEngine = (function () {
       const dz = b.pos.z - player.pos.z;
       const dist = Math.hypot(dx, dz);
       if (dist > 44 || dist < 1.5) continue;
-      const firing = (b.fireCd || 0) > 0.05 && dist < 44;
-      const runningStep = dist < 24;
+      const firing = b.shotPulse > 0 && dist < 44;
+      const runningStep = dist < 24 && b.moveSpeed > 1.5 && !(b.jumpY > 0.02);
       if (!firing && !runningStep) continue;
       const worldAng = Math.atan2(dx, -dz);
       const rel = worldAng + player.yaw;
@@ -4381,12 +4620,15 @@ window.GameEngine = (function () {
       return;
     }
     const w = player.weaponCfg;
+    if (!w || !gunMesh) return;
     const infAmmoOn = isRedeemInfAmmoOn();
     const zeroRecoilOn = isRedeemZeroRecoilOn();
     if (infAmmoOn) {
       if (player.mag <= 0) player.mag = w.magSize || 30;
       player.reserve = Math.max(player.reserve || 0, 9999);
+      raidLedger.infAmmo = true;
     } else if (player.mag <= 0) {
+      topUpReserve(w.magSize);
       if (player.reserve > 0) {
         startReload();
       } else {
@@ -4402,11 +4644,9 @@ window.GameEngine = (function () {
     }
 
     if (!infAmmoOn) player.mag--;
-    if (w && w.type === 'SHOTGUN') {
-      setTimeout(() => { if (running && player.slot === 1 && player.hp > 0 && GameAudio.reloadInsert) GameAudio.reloadInsert(); }, 180);
-    }
+    if (w.type === 'SHOTGUN') pumpTimer = 0.18;
     if (mode === 'range' && rangeChallenge.active) rangeChallenge.shots++;
-    player.fireCooldown = 60 / w.rpm;
+    player.fireCooldown += 60 / w.rpm;
     if (!zeroRecoilOn) {
       player.recoilPitch += w.recoil;
       player.pitch = Math.min(1.45, player.pitch + w.recoil * 0.7);
@@ -4416,7 +4656,16 @@ window.GameEngine = (function () {
     // Muzzle flash + 3D Brass Shell Casing Ejection!
     spawnShellCasing();
     const flash = (gunMesh.userData && gunMesh.userData.muzzleFlash) || gunMesh.getObjectByName('muzzleFlash');
-    if (flash && !w.silenced) {
+    const shoulderView = thirdPerson && player3pMesh?.visible;
+    // 在後座動畫前取得實際槍口，長槍管與消音器的長度也會影響掩體判斷。
+    const muzzleWorld = _shootMuzzleTmp;
+    if (shoulderView) muzzleWorld.copy(player.pos);
+    else if (flash) flash.getWorldPosition(muzzleWorld);
+    else muzzleWorld.set(0.18, -0.14, -0.7).applyQuaternion(camera.quaternion).add(camera.position);
+    const muzzleDistance = camera.position.distanceTo(muzzleWorld);
+    const barrelBlock = !shoulderView && firstWallHit(camera.position, muzzleWorld);
+    if (barrelBlock && flash) flash.visible = false;
+    if (flash && !w.silenced && !barrelBlock) {
       flash.visible = true;
       flash.rotation.z = Math.random() * Math.PI;
       const muzzleFx = GameData.getSkinEffect(player.activeSkinId || (GameStorage.get().weaponSkins || {})[w.id]).muzzle;
@@ -4443,7 +4692,8 @@ window.GameEngine = (function () {
     GameAudio.shoot(w.type, w.silenced, w.id);
     if (GameAudio.skinShot) GameAudio.skinShot(GameData.getSkinEffect(player.activeSkinId || (GameStorage.get().weaponSkins || {})[w.id]).shotSound, w.silenced);
 
-    const activeSpread = computeActiveSpread();
+    const activeSpread = (player.fanShots > 0 && !isRedeemNoSpreadOn())
+      ? Math.max(0.075, computeActiveSpread()) : computeActiveSpread();
     // Per-weapon unique sustained-fire bloom (only cleared when Zero Spread is ON!) & horizontal recoil (only cleared when Zero Recoil is ON!)
     if (!isRedeemNoSpreadOn()) {
       const wBloom = (w.bloomPerShot != null ? w.bloomPerShot : (w.recoil || 0.016) * 0.65);
@@ -4478,6 +4728,7 @@ window.GameEngine = (function () {
 
     let hitSomething = false;
     let wasHeadshot = false;
+    let impacts = null;
     let totalPopupDmg = 0;
     let bestZone = 'upper';
     let bestDist = 0;
@@ -4485,28 +4736,10 @@ window.GameEngine = (function () {
     // CRITICAL: set raycaster.camera & run NON-RECURSIVE raycast against 6-box hit proxies + flat wall meshes (0 GLB triangle stall!)
     raycaster.camera = camera;
 
-    const muzzleWorld = _shootMuzzleTmp.set(0.18, -0.14, -0.7).applyMatrix4(camera.matrixWorld);
     const skinObj = GameData.SKINS[player.activeSkinId || GameStorage.get().weaponSkins[w.id] || 'default'] || GameData.SKINS.default;
     const tracerSkinId = GameData.resolveSkinId(skinObj.id);
     const tracerColor = GameData.getSkinEffect(tracerSkinId).color;
     const skinTier = skinObj.tier || 'green';
-
-    // Anatomical damage multipliers
-    const zoneMults = {
-      head: w.headMult || 1.8,
-      upper: 1.0,
-      lower: 0.85,
-      arm: 0.70,
-      leg: 0.55
-    };
-
-    function calcDistanceFalloff(dist) {
-      const dropStart = w.range * 0.28;
-      if (dist <= dropStart) return 1.0;
-      const minMult = w.type === 'SNIPER' ? 0.75 : (w.type === 'SHOTGUN' ? 0.30 : 0.45);
-      const t = Math.min(1, (dist - dropStart) / Math.max(1, w.range - dropStart));
-      return 1.0 - t * (1.0 - minMult);
-    }
 
     const sFire = (window.GameStorage && GameStorage.get) ? GameStorage.get() : {};
     const zeroGuideActive = !!(sFire.zeroTrackUnlocked && sFire.zeroGuideEnabled !== false && adsLockedPos && hasLineOfSight(camera.position, adsLockedPos));
@@ -4528,12 +4761,25 @@ window.GameEngine = (function () {
       }
 
       raycaster.set(camera.position, dir);
-      raycaster.far = w.range;
+      raycaster.far = w.range + (shoulderView ? muzzleDistance : 0);
 
       // Non-recursive intersection against lightweight hitbox proxies + flat walls
-      const rawHits = raycaster.intersectObjects(allTargets, false);
-      const h = rawHits.length ? rawHits[0] : null;
-      let endPt = _shootEndTmp.copy(camera.position).addScaledVector(dir, w.range);
+      let h = raycaster.intersectObjects(allTargets, false).find(isActiveHit);
+      if (shoulderView) {
+        // 准星选定目标，实际弹道从角色处复查掩体和射程，防止隔墙开火。
+        const inFront = h && _shootEndTmp.subVectors(h.point, player.pos).dot(dir) > 0;
+        const aim = inFront ? h.point : _shootEndTmp.copy(camera.position).addScaledVector(dir, raycaster.far);
+        dir.subVectors(aim, player.pos).normalize();
+        raycaster.set(player.pos, dir);
+        raycaster.far = w.range;
+        h = raycaster.intersectObjects(allTargets, false).find(isActiveHit);
+      } else if (barrelBlock && (!h || barrelBlock.distance < h.distance)) {
+        h = barrelBlock;
+      } else if (h && h.distance > muzzleDistance && (h.object.userData.isHitProxy || h.object.userData.genObj)) {
+        // 準星能越過矮牆時，仍要確認槍口到目標之間確實暢通。
+        h = firstWallHit(muzzleWorld, h.point) || h;
+      }
+      let endPt = _shootEndTmp.copy(shoulderView ? player.pos : camera.position).addScaledVector(dir, w.range);
 
       if (h) {
         endPt = h.point;
@@ -4541,8 +4787,8 @@ window.GameEngine = (function () {
         const remoteId = h.object.userData.remoteId;
         const zone = h.object.userData.hitbox || 'upper';
         const isHead = zone === 'head';
-        const zMult = zoneMults[zone] || 1.0;
-        const dMult = calcDistanceFalloff(h.distance);
+        const zMult = GameData.hitMultiplier(w, zone);
+        const dMult = GameData.distanceMultiplier(w, h.distance);
         const ammoMult = player.ammoCfg ? (player.ammoCfg.dmgMult || 1.0) : 1.0;
         const ammoPen = player.ammoCfg ? (player.ammoCfg.pen || 0.15) : 0.15;
         const ocMult = overclockTimer > 0 ? 1.15 : 1.0;
@@ -4571,7 +4817,8 @@ window.GameEngine = (function () {
             showToast(`💥 ${gObj.site} 裂隙塔能量护盾已被击碎！突击通道开启！`);
           }
         } else if (bot && bot.alive && bot.team !== 'ally') {
-          const dealt = damageBot(bot, dmg, isHead, '你', zone, ammoPen);
+          if (!impacts) impacts = new Map();
+          const dealt = damageBot(bot, dmg, isHead, '你', zone, ammoPen, impacts);
           hitSomething = true;
           totalPopupDmg += dealt;
           bestDist = h.distance;
@@ -4580,16 +4827,56 @@ window.GameEngine = (function () {
         }
       }
 
-      spawnTracer(muzzleWorld, endPt, tracerColor, skinTier, w.id, p === 0, tracerSkinId);
-      if (p === 0) spawnTierShotFx(muzzleWorld, endPt, tracerColor, gunMesh.userData.tierRank || 1);
-      if (isMultiplayer && p === 0) GameNet.sendShoot(muzzleWorld, endPt, tracerColor);
+      // 近處命中點若在槍口前端以內，曳光從牆內側起始，避免反向穿牆。
+      const origin = !shoulderView && h && camera.position.distanceToSquared(endPt) <= muzzleDistance * muzzleDistance
+        ? _shortTracerStart.lerpVectors(camera.position, endPt, 0.35) : muzzleWorld;
+      spawnTracer(origin, endPt, tracerColor, skinTier, w.id, p === 0, tracerSkinId);
+      if (p === 0) spawnTierShotFx(origin, endPt, tracerColor, gunMesh.userData.tierRank || 1);
+      if (isMultiplayer && p === 0) GameNet.sendShoot(origin, endPt, tracerColor);
     }
 
     if (hitSomething) {
-      showHitmarker(wasHeadshot);
+      let armorHit = false, armorBroken = false;
+      if (impacts) {
+        for (const [bot, impact] of impacts) {
+          reportBotImpact(bot, impact);
+          armorHit ||= impact.armorHit;
+          armorBroken ||= impact.armorBroken;
+        }
+      }
+      showHitmarker(wasHeadshot, armorHit, armorBroken);
       showDamagePopup(totalPopupDmg, bestZone, Math.round(bestDist));
     }
     updateHudStatic();
+  }
+
+  function canFanFire() {
+    return running && !paused && !invOpen && !mapOpen && !chatOpen && mode !== 'hall' && player.hp > 0 &&
+      player.slot === 1 && !!player.weaponCfg && player.weaponId === 'revolver357';
+  }
+
+  // 左轮扇射：连续打空弹巢，高散布近战爆发，打完附带后摇
+  function startFanFire() {
+    if (!canFanFire() || player.fanShots > 0 || player.reloading || player.mag <= 0) return;
+    cancelInspect();
+    forceExitAds();
+    player.fanShots = player.mag;
+    player.fanTimer = 0;
+  }
+
+  function updateFanFire(dt) {
+    if (!(player.fanShots > 0)) return;
+    if (!canFanFire() || player.reloading || player.mag <= 0) { player.fanShots = 0; return; }
+    player.fanTimer -= dt;
+    if (player.fanTimer > 0) return;
+    player.fireCooldown = 0;
+    tryAttack();
+    player.fanShots--;
+    player.fanTimer = 0.09;
+    if (player.fanShots <= 0 || player.mag <= 0) {
+      player.fanShots = 0;
+      player.fireCooldown += 0.35;
+    }
   }
 
   function triggerSlide() {
@@ -4680,8 +4967,8 @@ window.GameEngine = (function () {
 
     // Strict Delta Force crosshair-only hit detection (raycast first, fallback to tight ~15° crosshair cone — NEVER circular!)
     _vTmpA.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-    raycaster.far = range;
+    const shoulderView = thirdPerson && player3pMesh?.visible;
+    const meleeOrigin = shoulderView ? player.pos : camera.position;
     const targets = [];
     bots.forEach(b => {
       if (b.alive && b.team !== 'ally' && Array.isArray(b.hitMeshes)) targets.push(...b.hitMeshes);
@@ -4691,12 +4978,25 @@ window.GameEngine = (function () {
         if (rp.alive && !rp.friendly && Array.isArray(rp.hitMeshes)) targets.push(...rp.hitMeshes);
       });
     }
+    // 肩後鏡頭有橫向偏移。先用準星找落點，再從玩家位置判斷刀距與遮擋。
+    if (shoulderView && targets.length) {
+      raycaster.set(camera.position, _vTmpA);
+      raycaster.far = camera.position.distanceTo(meleeOrigin) + range;
+      const aimed = raycaster.intersectObjects(targets, false).find(h =>
+        _vTmpB.subVectors(h.point, meleeOrigin).dot(_vTmpA) > 0);
+      if (aimed && !wallBetween(camera.position, aimed.point)) {
+        _vTmpA.subVectors(aimed.point, meleeOrigin).normalize();
+      }
+    }
+    raycaster.set(meleeOrigin, _vTmpA);
+    raycaster.far = range;
     const rayHits = targets.length ? raycaster.intersectObjects(targets, false) : [];
-    let hit = false;
-    if (rayHits.length > 0) {
+    let hit = false, meleeHeadshot = false;
+    if (rayHits.length > 0 && !wallBetween(meleeOrigin, rayHits[0].point)) {
       const hObj = rayHits[0].object;
       const hbZone = (hObj.userData && hObj.userData.hitbox) || 'upper';
       const isHead = hbZone === 'head';
+      meleeHeadshot = isHead;
       const hitDmg = isHead ? Math.round(dmg * 1.35) : dmg;
       if (hObj.userData && hObj.userData.botRef) {
         damageBot(hObj.userData.botRef, hitDmg, isHead, `你 [${k.name}]`);
@@ -4711,21 +5011,23 @@ window.GameEngine = (function () {
       let bestScore = -1;
       bots.forEach(b => {
         if (!b.alive || b.team === 'ally') return;
-        _vTmpB.copy(b.pos).setY(b.pos.y + 1.15).sub(camera.position);
+        hitboxCenter(b, _vTmpC);
+        _vTmpB.subVectors(_vTmpC, meleeOrigin);
         const dist = _vTmpB.length();
         if (dist <= range && dist > 0.01) {
           const dot = _vTmpA.dot(_vTmpB.divideScalar(dist));
-          if (dot > 0.968 && dot > bestScore) { bestScore = dot; bestTarget = { kind: 'bot', ref: b }; }
+          if (dot > 0.968 && dot > bestScore && !wallBetween(meleeOrigin, _vTmpC)) { bestScore = dot; bestTarget = { kind: 'bot', ref: b }; }
         }
       });
       if (isMultiplayer) {
         Object.values(remotePlayers).forEach(rp => {
           if (!rp.alive || rp.friendly) return;
-          _vTmpB.copy(rp.pos).setY(rp.pos.y + 1.15).sub(camera.position);
+          hitboxCenter(rp, _vTmpC);
+          _vTmpB.subVectors(_vTmpC, meleeOrigin);
           const dist = _vTmpB.length();
           if (dist <= range && dist > 0.01) {
             const dot = _vTmpA.dot(_vTmpB.divideScalar(dist));
-            if (dot > 0.968 && dot > bestScore) { bestScore = dot; bestTarget = { kind: 'remote', ref: rp }; }
+            if (dot > 0.968 && dot > bestScore && !wallBetween(meleeOrigin, _vTmpC)) { bestScore = dot; bestTarget = { kind: 'remote', ref: rp }; }
           }
         });
       }
@@ -4739,10 +5041,23 @@ window.GameEngine = (function () {
         }
       }
     }
-    if (hit) showHitmarker(true);
+    if (hit) showHitmarker(meleeHeadshot);
   }
 
-  function damageBot(bot, dmg, isHead, attackerName, zone = 'upper', ammoPen = 0.15) {
+  function reportBotImpact(bot, impact) {
+    if (impact.armorHit && GameAudio.armorHit) GameAudio.armorHit(impact.armorBroken);
+    if (!window.GameCombatFX || !camera || !bot.pos) return;
+    const height = 1.48 - botCrouchDrop(bot) + (bot.jumpY || 0);
+    _cfxProj.set(bot.pos.x, bot.pos.y + height, bot.pos.z).project(camera);
+    if (_cfxProj.z >= -1 && _cfxProj.z <= 1) {
+      const vp = window.getGameViewportSize?.();
+      impact.x = (_cfxProj.x * 0.5 + 0.5) * (vp?.width || window.innerWidth);
+      impact.y = (-_cfxProj.y * 0.5 + 0.5) * (vp?.height || window.innerHeight);
+    }
+    GameCombatFX.showHit(impact);
+  }
+
+  function damageBot(bot, dmg, isHead, attackerName, zone = 'upper', ammoPen = 0.15, impacts = null) {
     // 第二梯队行者被动／技能增伤（仅玩家本人造成的伤害）
     const opId = (attackerName && attackerName.startsWith('你') && player.operator) ? player.operator.id : '';
     if (opId === 'nova') {
@@ -4770,8 +5085,22 @@ window.GameEngine = (function () {
       }
     }
     bot.hp -= finalDmg;
+    if (bot.hp > 0 && !bot.isTargetDummy) {
+      bot.hitPulse = Math.min(1, (bot.hitPulse || 0) + (isHead ? 0.9 : armorBroken ? 0.7 : 0.38));
+    }
+    const repeatPellet = impacts?.get(bot);
     if (attackerName && attackerName.startsWith('你')) {
-      if (absorbedArmor > 0 && GameAudio.armorHit) GameAudio.armorHit(armorBroken);
+      // 逐顆計算傷害與破甲，只合併同一槍對同一目標的音效和跳字。
+      if (repeatPellet) {
+        repeatPellet.dmg += finalDmg;
+        repeatPellet.isHead ||= isHead;
+        repeatPellet.armorHit ||= absorbedArmor > 0;
+        repeatPellet.armorBroken ||= armorBroken;
+      } else {
+        const next = { dmg: finalDmg, isHead, armorHit: absorbedArmor > 0, armorBroken };
+        if (impacts) impacts.set(bot, next);
+        else reportBotImpact(bot, next);
+      }
       if (armorBroken) {
         camShake = Math.min(0.055, camShake + 0.022);
         if (activeExplosions.length < (mobileMode ? 18 : 34) && bot.pos) {
@@ -4800,21 +5129,11 @@ window.GameEngine = (function () {
           activeExplosions.push({ mesh: hRing, life: 0.26, maxLife: 0.26, baseScale: 0.16, maxScale: 2.3 });
         }
       }
-      if (window.GameCombatFX && camera && bot.pos) {
-        _cfxProj.set(bot.pos.x, bot.pos.y + 1.48, bot.pos.z).project(camera);
-        let sx = null, sy = null;
-        if (_cfxProj.z >= -1 && _cfxProj.z <= 1) {
-          const vpC = window.getGameViewportSize ? window.getGameViewportSize() : { width: window.innerWidth, height: window.innerHeight };
-          sx = (_cfxProj.x * 0.5 + 0.5) * vpC.width;
-          sy = (-_cfxProj.y * 0.5 + 0.5) * vpC.height;
-        }
-        GameCombatFX.showHit({ dmg: finalDmg, isHead, armorHit: absorbedArmor > 0, armorBroken, x: sx, y: sy });
-      }
     }
 
     // Immediate Alert + 48m Coordinated Squad Flank Backup when engaged by player!
-    if (attackerName && attackerName.startsWith('你') && !bot.isTargetDummy && bot.hp > 0) {
-      bot.lastKnownPos = player.pos.clone();
+    if (!repeatPellet && attackerName && attackerName.startsWith('你') && !bot.isTargetDummy && bot.hp > 0) {
+      (bot.lastKnownPos ||= new THREE.Vector3()).copy(player.pos);
       bot.huntTimer = Math.max(bot.huntTimer || 0, 12);
       bot.alertTimer = 14;
       bot.lastDamagedByPlayerAt = performance.now();
@@ -4822,7 +5141,7 @@ window.GameEngine = (function () {
       for (const mate of bots) {
         if (mate !== bot && mate.alive && mate.team === bot.team && !mate.isTargetDummy) {
           if (mate.pos.distanceTo(bot.pos) <= 48) {
-            mate.lastKnownPos = player.pos.clone();
+            (mate.lastKnownPos ||= new THREE.Vector3()).copy(player.pos);
             mate.huntTimer = Math.max(mate.huntTimer || 0, 10);
             mate.alertTimer = 12;
             const side = (flankIdx++ % 2 === 0) ? 1 : -1;
@@ -4895,6 +5214,7 @@ window.GameEngine = (function () {
         updateHudStatic();
         if (rangeChallenge.active) {
           rangeChallenge.hits++;
+          rangeChallenge.times.push(+(30 - rangeChallenge.timeLeft).toFixed(2));
           if (isHead) rangeChallenge.headshots++;
           // Reposition target immediately on respawn for flick/sniper challenges
           if (rangeChallenge.type === 'flick') {
@@ -4987,6 +5307,7 @@ window.GameEngine = (function () {
             const nextWId = seq[Math.min(seq.length - 1, player.kills)];
             if (nextWId && GameData.WEAPONS[nextWId]) {
               let wCfg = GameData.getModifiedWeapon(nextWId, { optic: 'red_dot', muzzle: 'none', grip: 'none', mag: 'none' });
+              cancelReload(); // 进化换枪：清掉上一把的换弹进度圈与状态
               player.weaponId = nextWId;
               if (mode === 'bomb' && wCfg && GameData.getWeaponLevelInfo) {
       const wLv = GameData.getWeaponLevelInfo((save.weaponXp && save.weaponXp[wCfg.id]) || 0);
@@ -5121,6 +5442,8 @@ window.GameEngine = (function () {
     setTimeout(() => vig.classList.remove('hit'), 160);
 
     if (player.hp <= 0) {
+      cancelReload();
+      player.fanShots = 0;
       player.deaths++;
       player.killStreak = 0;
       const cSave = GameStorage.get();
@@ -5149,6 +5472,7 @@ window.GameEngine = (function () {
   }
 
   function checkArenaWin() {
+    if (tutorialActive) return;
     if (player.weaponId) {
       const rSave = GameStorage.get();
       if (!rSave.weaponXp) rSave.weaponXp = {};
@@ -5234,7 +5558,7 @@ window.GameEngine = (function () {
           }
         });
       }
-      if (hitV) showHitmarker(true);
+      if (hitV) showHitmarker(false);
       showToast('🔥 【玄烬 · 烬核爆裂】引爆烬核，8 米内敌人遭受重创！');
     } else {
       // 天眼 · 全域脉冲扫描
@@ -5375,6 +5699,7 @@ window.GameEngine = (function () {
       const save = GameStorage.get();
       const dropMods = drop.mods || { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' };
       let wCfg = GameData.getModifiedWeapon(drop.weaponId, dropMods);
+      cancelReload();
       player.weaponId = drop.weaponId;
       if (mode === 'bomb' && wCfg && GameData.getWeaponLevelInfo) {
         const wLv = GameData.getWeaponLevelInfo((save.weaponXp && save.weaponXp[wCfg.id]) || 0);
@@ -5408,7 +5733,7 @@ window.GameEngine = (function () {
 
   // ==================== TACTICAL THROWABLES (FRAG / FLASH / SMOKE) ====================
   function throwGadget(type) {
-    if (mode === 'hall' || !running || paused || invOpen || chatOpen || player.hp <= 0) return;
+    if (mode === 'hall' || !running || paused || invOpen || chatOpen || mapOpen || extractingAnim || player.hp <= 0) return;
     cancelInspect();
     const keyMap = { frag: 'frags', flash: 'flashes', smoke: 'smokes' };
     const prop = keyMap[type];
@@ -5434,13 +5759,21 @@ window.GameEngine = (function () {
           new THREE.CylinderGeometry(0.09, 0.09, 0.24, 10),
           new THREE.MeshStandardMaterial({ color: type === 'frag' ? 0xff4d2a : (type === 'flash' ? 0xe0faff : 0x7a9bb5), emissive: 0x00f0ff, emissiveIntensity: 0.7, roughness: 0.35 })
         );
-    const startPos = camera.position.clone().add(new THREE.Vector3(0, -0.15, 0));
+    const startPos = player.pos.clone();
+    startPos.y -= 0.15;
     mesh.position.copy(startPos);
     scene.add(mesh);
 
     const skCfg = (GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[tSkinId]) || {};
     const behavior = skCfg.behavior || 'standard';
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    if (thirdPerson && player3pMesh?.visible) {
+      raycaster.set(camera.position, dir);
+      raycaster.far = 60;
+      const hit = raycaster.intersectObjects(mapData.wallMeshes, false).find(isActiveHit);
+      const aim = raycaster.ray.at(hit?.distance ?? 60, new THREE.Vector3());
+      if (aim.sub(startPos).dot(dir) > 0.1) dir.copy(aim).normalize();
+    }
     let vel;
     if (behavior === 'drone') {
       // Fast straight-flying mini drone (zero gravity, snappy 26 m/s cruise!)
@@ -5455,7 +5788,6 @@ window.GameEngine = (function () {
       vel = dir.clone().multiplyScalar(21).add(new THREE.Vector3(0, 5.2, 0));
     }
     const fuse = type === 'frag' ? 5.0 : (behavior === 'drone' ? 1.35 : (type === 'flash' ? 1.25 : 1.15));
-    if (tutorialActive && tutorialStep === 2) tutActionDone = true;
     throwables.push({ type, mesh, vel, fuse, maxFuse: fuse, skinId: tSkinId, behavior, age: 0, trailCd: 0, grounded: false, isEnemy: false });
     GameAudio.uiClick();
     const skinLbl = (GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[tSkinId] && tSkinId !== 'throw_default')
@@ -5494,8 +5826,321 @@ window.GameEngine = (function () {
     }
   }
 
+  function tryPlaceInGrid(grid, item) {
+    const w = item.w || 1, h = item.h || 1;
+    for (let y = 0; y <= grid.rows - h; y++) {
+      for (let x = 0; x <= grid.cols - w; x++) {
+        if (grid.items.some(other => x < other.gx + other.w && x + w > other.gx &&
+            y < other.gy + other.h && y + h > other.gy)) continue;
+        grid.items.push({ ...item, w, h, gx: x, gy: y, searched: true });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // ---------- 局內彈藥：每一發只存在於 槍內(mag)／彈掛(reserve)／背包格 其中一處 ----------
+  function stackRounds(it) {
+    const am = GameData.AMMO_TIERS[it.gearId || it.ammoId];
+    return Math.max(0, Math.floor(Number(it.ammoCount || it.ammoAmt) || (am ? am.packSize : 0)));
+  }
+
+  // 從背包格取出子彈並扣減堆疊，取完即釋放格子；保險匣內的不動用。回傳實際取出發數
+  function consumeAmmoFromGrid(ammoId, count) {
+    let left = count;
+    for (let i = bagGrid.items.length - 1; i >= 0 && left > 0; i--) {
+      const it = bagGrid.items[i];
+      if (it.gearType !== 'ammo' || (it.gearId || it.ammoId) !== ammoId) continue;
+      const have = stackRounds(it);
+      const take = Math.min(left, have);
+      left -= take;
+      if (it.carried) raidLedger.carriedRounds = (raidLedger.carriedRounds || 0) + take;
+      if (take === have) bagGrid.items.splice(i, 1);
+      else {
+        it.gearId = ammoId;
+        delete it.ammoAmt;
+        GameData.setAmmoCount(it, have - take);
+      }
+    }
+    return count - left;
+  }
+
+  // 彈掛不足 need 發時由背包同階子彈補上；全身打空則改用背包裡最低階的子彈（不動貴彈）
+  function topUpReserve(need) {
+    if (player.reserve >= need || raidLedger.infAmmo) return 0;
+    raidLedger.carriedRounds = Math.min(raidLedger.carriedRounds || 0, Math.max(0, player.mag + player.reserve));
+    const inBag = bagGrid.items.filter(it => it.gearType === 'ammo').map(it => GameData.AMMO_TIERS[it.gearId || it.ammoId]).filter(Boolean);
+    if (!inBag.length) return 0;
+    if (player.mag + player.reserve <= 0 && !inBag.includes(player.ammoCfg)) {
+      player.ammoCfg = inBag.reduce((a, b) => (b.lv < a.lv ? b : a));
+      raidLedger.carriedRounds = 0;
+    }
+    const got = player.ammoCfg ? consumeAmmoFromGrid(player.ammoCfg.id, need - player.reserve) : 0;
+    player.reserve += got;
+    return got;
+  }
+
+  // 彈掛最多能收幾發（扣掉彈匣占格）；只有斷層突襲受此限制
+  function rigCapacity() {
+    return mode === 'extraction' && player.ammoCfg ? GameData.planRig(player.magId, player.ammoCfg.id, 0).capacity : Infinity;
+  }
+
+  function storeInBagOrDrop(item, toGround = false) {
+    if (!toGround && tryPlaceInGrid(bagGrid, item)) return 'bag';
+    window.GameEngine.dropItemToWorld(item);
+    return 'dropped';
+  }
+
+  // 依裝備槽來源決定換下／卸下物品是否標記 carried（true＝入場自帶歸還原處；false＝局內搜得撤離進單人隔離倉）
+  function stowGear(item, toGround = false, isCarried = false) {
+    if (!item) return '';
+    const next = { ...item };
+    if (isCarried) next.carried = true;
+    else delete next.carried;
+    return storeInBagOrDrop(next, toGround);
+  }
+
+  function stowRounds(ammoId, count, carriedCount = 0) {
+    const total = Math.max(0, Math.floor(count || 0));
+    if (!total) return 'bag';
+    const c = Math.min(total, Math.max(0, Math.floor(carriedCount || 0)));
+    const r = total - c;
+    const res = [];
+    if (c > 0) GameData.makeAmmoStacks(ammoId, c).forEach(it => res.push(stowGear(it, false, true)));
+    if (r > 0) GameData.makeAmmoStacks(ammoId, r).forEach(it => res.push(stowGear(it, false, false)));
+    return res.includes('dropped') ? 'dropped' : 'bag';
+  }
+
+  // 彈匣容量或彈掛空間變小後：槍內多的退回彈掛，彈掛放不下的退回背包或丟地
+  function settleRounds() {
+    const cap = player.weaponCfg ? player.weaponCfg.magSize : 0;
+    if (player.mag > cap) {
+      player.reserve += player.mag - cap;
+      player.mag = cap;
+    }
+    const total = Math.max(0, player.mag + player.reserve);
+    raidLedger.carriedRounds = Math.min(raidLedger.carriedRounds || 0, total);
+    if (raidLedger.infAmmo || player.reserve <= rigCapacity()) return;
+    const extra = player.reserve - rigCapacity();
+    player.reserve -= extra;
+    const remain = Math.max(0, player.mag + player.reserve);
+    const extraCarried = Math.max(0, (raidLedger.carriedRounds || 0) - remain);
+    raidLedger.carriedRounds = Math.max(0, (raidLedger.carriedRounds || 0) - extraCarried);
+    stowRounds(player.ammoCfg.id, extra, extraCarried);
+  }
+
+  function buildModCarried(mods, incomingCarried, savedMap) {
+    const map = {};
+    Object.entries(mods || {}).forEach(([slot, id]) => {
+      if (id && id !== 'none') {
+        map[slot] = savedMap && slot in savedMap ? !!savedMap[slot] : !!incomingCarried;
+      }
+    });
+    return map;
+  }
+
+  // ---------- 局內裝備 ----------
+  function setPlayerMagazine(id) {
+    player.magId = GameData.MAGAZINES[id] ? id : '';
+    player.magCfg = GameData.MAGAZINES[player.magId || 'mag_std'];
+  }
+
+  // 改裝數值 → 疊上戰術彈匣與爆破模式槍械等級；入場與局內換裝共用
+  function finalizeWeaponCfg(wCfg) {
+    const m = player.magCfg;
+    const out = {
+      ...wCfg,
+      magSize: Math.max(1, Math.round(wCfg.magSize * (m.magMult || 1))),
+      reloadTime: GameData.modifiedReloadTime(wCfg, m.reloadMult || 1),
+      reserve: wCfg.reserve + Math.round(wCfg.magSize * (m.extraMags || 0))
+    };
+    if (mode === 'bomb' && GameData.getWeaponLevelInfo) {
+      const xp = GameStorage.get().weaponXp || {};
+      const wLv = GameData.getWeaponLevelInfo(xp[wCfg.id] || 0);
+      out.damage = Math.round(out.damage * wLv.dmgBonus);
+      out.recoil = +(out.recoil * wLv.recoilBonus).toFixed(4);
+    }
+    return out;
+  }
+
+  function applyWeaponMods(weaponId, mods) {
+    player.weaponCfg = finalizeWeaponCfg(GameData.getModifiedWeapon(weaponId, mods));
+  }
+
+  // 依目前武器／塗裝／配件重建第一人稱槍模與手臂
+  function remountGunMesh() {
+    const old = gunMesh;
+    gunMesh = GameModels.createWeaponModel(player.weaponId, player.activeSkinId || 'default', player.weaponMods);
+    if (old) {
+      gunMesh.position.copy(old.position);
+      gunMesh.rotation.copy(old.rotation);
+      viewmodelGroup.remove(old);
+      disposeTransientObject(old);
+    } else gunMesh.position.set(0.22, -0.34, -0.42);
+    gunMesh.visible = player.slot === 1;
+    viewmodelGroup.add(gunMesh);
+    attachFPArms(gunMesh, player.weaponId);
+    syncGunReactiveStage(false);
+  }
+
+  function makeRaidGearItem(type, id, { skinId, mods } = {}) {
+    const table = { helmet: GameData.HELMETS, armor: GameData.ARMORS, backpack: GameData.BACKPACKS, weapon: GameData.WEAPONS, magazine: GameData.MAGAZINES }[type];
+    const cfg = table && table[id];
+    if (!cfg) return null;
+    const meta = {
+      helmet: ['hlm_', '⛑️', 2500, 4000], armor: ['arm_', '🛡️', 3500, 6000], backpack: ['bag_', '🎒', 2000, 3500],
+      weapon: ['wpn_', '🔫', 4500, 8000], magazine: ['mag_', '📦', 0, 3500]
+    }[type];
+    const price = cfg.price || meta[3];
+    const byLv = ['common', 'uncommon', 'rare', 'epic', 'gold', 'red'][Math.min(5, cfg.lv || 1)];
+    const sz = type === 'magazine' ? cfg : GameStorage.getItemGridSize(type, id);
+    const item = {
+      id: 'gear_' + id, uid: meta[0] + Math.random().toString(36).slice(2, 9), name: cfg.name, icon: meta[1], w: sz.w, h: sz.h,
+      value: Math.max(meta[2], Math.round(price * 0.7)), rarity: byLv, gearType: type, gearId: id
+    };
+    if (type === 'magazine') item.rarity = cfg.rarity;
+    if (type === 'backpack') item.rarity = cfg.cols * cfg.rows >= 25 ? 'gold' : (cfg.cols * cfg.rows >= 16 ? 'purple' : 'rare');
+    if (type === 'armor') item.unlockArmorId = id;
+    if (type === 'weapon') {
+      item.rarity = price >= 20000 ? 'gold' : (price >= 10000 ? 'purple' : 'rare');
+      item.unlockWeaponId = id;
+      item.skinId = skinId || 'default';
+      item.mods = { ...GameData.emptyMods(), ...(mods || {}) };
+    }
+    return item;
+  }
+
+  // 拆下的配件：舊版綁定件維持不可出售，避免在局內拆裝洗成可賣品
+  function takeOffPart(slot) {
+    const id = player.weaponMods[slot];
+    const key = slot + ':' + id;
+    const bound = key in raidLedger.boundOut;
+    if (bound) raidLedger.boundOut[key] = true;
+    return GameData.makeAttachmentItem(slot, id, bound ? { bound: true, value: 0 } : {});
+  }
+
+  function mountPart(slot, id, toGround, incomingCarried = false) {
+    const oldCarried = !!(raidLedger.modCarried && raidLedger.modCarried[slot]);
+    const old = takeOffPart(slot);
+    if (slot + ':' + id in raidLedger.boundOut) raidLedger.boundOut[slot + ':' + id] = false;
+    cancelReload();
+    cancelInspect();
+    forceExitAds();
+    _lastScopeKey = '';
+    applyWeaponMods(player.weaponId, { ...player.weaponMods, [slot]: id });
+    if (!raidLedger.modCarried) raidLedger.modCarried = {};
+    if (id && id !== 'none') raidLedger.modCarried[slot] = !!incomingCarried;
+    else delete raidLedger.modCarried[slot];
+    const dest = stowGear(old, toGround, oldCarried);
+    settleRounds();
+    remountGunMesh();
+    rebuildPlayer3pMesh();
+    updateHudStatic();
+    return { old, dest };
+  }
+
+  function swapMagazine(id, toGround, incomingCarried = false) {
+    const oldCarried = !!(raidLedger.slotCarried && raidLedger.slotCarried.magazine);
+    const old = makeRaidGearItem('magazine', player.magId);
+    cancelReload();
+    setPlayerMagazine(id);
+    if (!raidLedger.slotCarried) raidLedger.slotCarried = {};
+    raidLedger.slotCarried.magazine = !!(player.magId && incomingCarried);
+    if (player.weaponId) applyWeaponMods(player.weaponId, player.weaponMods);
+    const dest = stowGear(old, toGround, oldCarried);
+    settleRounds();
+    updateHudStatic();
+    return { old, dest };
+  }
+
+  const destNote = ({ old, dest }) => (old ? `（原 ${old.name} ${dest === 'dropped' ? '已丢到地上' : '已放入背包'}）` : '');
+
+  function equipRaidAttachment(id, extra) {
+    const slot = (extra && extra.attSlot) || GameData.findAttachmentSlot(id);
+    const att = GameData.getAttachment(slot, id);
+    if (!att) return false;
+    if (!player.weaponId) return showToast('⚠️ 手上没有主武器，无法装配配件'), false;
+    if (player.weaponMods[slot] === id) return showToast(`⚠️ 主武器已装有【${att.name}】`), false;
+    showToast(`🔧 已装上 ${att.name}${destNote(mountPart(slot, id, false, !!(extra && extra.carried)))}`);
+    return true;
+  }
+
+  function equipRaidMagazine(id, extra) {
+    const mag = GameData.MAGAZINES[id];
+    if (!mag) return false;
+    if (player.magId === id) return showToast(`⚠️ 已装有同款【${mag.name}】`), false;
+    showToast(`📦 已换上 ${mag.name}${destNote(swapMagazine(id, false, !!(extra && extra.carried)))}`);
+    return true;
+  }
+
+  // 同階併入彈掛；不同階則整組換彈（原子彈退回背包或丟地），絕不混算成另一階
+  function loadRaidAmmo(id, extra) {
+    const am = GameData.AMMO_TIERS[id];
+    const count = am ? Math.max(0, Math.floor(Number(extra && (extra.ammoCount || extra.ammoAmt)) || 0)) : 0;
+    if (!count) return false;
+    if (raidLedger.infAmmo || isRedeemInfAmmoOn()) return showToast('♾️ 无限弹药已开启，无需装填'), false;
+    const incomingCarried = !!(extra && extra.carried);
+    const old = player.ammoCfg;
+    const swap = old !== am;
+    const room = swap ? Infinity : rigCapacity() - player.reserve;
+    if (room <= 0) return showToast('⚠️ 弹挂已满，子弹保留在背包'), false;
+    cancelReload();
+    let dropped = false;
+    raidLedger.carriedRounds = Math.min(raidLedger.carriedRounds || 0, Math.max(0, player.mag + player.reserve));
+    if (swap) {
+      const rounds = player.mag + player.reserve;
+      const oldCarried = raidLedger.carriedRounds || 0;
+      player.mag = 0;
+      player.reserve = 0;
+      raidLedger.carriedRounds = 0;
+      player.ammoCfg = am;
+      if (old && rounds > 0) dropped = stowRounds(old.id, rounds, oldCarried) === 'dropped';
+    }
+    const take = Math.min(count, rigCapacity() - player.reserve);
+    player.reserve += take;
+    if (incomingCarried) raidLedger.carriedRounds = (raidLedger.carriedRounds || 0) + take;
+    if (count > take) dropped = stowRounds(id, count - take, incomingCarried ? count - take : 0) === 'dropped' || dropped;
+    updateHudStatic();
+    showToast(`🔥 ${swap ? `已改用 ${am.name}，请换弹上膛` : '备弹'} +${take} 发${dropped ? '（背包已满，部分子弹丢在地上）' : ''}`);
+    return true;
+  }
+
+  // 丟棄到地面時從格子移除，避免物品同時存在於背包與地面（重疊破版）。
+  function removeItemFromGrids(uid) {
+    if (!uid) return false;
+    for (const grid of [bagGrid, safeGrid]) {
+      const i = grid.items.findIndex(it => it.uid === uid);
+      if (i >= 0) { grid.items.splice(i, 1); return true; }
+    }
+    return false;
+  }
+
   function operateBuildingTerminal(term) {
     if (!term || term.used) return;
+    if (term.type === 'radar') {
+      player.scanActive = Math.max(player.scanActive, 18.0);
+      window.__leverExtractUnlocked = true;
+      if (mapWaypoint?.returnTo) {
+        const dest = mapWaypoint.returnTo;
+        mapWaypoint = { x: dest.x, z: dest.z, extract: dest };
+      }
+      showToast('📡 雷达已启动 · 全图侦察 18 秒 · 已解锁拉闸撤离点', true);
+    } else if (term.type === 'heal') {
+      player.hp = player.maxHp;
+      player.armor = player.maxArmor;
+      showToast('⚡ 充能完成 · 生命与护甲已恢复至 100%', true);
+    } else if (term.type === 'vault') {
+      const loot = GameData.pickRandomLoot(0.82);
+      const dest = tryPlaceInGrid(bagGrid, loot) ? '背包' : tryPlaceInGrid(safeGrid, loot) ? '保险匣' : '';
+      if (dest) {
+        showToast(`🔐 ${loot.name} 已放入${dest}`, true);
+      } else {
+        const save = GameStorage.get();
+        save.credits += loot.value;
+        GameStorage.save();
+        showToast(`🔐 背包和保险匣已满 · 折现 +${loot.value.toLocaleString()} 断层币`, true);
+      }
+    } else return;
     term.used = true;
     GameAudio.scan();
     if (term.beacon) {
@@ -5503,36 +6148,11 @@ window.GameEngine = (function () {
       term.beacon.material.opacity = 0.25;
     }
     if (term.screen) {
-      term.screen.material.color.setHex(0x1e293b);
-      term.screen.material.emissive.setHex(0x0f172a);
-      term.screen.material.emissiveIntensity = 0.2;
-    }
-
-    if (term.type === 'radar') {
-      player.scanActive = Math.max(player.scanActive, 18.0);
-      window.__leverExtractUnlocked = true;
-      showToast(`📡 【${term.label}】已启动！全图侦察 18 秒 + 西翼拉闸快撤点已同步解锁！`);
-    } else if (term.type === 'heal') {
-      player.hp = player.maxHp;
-      player.armor = player.maxArmor;
-      showToast(`⚡ 【${term.label}】充能完成！生命值与护甲已恢复至 100%！`);
-    } else if (term.type === 'vault') {
-      const bonusLoot = GameData.pickRandomLoot(0.82);
-      if (mode === 'extraction') {
-        const placed = tryPlaceInGrid(bagGrid, bonusLoot) || tryPlaceInGrid(safeGrid, bonusLoot);
-        if (placed) {
-          showToast(`🔐 【${term.label}】破解成功！获得【${bonusLoot.name}】并自动收入背包！`);
-        } else {
-          const save = GameStorage.get();
-          save.money += bonusLoot.value;
-          GameStorage.save();
-          showToast(`🔐 【${term.label}】破解成功！背包已满，已自动折现 +$${bonusLoot.value.toLocaleString()} 断层币！`);
-        }
-      } else {
-        const save = GameStorage.get();
-        save.money += 18000;
-        GameStorage.save();
-        showToast(`🔐 【${term.label}】破解成功！获得战术奖金 +$18,000 断层币！`);
+      const mat = term.screen.material;
+      mat.color.setHex(0x1e293b);
+      if (mat.emissive) {
+        mat.emissive.setHex(0x0f172a);
+        mat.emissiveIntensity = 0.2;
       }
     }
     updateHudStatic();
@@ -5541,6 +6161,7 @@ window.GameEngine = (function () {
   function detonateGadget(th) {
     const pos = th.mesh.position.clone();
     scene.remove(th.mesh);
+    disposeTransientObject(th.mesh);
 
     // Spawn distinct 3D deployed / detonated skin form!
     if (GameModels && GameModels.createThrowableDeployedForm) {
@@ -5601,7 +6222,7 @@ window.GameEngine = (function () {
 
       if (th.isEnemy) {
         const dp = player.pos.distanceTo(pos);
-        if (dp <= 9.5 && player.hp > 0) {
+        if (dp <= 9.5 && player.hp > 0 && !wallBetween(pos, player.pos)) {
           const dmgP = Math.max(12, Math.round(62 * (1 - dp / 10.5)));
           damagePlayer(dmgP, `${th.throwerName || '敌方行者'} [手雷]`);
         }
@@ -5612,7 +6233,7 @@ window.GameEngine = (function () {
       bots.forEach(b => {
         if (!b.alive || b.team === 'ally') return;
         const d = b.pos.distanceTo(pos);
-        if (d <= 11.5) {
+        if (d <= 11.5 && !wallBetween(pos, hitboxCenter(b, coverTarget))) {
           const dmg = Math.round(135 * (1 - d / 12.5));
           damageBot(b, Math.max(15, dmg), false, '你 [手雷]', 'upper', 0.6);
           hitAny = true;
@@ -5622,13 +6243,13 @@ window.GameEngine = (function () {
         Object.values(remotePlayers).forEach(rp => {
           if (!rp.alive || rp.friendly) return;
           const d = rp.pos.distanceTo(pos);
-          if (d <= 11.5) {
+          if (d <= 11.5 && !wallBetween(pos, hitboxCenter(rp, coverTarget))) {
             GameNet.sendHitPlayer(rp.id, Math.max(15, Math.round(135 * (1 - d / 12.5))), false);
             hitAny = true;
           }
         });
       }
-      if (hitAny) showHitmarker(true);
+      if (hitAny) showHitmarker(false);
     } else if (th.type === 'flash') {
       GameAudio.flashbang();
       const skinCfg = (GameData.THROWABLE_SKINS && GameData.THROWABLE_SKINS[th.skinId || 'throw_default']) || { fxColor: 0xffffff };
@@ -5643,7 +6264,7 @@ window.GameEngine = (function () {
       let stunned = 0;
       bots.forEach(b => {
         if (!b.alive || b.team === 'ally') return;
-        if (b.pos.distanceTo(pos) <= 16) {
+        if (b.pos.distanceTo(pos) <= 16 && !wallBetween(pos, hitboxCenter(b, coverTarget, true))) {
           b.blindTimer = 4.2;
           stunned++;
         }
@@ -5651,10 +6272,10 @@ window.GameEngine = (function () {
       if (stunned > 0) showToast(`⚡ 闪光弹致盲了 ${stunned} 名敌人（4 秒停火）！`);
 
       // Brief self-flash if staring directly at flashbang within 11m
-      const toFlash = pos.clone().sub(camera.position);
+      const toFlash = pos.clone().sub(player.pos);
       const distP = toFlash.length();
       const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-      if (distP < 11 && lookDir.dot(toFlash.normalize()) > 0.55) {
+      if (distP < 11 && lookDir.dot(toFlash.normalize()) > 0.55 && !wallBetween(pos, player.pos)) {
         const ov = document.getElementById('flash-blind-overlay');
         if (ov) {
           ov.classList.add('active');
@@ -5820,6 +6441,7 @@ window.GameEngine = (function () {
               const wMods = (s.weaponMods && s.weaponMods[id]) || { optic: 'red_dot', muzzle: 'none', grip: 'none', mag: 'none' };
               const skId = (s.weaponSkins && s.weaponSkins[id]) || 'default';
               const wCfg = GameData.getModifiedWeapon(id, wMods);
+              cancelReload();
               player.weaponId = id; player.weaponCfg = wCfg; player.activeSkinId = skId;
               player.mag = wCfg.magSize; player.reserve = wCfg.reserve; player.slot = 1;
               if (gunMesh && viewmodelGroup) viewmodelGroup.remove(gunMesh);
@@ -6042,7 +6664,12 @@ window.GameEngine = (function () {
     m249:        { col: 0xff5a1f, col2: 0xffb830, shape: 'fire_pillar' }, // 泰坦烈焰火柱
     m870:        { col: 0xff4518, col2: 0xffcc44, shape: 'blast_rings' }, // 裂空双重同心冲击环
     m24:         { col: 0x60e8ff, col2: 0xffffff, shape: 'orbital_ray' }, // 星穹磁轨天降光柱
-    revolver357: { col: 0xff2a55, col2: 0xffd038, shape: 'supernova' }    // 裁决红金超新星星爆
+    revolver357: { col: 0xff2a55, col2: 0xffd038, shape: 'supernova' },   // 裁决红金超新星星爆
+    frostlance:  { col: 0x9fe8ff, col2: 0xffffff, shape: 'ice_prism' },   // 霜棱冰晶贯穿
+    stormmaw:    { col: 0xc6ff3d, col2: 0x38e8ff, shape: 'volt_helix' },  // 雷殛电弧缠卷
+    starfall:    { col: 0xff8ad8, col2: 0xffe08a, shape: 'supernova' },   // 星坠流星爆散
+    sunwheel:    { col: 0xffb020, col2: 0xff5a1f, shape: 'fire_pillar' }, // 曜轮日冕火柱
+    stygian:     { col: 0x8a5cff, col2: 0x38e8ff, shape: 'orbital_ray' }  // 冥河暗紫光柱
   };
 
   // ==================== 機器人死亡演出：受擊後仰倒地 → 沉入地面消散（只動整體變換，不改材質、不釋放共用幾何） ====================
@@ -6493,7 +7120,12 @@ window.GameEngine = (function () {
     m249:        { col: 0xff6e2e, r: 0.013, life: 0.105,shape: 'heavy',   impact: 'burst' },
     m870:        { col: 0xff5a22, r: 0.010, life: 0.095,shape: 'pellet',  impact: 'blast' },
     m24:         { col: 0x80f0ff, r: 0.017, life: 0.22, shape: 'railgun', impact: 'star' },
-    revolver357: { col: 0xffc838, r: 0.015, life: 0.14, shape: 'comet',   impact: 'star' }
+    revolver357: { col: 0xffc838, r: 0.015, life: 0.14, shape: 'comet',   impact: 'star' },
+    frostlance:  { col: 0x9fe8ff, r: 0.012, life: 0.13, shape: 'needle',  impact: 'diamond' },
+    stormmaw:    { col: 0xc6ff3d, r: 0.009, life: 0.085,shape: 'pellet',  impact: 'blast' },
+    starfall:    { col: 0xff8ad8, r: 0.008, life: 0.08, shape: 'comet',   impact: 'dot' },
+    sunwheel:    { col: 0xffb020, r: 0.011, life: 0.095,shape: 'heavy',   impact: 'burst' },
+    stygian:     { col: 0x8a5cff, r: 0.020, life: 0.26, shape: 'railgun', impact: 'star' }
   };
 
   // 枪皮弹道：几何与配色全部来自 GameData.SKIN_EFFECTS；枪型只决定弹道粗细与寿命基准
@@ -6751,13 +7383,6 @@ window.GameEngine = (function () {
     const w = player.weaponCfg;
     if (!w) return 0.02;
     if (isRedeemNoSpreadOn()) return 0.0001;
-    const isShotgun = w.type === 'SHOTGUN';
-    // Visibly distinct, realistic per-weapon spread (ADS & Hipfire) — zero wild jump penalty!
-    let base = player.ads
-      ? ((w.adsSpread != null ? w.adsSpread : 0.014) * (w.type === 'SNIPER' ? 1.4 : (isShotgun ? 1.05 : 2.15)))
-      : ((w.spread != null ? w.spread : 0.024) * 2.25);
-    // Snipers have wide hipfire spread unless scoped in
-    if (!player.ads && w.type === 'SNIPER') base = Math.max(base, 0.13);
     const horizSpd = Math.hypot(player.vel.x, player.vel.z);
     const moveMult = w.moveSpreadMult != null ? w.moveSpreadMult : 1.0;
     let movePen = 0;
@@ -6765,20 +7390,9 @@ window.GameEngine = (function () {
       movePen = Math.min(player.ads ? (0.032 * moveMult) : 0.11, (horizSpd / 9.5) * (player.ads ? 0.018 : 0.068) * moveMult);
       if (keys[kb('sprint')] && !player.stealthWalk && !player.ads) movePen += 0.038 * moveMult;
     }
-    // Zero extra airborne scatter penalty so jumping trajectories stay clean and predictable!
-    const airPen = 0;
     const slidePen = player.slideTimer > 0 ? (player.ads ? 0.012 : 0.024) * moveMult : 0;
-    const bloomVal = (player.spreadBloom || 0) * (player.ads ? 1.15 : 1.55);
-    let total = base + movePen + airPen + slidePen + bloomVal;
-    if (player.stealthWalk && player.onGround) total *= 0.85;
-    if (Math.abs(player.lean || 0) > 0.25 && player.ads) total *= 0.90;
-    // Keep hipfire spread unchanged; reduce ADS spread (grounded & jumping) by 33%!
-    if (player.ads) total *= 0.67;
-    const perGunAdsCap = (isShotgun
-      ? Math.max(0.11, (w.adsSpread || 0.056) * 2.1)
-      : Math.max(0.068, (w.adsSpread || 0.014) * 2.4 + (w.maxBloom || 0.065) * 1.15)) * 0.67;
-    const maxCap = player.ads ? perGunAdsCap : 0.28;
-    return Math.min(maxCap, Math.max(0.0015, total));
+    return GameData.weaponSpread(w, player.ads, player.spreadBloom || 0, movePen + slidePen,
+      player.stealthWalk && player.onGround, Math.abs(player.lean || 0) > 0.25);
   }
 
   function applyCrosshairStyle() {
@@ -6823,6 +7437,7 @@ window.GameEngine = (function () {
   }
 
   let chSmoothGap = 0;
+  let chPartsRoot = null, chParts = [], chLastGap = null;
   function updateDynamicCrosshair(dt) {
     const w = player.weaponCfg;
     const recRate = (w && w.bloomRecover) ? w.bloomRecover : (player.ads ? 0.16 : 0.20);
@@ -6838,10 +7453,14 @@ window.GameEngine = (function () {
     const targetGap = isDyn ? Math.max(0, Math.min(34, sp * 350)) : 0;
     chSmoothGap += (targetGap - chSmoothGap) * Math.min(1, dt * 18);
     const g = chSmoothGap.toFixed(1);
-    const t = ch.querySelector('.ch-top');
-    const b = ch.querySelector('.ch-bottom');
-    const l = ch.querySelector('.ch-left');
-    const r = ch.querySelector('.ch-right');
+    if (ch !== chPartsRoot) {
+      chPartsRoot = ch;
+      chParts = ['.ch-top', '.ch-bottom', '.ch-left', '.ch-right'].map(sel => ch.querySelector(sel));
+      chLastGap = null;
+    }
+    if (g === chLastGap) return;
+    chLastGap = g;
+    const [t, b, l, r] = chParts;
     if (t) t.style.transform = `translateY(-${g}px)`;
     if (b) b.style.transform = `translateY(${g}px)`;
     if (l) l.style.transform = `translateX(-${g}px)`;
@@ -6851,6 +7470,8 @@ window.GameEngine = (function () {
   // ==================== ADS AUTO-TRACKING AIM ASSIST (SMOOTH OR ZERO-LAG INSTANT LOCK) ====================
   let adsLockedTarget = null;
   let adsLockedPos = null;
+  const aimForward = new THREE.Vector3(), aimPoint = new THREE.Vector3();
+  const aimVector = new THREE.Vector3(), aimBest = new THREE.Vector3();
   function updateAdsAimAssist(dt) {
     const ch = document.getElementById('crosshair');
     const s = (window.GameStorage && GameStorage.get) ? GameStorage.get() : {};
@@ -6865,64 +7486,53 @@ window.GameEngine = (function () {
       return;
     }
     const camPos = camera.position;
-    const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+    const camForward = aimForward.set(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
     const isCodmPro = !!(s.codmProUnlocked && s.redeemAutoAim !== false);
     // Only redeem-code holders get full weapon range; standard players cap at 22m.
     const weaponRange = (player.weaponCfg && player.weaponCfg.range) ? player.weaponCfg.range : 120;
     const maxRange = hasCodmCode ? weaponRange : Math.min(22, weaponRange);
-    const candidates = [];
-    for (const b of bots) {
-      if (b.alive && b.team !== 'ally') {
-        const bp = b.mesh ? b.mesh.position : b.pos;
-        candidates.push({ id: 'b_' + b.id, pos: new THREE.Vector3(bp.x, bp.y + 1.32, bp.z) });
-      }
-    }
-    if (isMultiplayer) {
-      for (const rp of Object.values(remotePlayers)) {
-        if (rp.alive && !rp.friendly) {
-          const rpp = rp.mesh ? rp.mesh.position : rp.pos;
-          candidates.push({ id: 'rp_' + rp.id, pos: new THREE.Vector3(rpp.x, rpp.y + 1.32, rpp.z) });
-        }
-      }
-    }
-
     let best = null;
     const STD_CONE_RAD = (2.4 * Math.PI) / 180; // Subtle 2.4° micro-assist cone for standard players
     let bestScore = hasCodmCode ? Infinity : STD_CONE_RAD;
     camera.updateMatrixWorld();
 
-    for (const c of candidates) {
-      const toT = c.pos.clone().sub(camPos);
+    function consider(actor, prefix) {
+      hitboxCenter(actor, aimPoint);
+      const toT = aimVector.subVectors(aimPoint, camPos);
       const dist = toT.length();
-      if (dist < 1.2 || dist > maxRange) continue;
-      const dir = toT.clone().divideScalar(dist);
-      const dot = Math.max(-1, Math.min(1, camForward.dot(dir)));
-      if (dot <= 0.05) continue; // Strictly in front of camera
-
+      if (dist < 1.2 || dist > maxRange) return;
+      const dot = Math.max(-1, Math.min(1, camForward.dot(toT) / dist));
+      if (dot <= 0.05) return;
+      let score;
       if (hasCodmCode) {
-        // Redeem-code protocol: auto-aim ANY visible (non-occluded) enemy inside the screen viewport!
-        const ndc = c.pos.clone().project(camera);
-        if (ndc.z < -1 || ndc.z > 1 || Math.abs(ndc.x) > 0.96 || Math.abs(ndc.y) > 0.96) continue;
-        const screenDist = Math.hypot(ndc.x, ndc.y);
-        if (screenDist < bestScore && hasLineOfSight(camPos, c.pos)) {
-          best = c;
-          bestScore = screenDist;
-        }
+        const ndc = aimVector.copy(aimPoint).project(camera);
+        if (ndc.z < -1 || ndc.z > 1 || Math.abs(ndc.x) > 0.96 || Math.abs(ndc.y) > 0.96) return;
+        score = Math.hypot(ndc.x, ndc.y);
+        if (score >= bestScore) return;
       } else {
-        const ang = Math.acos(dot);
-        if (ang <= bestScore && hasLineOfSight(camPos, c.pos)) {
-          best = c;
-          bestScore = ang;
-        }
+        score = Math.acos(dot);
+        if (score > bestScore) return;
+      }
+      if (!hasLineOfSight(camPos, aimPoint)) return;
+      best = prefix + actor.id;
+      bestScore = score;
+      aimBest.copy(aimPoint);
+    }
+    for (const b of bots) {
+      if (b.alive && b.team !== 'ally') consider(b, 'b_');
+    }
+    if (isMultiplayer) {
+      for (const rp of Object.values(remotePlayers)) {
+        if (rp.alive && !rp.friendly) consider(rp, 'rp_');
       }
     }
 
     if (best) {
-      adsLockedTarget = best.id;
-      adsLockedPos = best.pos.clone();
-      const dx = best.pos.x - camPos.x;
-      const dy = best.pos.y - camPos.y;
-      const dz = best.pos.z - camPos.z;
+      adsLockedTarget = best;
+      adsLockedPos = aimBest;
+      const dx = aimBest.x - camPos.x;
+      const dy = aimBest.y - camPos.y;
+      const dz = aimBest.z - camPos.z;
       const horiz = Math.hypot(dx, dz);
       const targetYaw = Math.atan2(-dx, -dz);
       const targetPitch = Math.max(-1.42, Math.min(1.42, Math.atan2(dy, horiz)));
@@ -6951,7 +7561,7 @@ window.GameEngine = (function () {
     }
   }
 
-  function showHitmarker(headshot) {
+  function showHitmarker(headshot, armorHit = false, armorBroken = false) {
     GameAudio.hit(headshot);
     const hm = document.getElementById('hitmarker');
     const hitFx = (player.slot !== 2 && player.weaponId) ? GameData.getSkinEffect(player.activeSkinId).hit : null;
@@ -6963,16 +7573,19 @@ window.GameEngine = (function () {
     } else {
       ['--hm-color', '--hm-head', '--hm-glow'].forEach(k => hm.style.removeProperty(k));
     }
+    if (armorHit && !headshot) {
+      const color = armorBroken ? '#ffd058' : '#6cdaff';
+      hm.style.setProperty('--hm-color', color);
+      hm.style.setProperty('--hm-glow', color);
+    }
     hm.classList.toggle('headshot', !!headshot);
     hm.classList.add('show');
     clearTimeout(hm._t);
-    hm._t = setTimeout(() => hm.classList.remove('show'), 120);
+    hm._t = setTimeout(() => hm.classList.remove('show'), armorBroken ? 175 : 120);
     const ch = document.getElementById('crosshair');
     if (ch) {
-      ch.classList.remove('ch-hit', 'ch-headshot');
-      void ch.offsetWidth;
       ch.classList.add('ch-hit');
-      if (headshot) ch.classList.add('ch-headshot');
+      ch.classList.toggle('ch-headshot', !!headshot);
       clearTimeout(ch._hitT);
       ch._hitT = setTimeout(() => ch.classList.remove('ch-hit', 'ch-headshot'), 95);
     }
@@ -7120,6 +7733,7 @@ window.GameEngine = (function () {
 
   // ==================== INVENTORY HOOKS ====================
   function openInventory(crate) {
+    if (!running || paused || mapOpen || chatOpen) return;
     cancelInspect();
     invOpen = true;
     activeCrate = crate;
@@ -7127,8 +7741,7 @@ window.GameEngine = (function () {
       openedCrateIds.add(crate.id);
       updateContractProgress();
     }
-    mouseDown = false;
-    forceExitAds();
+    resetGameplayInput();
     clearEspOverlay();
     exitLock();
     if (window.GameUI) GameUI.openRaidInventory(bagGrid, safeGrid, crate);
@@ -7139,7 +7752,7 @@ window.GameEngine = (function () {
     activeCrate = null;
     if (window.GameUI && GameUI.closeRaidInventoryUI) GameUI.closeRaidInventoryUI();
     document.getElementById('inventory-overlay').classList.add('hidden');
-    requestLock();
+    if (running && !paused && !mapOpen && !chatOpen && !cursorFree) requestLock();
   }
 
   function getTotalRaidValue() {
@@ -7189,8 +7802,11 @@ window.GameEngine = (function () {
     if (extractingAnim) return;
     extractingAnim = true;
     extractAnimTime = 0;
-    mouseDown = false;
-    forceExitAds();
+    resetGameplayInput();
+    cancelReload();
+    cancelInspect();
+    if (invOpen) window.GameUI?.closeRaidInventoryUI?.();
+    activeCrate = null;
     invOpen = false;
     mapOpen = false;
     document.getElementById('inventory-overlay').classList.add('hidden');
@@ -7311,22 +7927,7 @@ window.GameEngine = (function () {
       const haul = bagGrid.items.concat(safeGrid.items).reduce((s, it) => s + (it.value || 0), 0);
       if (haul > (cSave.career.bestLootValue || 0)) cSave.career.bestLootValue = haul;
     }
-    running = false;
-    paused = false;
-    document.getElementById('pause-overlay')?.classList.add('hidden');
-    invOpen = false;
-    mapOpen = false;
-    chatOpen = false;
-    mouseDown = false;
-    forceExitAds();
-    clearEspOverlay();
-    exitLock();
-    const invOv = document.getElementById('inventory-overlay');
-    if (invOv) invOv.classList.add('hidden');
-    const tmapOv = document.getElementById('tactical-map-overlay');
-    if (tmapOv) tmapOv.classList.add('hidden');
-    const pauseOv = document.getElementById('pause-overlay');
-    if (pauseOv) pauseOv.classList.add('hidden');
+    endMatchInput();
     const exBanner = document.getElementById('extract-cinematic-banner');
     if (exBanner) exBanner.classList.add('hidden');
     if (tutorialActive) {
@@ -7351,10 +7952,6 @@ window.GameEngine = (function () {
       if (player.helmetCfg && !save.ownedHelmets.includes(player.helmetCfg.id)) save.ownedHelmets.push(player.helmetCfg.id);
       if (player.armorCfg && !save.ownedArmors.includes(player.armorCfg.id)) save.ownedArmors.push(player.armorCfg.id);
       if (player.backpackCfg && !save.ownedBackpacks.includes(player.backpackCfg.id)) save.ownedBackpacks.push(player.backpackCfg.id);
-      // Sync remaining ammo back to stock on successful extraction
-      if (player.ammoCfg && save.ammoStock) {
-        save.ammoStock[player.ammoCfg.id] = Math.max(0, (player.mag || 0) + (player.reserve || 0));
-      }
       save.equippedWeapon = player.weaponId || '';
       save.equippedHelmet = player.helmetCfg ? player.helmetCfg.id : '';
       save.equippedArmor = player.armorCfg ? player.armorCfg.id : '';
@@ -7364,12 +7961,6 @@ window.GameEngine = (function () {
       if (save.equippedWeapon) {
         const lostW = save.equippedWeapon;
         save.ownedWeapons = save.ownedWeapons.filter(id => id !== lostW);
-        if (save.weaponMods && save.weaponMods[lostW]) {
-          save.weaponMods[lostW] = { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' };
-        }
-      }
-      if (player.ammoCfg && save.ammoStock) {
-        save.ammoStock[player.ammoCfg.id] = 0;
       }
       if (save.equippedHelmet) save.ownedHelmets = save.ownedHelmets.filter(id => id !== save.equippedHelmet);
       if (save.equippedArmor) save.ownedArmors = save.ownedArmors.filter(id => id !== save.equippedArmor);
@@ -7378,14 +7969,18 @@ window.GameEngine = (function () {
       save.equippedHelmet = '';
       save.equippedArmor = '';
       save.equippedBackpack = '';
-      save.equippedAmmo = '';
-      if (isMultiplayer) save.backpackItems = [];
     }
+    GameStorage.settleRaidLoadout({
+      success, entry: raidLedger.entry, weaponId: player.weaponId, mods: player.weaponMods, magId: player.magId,
+      ammoId: raidLedger.infAmmo ? raidLedger.entry.ammoId : (player.ammoCfg ? player.ammoCfg.id : ''),
+      rounds: raidLedger.infAmmo ? raidLedger.entry.rounds : player.mag + player.reserve,
+      partsOut: Object.keys(raidLedger.boundOut).filter(k => raidLedger.boundOut[k])
+    });
     if (!Array.isArray(save.soloStash)) save.soloStash = [];
     if (!Array.isArray(save.backpackItems)) save.backpackItems = [];
     // On Extraction success in Multiplayer: KEEP backpack items INSIDE save.backpackItems (do NOT force-clear!), while Safe Container items go into Stash!
     if (success && isMultiplayer) {
-      const verifiedBag = bagGrid.items.map(it => {
+      const verifiedBag = bagGrid.items.map(({ carried, modCarried, ...it }) => {
         const v = { ...it, firVerified: true, exchangeBought: false };
         if (v.unlockArmorId && !save.ownedArmors.includes(v.unlockArmorId)) {
           save.ownedArmors.push(v.unlockArmorId);
@@ -7399,13 +7994,20 @@ window.GameEngine = (function () {
         return v;
       });
       save.backpackItems = verifiedBag;
-      safeGrid.items.forEach(it => {
+      safeGrid.items.forEach(({ carried, modCarried, ...it }) => {
         const v = { ...it, firVerified: true, exchangeBought: false };
         if (v.id && GameStorage.recordLootDiscovery) GameStorage.recordLootDiscovery(v.id, true);
         save.stash.push(v);
       });
     } else {
-      keptItems.forEach(it => {
+      // 單人模式：自己帶進場的物品歸還原處，只有局內搜到的才進單人隔離倉
+      if (success) save.backpackItems = [];
+      keptItems.forEach(src => {
+        const { carried, modCarried, ...it } = src;
+        if (carried && !isMultiplayer) {
+          (bagGrid.items.includes(src) ? save.backpackItems : save.stash).push(it);
+          return;
+        }
         const verifiedItem = { ...it, firVerified: true, exchangeBought: false };
         if (verifiedItem.id && GameStorage.recordLootDiscovery) GameStorage.recordLootDiscovery(verifiedItem.id, true);
         if (isMultiplayer) {
@@ -7465,6 +8067,7 @@ window.GameEngine = (function () {
         _econRes = GameStorage.settleExtractionEconomy({ success, diffId: (_d && _d.id) || 'stable', gear: _econGear, haulValue: keptItems.reduce((s2, i) => s2 + (i.value || 0), 0) });
       } catch (e) { console.warn('[撤離經濟] 結算失敗', e); }
     }
+    GameStorage.settleAfterRaid(); // 結算頁可直接開一鍵整裝：先併回留庫彈藥
     GameStorage.save();
     try {
       if (player.weaponId) {
@@ -7595,6 +8198,7 @@ window.GameEngine = (function () {
     player.hp = player.maxHp;
     player.armor = player.maxArmor;
     player.pos.set(0, 1.7, 68);
+    resetPlayerMotion();
     player.yaw = 0;
     player.pitch = 0;
     if (player.weaponCfg) {
@@ -7723,16 +8327,7 @@ window.GameEngine = (function () {
 
   function finishBattleRoyale(win, placement = 1) {
     if (!running) return;
-    running = false;
-    paused = false;
-    document.getElementById('pause-overlay')?.classList.add('hidden');
-    invOpen = false;
-    mapOpen = false;
-    chatOpen = false;
-    mouseDown = false;
-    forceExitAds();
-    clearEspOverlay();
-    exitLock();
+    endMatchInput();
     const rqb = document.getElementById('range-quick-bar');
     if (rqb) rqb.classList.add('hidden');
     const sr = document.getElementById('hud-sound-radar');
@@ -7782,20 +8377,7 @@ window.GameEngine = (function () {
 
   function finishArena(win) {
     if (!running) return; // 防重入：同一局只结算一次
-    running = false;
-    paused = false;
-    document.getElementById('pause-overlay')?.classList.add('hidden');
-    invOpen = false;
-    mapOpen = false;
-    chatOpen = false;
-    mouseDown = false;
-    forceExitAds();
-    clearEspOverlay();
-    exitLock();
-    const pauseOv = document.getElementById('pause-overlay');
-    if (pauseOv) pauseOv.classList.add('hidden');
-    const tmapOv = document.getElementById('tactical-map-overlay');
-    if (tmapOv) tmapOv.classList.add('hidden');
+    endMatchInput();
     if (tutorialActive) {
       tutorialActive = false;
       const tb = document.getElementById('tutorial-hud-banner');
@@ -7889,16 +8471,95 @@ window.GameEngine = (function () {
     }
   }
 
+  // ==================== 天空大氣增強（運行時注入，不改動 map.js） ====================
+  // 在 map.js 建立好的 skyDome 材質上，非破壞性地補上動態體積雲、雙層太陽光暈
+  // 與地平線階次。若 map.js 的 shader 結構改變而找不到注入點，會靜默降級不影響遊戲。
+  let _skyTimeUniform = null;
+  const _skyFogTmp = new THREE.Color();
+  const SKY_ENHANCE_GLSL = [
+    '  // ==== 星蝕大氣增強 v2：動態體積雲 + 雙層日暈 + 地平線階次 ====',
+    '  float _h = clamp(d.y, 0.0, 1.0);',
+    '  vec2 _skyUv = d.xz / max(0.14, d.y + 0.42);',
+    '  float _ft = uTime * 0.010;',
+    '  float _fbm = 0.0;',
+    '  float _amp = 0.55;',
+    '  for (int _i = 0; _i < 4; _i++) {',
+    '    float _fi = float(_i);',
+    '    vec2 _p = _skyUv * (1.6 + _fi * 2.1) + vec2(_ft * (1.0 + _fi * 0.35), _ft * 0.55);',
+    '    _fbm += _amp * (0.5 + 0.5 * sin(_p.x * 1.7 + sin(_p.y * 1.3)) * cos(_p.y * 1.9 - _p.x * 0.7));',
+    '    _amp *= 0.5;',
+    '  }',
+    '  float _cloud = smoothstep(0.52, 0.92, _fbm)',
+    '                 * smoothstep(0.015, 0.24, _h)',
+    '                 * (1.0 - smoothstep(0.52, 0.90, _h));',
+    '  float _sunAmt = max(dot(d, normalize(uSunDir)), 0.0);',
+    '  vec3 _cloudLit = mix(uHorizonColor, uSunColor, 0.30 + 0.45 * _sunAmt);',
+    '  sky = mix(sky, _cloudLit * 1.06, _cloud * 0.40);',
+    '  sky += uSunColor * pow(_sunAmt, 220.0) * 0.42;',
+    '  sky += uSunColor * pow(_sunAmt, 26.0) * 0.11 * (0.86 + 0.14 * sin(uTime * 0.7));',
+    '  sky += uHorizonColor * 0.06 * exp(-abs(_h - 0.06) * 14.0);',
+    '  // ==== end ===='
+  ].join('\n');
+
+  function enhanceSkyAtmosphere() {
+    _skyTimeUniform = null;
+    const dome = mapData && mapData.skyDome;
+    const mat = dome && dome.material;
+    if (!mat || !mat.fragmentShader || !mat.uniforms) return;
+    try {
+      const u = mat.uniforms;
+      if (!u.uTime) u.uTime = { value: 0 };
+      _skyTimeUniform = u.uTime;
+      // 同一材質只注入一次；換地圖會產生新材質，因此可重新注入。
+      if (mat.userData && mat.userData.__eclipseSkyEnhanced) return;
+      let fs = mat.fragmentShader;
+      if (fs.indexOf('uniform float uTime;') < 0) fs = 'uniform float uTime;\n' + fs;
+      const markers = [
+        'gl_FragColor = vec4(sky, 1.0);',
+        'gl_FragColor=vec4(sky,1.);',
+        'gl_FragColor = vec4(sky,1.0);'
+      ];
+      let inserted = false;
+      for (const m of markers) {
+        if (fs.indexOf(m) >= 0) {
+          fs = fs.replace(m, SKY_ENHANCE_GLSL + '\n' + m);
+          inserted = true;
+          break;
+        }
+      }
+      if (!inserted) {
+        const idx = fs.lastIndexOf('}');
+        if (idx > 0) {
+          fs = fs.slice(0, idx) + SKY_ENHANCE_GLSL + '\n' + fs.slice(idx);
+          inserted = true;
+        }
+      }
+      if (!inserted) return;
+      mat.fragmentShader = fs;
+      mat.needsUpdate = true;
+      if (!mat.userData) mat.userData = {};
+      mat.userData.__eclipseSkyEnhanced = true;
+    } catch (e) {
+      // 天空增強失敗時靜默降級，保留 map.js 原始天空。
+      _skyTimeUniform = null;
+    }
+  }
+
   const VISUAL_PRESETS = {
-    delta: { exposure: 1.08, sunColor: 0xfff5e8, sunMult: 1.12, fillColor: 0x6ec2ff, fillMult: 0.72, hemiMult: 1.00, horizonTint: 0x6fa8d8, sunGlow: 0xffe2b0 },
-    dmz:   { exposure: 1.12, sunColor: 0xffdfb0, sunMult: 1.24, fillColor: 0x89a8c4, fillMult: 0.58, hemiMult: 0.96, horizonTint: 0xc99c6b, sunGlow: 0xffc878 },
-    cyber: { exposure: 1.02, sunColor: 0xdff2ff, sunMult: 0.96, fillColor: 0x38bdf8, fillMult: 0.82, hemiMult: 0.92, horizonTint: 0x2b6cb0, sunGlow: 0x7dd3fc }
+    // 降低環境填充光、提高主光與對比，讓建築立面／地板立體感更強，曝光略降避免高光過曝。
+    delta: { exposure: 1.02, sunColor: 0xfff5e8, sunMult: 1.18, fillColor: 0x6ec2ff, fillMult: 0.62, hemiMult: 0.88, horizonTint: 0x6fa8d8, sunGlow: 0xffe2b0 },
+    dmz:   { exposure: 1.04, sunColor: 0xffdfb0, sunMult: 1.30, fillColor: 0x89a8c4, fillMult: 0.50, hemiMult: 0.84, horizonTint: 0xc99c6b, sunGlow: 0xffc878 },
+    cyber: { exposure: 0.98, sunColor: 0xdff2ff, sunMult: 1.02, fillColor: 0x38bdf8, fillMult: 0.70, hemiMult: 0.82, horizonTint: 0x2b6cb0, sunGlow: 0x7dd3fc }
   };
 
   function applyVisualPipelinePreset() {
     const s = (window.GameStorage && GameStorage.get) ? GameStorage.get() : {};
     const p = VISUAL_PRESETS[s.visualPreset || 'delta'] || VISUAL_PRESETS.delta;
     if (renderer) renderer.toneMappingExposure = p.exposure;
+    // 霧色溫跟隨場景 preset，強化遠景與天空的色階一致性（保留 anomaly 自訂的密度）。
+    if (scene && scene.fog && scene.fog.isFogExp2 && p.horizonTint != null) {
+      scene.fog.color.lerp(_skyFogTmp.set(p.horizonTint), 0.28);
+    }
     if (mapData) {
       if (mapData.sunLight) {
         mapData.sunLight.color.setHex(p.sunColor);
@@ -7960,7 +8621,7 @@ window.GameEngine = (function () {
     if (mapData && mapData.sunLight) {
       const sun = mapData.sunLight;
       sun.castShadow = enableShadows;
-      const targetSize = q === 'ultra' ? 2048 : 1024;
+      const targetSize = q === 'ultra' ? 4096 : (q === 'high' ? 2048 : 1024);
       if (sun.shadow && (sun.shadow.mapSize.x !== targetSize || sun.shadow.mapSize.y !== targetSize)) {
         sun.shadow.mapSize.set(targetSize, targetSize);
         if (sun.shadow.map) {
@@ -7968,6 +8629,9 @@ window.GameEngine = (function () {
           sun.shadow.map = null;
         }
       }
+      // 抑制陰影痘與彼得潘效應，讓建築／地板立體感乾淨不破面。
+      sun.shadow.bias = -0.00012;
+      sun.shadow.normalBias = 0.025;
     }
     applyVisualPipelinePreset();
     const fpsEl = document.getElementById('hud-fps-pill');
@@ -8067,25 +8731,30 @@ window.GameEngine = (function () {
       if (extractingAnim) {
         updateExtractCinematic(dt);
       } else {
+        if (rangeChallenge.active) {
+          const tick = performance.now();
+          rangeChallenge.timeLeft -= (tick - rangeChallenge.lastTick) / 1000;
+          rangeChallenge.lastTick = tick;
+          if (rangeChallenge.timeLeft <= 0) finishRangeChallenge();
+        }
         updatePlayer(dt);
         updateBots(dt);
         updateRemotePlayers(dt);
         updateAdsAimAssist(dt);
-        const _strafeIn = (keys[kb('moveRight')] || keys['ArrowRight'] ? 1 : 0) - (keys[kb('moveLeft')] || keys['ArrowLeft'] ? 1 : 0);
+        // 輔助瞄準改動視角後重設鏡頭；側傾沿用 updatePlayer 的平滑值，否則每次側移都會單幀跳歪
         const _leanR = -(player.lean || 0) * 0.165;
         const _slideR = player.slideTimer > 0 ? -0.085 * Math.sin((player.slideTimer / 0.62) * Math.PI) : 0;
-        _camEulerTmp.set(player.pitch, player.yaw, _slideR - _strafeIn * 0.022 + _leanR);
+        _camEulerTmp.set(player.pitch, player.yaw, _slideR + vmStride.bank + _leanR);
         camera.quaternion.setFromEuler(_camEulerTmp);
         updateWorld(dt);
+        if (!running || !scene) return;
         // Throttle 2D DOM HUD & Minimap canvas redraws (even lighter cadence on mobile!)
         const _nowMs = performance.now();
         const hudInterval = mobileMode ? 66 : 33;
         const miniInterval = mobileMode ? 100 : 50;
         if (_nowMs - (window.__lastHudMs || 0) >= hudInterval) {
-          const _prevHudMs = window.__lastHudMs || (_nowMs - hudInterval);
-          const _hudDt = Math.min(0.1, Math.max(0.001, (_nowMs - _prevHudMs) / 1000));
           window.__lastHudMs = _nowMs;
-          updateHudDynamic(_hudDt);
+          updateHudDynamic();
         }
         if (_nowMs - (window.__lastMiniMs || 0) >= miniInterval) {
           window.__lastMiniMs = _nowMs;
@@ -8095,6 +8764,8 @@ window.GameEngine = (function () {
     }
 
     if (mapData) {
+      // 推進天空大氣時間軸，驅動動態雲層與日暈呼吸。
+      if (_skyTimeUniform) _skyTimeUniform.value += dt;
       if (mapData.skyDome) {
         mapData.skyDome.position.set(player.pos.x, 0, player.pos.z);
       }
@@ -8111,58 +8782,107 @@ window.GameEngine = (function () {
     updateRedeemEspOverlay();
   }
 
-  function getFloorHeightAt(x, z, feetY) {
-    let floorY = 0;
-    if (!mapData || !mapData.colliders) return 0;
-    const cols = mapData.queryColliders ? mapData.queryColliders(x, z, 0.4, _colBufC) : mapData.colliders;
-    for (let ci = 0; ci < cols.length; ci++) {
-      const c = cols[ci];
-      if (c.active === false || c.maxY == null) continue;
-      if (x >= c.minX - 0.36 && x <= c.maxX + 0.36 && z >= c.minZ - 0.36 && z <= c.maxZ + 0.36) {
-        if (c.maxY <= feetY + 0.36 && c.maxY > floorY) floorY = c.maxY;
-      }
-    }
-    return floorY;
+  const WALK_RADIUS = 0.78;
+  const STEP_HEIGHT = 0.18;
+  const HEAD_CLEARANCE = 0.12;
+  function resetPlayerMotion() {
+    player.climbing = null;
+    player.slideTimer = player.slideCd = player.lean = player._lastHorizSpd = 0;
+    player.eyeHeight = 1.7;
+    player.onGround = true;
+    player.vel.set(0, 0, 0);
+    player.pushVelocity.set(0, 0, 0);
+    camLandDip = player3pLandDip = 0;
+    resetShoulderCamera();
   }
 
-  function tryStartClimb() {
-    if (!running || paused || invOpen || player.hp <= 0 || player.climbing || !mapData || !mapData.colliders) return false;
-    const feetY = Math.max(0, player.pos.y - player.eyeHeight);
-    const fx = -Math.sin(player.yaw);
-    const fz = -Math.cos(player.yaw);
-    // Max climbable obstacle height = 60% of standing character height (~1.12m above current feet!)
-    const maxClimbDelta = 1.12;
-    let targetCol = null;
-    let bestTop = -1;
-    for (const probeDist of [0.85, 1.35]) {
-      const px = player.pos.x + fx * probeDist;
-      const pz = player.pos.z + fz * probeDist;
-      const cols = mapData.queryColliders ? mapData.queryColliders(px, pz, 0.4, _colBufC) : mapData.colliders;
-      for (let ci = 0; ci < cols.length; ci++) {
-        const c = cols[ci];
-        if (c.active === false || c.maxY == null) continue;
-        if (px >= c.minX - 0.32 && px <= c.maxX + 0.32 && pz >= c.minZ - 0.32 && pz <= c.maxZ + 0.32) {
-          const delta = c.maxY - feetY;
-          if (delta >= 0.24 && delta <= maxClimbDelta && c.maxY > bestTop) {
-            bestTop = c.maxY;
-            targetCol = c;
-          }
-        }
-      }
-      if (targetCol) break;
+  // 用上幀腳底和本幀預計位置找支撐面，快速下落時不能跳過整個平台。
+  function resolveVerticalMotion(dt) {
+    const wasAir = !player.onGround;
+    const lowGravity = (mode === 'extraction' && eclipseTideActive > 0) ||
+      (mode === 'bomb' && bombAnomaly?.id === 'low_grav');
+    const pos = player.pos, feet = pos.y - player.eyeHeight;
+    player.vel.y -= (lowGravity ? 10.8 : 20) * dt;
+    let nextY = pos.y + player.vel.y * dt;
+    let floor = 0, ceiling = Infinity;
+    const cols = mapData.queryColliders ? mapData.queryColliders(pos.x, pos.z, 0.36, _colBufC, true) : mapData.colliders;
+    for (const c of cols) {
+      if (c.active === false || c.isCutout || c.maxY == null) continue;
+      const dx = Math.max(c.minX - pos.x, 0, pos.x - c.maxX);
+      const dz = Math.max(c.minZ - pos.z, 0, pos.z - c.maxZ);
+      if (dx * dx + dz * dz > 0.36 * 0.36) continue;
+      if (c.maxY <= feet + STEP_HEIGHT) floor = Math.max(floor, c.maxY);
+      if (c.minY > feet + 0.85) ceiling = Math.min(ceiling, c.minY - HEAD_CLEARANCE);
     }
-    if (!targetCol) return false;
-    // Landing point cleanly onto the top of the obstacle
-    const endX = player.pos.x + fx * 1.15;
-    const endZ = player.pos.z + fz * 1.15;
-    // Reject if a tall wall blocks the landing spot above the climbed surface
-    const endCols = mapData.queryColliders ? mapData.queryColliders(endX, endZ, 0.5, _colBufC) : mapData.colliders;
-    for (let ci = 0; ci < endCols.length; ci++) {
-      const c = endCols[ci];
-      if (c === targetCol || c.active === false) continue;
-      if (endX >= c.minX - 0.45 && endX <= c.maxX + 0.45 && endZ >= c.minZ - 0.45 && endZ <= c.maxZ + 0.45) {
-        if (c.maxY == null || c.maxY > bestTop + 0.45) return false;
+    if (nextY > ceiling && player.vel.y > 0) {
+      nextY = ceiling;
+      player.vel.y = 0;
+    }
+    const floorEye = floor + player.eyeHeight;
+    player.onGround = nextY <= floorEye + 1e-6;
+    if (player.onGround) {
+      if (wasAir && player.vel.y < -3) {
+        camLandDip = Math.min(0.14, Math.abs(player.vel.y) * 0.015);
+        player3pLandDip = Math.min(0.24, Math.abs(player.vel.y) * 0.026);
+        if (thirdPerson) spawnFootVfx(pos.x, floor, pos.z, 'land');
       }
+      nextY = floorEye;
+      player.vel.y = 0;
+    }
+    pos.y = nextY;
+  }
+
+  function jumpOrClimb(jumpMult) {
+    if (player.climbing) return;
+    const sliding = player.slideTimer > 0;
+    if (!sliding && tryStartClimb()) {
+      keys[kb('jump')] = false;
+      return;
+    }
+    if (!player.onGround) return;
+    player.slideTimer = 0;
+    player.vel.y = (sliding ? 7.8 : 7.4) * jumpMult;
+    player.onGround = false;
+  }
+
+  const climbRay = new THREE.Ray(), climbBox = new THREE.Box3(), climbPoint = new THREE.Vector3();
+  function tryStartClimb() {
+    if (!running || paused || invOpen || player.hp <= 0 || player.climbing || !mapData?.colliders) return false;
+    const feetY = Math.max(0, player.pos.y - player.eyeHeight);
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const reach = 1.67;
+    const cols = mapData.queryColliders
+      ? mapData.queryColliders(player.pos.x, player.pos.z, reach + 0.4 + WALK_RADIUS, _colBufC, true)
+      : mapData.colliders;
+    climbRay.origin.set(player.pos.x, 0, player.pos.z);
+    climbRay.direction.set(fx, 0, fz);
+    let target = null, nearest = Infinity;
+    for (const c of cols) {
+      if (c.active === false || c.overhead || c.isCutout || c.maxY == null) continue;
+      const delta = c.maxY - feetY;
+      if (delta < 0.24 || delta > 1.12) continue;
+      climbBox.min.set(c.minX, -1, c.minZ);
+      climbBox.max.set(c.maxX, 1, c.maxZ);
+      if (climbBox.containsPoint(climbRay.origin) || !climbRay.intersectBox(climbBox, climbPoint)) continue;
+      const distance = climbPoint.distanceTo(climbRay.origin);
+      if (distance <= reach && distance < nearest) { nearest = distance; target = c; }
+    }
+    if (!target) return false;
+    // 沿實際交點向內移，薄箱取中點，確保雙腳落在頂面範圍。
+    const exitX = fx > 0 ? (target.maxX - player.pos.x) / fx : fx < 0 ? (target.minX - player.pos.x) / fx : Infinity;
+    const exitZ = fz > 0 ? (target.maxZ - player.pos.z) / fz : fz < 0 ? (target.minZ - player.pos.z) / fz : Infinity;
+    const travel = Math.min(nearest + 0.4, (nearest + Math.min(exitX, exitZ)) * 0.5);
+    const endX = player.pos.x + fx * travel, endZ = player.pos.z + fz * travel;
+    const bestTop = target.maxY;
+    // 整段路線都要留出身體與起身弧線的空間，不能穿過薄牆或門楣。
+    for (const c of cols) {
+      if (c === target || c.active === false || c.maxY <= bestTop + STEP_HEIGHT ||
+          c.minY >= bestTop + 1.7 + HEAD_CLEARANCE + 0.22) continue;
+      const pad = WALK_RADIUS - 0.001;
+      climbBox.min.set(c.minX - pad, -1, c.minZ - pad);
+      climbBox.max.set(c.maxX + pad, 1, c.maxZ + pad);
+      if (climbBox.containsPoint(climbRay.origin) || (climbRay.intersectBox(climbBox, climbPoint) &&
+          climbPoint.distanceTo(climbRay.origin) <= travel)) return false;
     }
     player.slideTimer = 0;
     cancelInspect();
@@ -8170,13 +8890,116 @@ window.GameEngine = (function () {
     player.climbing = {
       t: 0,
       dur: 0.30,
-      sx: player.pos.x, sy: player.pos.y, sz: player.pos.z,
+      sx: player.pos.x, sy: feetY + 1.7, sz: player.pos.z,
       ex: endX, ey: bestTop + 1.7, ez: endZ
     };
     player.vel.set(0, 0, 0);
+    player.pushVelocity.set(0, 0, 0);
+    player.eyeHeight = 1.7;
     player.onGround = false;
     if (GameAudio.slide) GameAudio.slide();
     return true;
+  }
+
+  // 镜头沿视线收回到第一面墙前。只检查终点会越过薄墙，角色碰撞还会误推高处镜头。
+  const cameraRay = new THREE.Ray();
+  const cameraBox = new THREE.Box3();
+  const cameraHit = new THREE.Vector3();
+  const cameraColliders = [];
+  const eyeTarget = new THREE.Vector3(), shoulderTarget = new THREE.Vector3();
+  let shoulderDistance = Infinity, shoulderBlocked = false;
+  function resetShoulderCamera() {
+    shoulderDistance = Infinity;
+    shoulderBlocked = false;
+  }
+
+  function placeShoulderCamera(anchor, desired, dt) {
+    const limit = constrainChaseCamera(anchor, desired, mapData);
+    // 遇到遮擋立即收回，解除時才平滑拉遠。兩道切換距離避免在牆角反覆切換視角。
+    if (limit <= shoulderDistance) shoulderDistance = limit;
+    else shoulderDistance += (limit - shoulderDistance) * (1 - Math.exp(-12 * dt));
+    shoulderBlocked = shoulderDistance < (shoulderBlocked ? 0.82 : 0.62);
+    if (shoulderBlocked) return false;
+    if (limit > shoulderDistance) desired.sub(anchor).multiplyScalar(shoulderDistance / limit).add(anchor);
+    return true;
+  }
+
+  function constrainChaseCamera(anchor, desired, world) {
+    return constrainSegment(anchor, desired, world, 0.16);
+  }
+
+  // 沿單幀完整位移找最近接觸面，避免高速投擲物從薄牆一側直接跳到另一側。
+  function constrainSegment(anchor, desired, world, padding, normal = null) {
+    if (normal) normal.set(0, 0, 0);
+    const dir = cameraRay.direction.subVectors(desired, anchor);
+    const length = dir.length();
+    if (!length || !world?.colliders) return length;
+    cameraRay.origin.copy(anchor);
+    dir.divideScalar(length);
+    const radius = Math.max(Math.abs(desired.x - anchor.x), Math.abs(desired.z - anchor.z)) / 2 + padding;
+    const cols = world.queryColliders
+      ? world.queryColliders((anchor.x + desired.x) / 2, (anchor.z + desired.z) / 2, radius, cameraColliders, true)
+      : world.colliders;
+    let nearest = length;
+    for (const c of cols) {
+      if (c.active === false || c.isCutout) continue;
+      cameraBox.min.set(c.minX - padding, (c.minY ?? 0) - padding, c.minZ - padding);
+      cameraBox.max.set(c.maxX + padding, (c.maxY ?? Infinity) + padding, c.maxZ + padding);
+      if (cameraBox.containsPoint(anchor)) {
+        if (normal) {
+          // 起點剛好貼牆或落入碰撞餘量時，允許離開，朝牆內移動則推回最近的外側。
+          const { min, max } = cameraBox;
+          const depth = Math.min(anchor.x - min.x, max.x - anchor.x, anchor.y - min.y,
+            max.y - anchor.y, anchor.z - min.z, max.z - anchor.z);
+          if (depth === anchor.x - min.x) cameraHit.set(-1, 0, 0);
+          else if (depth === max.x - anchor.x) cameraHit.set(1, 0, 0);
+          else if (depth === anchor.y - min.y) cameraHit.set(0, -1, 0);
+          else if (depth === max.y - anchor.y) cameraHit.set(0, 1, 0);
+          else if (depth === anchor.z - min.z) cameraHit.set(0, 0, -1);
+          else cameraHit.set(0, 0, 1);
+          if (dir.dot(cameraHit) >= 0) continue;
+          normal.copy(cameraHit);
+          desired.copy(anchor).addScaledVector(normal, depth);
+          return 0;
+        }
+        // 只碰到鏡頭的安全邊距且向外離開時，不要把相機卡在原點。
+        if ((anchor.x < c.minX && dir.x < 0) || (anchor.x > c.maxX && dir.x > 0) ||
+            (anchor.z < c.minZ && dir.z < 0) || (anchor.z > c.maxZ && dir.z > 0) ||
+            (anchor.y < (c.minY ?? 0) && dir.y < 0) || (anchor.y > c.maxY && dir.y > 0)) continue;
+        nearest = 0;
+        break;
+      }
+      if (cameraRay.intersectBox(cameraBox, cameraHit)) {
+        const distance = anchor.distanceTo(cameraHit);
+        if (distance > nearest) continue;
+        nearest = distance;
+        if (normal) {
+          const { min, max } = cameraBox;
+          const dx = Math.min(Math.abs(cameraHit.x - min.x), Math.abs(cameraHit.x - max.x));
+          const dy = Math.min(Math.abs(cameraHit.y - min.y), Math.abs(cameraHit.y - max.y));
+          const dz = Math.min(Math.abs(cameraHit.z - min.z), Math.abs(cameraHit.z - max.z));
+          if (dx <= dy && dx <= dz) normal.set(-Math.sign(dir.x), 0, 0);
+          else if (dy <= dz) normal.set(0, -Math.sign(dir.y), 0);
+          else normal.set(0, 0, -Math.sign(dir.z));
+        }
+      }
+    }
+    if (nearest < length) cameraRay.at(nearest, desired);
+    return nearest;
+  }
+
+  const flightStart = new THREE.Vector3();
+  const flightNormal = new THREE.Vector3();
+  function bounceOffCover(pos, vel, radius, restitution, friction) {
+    const n = flightNormal;
+    constrainSegment(flightStart, pos, mapData, radius, n);
+    if (!n.lengthSq()) return;
+    pos.addScaledVector(n, 0.002);
+    const speed = vel.x * n.x + vel.y * n.y + vel.z * n.z;
+    if (speed >= 0) return;
+    vel.x = (vel.x - speed * n.x) * friction - speed * n.x * restitution;
+    vel.y = (vel.y - speed * n.y) * friction - speed * n.y * restitution;
+    vel.z = (vel.z - speed * n.z) * friction - speed * n.z * restitution;
   }
 
   function resolveCollision(pos, radius) {
@@ -8185,12 +9008,14 @@ window.GameEngine = (function () {
     // Run up to 3 passes (with early-exit!) + spatial-grid lookup + inside-AABB ejection
     for (let pass = 0; pass < 3; pass++) {
       let pushed = false;
-      const cols = mapData.queryColliders ? mapData.queryColliders(pos.x, pos.z, radius, _colBufA) : mapData.colliders;
+      const isPlayer = pos === player.pos;
+      const cols = mapData.queryColliders ? mapData.queryColliders(pos.x, pos.z, radius, _colBufA, isPlayer) : mapData.colliders;
       for (let ci = 0; ci < cols.length; ci++) {
         const c = cols[ci];
         if (c.active === false) continue;
         // Allow standing/walking smoothly on top of low obstacles climbed onto!
-        if (c.maxY != null && c.maxY <= feetY + 0.18) continue;
+        if (c.maxY != null && c.maxY <= feetY + STEP_HEIGHT) continue;
+        if (isPlayer && c.minY >= pos.y + HEAD_CLEARANCE - 1e-6) continue;
         const closestX = Math.max(c.minX, Math.min(pos.x, c.maxX));
         const closestZ = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
         const dx = pos.x - closestX;
@@ -8230,9 +9055,9 @@ window.GameEngine = (function () {
     const sx = dx / steps, sz = dz / steps;
     for (let i = 0; i < steps; i++) {
       player.pos.x += sx;
-      resolveCollision(player.pos, 0.78);
+      resolveCollision(player.pos, WALK_RADIUS);
       player.pos.z += sz;
-      resolveCollision(player.pos, 0.78);
+      resolveCollision(player.pos, WALK_RADIUS);
     }
   }
 
@@ -8256,6 +9081,7 @@ window.GameEngine = (function () {
 
   function enterVehicle(v) {
     if (!v || v.hp <= 0 || invOpen) return;
+    resetPlayerMotion();
     if (player.ads) forceExitAds();
     activeVehicle = v;
     v._occupied = true;
@@ -8289,8 +9115,8 @@ window.GameEngine = (function () {
     const exitX = Math.max(-lim, Math.min(lim, v.x - Math.cos(v.yaw) * 3.0));
     const exitZ = Math.max(-lim, Math.min(lim, v.z + Math.sin(v.yaw) * 3.0));
     player.pos.set(exitX, Math.max(1.7, v.y + 1.7), exitZ);
-    resolveCollision(player.pos, 0.78);
-    player.vel.set(0, 0, 0);
+    resetPlayerMotion();
+    resolveCollision(player.pos, WALK_RADIUS);
     player.onGround = (v.y <= 0.2);
     const bar = document.getElementById('hud-vehicle-bar');
     if (bar) bar.classList.add('hidden');
@@ -8388,7 +9214,7 @@ window.GameEngine = (function () {
       Math.max(1.2, v.y + spec.camH + Math.sin(camPitch) * spec.camDist),
       v.z - dirZ * horizDist
     );
-    if (v.y < 2.0) resolveCollision(_vehCamTmp, 0.35);
+    constrainChaseCamera(player.pos, _vehCamTmp, mapData);
     camera.position.copy(_vehCamTmp);
     camera.lookAt(v.x + dirX * 4.5, v.y + 1.3, v.z + dirZ * 4.5);
 
@@ -8483,135 +9309,80 @@ window.GameEngine = (function () {
     _hudTxt('vehH', Ev.vehHp, 'HP ' + Math.max(0, Math.round(v.hp)));
   }
 
-  function updatePlayer(dt) {
-    // Arena / 1v1 Duel respawn countdown
-    if (player.hp <= 0) {
-      if (activeVehicle) exitVehicle();
-      if (mode === 'arena' || mode === 'duel') {
-        player.respawnTimer -= dt;
-        if (player.respawnTimer <= 0) {
-          player.hp = player.maxHp;
-          player.armor = player.maxArmor;
-          player.pos.set((Math.random() - 0.5) * 16, 1.7, mode === 'duel' ? 34 : 56);
-          if (player.weaponCfg) player.mag = player.weaponCfg.magSize;
-          showToast('⚡ 已重新部署！');
-        }
-      }
-      return;
+  function updateReload(dt) {
+    if (pumpTimer > 0) {
+      pumpTimer -= dt;
+      if (pumpTimer <= 0 && player.slot === 1 && player.weaponCfg?.type === 'SHOTGUN') GameAudio.reloadInsert();
     }
-    if (activeVehicle) {
-      updateActiveVehicle(dt);
-      return;
-    }
+    if (!player.reloading) return;
+    player.reloadTimer -= dt;
+    const prog = Math.max(0, Math.min(1, 1 - player.reloadTimer / Math.max(0.1, player.reloadTotal)));
 
-    // Cooldowns
-    if (player.fireCooldown > 0) player.fireCooldown -= dt;
-    updateDynamicCrosshair(dt);
-    if (player.scanCd > 0) player.scanCd = Math.max(0, player.scanCd - dt);
-    if (player.scanActive > 0) player.scanActive = Math.max(0, player.scanActive - dt);
-    if (player.speedBoostTimer > 0) player.speedBoostTimer = Math.max(0, player.speedBoostTimer - dt);
-    if (player.opBuffTimer > 0) player.opBuffTimer = Math.max(0, player.opBuffTimer - dt);
-    if (player.phaseTimer > 0) player.phaseTimer = Math.max(0, player.phaseTimer - dt);
-    if (player.umbraRushTimer > 0) player.umbraRushTimer = Math.max(0, player.umbraRushTimer - dt);
-    if (player.hp > 0 && player.operator) {
-      if (player.regenTimer > 0) {
-        // 陽絨·陽絨療癒：每秒 +8 生命 / +5 护盾
-        player.regenTimer = Math.max(0, player.regenTimer - dt);
-        player.hp = Math.min(player.maxHp, player.hp + 8 * dt);
-        player.armor = Math.min(player.maxArmor + 20, player.armor + 5 * dt);
-      } else if (player.operator.id === 'solis' && player.hp < player.maxHp && performance.now() - lastHurtTime > 4000) {
-        // 陽絨·被动：脱战 4 秒后每秒 +3 生命
-        player.hp = Math.min(player.maxHp, player.hp + 3 * dt);
+    // Update circular HUD reload ring
+    const ringFg = document.getElementById('reload-ring-progress');
+    const ringTxt = document.getElementById('reload-ring-text');
+    if (ringFg) ringFg.style.strokeDashoffset = (163.36 * (1 - prog)).toFixed(2);
+    if (ringTxt) ringTxt.textContent = Math.max(0, player.reloadTimer).toFixed(1) + 's';
+
+    if (!player.isShellReload) {
+      // 旧弹匣离开左手后才生成掉落物，避免同一弹匣同时出现两次。
+      if (player.reloadStage === 0 && prog >= 0.42) {
+        player.reloadStage = 1;
+        if (gunMesh?.userData.magObj && gunMesh.userData.magWell?.hasMag) spawnEjectedMag();
+      }
+      // Stage 2 -> Magnetic insert & energy surge at 68%
+      if (player.reloadStage === 1 && prog >= 0.68) {
+        player.reloadStage = 2;
+        GameAudio.reloadInsert();
       }
     }
-    if (player.cryoSlowTimer > 0) player.cryoSlowTimer = Math.max(0, player.cryoSlowTimer - dt);
-    if (overclockTimer > 0) overclockTimer = Math.max(0, overclockTimer - dt);
-    if (player.slideCd > 0) player.slideCd = Math.max(0, player.slideCd - dt);
 
-    if (meleeComboTimer > 0) {
-      meleeComboTimer = Math.max(0, meleeComboTimer - dt);
-      if (meleeComboTimer <= 0) meleeComboStep = 0;
-    }
-    if (player.reloading) {
-      player.reloadTimer -= dt;
-      const prog = Math.max(0, Math.min(1, 1 - player.reloadTimer / Math.max(0.1, player.reloadTotal)));
-
-      // Update circular HUD reload ring
-      const ringFg = document.getElementById('reload-ring-progress');
-      const ringTxt = document.getElementById('reload-ring-text');
-      if (ringFg) ringFg.style.strokeDashoffset = (163.36 * (1 - prog)).toFixed(2);
-      if (ringTxt) ringTxt.textContent = Math.max(0, player.reloadTimer).toFixed(1) + 's';
-
-      if (!player.isShellReload) {
-        // Stage 1 -> Eject glowing mag at 22%
-        if (player.reloadStage === 0 && prog >= 0.22) {
-          player.reloadStage = 1;
-          spawnEjectedMag();
-        }
-        // Stage 2 -> Magnetic insert & energy surge at 68%
-        if (player.reloadStage === 1 && prog >= 0.68) {
-          player.reloadStage = 2;
+    if (player.reloadTimer <= 1e-8) {
+      if (player.isShellReload) {
+        // COD-style single-shell loading loop
+        if (player.mag < player.weaponCfg.magSize && (mode === 'range' || player.reserve > 0)) {
+          player.mag += 1;
+          if (mode !== 'range') player.reserve -= 1;
           GameAudio.reloadInsert();
         }
-      }
-
-      if (player.reloadTimer <= 0) {
-        if (player.isShellReload) {
-          // COD-style single-shell loading loop
-          if (player.mag < player.weaponCfg.magSize && (mode === 'range' || player.reserve > 0)) {
-            player.mag += 1;
-            if (mode !== 'range') player.reserve -= 1;
-            GameAudio.reloadInsert();
-            updateHudStatic();
-          }
-          if (player.mag < player.weaponCfg.magSize && (mode === 'range' || player.reserve > 0)) {
-            player.reloadTimer = player.reloadTotal;
-            player.reloadStage = 0;
-          } else {
-            player.reloading = false;
-            player.isShellReload = false;
-            document.getElementById('hud-reload-hint').classList.add('hidden');
-            document.getElementById('reload-ring-wrap').classList.add('hidden');
-            GameAudio.reloadComplete();
-            updateHudStatic();
-          }
-        } else {
-          const need = player.weaponCfg.magSize - player.mag;
-          const take = mode === 'range' ? need : Math.min(need, player.reserve);
-          player.mag += take;
-          if (mode !== 'range') player.reserve -= take;
-          player.reloading = false;
-          document.getElementById('hud-reload-hint').classList.add('hidden');
-          document.getElementById('reload-ring-wrap').classList.add('hidden');
-          GameAudio.reloadComplete();
+        if (player.mag < player.weaponCfg.magSize && (mode === 'range' || player.reserve > 0)) {
+          // 保留跨幀餘量，避免低幀率時每裝一發都多等一幀。
+          player.reloadTimer += player.reloadTotal;
+          player.reloadStage = 0;
           updateHudStatic();
+          return;
         }
+      } else {
+        const need = player.weaponCfg.magSize - player.mag;
+        const take = mode === 'range' ? need : Math.min(need, player.reserve);
+        player.mag += take;
+        if (mode !== 'range') player.reserve -= take;
       }
+      clearReloadState();
+      GameAudio.reloadComplete();
+      updateHudStatic();
+      if (tutorialActive && tutorialStep === 3) tutReloadDone = true;
     }
+  }
 
-    // Auto-fire & Hold-to-Combo Melee
-    if (!invOpen && mouseDown && ((player.slot === 1 && player.weaponCfg && player.weaponCfg.auto) || (player.slot === 2 && !meleeHoldDone))) {
-      tryAttack();
-    }
-
+  const moveForward = new THREE.Vector3(), moveRight = new THREE.Vector3(), movement = new THREE.Vector3();
+  function updateMovement(dt) {
     // Movement (Tactical Slide OR Keyboard + Mobile Virtual Joystick, scaled by Encumbrance Weight!)
     const wInfo = getWeightInfo();
     const _prevPx = player.pos.x, _prevPz = player.pos.z;
-    if (!invOpen) {
+    if (!invOpen && !player.climbing) {
       if (player.slideTimer > 0) {
-        player.slideTimer = Math.max(0, player.slideTimer - dt);
-        const slideSpeed = (10.5 + (player.slideTimer / 0.62) * 9.5) * wInfo.speedMult;
-        movePlayerWithSubsteps(player.slideDir.x * slideSpeed * dt, player.slideDir.z * slideSpeed * dt);
-        if (keys[kb('jump')] && player.onGround) {
-          // Slide-jump cancel!
-          player.slideTimer = 0;
-          player.vel.y = 7.8 * wInfo.jumpMult;
-          player.onGround = false;
-        }
+        const elapsed = Math.min(dt, player.slideTimer);
+        const distance = (10.5 + ((player.slideTimer - elapsed / 2) / 0.62) * 9.5) * wInfo.speedMult * elapsed;
+        movePlayerWithSubsteps(player.slideDir.x * distance, player.slideDir.z * distance);
+        if (keys[kb('jump')]) jumpOrClimb(wInfo.jumpMult);
+        // 正面受阻便起身，斜向擦牆仍可沿牆滑動。
+        const moved = Math.hypot(player.pos.x - _prevPx, player.pos.z - _prevPz);
+        player.slideTimer = moved < distance * 0.1 ? 0 : Math.max(0, player.slideTimer - elapsed);
       } else {
-        const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-        const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-        const move = new THREE.Vector3();
+        const forward = moveForward.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+        const right = moveRight.set(-forward.z, 0, forward.x);
+        const move = movement.set(0, 0, 0);
 
         if (keys[kb('moveForward')] || keys['ArrowUp']) move.add(forward);
         if (keys[kb('moveBack')] || keys['ArrowDown']) move.sub(forward);
@@ -8641,14 +9412,7 @@ window.GameEngine = (function () {
           player.walkBob += dt * (sprinting ? 13 : 9) * wInfo.speedMult;
         }
 
-        if (keys[kb('jump')]) {
-          if (tryStartClimb()) {
-            keys[kb('jump')] = false;
-          } else if (player.onGround) {
-            player.vel.y = 7.4 * wInfo.jumpMult;
-            player.onGround = false;
-          }
-        }
+        if (keys[kb('jump')]) jumpOrClimb(wInfo.jumpMult);
       }
     }
 
@@ -8658,8 +9422,9 @@ window.GameEngine = (function () {
       cl.t += dt;
       const p = Math.min(1, cl.t / cl.dur);
       const ease = 1 - Math.pow(1 - p, 3);
-      player.pos.x = cl.sx + (cl.ex - cl.sx) * ease;
-      player.pos.z = cl.sz + (cl.ez - cl.sz) * ease;
+      const forward = p * p * (3 - 2 * p);
+      player.pos.x = cl.sx + (cl.ex - cl.sx) * forward;
+      player.pos.z = cl.sz + (cl.ez - cl.sz) * forward;
       player.pos.y = cl.sy + (cl.ey - cl.sy) * ease + Math.sin(p * Math.PI) * 0.22;
       player.vel.set(0, 0, 0);
       if (p >= 1) {
@@ -8671,47 +9436,101 @@ window.GameEngine = (function () {
     // Smooth Eye Height (1.7 standing -> 0.85 tactical slide!)
     const targetEye = player.slideTimer > 0 ? 0.85 : 1.7;
     const _prevEye = player.eyeHeight;
-    player.eyeHeight += (targetEye - player.eyeHeight) * Math.min(1, dt * 16);
-    // 脚底锚定：蹲低／起身时眼点随眼高移动，脚不离地
-    if (player.onGround && !player.climbing && player.vel.y <= 0) player.pos.y += player.eyeHeight - _prevEye;
+    player.eyeHeight += (targetEye - player.eyeHeight) * (1 - Math.exp(-18 * dt));
 
-    // Gravity + Walkable Obstacle Tops (standing on climbed crates/barriers!)
     if (!player.climbing) {
-      const wasAir = !player.onGround;
-      const isLowGrav = (mode === 'extraction' && eclipseTideActive > 0) || (mode === 'bomb' && bombAnomaly && bombAnomaly.id === 'low_grav');
-      const grav = isLowGrav ? 10.8 : 20.0;
-      player.vel.y -= grav * dt;
-      player.pos.y += player.vel.y * dt;
-      const curFeet = Math.max(0, player.pos.y - player.eyeHeight);
-      const floorEyeY = getFloorHeightAt(player.pos.x, player.pos.z, curFeet) + player.eyeHeight;
-      if (player.pos.y <= floorEyeY) {
-        if (wasAir && player.vel.y < -3.0) {
-          camLandDip = Math.min(0.14, Math.abs(player.vel.y) * 0.015);
-          player3pLandDip = Math.min(0.24, Math.abs(player.vel.y) * 0.026);
-          if (thirdPerson) spawnFootVfx(player.pos.x, floorEyeY - player.eyeHeight, player.pos.z, 'land');
-        }
-        player.pos.y = floorEyeY;
-        player.vel.y = 0;
-        player.onGround = true;
-      } else {
-        player.onGround = false;
-      }
+      // 起跳與滑鏟起身同時發生時，也要讓眼點跟隨眼高，保留腳底上升量。
+      player.pos.y += player.eyeHeight - _prevEye;
+      const push = player.pushVelocity;
+      if (push.lengthSq() > 0.001) {
+        const decay = Math.exp(-8 * dt);
+        movePlayerWithSubsteps(push.x * (1 - decay) / 8, push.z * (1 - decay) / 8);
+        push.multiplyScalar(decay);
+      } else push.set(0, 0, 0);
+      resolveVerticalMotion(dt);
     }
 
+    // 由碰撞解算後的位移推算速度。貼牆原地踏步時，瞄準與 AI 預判都要視為靜止。
+    const invDt = 1 / Math.max(0.001, dt);
+    player.vel.x = (player.pos.x - _prevPx) * invDt;
+    player.vel.z = (player.pos.z - _prevPz) * invDt;
+    player._lastHorizSpd = Math.hypot(player.vel.x, player.vel.z);
+  }
+
+  function updatePlayer(dt) {
+    // Arena / 1v1 Duel respawn countdown
+    if (player.hp <= 0) {
+      if (activeVehicle) exitVehicle();
+      if (mode === 'arena' || mode === 'duel') {
+        player.respawnTimer -= dt;
+        if (player.respawnTimer <= 0) {
+          player.hp = player.maxHp;
+          player.armor = player.maxArmor;
+          player.pos.set((Math.random() - 0.5) * 16, 1.7, mode === 'duel' ? 34 : 56);
+          resetPlayerMotion();
+          if (player.weaponCfg) player.mag = player.weaponCfg.magSize;
+          showToast('⚡ 已重新部署！');
+        }
+      }
+      return;
+    }
+    if (activeVehicle) {
+      updateActiveVehicle(dt);
+      return;
+    }
+
+    // Cooldowns
+    if (player.fireCooldown > 0) player.fireCooldown -= dt;
+    // 連射中保留負值餘量維持射速；鬆開扳機才歸零，避免下一輪第二發偏早
+    if (player.fireCooldown < 0 && !mouseDown) player.fireCooldown = 0;
+    updateDynamicCrosshair(dt);
+    if (player.scanCd > 0) player.scanCd = Math.max(0, player.scanCd - dt);
+    if (player.scanActive > 0) player.scanActive = Math.max(0, player.scanActive - dt);
+    if (player.speedBoostTimer > 0) player.speedBoostTimer = Math.max(0, player.speedBoostTimer - dt);
+    if (player.opBuffTimer > 0) player.opBuffTimer = Math.max(0, player.opBuffTimer - dt);
+    if (player.phaseTimer > 0) player.phaseTimer = Math.max(0, player.phaseTimer - dt);
+    if (player.umbraRushTimer > 0) player.umbraRushTimer = Math.max(0, player.umbraRushTimer - dt);
+    if (player.hp > 0 && player.operator) {
+      if (player.regenTimer > 0) {
+        // 陽絨·陽絨療癒：每秒 +8 生命 / +5 护盾
+        player.regenTimer = Math.max(0, player.regenTimer - dt);
+        player.hp = Math.min(player.maxHp, player.hp + 8 * dt);
+        player.armor = Math.min(player.maxArmor + 20, player.armor + 5 * dt);
+      } else if (player.operator.id === 'solis' && player.hp < player.maxHp && performance.now() - lastHurtTime > 4000) {
+        // 陽絨·被动：脱战 4 秒后每秒 +3 生命
+        player.hp = Math.min(player.maxHp, player.hp + 3 * dt);
+      }
+    }
+    if (player.cryoSlowTimer > 0) player.cryoSlowTimer = Math.max(0, player.cryoSlowTimer - dt);
+    if (overclockTimer > 0) overclockTimer = Math.max(0, overclockTimer - dt);
+    if (player.slideCd > 0) player.slideCd = Math.max(0, player.slideCd - dt);
+
+    if (meleeComboTimer > 0) {
+      meleeComboTimer = Math.max(0, meleeComboTimer - dt);
+      if (meleeComboTimer <= 0) meleeComboStep = 0;
+    }
+    updateReload(dt);
+    updateFanFire(dt);
+
+    // Auto-fire & Hold-to-Combo Melee
+    if (!invOpen && mouseDown && ((player.slot === 1 && player.weaponCfg && player.weaponCfg.auto) || (player.slot === 2 && !meleeHoldDone))) {
+      tryAttack();
+    }
+
+    updateMovement(dt);
     if (pulseScanTimer > 0) pulseScanTimer = Math.max(0, pulseScanTimer - dt);
-    player._lastHorizSpd = Math.hypot(player.pos.x - _prevPx, player.pos.z - _prevPz) / Math.max(0.001, dt);
     if (bombPhaseRing) bombPhaseRing.rotation.z += dt * 0.5;
 
     // Apply kinetic camera transform + Tactical Lean/Peek (Z/X or Mouse Side Buttons!) + ADS Auto-Track!
     const leanTarget = (keys[kb('leanRight')] ? 1 : 0) - (keys[kb('leanLeft')] ? 1 : 0);
     player.lean = (player.lean || 0) + (leanTarget - (player.lean || 0)) * Math.min(1, dt * 13);
-    const leanRightVec = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-    const camTarget = new THREE.Vector3(
-      player.pos.x + leanRightVec.x * player.lean * 0.42,
+    const yawCos = Math.cos(player.yaw), yawSin = Math.sin(player.yaw);
+    const camTarget = eyeTarget.set(
+      player.pos.x + yawCos * player.lean * 0.42,
       player.pos.y - Math.abs(player.lean) * 0.06,
-      player.pos.z + leanRightVec.z * player.lean * 0.42
+      player.pos.z - yawSin * player.lean * 0.42
     );
-    if (Math.abs(player.lean) > 0.02) resolveCollision(camTarget, 0.36);
+    if (Math.abs(player.lean) > 0.02) constrainSegment(player.pos, camTarget, mapData, 0.16);
 
     camShake = Math.max(0, camShake - dt * 0.24);
     camLandDip = Math.max(0, camLandDip - dt * 0.55);
@@ -8750,7 +9569,14 @@ window.GameEngine = (function () {
     const shakeY = (Math.random() - 0.5) * camShake;
     camera.position.set(camTarget.x + shakeX, camTarget.y - camLandDip + shakeY, camTarget.z);
     const strafeInput = (keys[kb('moveRight')] || keys['ArrowRight'] ? 1 : 0) - (keys[kb('moveLeft')] || keys['ArrowLeft'] ? 1 : 0);
-    const strafeBank = -strafeInput * 0.022;
+    // 步伐：起步漸入、停步漸出；側移側傾平滑過渡，視線不再瞬間跳歪
+    const strideSpd = player._lastHorizSpd || 0;
+    const striding = player.onGround && !player.climbing && player.slideTimer <= 0 && strideSpd > 0.8;
+    const strideK = 1 - Math.exp(-9 * dt);
+    vmStride.w += ((striding ? Math.min(1, strideSpd / 8) : 0) - vmStride.w) * strideK;
+    vmStride.bank += (strafeInput * -0.014 - vmStride.bank) * strideK;
+    const strafeBank = vmStride.bank;
+    if (!player.ads) camera.position.y -= Math.abs(Math.sin(player.walkBob)) * 0.014 * vmStride.w;
     const leanRoll = -player.lean * 0.165;
     const slideRoll = player.slideTimer > 0 ? -0.085 * Math.sin((player.slideTimer / 0.62) * Math.PI) : 0;
     const reloadRoll = player.reloading ? Math.sin(performance.now() * 0.005) * 0.022 : 0;
@@ -8759,6 +9585,7 @@ window.GameEngine = (function () {
 
     // Seamless First-Person / Over-the-Shoulder Third-Person Walker Camera ([K] / [F5])
     const show3P = thirdPerson && !player.ads && player.hp > 0 && !!player3pMesh;
+    if (!show3P) resetShoulderCamera();
     if (viewmodelGroup) viewmodelGroup.visible = !show3P;
     if (show3P && player3pMesh) {
       const wantW = player.slot === 2 ? 'melee_katana' : (player.weaponId || 'm4a1');
@@ -8799,20 +9626,24 @@ window.GameEngine = (function () {
           slash: slashAnim,
           slashStyle: activeSlashStyle,
           velY: player.vel ? player.vel.y : 0,
+          pitch: player.pitch,
           landDip: player3pLandDip,
           strafe: strafeInput,
           recoil: Math.min(1, camShake * 4.5)
         });
-        const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-        const rgt = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-        const cam3p = new THREE.Vector3(
-          camTarget.x - fwd.x * 2.35 + rgt.x * 0.48,
+        const cam3p = shoulderTarget.set(
+          camTarget.x + yawSin * 2.35 + yawCos * 0.48,
           camTarget.y + 0.24 - Math.sin(player.pitch) * 0.65,
-          camTarget.z - fwd.z * 2.35 + rgt.z * 0.48
+          camTarget.z + yawCos * 2.35 - yawSin * 0.48
         );
-        resolveCollision(cam3p, 0.34);
         cam3p.y = Math.max(feetY + 0.45, cam3p.y);
-        camera.position.copy(cam3p);
+        if (!placeShoulderCamera(camTarget, cam3p, dt)) {
+          // 背贴墙时使用已算好的第一人称镜头，避免看到头盔和背包内部。
+          player3pMesh.visible = false;
+          if (viewmodelGroup) viewmodelGroup.visible = true;
+        } else {
+          camera.position.copy(cam3p);
+        }
       }
     }
 
@@ -8878,12 +9709,14 @@ window.GameEngine = (function () {
       gunMesh.visible = player.slot === 1 && !isScoped;
       const opticId = opticIdCur;
       const adsOff = (gunMesh.userData && gunMesh.userData.adsEyeOffset) || { x: 0, y: -0.102, z: -0.18 };
-      let targetX = player.ads ? adsOff.x : 0.22;
-      let targetY = player.ads ? adsOff.y : -0.21 + Math.sin(player.walkBob) * 0.012;
+      // 槍身隨步伐走 8 字：左右各一步、每步下沉一次，停步即歸中
+      const strideS = Math.sin(player.walkBob) * vmStride.w, strideD = Math.cos(player.walkBob * 2) * vmStride.w;
+      let targetX = player.ads ? adsOff.x : 0.22 + strideS * 0.011;
+      let targetY = player.ads ? adsOff.y : -0.21 + strideD * 0.007;
       let targetZ = player.ads ? adsOff.z : -0.43;
-      let targetRotX = player.ads ? 0 : -0.03;
+      let targetRotX = player.ads ? 0 : -0.03 - strideD * 0.010;
       let targetRotY = player.ads ? 0 : 0.09;
-      let targetRotZ = player.ads ? 0 : 0.11;
+      let targetRotZ = player.ads ? 0 : 0.11 - strideS * 0.022;
       if (gunDrawAnim > 0) {
         gunDrawAnim = Math.max(0, gunDrawAnim - dt);
         const dp = Math.pow(gunDrawAnim / gunDrawDuration, 2);
@@ -8894,12 +9727,12 @@ window.GameEngine = (function () {
       }
       if (isTacticalSprint && !player.reloading && gunInspectAnim <= 0) {
         // Ergonomic tactical low-ready diagonal cant across chest with clean stride cadence
-        targetX = 0.11 + Math.cos(player.walkBob * 1.15) * 0.016;
-        targetY = -0.25 + Math.abs(Math.sin(player.walkBob * 1.15)) * 0.018;
+        targetX = 0.11 + strideS * 0.020;
+        targetY = -0.245 + strideD * 0.012;
         targetZ = -0.40;
-        targetRotX = -0.09;
-        targetRotY = 0.34;
-        targetRotZ = 0.14;
+        targetRotX = -0.09 - strideD * 0.018;
+        targetRotY = 0.34 + strideS * 0.030;
+        targetRotZ = 0.14 - strideS * 0.035;
       }
 
       if (player.ads && gunInspectAnim > 0) gunInspectAnim = 0;
@@ -8953,11 +9786,22 @@ window.GameEngine = (function () {
       }
 
       const surge = gunMesh.getObjectByName('reloadSurge');
-      const magObj = gunMesh.userData && gunMesh.userData.magObj;
+      const magObj = gunMesh.userData.magObj;
       const fpLeftHand = gunMesh.userData && (gunMesh.userData.fpLeftHand || gunMesh.userData.fpLeftArm);
       const fpLeftBase = (fpLeftHand && fpLeftHand.userData && fpLeftHand.userData.basePos) || { x: 0, y: 0, z: 0 };
       const magBaseY = (gunMesh.userData && gunMesh.userData.magBaseY != null) ? gunMesh.userData.magBaseY : 0;
-      if (player.reloading) {
+      const magWell = gunMesh.userData.magWell;
+      const holdMag = !!(player.reloading && !player.isShellReload && magObj && magWell?.hasMag);
+      if (fpLeftHand) fpLeftHand.userData.onMagazine = holdMag;
+      if (player.reloading && player.isShellReload) {
+        // 逐发装填只向装填口送弹，管式枪不抽出整只弹匣。
+        const cycle = 1 - Math.max(0, player.reloadTimer) / Math.max(0.1, player.reloadTotal);
+        const reach = Math.sin(Math.PI * cycle) ** 2;
+        targetRotZ += 0.19 * reach;
+        targetRotX -= 0.08 * reach;
+        if (fpLeftHand) fpLeftHand.position.copy(fpLeftBase).lerp(
+          _vTmpC.set(-0.026, -0.072, -0.115), reach);
+      } else if (player.reloading) {
         const prog = Math.max(0, Math.min(1, 1 - player.reloadTimer / Math.max(0.1, player.reloadTotal)));
         const sm = x => x * x * (3 - 2 * x);
         if (prog < 0.22) {
@@ -8969,7 +9813,7 @@ window.GameEngine = (function () {
           targetRotY = 0.22 * p;
           targetRotX = -0.14 * p;
           if (magObj) { magObj.visible = true; magObj.position.y = magBaseY; }
-          if (fpLeftHand) fpLeftHand.position.set(fpLeftBase.x + 0.02 * p, fpLeftBase.y - 0.04 * p, fpLeftBase.z + 0.12 * p);
+          if (fpLeftHand && !holdMag) fpLeftHand.position.set(fpLeftBase.x + 0.02 * p, fpLeftBase.y - 0.04 * p, fpLeftBase.z + 0.12 * p);
         } else if (prog < 0.48) {
           const p = sm((prog - 0.22) / 0.26);
           targetX = 0.17;
@@ -8982,7 +9826,7 @@ window.GameEngine = (function () {
             magObj.visible = p < 0.86;
             magObj.position.y = magBaseY - 0.34 * p;
           }
-          if (fpLeftHand) fpLeftHand.position.set(fpLeftBase.x + 0.02, fpLeftBase.y - 0.04 - 0.22 * p, fpLeftBase.z + 0.12);
+          if (fpLeftHand && !holdMag) fpLeftHand.position.set(fpLeftBase.x + 0.02, fpLeftBase.y - 0.04 - 0.22 * p, fpLeftBase.z + 0.12);
         } else if (prog < 0.76) {
           const p = sm((prog - 0.48) / 0.28);
           const seatJolt = p > 0.82 ? Math.sin(((p - 0.82) / 0.18) * Math.PI) * 0.032 : 0;
@@ -8996,7 +9840,7 @@ window.GameEngine = (function () {
             magObj.visible = p > 0.12;
             magObj.position.y = magBaseY - 0.32 * (1 - p);
           }
-          if (fpLeftHand) fpLeftHand.position.set(fpLeftBase.x + 0.02, fpLeftBase.y - 0.26 + 0.22 * p + seatJolt, fpLeftBase.z + 0.12);
+          if (fpLeftHand && !holdMag) fpLeftHand.position.set(fpLeftBase.x + 0.02, fpLeftBase.y - 0.26 + 0.22 * p + seatJolt, fpLeftBase.z + 0.12);
         } else {
           const p = sm((prog - 0.76) / 0.24);
           const rackKick = p < 0.48 ? Math.sin((p / 0.48) * Math.PI) : 0;
@@ -9007,7 +9851,17 @@ window.GameEngine = (function () {
           targetRotY = 0.22 * (1 - p);
           targetRotX = 0.12 * rackKick;
           if (magObj) { magObj.visible = true; magObj.position.y = magBaseY; }
-          if (fpLeftHand) fpLeftHand.position.set(fpLeftBase.x + 0.02 * (1 - p), fpLeftBase.y - 0.04 * (1 - p) + 0.04 * rackKick, fpLeftBase.z + 0.12 * (1 - p) + 0.07 * rackKick);
+          if (fpLeftHand && !holdMag) fpLeftHand.position.set(fpLeftBase.x + 0.02 * (1 - p), fpLeftBase.y - 0.04 * (1 - p) + 0.04 * rackKick, fpLeftBase.z + 0.12 * (1 - p) + 0.07 * rackKick);
+        }
+        if (holdMag && fpLeftHand) {
+          // 依枪型的弹匣井定位，抽出和插入阶段直接跟随弹匣的实际行程。
+          const grip = sm(Math.min(1, prog / 0.22, (1 - prog) / 0.24));
+          const travel = magObj.position.y - magBaseY;
+          const arc = Math.sin(Math.PI * grip);
+          fpLeftHand.position.copy(fpLeftBase).lerp(
+            _vTmpC.set(-0.026, magWell.y - 0.065 + travel, magWell.z + 0.02), grip);
+          fpLeftHand.position.x -= 0.045 * arc;
+          fpLeftHand.position.y -= 0.035 * arc;
         }
         if (surge) {
           surge.material.opacity = prog > 0.72 ? Math.sin(((prog - 0.72) / 0.28) * Math.PI) * 0.75 : 0;
@@ -9098,7 +9952,7 @@ window.GameEngine = (function () {
       if (slashAnim > 0) {
         knifeDrawAnim = 0;
         const slashRate = (activeSlashStyle === 'overhead') ? 3.5 : (activeSlashStyle === 'thrust' ? 5.2 : 4.6);
-        slashAnim = Math.max(0, slashAnim - dt * slashRate);
+        slashAnim = Math.max(0, slashAnim - dt * slashRate * (player.knifeCfg?.motion?.swing || 1));
         const swing = Math.sin(slashAnim * Math.PI);
         if (activeSlashStyle === 'slash_l') {
           // Left-to-right reverse slash
@@ -9256,13 +10110,35 @@ window.GameEngine = (function () {
       _losClosestTmp.copy(from).addScaledVector(_losSegTmp, t);
       if (_losClosestTmp.distanceTo(sm.pos) < sm.radius) return false;
     }
+    return !wallBetween(from, to, 0.12);
+  }
+
+  // Three.js 仍會命中已隱藏的護盾。保留隱形角色命中盒，只排除已摧毀的屏障及核心。
+  function isActiveHit(hit) {
+    const data = hit.object.userData;
+    return data.genObj?.alive !== false && data.shieldRef?.alive !== false;
+  }
+
+  const coverTarget = new THREE.Vector3();
+  function behindCover(from, base, height) {
+    return wallBetween(from, coverTarget.set(base.x, (base.y || 0) + height, base.z));
+  }
+
+  const wallHits = [];
+  function firstWallHit(from, to, margin = 0.001) {
     _losDirTmp.subVectors(to, from);
     const dist = _losDirTmp.length();
-    if (dist <= 0.05) return true;
+    if (dist <= margin) return null;
     raycaster.set(from, _losDirTmp.divideScalar(dist));
-    raycaster.far = Math.max(0.1, dist - 0.12);
-    const hits = raycaster.intersectObjects(mapData.wallMeshes, false);
-    return hits.length === 0;
+    raycaster.far = dist - margin;
+    raycaster.intersectObjects(mapData.wallMeshes, false, wallHits);
+    const hit = wallHits.find(isActiveHit);
+    wallHits.length = 0;
+    return hit || null;
+  }
+
+  function wallBetween(from, to, margin) {
+    return !!firstWallHit(from, to, margin);
   }
 
   // Hoisted 9-Whisker Committed-Steering Navigator + Anti-Stuck Watchdog (zero per-frame closures!)
@@ -9362,6 +10238,95 @@ window.GameEngine = (function () {
     L.level = lv;
   }
 
+  function botCrouchDrop(bot) {
+    return bot.mesh._crouchDrop ?? (bot.healTimer > 0 || (bot.focus && bot.crouchPeek) ? 0.30 : 0);
+  }
+
+  function botTargetY(target) {
+    return target === player ? target.pos.y : target.pos.y + 1.25 - botCrouchDrop(target) + (target.jumpY || 0);
+  }
+
+  function visibleToBot(bot, target, shooting = false) {
+    const from = shooting ? _botMuzzle : _botEyeFrom;
+    const height = (shooting ? 1.42 : 1.5) - botCrouchDrop(bot);
+    from.set(bot.pos.x, bot.pos.y + height + (bot.jumpY || 0), bot.pos.z);
+    _botEyeTo.copy(target.pos).setY(botTargetY(target));
+    return hasLineOfSight(from, _botEyeTo);
+  }
+
+  // 緩存的是一個已確認可見的對象，換目標時不能繼承前一人的視線。
+  function acquireBotTarget(bot, range, dt, index) {
+    const current = bot.focus;
+    const limit = range * range;
+    bot.losCd = (bot.losCd || 0) - dt;
+    if (bot.losCd > 0) {
+      if (!current) return null;
+      if ((current === player ? player.hp > 0 : current.alive) &&
+          bot.pos.distanceToSquared(current.pos) < limit) return current;
+    }
+    const playerDist = bot.team !== 'ally' && player.hp > 0 ? bot.pos.distanceToSquared(player.pos) : Infinity;
+    let first = playerDist < limit ? player : null;
+    let firstDist = Math.min(limit, playerDist), second = null, secondDist = limit;
+    for (let i = 0; i < bots.length; i++) {
+      const other = bots[i];
+      if (!other.alive || other.team === bot.team) continue;
+      const d = bot.pos.distanceToSquared(other.pos);
+      if (d < firstDist) {
+        second = first; secondDist = firstDist;
+        first = other; firstDist = d;
+      } else if (d < secondDist) {
+        second = other; secondDist = d;
+      }
+    }
+    // 避免兩名接近等距的目標讓 AI 每次掃描都換人、無法完成瞄準。
+    if (current && current === second && secondDist < firstDist * 1.21) {
+      second = first; first = current;
+    }
+    const near = firstDist < 18 * 18;
+    bot.losCd = (near ? 0.09 : mobileMode ? 0.24 : 0.16) + (index % 7) * 0.009;
+    if (first && visibleToBot(bot, first)) return first;
+    if (second && visibleToBot(bot, second)) return second;
+    if (playerDist < limit && first !== player && second !== player && visibleToBot(bot, player)) return player;
+    return null;
+  }
+
+  function turnWalker(mesh, yaw, dt, maxRate = 9) {
+    const delta = yaw - mesh.rotation.y;
+    const angle = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const step = Math.min(Math.abs(angle), maxRate * dt);
+    mesh.rotation.y += Math.sign(angle) * step;
+    return Math.abs(angle) - step;
+  }
+
+  function updateBotPose(bot, dt, startX, startZ, pitch, distSq, index, low) {
+    if (bot.jumpVel || bot.jumpY > 0) {
+      bot.jumpVel = (bot.jumpVel || 0) - 18 * dt;
+      bot.jumpY = Math.max(0, (bot.jumpY || 0) + bot.jumpVel * dt);
+      if (!bot.jumpY) bot.jumpVel = 0;
+    }
+    bot.mesh.position.copy(bot.pos);
+    bot.mesh.position.y += bot.jumpY || 0;
+    const distance = Math.hypot(bot.pos.x - startX, bot.pos.z - startZ);
+    bot.moveSpeed = distance > 2.5 ? 0 : Math.min(12, distance / Math.max(dt, 0.001));
+    bot.walkCycle = (bot.walkCycle || 0) + bot.moveSpeed * dt * 1.4;
+    bot.hitPulse = Math.max(0, (bot.hitPulse || 0) - dt * 5);
+
+    // 僅錯開遠處骨架動畫。位移、射擊與命中判定仍按原有頻率更新。
+    if (distSq > (mobileMode ? 70 * 70 : 95 * 95)) return;
+    const stride = low ? (distSq <= 18 * 18 ? 1 : distSq <= 38 * 38 ? 2 : 4)
+      : (distSq <= (mobileMode ? 48 * 48 : 68 * 68) ? 1 : 3);
+    bot._poseTick = ((bot._poseTick ?? index) + 1) % stride;
+    bot._poseDt = (bot._poseDt || 0) + dt;
+    if (bot._poseTick) return;
+    const aiming = !!bot.focus && !(bot.healTimer > 0);
+    animateBlenderWalker(bot.mesh, Math.min(1, bot.moveSpeed / 6.5), bot.walkCycle,
+      aiming, bot.healTimer > 0 || (aiming && !!bot.crouchPeek), {
+        dt: Math.min(0.1, bot._poseDt), airborne: bot.jumpY > 0.02, velY: bot.jumpVel || 0,
+        pitch, recoil: (bot.shotPulse / 0.16) ** 2, flinch: bot.hitPulse
+      });
+    bot._poseDt = 0;
+  }
+
   function updateBots(dt) {
     if (mode === 'hall' || currentMapId === 'collection_hall') return;
     const nowSec = performance.now() / 1000;
@@ -9370,8 +10335,7 @@ window.GameEngine = (function () {
     const _rlodZoom = camera ? Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) / _rlodTanBase : 1;
     const _rlodZoomSq = _rlodZoom * _rlodZoom;
     const patrolLodSq = mobileMode ? 8100 : 13225;   // 90m / 115m
-    const animThrottleSq = mobileMode ? 2304 : 4624; // 48m / 68m
-    const animSkipSq = mobileMode ? 4900 : 9025;     // 70m / 95m
+    const low = mobileMode && (window.SZ_DEVICE?.isLowEnd || thermalTier > 0);
 
     // Mid-Raid Hunter Reinforcement Patrols in 5x Mega Extraction when bots thin out
     if (mode === 'extraction' && mapData && mapData.poiZones && mapData.poiZones.length > 1) {
@@ -9420,6 +10384,16 @@ window.GameEngine = (function () {
             if (bot.deathAnim) finishBotDeathAnim(bot);
             bot.alive = true;
             bot.hp = bot.maxHp;
+            bot.armorHp = bot.maxArmorHp;
+            bot.armorDR = bot.baseArmorDR;
+            bot.focus = bot.aimTarget = bot.lastKnownPos = null;
+            bot.losCd = bot.huntTimer = bot.alertTimer = bot.blindTimer = bot.healTimer = 0;
+            bot.shotPulse = bot.hitPulse = bot.jumpY = bot.jumpVel = bot.burstLeft = 0;
+            if (!bot.isTargetDummy) bot.moveSpeed = 0;
+            bot._poseDt = bot._lodDt = 0;
+            bot.crouchPeek = false;
+            syncPoseHitboxes(bot.mesh, 0);
+            bot.mesh.userData._loco = null;
             if (bot.isTargetDummy) {
               bot.pos.copy(bot.home);
             } else if (mode === 'duel') {
@@ -9438,7 +10412,8 @@ window.GameEngine = (function () {
 
       const pDx = bot.pos.x - px, pDz = bot.pos.z - pz;
       const distSqP = pDx * pDx + pDz * pDz;
-      if (!bot.isTargetDummy) applyBotRenderLod(bot, distSqP * _rlodZoomSq);
+      const poseDistSq = distSqP * Math.min(1, _rlodZoomSq);
+      if (!bot.isTargetDummy) applyBotRenderLod(bot, poseDistSq);
       if (bot.hpBgMesh === undefined) bot.hpBgMesh = (bot.mesh && bot.mesh.getObjectByName('hpBarBg')) || null;
       if (bot.hpBgMesh) {
         const showBar = distSqP < 3025;
@@ -9455,59 +10430,30 @@ window.GameEngine = (function () {
         continue;
       }
 
-      let bdt = dt;
+      const bdt = dt + (bot._lodDt || 0);
+      bot._lodDt = 0;
       if (!bot.isBoss && distSqP > patrolLodSq && bot.alertTimer <= 0 && (bot.huntTimer || 0) <= 0) {
-        bot._lodDt = (bot._lodDt || 0) + dt;
-        bot._lodTick = ((bot._lodTick || 0) + 1) % 3;
-        if (bot._lodTick !== 0) continue;
-        bdt = bot._lodDt;
-        bot._lodDt = 0;
+        bot._lodTick = ((bot._lodTick ?? bi) + 1) % 3;
+        if (bot._lodTick) { bot._lodDt = bdt; continue; }
       }
 
+      bot.shotPulse = Math.max(0, (bot.shotPulse || 0) - bdt);
       if (bot.blindTimer > 0) {
+        bot.focus = bot.aimTarget = null;
+        bot.losCd = bot.moveSpeed = 0;
         bot.blindTimer -= bdt;
-        bot.mesh.rotation.y += bdt * 4.5;
+        updateBotPose(bot, bdt, bot.pos.x, bot.pos.z, -0.4, poseDistSq, bi, low);
         continue;
       }
 
       if (bot.alertTimer > 0) bot.alertTimer = Math.max(0, bot.alertTimer - bdt);
-      let targetObj = null;
       const alertBonus = bot.alertTimer > 0 ? 25 : 0;
       const isFoe = bot.team !== 'ally';
-      let minDist = (bot.isBoss ? (isMegaMap ? 84 : 60) : (isMegaMap ? (bot.isElite ? 74 : 64) : 46)) + alertBonus - (isFoe ? BOT_TUNE.sight : 0);
-
-      if (bot.team === 'enemy' && player.hp > 0) {
-        const d = Math.hypot(pDx, pDz);
-        if (d < minDist) {
-          minDist = d;
-          targetObj = { isPlayer: true, pos: player.pos };
-        }
-      }
-      for (let oi = 0; oi < bots.length; oi++) {
-        const other = bots[oi];
-        if (!other.alive || other.team === bot.team) continue;
-        const d = bot.pos.distanceTo(other.pos);
-        if (d < minDist) {
-          minDist = d;
-          targetObj = { isPlayer: false, bot: other, pos: other.pos };
-        }
-      }
-
-      let canSee = false;
-      if (targetObj) {
-        bot.losCd = (bot.losCd == null) ? Math.random() * 0.18 : (bot.losCd - bdt);
-        if (bot.losCd <= 0) {
-          bot.losCd = (mobileMode ? 0.24 : 0.16) + Math.random() * 0.06;
-          _botEyeFrom.set(bot.pos.x, bot.pos.y + 1.5, bot.pos.z);
-          _botEyeTo.set(targetObj.pos.x, targetObj.pos.y + (targetObj.isPlayer ? 0 : 1.3), targetObj.pos.z);
-          canSee = hasLineOfSight(_botEyeFrom, _botEyeTo);
-          bot.cachedCanSee = canSee;
-        } else {
-          canSee = !!bot.cachedCanSee;
-        }
-      } else {
-        bot.cachedCanSee = false;
-      }
+      const sight = (bot.isBoss ? (isMegaMap ? 84 : 60) : (isMegaMap ? (bot.isElite ? 74 : 64) : 46)) + alertBonus - (isFoe ? BOT_TUNE.sight : 0);
+      const targetObj = bot.focus = acquireBotTarget(bot, sight, bdt, bi);
+      const minDist = targetObj ? bot.pos.distanceTo(targetObj.pos) : Infinity;
+      const startX = bot.pos.x, startZ = bot.pos.z;
+      let aimPitch = 0;
 
       const speed = (bot.isBoss ? (bot.enraged ? 6.2 : 5.2) : (bot.isElite ? 6.3 : 5.8)) * (isFoe ? BOT_TUNE.speed : 1);
       if (bot.medkits === undefined) bot.medkits = bot.isBoss ? 2 : 1;
@@ -9533,20 +10479,22 @@ window.GameEngine = (function () {
             bot.hpFillMesh.position.x = -(1 - r) * 0.46;
           }
         }
-        bot.mesh.position.copy(bot.pos);
+        updateBotPose(bot, bdt, startX, startZ, -0.24, poseDistSq, bi, low);
         continue;
       }
 
-      if (targetObj && canSee) {
+      if (targetObj) {
         if (!bot.lastKnownPos) bot.lastKnownPos = targetObj.pos.clone();
         else bot.lastKnownPos.copy(targetObj.pos);
         bot.huntTimer = 8.0;
 
         // 反应延迟：首次发现或丢失视野超过 0.6 秒后，敌方需先瞄准再开火
-        if (isFoe && (bot.lastSeenAt == null || nowSec - bot.lastSeenAt > 0.6)) {
+        if (isFoe && (bot.aimTarget !== targetObj || nowSec - bot.lastSeenAt > 0.6)) {
           const react = bot.isBoss ? BOT_TUNE.reaction.boss : (bot.isElite ? BOT_TUNE.reaction.elite : BOT_TUNE.reaction.normal);
           bot.fireCd = Math.max(bot.fireCd || 0, react);
+          bot.burstLeft = 0;
         }
+        bot.aimTarget = targetObj;
         bot.lastSeenAt = nowSec;
 
         if (bot.hp < bot.maxHp * 0.36 && bot.medkits > 0 && !bot.isTargetDummy) {
@@ -9576,6 +10524,7 @@ window.GameEngine = (function () {
           } else if (minDist < 28 && !isMobileTouchUI()) {
             showToast(`💉 ${bot.name} 残血拉扯撤退打药！`);
           }
+          updateBotPose(bot, bdt, startX, startZ, -0.24, poseDistSq, bi, low);
           continue;
         }
 
@@ -9613,7 +10562,7 @@ window.GameEngine = (function () {
               if (minDist < 28 && !isMobileTouchUI()) showToast(`${wLbl} ${bot.name} 吟唱【晨曦颂歌】持续回复！`);
             } else if (bot.walkerId === 'vulcan') {
               const dPl = bot.team === 'ally' ? 99 : bot.pos.distanceTo(player.pos);
-              if (dPl < 8 && player.hp > 0) damagePlayer(Math.max(12, Math.round(60 * (1 - dPl / 9))), `${bot.name} [烬核爆裂]`, null, false, bot.pos);
+              if (dPl < 8 && player.hp > 0 && visibleToBot(bot, player)) damagePlayer(Math.max(12, Math.round(60 * (1 - dPl / 9))), `${bot.name} [烬核爆裂]`, null, false, bot.pos);
               if (minDist < 28 && !isMobileTouchUI()) showToast(`${wLbl} ${bot.name} 引爆【烬核爆裂】！`);
             }
           }
@@ -9621,7 +10570,9 @@ window.GameEngine = (function () {
 
         const dx = targetObj.pos.x - bot.pos.x;
         const dz = targetObj.pos.z - bot.pos.z;
-        bot.mesh.rotation.y = Math.atan2(dx, dz);
+        const turnRemaining = turnWalker(bot.mesh, Math.atan2(dx, dz), bdt, bot.isElite ? 11 : 9);
+        const targetY = botTargetY(targetObj);
+        aimPitch = Math.atan2(targetY - bot.pos.y - 1.42 + botCrouchDrop(bot) - (bot.jumpY || 0), Math.max(0.8, Math.hypot(dx, dz)));
 
         bot.strafeTimer -= bdt;
         if (bot.strafeTimer <= 0) {
@@ -9651,12 +10602,12 @@ window.GameEngine = (function () {
         moveBotSmart(bot, _botMove.x, _botMove.z, boostSpd, bdt);
 
         bot.grenadeCd = Math.max(0, (bot.grenadeCd || 0) - bdt);
-        if ((bot.isBoss || bot.isElite) && bot.team !== 'ally' && bot.grenadeCd <= 0 && minDist >= 10 && minDist <= 34 && targetObj.isPlayer) {
+        if ((bot.isBoss || bot.isElite) && bot.team !== 'ally' && bot.grenadeCd <= 0 && minDist >= 10 && minDist <= 34 && targetObj === player && turnRemaining < 0.25 && visibleToBot(bot, player)) {
           bot.grenadeCd = (bot.isBoss ? (bot.enraged ? 5.2 : 7.0) : 11.5) * BOT_TUNE.grenadeCd;
           spawnEnemyFrag(bot, player.pos);
         }
 
-        if (bot.isBoss && bot.team !== 'ally' && targetObj.isPlayer) {
+        if (bot.isBoss && bot.team !== 'ally' && targetObj === player) {
           const arch = bot.bossArchetype || 'void_sovereign';
           const rate = bot.bossSkillRate || 1.0;
           if (bot.novaCd == null) bot.novaCd = 7.5;
@@ -9738,8 +10689,8 @@ window.GameEngine = (function () {
                 if (player.hp > 0 && dNova <= 14.5) {
                   damagePlayer(Math.round((bot.enraged ? 34 : 24) * (bot.dmgMult || 1.0)), `${bot.name} · 虚空EMP`, null, false, bot.pos);
                   const kLen = Math.max(0.1, dNova);
-                  player.vel.x += ((player.pos.x - bot.pos.x) / kLen) * 9.5;
-                  player.vel.z += ((player.pos.z - bot.pos.z) / kLen) * 9.5;
+                  player.pushVelocity.x += ((player.pos.x - bot.pos.x) / kLen) * 9.5;
+                  player.pushVelocity.z += ((player.pos.z - bot.pos.z) / kLen) * 9.5;
                 }
                 const angB = Math.random() * Math.PI * 2;
                 const blinkPos = findClearPos(player.pos.x + Math.cos(angB) * 17, player.pos.z + Math.sin(angB) * 17, 1.0);
@@ -9790,25 +10741,28 @@ window.GameEngine = (function () {
         }
 
         bot.fireCd -= bdt;
-        if (bot.fireCd <= 0) {
+        if (bot.fireCd <= 0 && turnRemaining < 0.2 && !visibleToBot(bot, targetObj, true)) {
+          bot.focus = null;
+          bot.losCd = 0;
+        } else if (bot.fireCd <= 0 && turnRemaining < 0.2) {
           const maxBurst = bot.isBoss ? (bot.enraged ? 7 : 6) : (bot.isElite ? 5 : 4);
           bot.burstLeft = (bot.burstLeft || 0) > 0 ? bot.burstLeft - 1 : maxBurst;
           const fireGap = bot.isBoss ? (bot.enraged ? 0.062 : 0.078) : (bot.isElite ? 0.095 : 0.105);
           const pauseGap = bot.isBoss ? (bot.enraged ? 0.13 : 0.17) : (bot.isElite ? 0.24 : 0.30);
           bot.fireCd = bot.burstLeft > 0 ? fireGap * (isFoe ? BOT_TUNE.fireGap : 1) : pauseGap * (isFoe ? BOT_TUNE.pauseGap : 1);
-          _botMuzzle.set(bot.pos.x, bot.pos.y + 1.42 + (bot.jumpY || 0), bot.pos.z);
+          bot.shotPulse = 0.16;
           const aimSpread = bot.isBoss ? (bot.enraged ? 0.18 : 0.24) : (bot.isElite ? 0.32 : 0.42);
-          const leadX = targetObj.isPlayer ? (player.vel.x * 0.14) : 0;
-          const leadZ = targetObj.isPlayer ? (player.vel.z * 0.14) : 0;
+          const leadX = targetObj === player ? (player.vel.x * 0.14) : 0;
+          const leadZ = targetObj === player ? (player.vel.z * 0.14) : 0;
           _botAim.set(
             targetObj.pos.x + leadX + (Math.random() - 0.5) * aimSpread,
-            targetObj.pos.y + (targetObj.isPlayer ? -0.05 : 1.15),
+            _botEyeTo.y,
             targetObj.pos.z + leadZ + (Math.random() - 0.5) * aimSpread
           );
           spawnTracer(_botMuzzle, _botAim, bot.team === 'ally' ? 0x00f0ff : (bot.isBoss ? (bot.enraged ? 0xff2a55 : 0xffb800) : 0xff2a55));
 
           const distFactor = Math.max(0.66, 1.22 - minDist / 72);
-          const peekDodge = (targetObj.isPlayer && Math.abs(player.lean || 0) > 0.35) ? 0.78 : 1.0;
+          const peekDodge = (targetObj === player && Math.abs(player.lean || 0) > 0.35) ? 0.78 : 1.0;
           const baseAcc = bot.isBoss ? (bot.enraged ? 0.84 : 0.76) : (bot.isElite ? (0.60 + (bot.armorCfg ? bot.armorCfg.lv * 0.05 : 0)) : (0.52 + (bot.armorCfg ? bot.armorCfg.lv * 0.045 : 0)));
           const hitChance = baseAcc * distFactor * peekDodge * (isFoe ? BOT_TUNE.acc : 1);
           if (Math.random() < hitChance) {
@@ -9816,8 +10770,8 @@ window.GameEngine = (function () {
             const isBotHead = Math.random() < (bot.isBoss ? (bot.enraged ? 0.30 : 0.24) : (bot.isElite ? 0.18 : 0.14)) * (isFoe ? BOT_TUNE.head : 1);
             const baseDmg = bot.isBoss ? (bot.enraged ? 28 : 24) : (bot.isElite ? 17.5 : 14.5);
             const dmg = Math.round(baseDmg * wScale * (isBotHead ? 1.45 : 1.0) * (bot.dmgMult || 1.0) * (isFoe ? BOT_TUNE.dmg : 1));
-            if (targetObj.isPlayer) damagePlayer(dmg, bot.name, null, isBotHead, bot.pos);
-            else damageBot(targetObj.bot, dmg * 1.8, isBotHead, bot.name);
+            if (targetObj === player) damagePlayer(dmg, bot.name, null, isBotHead, bot.pos);
+            else damageBot(targetObj, dmg * 1.8, isBotHead, bot.name);
           }
         }
       } else if (bot.huntTimer > 0 && bot.lastKnownPos) {
@@ -9832,7 +10786,7 @@ window.GameEngine = (function () {
           spawnEnemyFrag(bot, bot.lastKnownPos);
         }
         if (distLast > 2.0) {
-          bot.mesh.rotation.y = Math.atan2(_botToLast.x, _botToLast.z);
+          turnWalker(bot.mesh, Math.atan2(_botToLast.x, _botToLast.z), bdt);
           _botFlank.set(-_botToLast.z, 0, _botToLast.x).normalize().multiplyScalar((bot.strafeDir || 1) * 0.36);
           _botToLast.normalize().add(_botFlank);
           moveBotSmart(bot, _botToLast.x, _botToLast.z, speed * 0.96, bdt);
@@ -9851,38 +10805,24 @@ window.GameEngine = (function () {
             bot.targetPos.set(clearWp.x, 0, clearWp.z);
           }
         } else {
-          bot.mesh.rotation.y = Math.atan2(_botToWp.x, _botToWp.z);
+          turnWalker(bot.mesh, Math.atan2(_botToWp.x, _botToWp.z), bdt);
           moveBotSmart(bot, _botToWp.x, _botToWp.z, speed * 0.72, bdt);
         }
       }
 
-      if ((bot.jumpVel || 0) !== 0 || (bot.jumpY || 0) > 0) {
-        bot.jumpVel = (bot.jumpVel || 0) - 18.0 * bdt;
-        bot.jumpY = Math.max(0, (bot.jumpY || 0) + bot.jumpVel * bdt);
-        if (bot.jumpY <= 0) bot.jumpVel = 0;
-      }
-      bot.mesh.position.copy(bot.pos);
-      bot.mesh.position.y += bot.jumpY || 0;
-      bot.walkCycle += bdt * 7.5;
-      if (distSqP <= animSkipSq) {
-        if (distSqP <= animThrottleSq || ((bi + fpsFrameCount) % 3 === 0)) {
-          const isBotShooting = !!(targetObj && canSee);
-          animateBlenderWalker(bot.mesh, 0.9, bot.walkCycle, isBotShooting, !!bot.crouchPeek || bot.healTimer > 0, { dt: bdt, airborne: (bot.jumpY || 0) > 0.02, velY: bot.jumpVel || 0 });
-        }
-      }
+      updateBotPose(bot, bdt, startX, startZ, aimPitch, poseDistSq, bi, low);
     }
   }
 
-  function updateRemotePlayers(dt) {
-    if (!isMultiplayer) return;
+  function localPlayerState() {
     const curS = GameStorage.get();
     const myOpId = (player.operator && player.operator.id) || curS.equippedOperator || 'phantom';
     const mySkId = (curS.operatorSkinsByWalker && curS.operatorSkinsByWalker[myOpId]) || curS.equippedOperatorSkin || 'op_default';
     const myHorizSpd = Math.min(1.0, (player._lastHorizSpd || 0) / 7.5);
-    // Send our own state at 20Hz (with exact chosen Walker + Skin + Run/Crouch/ADS/Slide/Inspect/Reload/Jump/Melee anim state!)
-    GameNet.sendState({
+    return {
       x: Number(player.pos.x.toFixed(2)),
       y: Number(player.pos.y.toFixed(2)),
+      eyeHeight: Number(player.eyeHeight.toFixed(2)),
       z: Number(player.pos.z.toFixed(2)),
       yaw: Number(player.yaw.toFixed(3)),
       pitch: Number(player.pitch.toFixed(3)),
@@ -9907,8 +10847,13 @@ window.GameEngine = (function () {
       velY: Number((player.vel ? player.vel.y : 0).toFixed(2)),
       walkerId: myOpId,
       opSkinId: mySkId
-    });
+    };
+  }
 
+  function updateRemotePlayers(dt) {
+    if (!isMultiplayer) return;
+    // 只在 20 Hz 發送時讀取裝備、格式化座標。舊版網路模組仍會在 sendState 內節流。
+    if (!GameNet.canSendState || GameNet.canSendState()) GameNet.sendState(localPlayerState());
     const list = Object.values(remotePlayers);
     for (const rp of list) {
       if (!rp.alive) {
@@ -9916,21 +10861,24 @@ window.GameEngine = (function () {
         continue;
       }
       if (rp.deathAnim) finishBotDeathAnim(rp);
-      const moveDelta = rp.pos.distanceTo(rp.targetPos);
-      rp.pos.lerp(rp.targetPos, Math.min(1, dt * 14));
+      const blend = Math.min(1, dt * 14);
+      const moveDelta = Math.hypot(rp.pos.x - rp.targetPos.x, rp.pos.z - rp.targetPos.z) * blend;
+      rp.pos.lerp(rp.targetPos, blend);
       rp.mesh.position.copy(rp.pos);
-      rp.mesh.rotation.y = rp.targetYaw + Math.PI;
-      const rSpd = Math.min(1.0, moveDelta / Math.max(0.01, dt * 5));
+      turnWalker(rp.mesh, rp.targetYaw + Math.PI, dt, 12);
+      rp.shotPulse = Math.max(0, (rp.shotPulse || 0) - dt);
+      const rSpd = Math.min(1, moveDelta / Math.max(0.01, dt * 7.5));
       const animSpd = Math.max(rp.netSpeed || 0, rSpd);
       if (animSpd >= 0.08) rp.walkPhase = (rp.walkPhase || 0) + dt * (6.5 + animSpd * 5.0);
       animateBlenderWalker(rp.mesh, animSpd, rp.walkPhase || 0, !!rp.ads, !!rp.crouching, {
-        dt,
+        dt, recoil: (rp.shotPulse / 0.16) ** 2,
         sliding: !!rp.sliding,
         inspecting: !!rp.inspecting,
         reloading: !!rp.reloading,
         airborne: !!rp.airborne,
         melee: rp.slot === 2,
         slash: rp.slash || 0,
+        pitch: rp.pitch || 0,
         velY: rp.velY || 0
       });
       if (rp._hpBarBg === undefined) rp._hpBarBg = (rp.mesh && rp.mesh.getObjectByName('hpBarBg')) || null;
@@ -9982,8 +10930,7 @@ window.GameEngine = (function () {
       m.mesh.rotation.z += m.rotVel.z * dt;
       if (m.life <= 0) {
         scene.remove(m.mesh);
-        if (m.mesh.geometry && !(m.mesh.userData && m.mesh.userData.sharedGeo)) m.mesh.geometry.dispose();
-        if (m.mesh.material && !(m.mesh.userData && m.mesh.userData.sharedMat)) m.mesh.material.dispose();
+        disposeTransientObject(m.mesh);
         droppedMags.splice(i, 1);
       }
     }
@@ -9994,6 +10941,7 @@ window.GameEngine = (function () {
       th.fuse -= dt;
       th.age = (th.age || 0) + dt;
       const beh = th.behavior || 'standard';
+      flightStart.copy(th.mesh.position);
 
       // Unique Per-Type & Per-Skin Live Flight Trail VFX!
       th.trailCd = (th.trailCd || 0) - dt;
@@ -10025,21 +10973,11 @@ window.GameEngine = (function () {
         th.mesh.position.y = Math.max(0.6, th.mesh.position.y + Math.sin(th.age * 16) * 0.018);
         th.mesh.rotation.y += dt * 14;
         th.mesh.rotation.x = 0.22;
-        if (!th.isEnemy) {
-          for (const b of bots) {
-            if (b.alive && b.team !== 'ally' && b.pos.distanceTo(th.mesh.position) < 4.5) { th.fuse = 0; break; }
-          }
-        }
       } else if (beh === 'shuriken') {
         // 🌀 Laser-Flat Ultra-Fast Buzzsaw Shuriken: instant detonation on enemy impact!
         th.vel.y -= 2.5 * dt;
         th.mesh.position.addScaledVector(th.vel, dt);
         th.mesh.rotation.set(Math.PI / 2, 0, th.age * 34);
-        if (!th.isEnemy) {
-          for (const b of bots) {
-            if (b.alive && b.team !== 'ally' && b.pos.distanceTo(th.mesh.position) < 2.2) { th.fuse = 0; break; }
-          }
-        }
       } else if (beh === 'spider') {
         // 🤖 Four-Legged Spider-Bot: lands upright then SCUTTLES FAST toward nearest enemy!
         if (!th.grounded) {
@@ -10058,7 +10996,7 @@ window.GameEngine = (function () {
             for (const b of bots) {
               if (!b.alive || b.team === 'ally') continue;
               const d = Math.hypot(b.pos.x - th.mesh.position.x, b.pos.z - th.mesh.position.z);
-              if (d < bestD) { bestD = d; targetB = b; }
+              if (d < bestD && !behindCover(th.mesh.position, b.pos, 0.3)) { bestD = d; targetB = b; }
             }
           }
           if (targetB) {
@@ -10127,13 +11065,27 @@ window.GameEngine = (function () {
         th.vel.x *= 0.68;
         th.vel.z *= 0.68;
       }
+      bounceOffCover(th.mesh.position, th.vel, 0.12, beh === 'duck' ? 0.78 : 0.42, 0.82);
+      if (!th.isEnemy && (beh === 'drone' || beh === 'shuriken')) {
+        const range = beh === 'drone' ? 4.5 : 2.2;
+        for (const b of bots) {
+          if (b.alive && b.team !== 'ally' && b.pos.distanceTo(th.mesh.position) < range &&
+              !wallBetween(th.mesh.position, hitboxCenter(b, coverTarget))) {
+            th.fuse = 0;
+            break;
+          }
+        }
+      }
       if (th.fuse <= 0) {
         detonateGadget(th);
         throwables.splice(i, 1);
       }
     }
 
-    if (tutorialActive) updateTutorial();
+    if (tutorialActive) {
+      updateTutorial();
+      if (!running) return;
+    }
 
     // Update explosion shockwave spheres & deployed 3D throwable forms
     for (let i = activeExplosions.length - 1; i >= 0; i--) {
@@ -10196,10 +11148,12 @@ window.GameEngine = (function () {
         const cr = mapData.crates[i];
         if (!cr.isDroppedItem || !cr.mesh) continue;
         if (cr.tossVel) {
+          flightStart.copy(cr.mesh.position);
           cr.tossVel.y -= 13.5 * dt;
           cr.mesh.position.x += cr.tossVel.x * dt;
           cr.mesh.position.y += cr.tossVel.y * dt;
           cr.mesh.position.z += cr.tossVel.z * dt;
+          bounceOffCover(cr.mesh.position, cr.tossVel, 0.13, 0.34, 0.55);
           if (cr.mesh.position.y <= 0) {
             cr.mesh.position.y = 0;
             if (Math.abs(cr.tossVel.y) > 1.35) {
@@ -10492,7 +11446,7 @@ window.GameEngine = (function () {
         for (const v of mapData.vehicles) {
           if (!v || !v.mesh || v.hp <= 0) continue;
           const vd = Math.hypot(player.pos.x - v.x, player.pos.z - v.z);
-          if (vd < bestVDist && Math.abs(player.pos.y - v.y) < 4.5) {
+          if (vd < bestVDist && Math.abs(player.pos.y - v.y) < 4.5 && !behindCover(player.pos, v, 1.25)) {
             bestVDist = vd;
             nearbyVehicle = v;
           }
@@ -10511,8 +11465,8 @@ window.GameEngine = (function () {
             t.beacon.rotation.y += dt * 1.6;
           }
           if (t.used) continue;
-          const td = Math.hypot(player.pos.x - t.x, player.pos.z - t.z);
-          if (td < bestTDist) {
+          const td = Math.hypot(player.pos.x - t.x, player.pos.z - t.z, player.pos.y - 1.35);
+          if (td < bestTDist && !behindCover(player.pos, t, 1.35)) {
             bestTDist = td;
             nearbyTerminal = t;
           }
@@ -10570,8 +11524,10 @@ window.GameEngine = (function () {
           const vis = showAllBeacons && c.items.length > 0;
           if (c._scanBeacon.visible !== vis) c._scanBeacon.visible = vis;
         }
-        const d = Math.hypot(player.pos.x - c.x, player.pos.z - c.z);
-        if (d < bestDist && (!c.isAirdrop || c.airdropLanded)) {
+        const pickupY = (c.mesh?.position.y || 0) + (c.isDroppedItem ? 0.18 : 0.65);
+        const d = Math.hypot(player.pos.x - c.x, player.pos.z - c.z, player.pos.y - pickupY);
+        if (d < bestDist && (!c.isAirdrop || c.airdropLanded) &&
+            !wallBetween(player.pos, coverTarget.set(c.x, pickupY, c.z))) {
           bestDist = d;
           nearbyCrate = c;
         }
@@ -10611,55 +11567,45 @@ window.GameEngine = (function () {
         }
       }
 
-      // Check Extraction Beacons (Free 6s / Paid 3s / Lever-Unlocked 4s!)
-      if (mode === 'extraction') {
-        let activeEx = null;
-        for (const ex of mapData.extractPoints) {
-          ex.ring.rotation.z += dt * 0.8;
-          const d = Math.hypot(player.pos.x - ex.x, player.pos.z - ex.z);
-          if (d <= ex.radius && player.hp > 0) {
-            activeEx = ex;
-            break;
-          }
-        }
-
-      if (activeEx) {
-        let canExtract = true;
-        if (activeEx.exType === 'lever' && !window.__leverExtractUnlocked) {
-          canExtract = false;
-          showExtractBox(0, '🔒 需先操作建筑内雷达电闸');
-        } else if (activeEx.exType === 'paid' && !activeEx.paidDone) {
-          const s = GameStorage.get();
-          if ((s.credits || 0) >= (activeEx.cost || 5000)) {
-            s.credits -= (activeEx.cost || 5000);
-            activeEx.paidDone = true;
-            GameStorage.save();
-            showToast('💰 已自动支付 ✦5,000 断层币启动【东翼 3 秒极速撤离】！');
-          } else {
-            canExtract = false;
-            showExtractBox(0, '💰 需 ✦5,000 断层币');
-          }
-        }
-        if (canExtract) {
-          const dur = activeEx.duration || 6.0;
-          extractTimer += dt;
-          extractTickAccum += dt;
-          if (extractTickAccum >= 1.0) {
-            extractTickAccum = 0;
-            GameAudio.extractTick();
-          }
-          const pct = Math.min(100, (extractTimer / dur) * 100);
-          showExtractBox(pct, Math.max(0, dur - extractTimer).toFixed(1) + 's');
-          if (extractTimer >= dur) {
-            startExtractCinematic();
-          }
-        }
-      } else {
-        extractTimer = 0;
-        hideExtractBox();
-      }
-      }
+      if (mode === 'extraction') updateExtractBeacons(dt);
     }
+  }
+
+  function updateExtractBeacons(dt) {
+    let active = null;
+    const inReach = player.hp > 0 && player.pos.y - player.eyeHeight <= 2;
+    for (const ex of mapData.extractPoints) {
+      ex.ring.rotation.z += dt * 0.8;
+      if (inReach && Math.hypot(player.pos.x - ex.x, player.pos.z - ex.z) <= ex.radius) active = ex;
+    }
+    if (currentExtractPoint !== active) {
+      currentExtractPoint = active;
+      extractTimer = extractTickAccum = 0;
+    }
+    if (!active) return hideExtractBox();
+    if (active.exType === 'lever' && !window.__leverExtractUnlocked) {
+      return showExtractBox(0, '先启动建筑内的雷达终端', true);
+    }
+    const duration = active.duration || 6;
+    if (active.exType === 'paid' && !active.paidDone) {
+      const save = GameStorage.get();
+      const cost = active.cost ?? 5000;
+      const balance = save.credits || 0;
+      if (balance < cost) return showExtractBox(0, `还差 ✦${(cost - balance).toLocaleString()} 断层币`, true);
+      save.credits = balance - cost;
+      active.paidDone = true;
+      GameStorage.save();
+      showToast(`💰 已支付 ${cost.toLocaleString()} 断层币 · ${duration} 秒撤离`, true);
+    }
+    extractTimer += dt;
+    extractTickAccum += dt;
+    if (extractTickAccum >= 1) {
+      extractTickAccum -= 1;
+      GameAudio.extractTick();
+    }
+    const remaining = duration - extractTimer;
+    if (remaining <= 1e-6) return startExtractCinematic();
+    showExtractBox(extractTimer / duration * 100, (Math.ceil(remaining * 10) / 10).toFixed(1) + 's');
   }
 
   // ==================== HUD & MINIMAP ====================
@@ -10785,7 +11731,7 @@ window.GameEngine = (function () {
       ipPrompt: g('interact-prompt'), ipIcon: g('interact-action-icon'),
       ipKbd: g('interact-key-kbd'), ipName: g('interact-target-name'),
       mInteract: g('m-btn-interact'),
-      exBox: g('extract-progress-box'), exFill: g('extract-bar-fill'), exCd: g('extract-countdown'),
+      exBox: g('extract-progress-box'), exTitle: g('extract-title'), exFill: g('extract-bar-fill'), exCd: g('extract-countdown'),
       vehSpd: g('hud-veh-spd'), vehAlt: g('hud-veh-alt'), vehHp: g('hud-veh-hp')
     };
     return _hudEls;
@@ -10801,7 +11747,7 @@ window.GameEngine = (function () {
     if (_hudCache[key] !== w) { _hudCache[key] = w; el.style.width = w; }
   }
 
-  function updateHudDynamic(hudDt = 1 / 30) {
+  function updateHudDynamic() {
     updateWalkerPoseHUD();
     if (window.GameCombatFX) GameCombatFX.updateVitals(player.hp, player.maxHp);
     if (mode === 'extraction' || mode === 'br') updateSoundRadar();
@@ -10867,9 +11813,17 @@ window.GameEngine = (function () {
         const d = Math.hypot(player.pos.x - ex.x, player.pos.z - ex.z);
         if (d < nearD) { nearD = d; nearEx = ex; }
       }
-      _hudTxt('cmp', E.compass, mob
-        ? `📡 ${nearEx.name} ${Math.round(nearD)}m`
-        : `📡 最近撤离点：${nearEx.name} (${Math.round(nearD)}m)`);
+      const targetEx = mapWaypoint?.extract || nearEx;
+      if (mapWaypoint?.returnTo) {
+        const dist = Math.round(Math.hypot(player.pos.x - mapWaypoint.x, player.pos.z - mapWaypoint.z));
+        _hudTxt('cmp', E.compass, `📡 雷达终端 · ${dist}m`);
+      } else if (targetEx) {
+        const distance = Math.round(Math.hypot(player.pos.x - targetEx.x, player.pos.z - targetEx.z));
+        const name = targetEx.name.split(' (')[0];
+        const label = mapWaypoint?.extract ? '标记撤离' : '最近撤离';
+        const prefix = mob ? (mapWaypoint?.extract ? '📍' : '最近') : label + ' · ' + name;
+        _hudTxt('cmp', E.compass, `${prefix} · ${extractLabel(targetEx)} · ${distance}m`);
+      }
 
       if (E.bossBar) {
         const nowMs = performance.now();
@@ -10888,10 +11842,7 @@ window.GameEngine = (function () {
       }
     } else if (mode === 'range') {
       if (rangeChallenge.active) {
-        rangeChallenge.timeLeft -= hudDt;
-        const names = { flick: '⚡ 极速拉枪挑战', track: '🎯 移动跟枪挑战', sniper: '🔭 远距狙击挑战' };
-        _hudTxt('rng', E.rangeSt, `${names[rangeChallenge.type]} · 剩余 ${Math.max(0, rangeChallenge.timeLeft).toFixed(1)}s · 击倒 ${rangeChallenge.hits} (爆头 ${rangeChallenge.headshots})`);
-        if (rangeChallenge.timeLeft <= 0) finishRangeChallenge();
+        _hudTxt('rng', E.rangeSt, rangeStatus());
       }
       _hudTxt('cmp', E.compass, mob
         ? '🎯 靶场训练'
@@ -11048,7 +11999,7 @@ window.GameEngine = (function () {
       }
     }
     for (const ex of mapData.extractPoints) {
-      ctx.fillStyle = '#00ff9d';
+      ctx.fillStyle = extractColor(ex);
       ctx.beginPath();
       ctx.arc(toMX(ex.x), toMZ(ex.z), 5, 0, Math.PI * 2);
       ctx.fill();
@@ -11151,6 +12102,76 @@ window.GameEngine = (function () {
     if (mapOpen) drawTacticalMap();
   }
 
+  function tacticalHalf() {
+    return mapData?.mapHalfSize ? mapData.mapHalfSize + 18 : 112;
+  }
+
+  function tacticalPin(nx, ny, width) {
+    const half = tacticalHalf() / tmapZoom;
+    const x = tmapPanX + (nx * 2 - 1) * half;
+    const z = tmapPanZ + (ny * 2 - 1) * half;
+    let nearest = null, limit = 2 * half * 12 / width;
+    for (const ex of mapData.extractPoints) {
+      if (Math.abs(ex.x - tmapPanX) > half || Math.abs(ex.z - tmapPanZ) > half) continue;
+      const d = Math.hypot(ex.x - x, ex.z - z);
+      if (d < limit) { limit = d; nearest = ex; }
+    }
+    return nearest ? { x: nearest.x, z: nearest.z, extract: nearest } : { x, z };
+  }
+
+  function extractLabel(ex) {
+    if (ex.exType === 'lever') return window.__leverExtractUnlocked ? '已解锁' : '需雷达';
+    if (ex.exType !== 'paid') return '免费';
+    if (ex.paidDone) return '已支付';
+    const cost = ex.cost ?? 5000;
+    return ((GameStorage.get().credits || 0) < cost ? '不足 ' : '') + '✦' + cost.toLocaleString();
+  }
+
+  function extractColor(ex) {
+    if (ex.exType === 'paid' && !ex.paidDone) return '#ffd038';
+    if (ex.exType === 'lever' && !window.__leverExtractUnlocked) return '#d59aff';
+    return '#36f6b0';
+  }
+
+  function drawExtractPoint(ctx, ex, x, y, w, h, labels) {
+    if (x < 0 || y < 0 || x > w || y > h) return;
+    const color = extractColor(ex);
+    const distance = Math.round(Math.hypot(ex.x - player.pos.x, ex.z - player.pos.z));
+    const label = `${extractLabel(ex)} · ${ex.duration || 6}s · ${distance}m`;
+    ctx.save();
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const width = Math.min(164, Math.ceil(ctx.measureText(label).width) + 14);
+    const left = Math.max(4, Math.min(w - width - 4, x - width / 2));
+    // 同一側海岸常有兩個相鄰出口，優先上下錯開，不裁掉費用或距離。
+    let top = null;
+    for (const dy of [-34, 12, -60, 38, -86, 64]) {
+      const yy = y + dy;
+      if (yy < 3 || yy + 22 > h - 3) continue;
+      if (!labels.some(r => left < r.right + 3 && left + width + 3 > r.left && Math.abs(yy - r.top) < 25)) {
+        top = yy;
+        break;
+      }
+    }
+    top ??= y < 38 ? y + 12 : y - 34;
+    labels.push({ left, top, right: left + width });
+    ctx.fillStyle = '#061220';
+    ctx.fillRect(left, top, width, 22);
+    ctx.fillStyle = color;
+    ctx.fillText(label, left + width / 2, top + 11, width - 10);
+    ctx.strokeStyle = '#061220';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (ex.exType === 'paid') ctx.rect(x - 6, y - 6, 12, 12);
+    else if (ex.exType === 'lever') {
+      ctx.moveTo(x, y - 9); ctx.lineTo(x + 8, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 8, y); ctx.closePath();
+    } else ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawTacticalMap() {
     const c = document.getElementById('tactical-map-canvas');
     if (!c || !mapData) return;
@@ -11159,7 +12180,7 @@ window.GameEngine = (function () {
     ctx.fillStyle = '#040812';
     ctx.fillRect(0, 0, W, H);
 
-    const half = (mapData && mapData.mapHalfSize) ? mapData.mapHalfSize + 18 : 112;
+    const half = tacticalHalf();
     const viewHalf = half / tmapZoom;
     const scale = W / (viewHalf * 2);
     const toMX = v => (v - tmapPanX + viewHalf) * scale;
@@ -11351,19 +12372,6 @@ window.GameEngine = (function () {
       }
     }
 
-    // Extraction Points
-    for (const ex of mapData.extractPoints) {
-      const x = toMX(ex.x), y = toMZ(ex.z);
-      ctx.fillStyle = 'rgba(0, 255, 157, 0.22)';
-      ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#00ff9d';
-      ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
-      const d = Math.round(Math.hypot(ex.x - player.pos.x, ex.z - player.pos.z));
-      ctx.font = 'bold 11px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`撤离点 ${d}m`, x, y - 10);
-    }
-
     // 5v5 Bomb Sites
     if (mapData.bombSites) {
       for (const bs of mapData.bombSites) {
@@ -11396,6 +12404,12 @@ window.GameEngine = (function () {
       ctx.fillStyle = cr.tier >= 2 ? '#ffd038' : 'rgba(0, 240, 255, 0.55)';
       const sz = cr.tier >= 2 ? 7 : 4.5;
       ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+    }
+
+    // Keep extraction labels above loot icons, while player markers remain visible.
+    const exitLabels = [];
+    for (const ex of mapData.extractPoints) {
+      drawExtractPoint(ctx, ex, toMX(ex.x), toMZ(ex.z), W, H, exitLabels);
     }
 
     // Bots & Bosses
@@ -11432,11 +12446,15 @@ window.GameEngine = (function () {
 
     // Tactical Waypoint & Navigation Line
     const wpInfo = document.getElementById('tmap-waypoint-info');
+    const canMarkRadar = mapWaypoint?.extract?.exType === 'lever' && !window.__leverExtractUnlocked &&
+      mapData.terminals.some(t => t.type === 'radar' && !t.used);
+    document.getElementById('btn-tmap-radar')?.classList.toggle('hidden', !canMarkRadar);
     if (mapWaypoint) {
       const wx = toMX(mapWaypoint.x), wy = toMZ(mapWaypoint.z);
       const px = toMX(player.pos.x), py = toMZ(player.pos.z);
       const distM = Math.round(Math.hypot(mapWaypoint.x - player.pos.x, mapWaypoint.z - player.pos.z));
-      if (wpInfo) wpInfo.textContent = `📍 距标点 ${distM}m`;
+      const pinLabel = mapWaypoint.extract ? extractLabel(mapWaypoint.extract) : mapWaypoint.returnTo ? '雷达终端' : '标点';
+      if (wpInfo) wpInfo.textContent = `📍 ${pinLabel} · ${distM}m`;
       ctx.strokeStyle = 'rgba(0, 240, 255, 0.85)';
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 5]);
@@ -11449,7 +12467,7 @@ window.GameEngine = (function () {
       ctx.beginPath(); ctx.arc(wx, wy, 3.5, 0, Math.PI * 2); ctx.fill();
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`📍 ${distM}m`, wx, wy - 13);
+      if (!mapWaypoint.extract) ctx.fillText(`📍 ${distM}m`, wx, wy - 13);
     } else if (wpInfo) {
       wpInfo.textContent = '未设置标点';
     }
@@ -11476,12 +12494,50 @@ window.GameEngine = (function () {
     ctx.textAlign = 'left';
   }
 
-  function startRangeChallenge(type) {
-    if (mode !== 'range') return;
-    // Clear existing dummies & spawn challenge-specific targets
-    bots.forEach(b => { if (b.mesh && scene) scene.remove(b.mesh); });
+  const rangeNames = { flick: '极速拉枪', track: '移动跟枪', sniper: '远距狙击' };
+  function rangeBest(type) {
+    return (GameStorage.get().rangeRecords || {})[type] || null;
+  }
+
+  // 幽灵对手：与最佳纪录在同一时间点的击倒数相比
+  function ghostDeltaText() {
+    const { timeLeft, hits, ghost } = rangeChallenge;
+    if (!ghost) return '';
+    const elapsed = 30 - timeLeft;
+    const diff = hits - (ghost.times || []).filter(t => t <= elapsed).length;
+    return diff > 0 ? ` · 领先+${diff}` : (diff < 0 ? ` · 落后${diff}` : ' · 持平');
+  }
+
+  function showRecordBanner(title, detail) {
+    const el = document.createElement('div');
+    el.textContent = `${title} ${detail}`;
+    el.style.cssText = 'position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:60;pointer-events:none;white-space:nowrap;padding:8px 22px;border-radius:12px;border:1px solid #ffd038;background:rgba(10,14,24,.88);color:#ffd038;font-weight:800;font-size:16px;box-shadow:0 0 18px rgba(255,208,56,.45);';
+    (document.getElementById('hud-screen') || document.body).appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+  }
+
+  function rangeStatus() {
+    const { type, timeLeft, hits, headshots } = rangeChallenge;
+    const summary = `${rangeNames[type]} · ${timeLeft.toFixed(1)}s · ${hits} 击倒${ghostDeltaText()}`;
+    return isMobileTouchUI() ? summary : summary + `（爆头 ${headshots}）`;
+  }
+
+  function clearRangeTargets() {
+    for (const bot of bots) {
+      scene.remove(bot.mesh);
+      disposeTransientObject(bot.mesh);
+    }
     bots = [];
-    rangeChallenge = { active: true, type, timeLeft: 30.0, hits: 0, headshots: 0, shots: 0 };
+    delete _hudCache.rng;
+    const bar = document.getElementById('range-challenge-bar');
+    bar.classList.toggle('in-challenge', rangeChallenge.active);
+    bar.scrollLeft = 0;
+  }
+
+  function startRangeChallenge(type) {
+    if (mode !== 'range' || !running || paused || mapOpen || rangeChallenge.active || !Object.hasOwn(rangeNames, type)) return;
+    rangeChallenge = { active: true, type, timeLeft: 30, hits: 0, headshots: 0, shots: 0, times: [], ghost: rangeBest(type) };
+    clearRangeTargets();
     const configs = {
       flick: [
         { x: -8, z: -4, name: '拉枪靶-1', hp: 50, moving: false },
@@ -11510,23 +12566,39 @@ window.GameEngine = (function () {
       bot.movePhase = t.phase || 0;
     });
     GameAudio.scan();
-    const labelMap = { flick: '⚡ 极速拉枪挑战 (30秒)', track: '🎯 移动跟枪挑战 (30秒)', sniper: '🔭 远距狙击挑战 (30秒)' };
-    showToast(`🔥 ${labelMap[type]} 开始！`);
+    rangeChallenge.lastTick = performance.now();
+    document.getElementById('range-challenge-status').textContent = rangeStatus();
   }
 
-  function finishRangeChallenge() {
+  function finishRangeChallenge(cancelled = false) {
+    if (!running || paused || mode !== 'range' || !rangeChallenge.active) return;
     rangeChallenge.active = false;
+    clearRangeTargets();
+    spawnBots();
+    const stEl = document.getElementById('range-challenge-status');
+    if (cancelled) {
+      stEl.textContent = '🎯 靶场';
+      showToast('已回到自由训练，本次挑战不结算。', true);
+      return;
+    }
     const score = rangeChallenge.hits;
     const hs = rangeChallenge.headshots;
     const grade = score >= 28 ? 'S' : (score >= 18 ? 'A' : (score >= 10 ? 'B' : 'C'));
     const reward = Math.max(500, score * 180 + hs * 100);
     const save = GameStorage.get();
     save.credits += reward;
+    const { type, times } = rangeChallenge;
+    const best = rangeBest(type);
+    const isRecord = score > 0 && (!best || score > best.score || (score === best.score && hs > best.hs));
+    if (isRecord) {
+      save.rangeRecords = Object.assign({}, save.rangeRecords, { [type]: { score, hs, times: times.slice() } });
+    }
     GameStorage.save();
     GameAudio.extractSuccess();
-    const stEl = document.getElementById('range-challenge-status');
-    if (stEl) stEl.textContent = `🏆 挑战完成！评级 [${grade}] · 击倒 ${score} (爆头 ${hs}) · 奖励 +✦${reward.toLocaleString()} 星尘币`;
-    showToast(`🏆 靶场挑战结束！评级 ${grade} · 获得 +✦${reward.toLocaleString()} 星尘币！`);
+    const bestScore = isRecord ? score : (best ? best.score : 0);
+    stEl.textContent = `${grade} · ${score} 击倒 · 最佳 ${bestScore}`;
+    if (isRecord) showRecordBanner(best ? '🏅 破纪录！' : '🏅 首次纪录！', `${rangeNames[type]} ${score} 击倒`);
+    showToast(`🏆 ${grade} 级 · ${score} 击倒（爆头 ${hs}）· +${reward.toLocaleString()} 断层币`, true);
   }
 
   return {
@@ -11578,11 +12650,20 @@ window.GameEngine = (function () {
         helmetId: player.helmetCfg ? player.helmetCfg.id : '',
         armorId: player.armorCfg ? player.armorCfg.id : '',
         weaponId: player.weaponId || '',
-        backpackId: player.backpackCfg ? player.backpackCfg.id : ''
+        backpackId: player.backpackCfg ? player.backpackCfg.id : '',
+        magId: player.magId,
+        weaponMods: { ...player.weaponMods },
+        ammoId: player.ammoCfg ? player.ammoCfg.id : '',
+        slotCarried: { ...(raidLedger.slotCarried || {}) },
+        modCarried: { ...(raidLedger.modCarried || {}) }
       };
     },
+    // slotType：helmet／armor／backpack／weapon／magazine／attachment（extra.attSlot）／ammo（extra.ammoCount）
     equipRaidGear(slotType, itemId, extra = null) {
       if (!itemId) return false;
+      if (slotType === 'attachment') return equipRaidAttachment(itemId, extra);
+      if (slotType === 'magazine') return equipRaidMagazine(itemId, extra);
+      if (slotType === 'ammo') return loadRaidAmmo(itemId, extra);
       const getGearScore = (type, id) => {
         if (!id) return -1;
         if (type === 'helmet' && GameData.HELMETS[id]) return (GameData.HELMETS[id].lv || 1) * 100000 + (GameData.HELMETS[id].price || 0);
@@ -11597,47 +12678,6 @@ window.GameEngine = (function () {
         }
         return -1;
       };
-      const makeRaidGearItem = (type, id, skinId = null) => {
-        const rarityByLv = ['common', 'uncommon', 'rare', 'epic', 'gold', 'red'];
-        const sz = (window.GameStorage && GameStorage.getItemGridSize) ? GameStorage.getItemGridSize(type, id) : { w: 2, h: 2 };
-        if (type === 'helmet' && GameData.HELMETS[id]) {
-          const cfg = GameData.HELMETS[id];
-          return { id: 'gear_' + id, uid: 'hlm_' + Math.random().toString(36).slice(2, 9), name: cfg.name, icon: '⛑️', w: sz.w, h: sz.h, value: Math.max(2500, Math.round((cfg.price || 4000) * 0.7)), rarity: rarityByLv[Math.min(5, cfg.lv || 1)], gearType: 'helmet', gearId: id };
-        }
-        if (type === 'armor' && GameData.ARMORS[id]) {
-          const cfg = GameData.ARMORS[id];
-          return { id: 'gear_' + id, uid: 'arm_' + Math.random().toString(36).slice(2, 9), name: cfg.name, icon: '🛡️', w: sz.w, h: sz.h, value: Math.max(3500, Math.round((cfg.price || 6000) * 0.7)), rarity: rarityByLv[Math.min(5, cfg.lv || 1)], unlockArmorId: id, gearType: 'armor', gearId: id };
-        }
-        if (type === 'backpack' && GameData.BACKPACKS[id]) {
-          const cfg = GameData.BACKPACKS[id];
-          return { id: 'gear_' + id, uid: 'bag_' + Math.random().toString(36).slice(2, 9), name: cfg.name, icon: '🎒', w: sz.w, h: sz.h, value: Math.max(2000, Math.round((cfg.price || 3500) * 0.7)), rarity: cfg.cols * cfg.rows >= 25 ? 'gold' : (cfg.cols * cfg.rows >= 16 ? 'purple' : 'rare'), gearType: 'backpack', gearId: id };
-        }
-        if (type === 'weapon' && GameData.WEAPONS[id]) {
-          const cfg = GameData.WEAPONS[id];
-          return { id: 'gear_' + id, uid: 'wpn_' + Math.random().toString(36).slice(2, 9), name: cfg.name, icon: '🔫', w: sz.w, h: sz.h, value: Math.max(4500, Math.round((cfg.price || 8000) * 0.7)), rarity: (cfg.price || 0) >= 20000 ? 'gold' : ((cfg.price || 0) >= 10000 ? 'purple' : 'rare'), unlockWeaponId: id, gearType: 'weapon', gearId: id, skinId: skinId || 'default' };
-        }
-        return null;
-      };
-      const storeInBagOrDrop = (item) => {
-        if (!item) return;
-        const cols = bagGrid.cols || 4, rows = bagGrid.rows || 4;
-        let placed = false;
-        for (let y = 0; y <= rows - item.h && !placed; y++) {
-          for (let x = 0; x <= cols - item.w && !placed; x++) {
-            const fits = !bagGrid.items.some(ex => x < ex.gx + ex.w && x + item.w > ex.gx && y < ex.gy + ex.h && y + item.h > ex.gy);
-            if (fits) {
-              bagGrid.items.push({ ...item, gx: x, gy: y, searched: true });
-              placed = true;
-            }
-          }
-        }
-        if (!placed) {
-          this.dropItemToWorld(item);
-          return 'dropped';
-        }
-        return 'bag';
-      };
-
       const curId = slotType === 'helmet' ? (player.helmetCfg && player.helmetCfg.id)
         : (slotType === 'armor' ? (player.armorCfg && player.armorCfg.id)
         : (slotType === 'backpack' ? (player.backpackCfg && player.backpackCfg.id)
@@ -11645,11 +12685,14 @@ window.GameEngine = (function () {
       const myScore = getGearScore(slotType, curId);
       const hisScore = getGearScore(slotType, itemId);
       if (hisScore < 0) return false;
+      const incomingCarried = !!(extra && extra.carried);
 
       // His gear is worse or equal -> put his gear directly into my backpack (or drop on ground if full!)
       if (curId && hisScore <= myScore) {
-        const hisItem = makeRaidGearItem(slotType, itemId, extra && extra.skinId);
+        const hisItem = makeRaidGearItem(slotType, itemId, extra || {});
         if (!hisItem) return false;
+        if (incomingCarried) hisItem.carried = true;   // 自帶裝備退回背包時保留標記，單人撤離不誤送隔離倉
+        if (slotType === 'weapon' && extra && extra.modCarried) hisItem.modCarried = { ...extra.modCarried };
         const dest = storeInBagOrDrop(hisItem);
         showToast(dest === 'dropped'
           ? `📦 ${hisItem.name} 品质低于当前装备且背包已满，已丢在地上！`
@@ -11658,8 +12701,10 @@ window.GameEngine = (function () {
       }
 
       // His gear is better (or I had none) -> equip his gear & move my old gear into backpack (or drop on ground if full!)
-      const oldSkin = slotType === 'weapon' ? (player.activeSkinId || 'default') : null;
-      const oldItem = curId ? makeRaidGearItem(slotType, curId, oldSkin) : null;
+      if (!raidLedger.slotCarried) raidLedger.slotCarried = {};
+      const oldCarried = !!raidLedger.slotCarried[slotType];
+      const oldItem = curId ? makeRaidGearItem(slotType, curId, { skinId: player.activeSkinId, mods: player.weaponMods }) : null;
+      if (oldItem && slotType === 'weapon') oldItem.modCarried = { ...(raidLedger.modCarried || {}) };
 
       if (slotType === 'helmet' && GameData.HELMETS[itemId]) {
         const oldShield = player.helmetCfg ? player.helmetCfg.shield : 0;
@@ -11668,7 +12713,8 @@ window.GameEngine = (function () {
         player.headDr = h.headDr;
         player.maxArmor = Math.max(0, player.maxArmor - oldShield + h.shield);
         player.armor = Math.min(player.maxArmor, player.armor + h.shield);
-        const dest = oldItem ? storeInBagOrDrop(oldItem) : null;
+        raidLedger.slotCarried.helmet = incomingCarried;
+        const dest = stowGear(oldItem, false, oldCarried);
         rebuildPlayer3pMesh();
         showToast(dest === 'dropped'
           ? `⛑️ 已换上更优 ${h.name}（原 ${oldItem.name} 背包已满，已丢地上）`
@@ -11682,7 +12728,8 @@ window.GameEngine = (function () {
         player.dr = Math.min(0.75, a.dr + (player.operator && player.operator.id === 'bastion' ? 0.08 : 0));
         player.maxArmor = Math.max(0, player.maxArmor - oldShield + a.shield);
         player.armor = Math.min(player.maxArmor, player.armor + a.shield);
-        const dest = oldItem ? storeInBagOrDrop(oldItem) : null;
+        raidLedger.slotCarried.armor = incomingCarried;
+        const dest = stowGear(oldItem, false, oldCarried);
         rebuildPlayer3pMesh();
         showToast(dest === 'dropped'
           ? `🛡️ 已换上更优 ${a.name}（原 ${oldItem.name} 背包已满，已丢地上）`
@@ -11690,35 +12737,38 @@ window.GameEngine = (function () {
         return true;
       }
       if (slotType === 'weapon' && GameData.WEAPONS[itemId]) {
-        const save = GameStorage.get();
-        let wCfg = GameData.getModifiedWeapon(itemId, GameStorage.getWeaponMods(itemId));
+        cancelReload();
         player.weaponId = itemId;
-        if (mode === 'bomb' && wCfg && GameData.getWeaponLevelInfo) {
-          const wLv = GameData.getWeaponLevelInfo((save.weaponXp && save.weaponXp[wCfg.id]) || 0);
-          wCfg = {
-            ...wCfg,
-            damage: Math.round(wCfg.damage * wLv.dmgBonus),
-            recoil: +(wCfg.recoil * wLv.recoilBonus).toFixed(4)
-          };
+        applyWeaponMods(itemId, (extra && extra.mods) || GameData.emptyMods());
+        const wCfg = player.weaponCfg;
+        if (mode !== 'extraction') {
+          player.mag = wCfg.magSize;
+          player.reserve = wCfg.reserve;
+        } else if (!raidLedger.infAmmo) {
+          // 換槍沿用身上子彈；只有彈盡援絕時，首次撿到的槍才附一匣 Lv1 制式彈
+          if (player.mag + player.reserve <= 0 && !raidLedger.gunsWithAmmo.has(itemId)) {
+            player.ammoCfg = GameData.AMMO_TIERS.ammo_lv1;
+            player.mag = wCfg.magSize;
+            raidLedger.carriedRounds = 0;
+          } else {
+            const rounds = player.mag + player.reserve;
+            raidLedger.carriedRounds = Math.min(raidLedger.carriedRounds || 0, Math.max(0, rounds));
+            player.mag = Math.min(wCfg.magSize, rounds);
+            player.reserve = rounds - player.mag;
+          }
         }
-        player.weaponCfg = wCfg;
-        player.mag = wCfg.magSize;
-        player.reserve = wCfg.reserve;
-        if (gunMesh && viewmodelGroup) viewmodelGroup.remove(gunMesh);
-        const lootedSkin = (extra && extra.skinId && GameData.SKINS[extra.skinId]) ? extra.skinId : 'default';
-        const lootedMods = (extra && extra.mods) ? extra.mods : { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' };
-        player.activeSkinId = lootedSkin;
-        gunMesh = GameModels.createWeaponModel(itemId, lootedSkin, lootedMods);
-        gunMesh.position.set(0.22, -0.34, -0.42);
-        viewmodelGroup.add(gunMesh);
-        attachFPArms(gunMesh, itemId);
+        raidLedger.gunsWithAmmo.add(itemId);
+        raidLedger.slotCarried.weapon = incomingCarried;
+        raidLedger.modCarried = buildModCarried(player.weaponMods, incomingCarried, extra && extra.modCarried);
+        player.activeSkinId = (extra && extra.skinId && GameData.SKINS[extra.skinId]) ? extra.skinId : 'default';
         player.slot = 1;
-        gunMesh.visible = true;
+        remountGunMesh();
         if (katanaMesh) katanaMesh.visible = false;
         document.getElementById('slot-ind-1').classList.add('active');
         document.getElementById('slot-ind-2').classList.remove('active');
+        const dest = stowGear(oldItem, false, oldCarried);
+        settleRounds();
         updateHudStatic();
-        const dest = oldItem ? storeInBagOrDrop(oldItem) : null;
         rebuildPlayer3pMesh();
         showToast(dest === 'dropped'
           ? `🔫 已换上更优 ${wCfg.name}（原 ${oldItem.name} 背包已满，已丢地上）`
@@ -11731,7 +12781,8 @@ window.GameEngine = (function () {
         bagGrid.cols = b.cols;
         bagGrid.rows = b.rows;
         document.getElementById('inv-bag-size').textContent = `${b.cols}×${b.rows}`;
-        const dest = oldItem ? storeInBagOrDrop(oldItem) : null;
+        raidLedger.slotCarried.backpack = incomingCarried;
+        const dest = stowGear(oldItem, false, oldCarried);
         rebuildPlayer3pMesh();
         showToast(dest === 'dropped'
           ? `🎒 已换装更大 ${b.name}（原 ${oldItem.name} 背包已满，已丢地上）`
@@ -11740,13 +12791,96 @@ window.GameEngine = (function () {
       }
       return false;
     },
+    // 配件以 slotType='attachment' + extra.attSlot（或 'attachment:muzzle'）指定槽位
+    unequipRaidGear(slotType, dropToGround = false, extra = null) {
+      if (String(slotType).startsWith('attachment')) {
+        const slot = (extra && extra.attSlot) || slotType.split(':')[1];
+        if (!player.weaponId || !GameData.getAttachment(slot, player.weaponMods[slot])) return false;
+        showToast(`🔧 已拆下配件${destNote(mountPart(slot, 'none', dropToGround, false))}`);
+        return true;
+      }
+      if (slotType === 'magazine') {
+        if (!player.magId) return false;
+        showToast(`📦 已卸下弹匣${destNote(swapMagazine('', dropToGround, false))}`);
+        return true;
+      }
+      const curId = slotType === 'helmet' ? (player.helmetCfg && player.helmetCfg.id)
+        : (slotType === 'armor' ? (player.armorCfg && player.armorCfg.id)
+        : (slotType === 'backpack' ? (player.backpackCfg && player.backpackCfg.id)
+        : (slotType === 'weapon' ? player.weaponId : '')));
+      if (!curId) return false;
+      if (!raidLedger.slotCarried) raidLedger.slotCarried = {};
+      const wasCarried = !!raidLedger.slotCarried[slotType];
+      const item = makeRaidGearItem(slotType, curId, { skinId: player.activeSkinId, mods: player.weaponMods });
+      if (!item) return false;
+      if (wasCarried) item.carried = true;
+      if (slotType === 'weapon') item.modCarried = { ...(raidLedger.modCarried || {}) };
+
+      if (slotType === 'helmet') {
+        const oldShield = player.helmetCfg ? player.helmetCfg.shield : 0;
+        player.helmetCfg = null;
+        player.headDr = 0;
+        player.maxArmor = Math.max(0, player.maxArmor - oldShield);
+        player.armor = Math.min(player.armor, player.maxArmor);
+        raidLedger.slotCarried.helmet = false;
+      } else if (slotType === 'armor') {
+        const oldShield = player.armorCfg ? player.armorCfg.shield : 0;
+        player.armorCfg = null;
+        player.dr = player.operator && player.operator.id === 'bastion' ? 0.08 : 0;
+        player.maxArmor = Math.max(0, player.maxArmor - oldShield);
+        player.armor = Math.min(player.armor, player.maxArmor);
+        raidLedger.slotCarried.armor = false;
+      } else if (slotType === 'weapon') {
+        cancelReload();
+        player.weaponId = '';
+        player.weaponCfg = null;
+        raidLedger.slotCarried.weapon = false;
+        raidLedger.modCarried = {};
+        if (mode === 'extraction') settleRounds(); // 槍內子彈退回彈掛
+        else player.mag = player.reserve = 0;
+        if (gunMesh) gunMesh.visible = false;
+        player.slot = 2;
+        if (katanaMesh) katanaMesh.visible = true;
+        const s1 = document.getElementById('slot-ind-1');
+        const s2 = document.getElementById('slot-ind-2');
+        if (s1) s1.classList.remove('active');
+        if (s2) s2.classList.add('active');
+        updateHudStatic();
+      } else if (slotType === 'backpack') {
+        // 無背包只剩 2×2 口袋（與入場一致）；內容物放不下就不給脫，避免物品卡在看不見的格子
+        const bySize = bagGrid.items.slice().sort((a, b) => b.w * b.h - a.w * a.h);
+        const pocket = GameData.packGrid(bySize, 2, 2);
+        if (pocket.overflow.length) return showToast('⚠️ 背包内还有物品，口袋只有 2×2，请先清空再卸下'), false;
+        player.backpackCfg = null;
+        raidLedger.slotCarried.backpack = false;
+        bagGrid.cols = 2;
+        bagGrid.rows = 2;
+        bagGrid.items = pocket.placed;
+        const szEl = document.getElementById('inv-bag-size');
+        if (szEl) szEl.textContent = '2×2';
+      } else {
+        return false;
+      }
+
+      if (dropToGround || !tryPlaceInGrid(bagGrid, item)) {
+        this.dropItemToWorld(item);
+        showToast(dropToGround
+          ? `📦 已將 ${item.name} 丟棄到地面`
+          : `📦 背包已滿，卸下的 ${item.name} 已自動丟棄到地面`);
+      } else {
+        showToast(`🎒 已卸下 ${item.name} 並放入背包`);
+      }
+      rebuildPlayer3pMesh();
+      return true;
+    },
     dropItemToWorld(item) {
       if (!scene || !mapData || !item) return;
+      removeItemFromGrids(item.uid);
       const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-      const startX = player.pos.x + forward.x * 0.65;
-      const startZ = player.pos.z + forward.z * 0.65;
       const mesh = GameModels.createDroppedItemModel(item);
-      mesh.position.set(startX, 1.25, startZ);
+      mesh.position.copy(player.pos);
+      mesh.position.y -= 0.45;
+      const startX = mesh.position.x, startZ = mesh.position.z;
       scene.add(mesh);
       const dropCrate = {
         id: 'drop_' + Math.random().toString(36).slice(2, 8),
@@ -11783,10 +12917,7 @@ window.GameEngine = (function () {
     setAds: val => {
       if (!running || player.slot !== 1) return false;
       if (val) {
-        if (thirdPerson) {
-          thirdPerson = false;
-          syncCamViewButton();
-        }
+        if (player.reloading) return player.ads;
         cancelInspect();
         player.ads = true;
       } else {
@@ -11796,18 +12927,6 @@ window.GameEngine = (function () {
     },
     toggleThirdPersonView,
     isThirdPerson: () => thirdPerson,
-    togglePause: () => {
-      if (!running) return;
-      paused = !paused;
-      if (paused) {
-        mouseDown = false;
-        forceExitAds();
-        exitLock();
-      } else {
-        requestLock();
-      }
-      const po = document.getElementById('pause-overlay');
-      if (po) po.classList.toggle('hidden', !paused);
-    }
+    togglePause: () => paused ? resume() : openPauseMenu()
   };
 })();

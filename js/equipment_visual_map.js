@@ -78,7 +78,41 @@
     vulcan:   { name: '玄燼落灰', motion: 'ash',     accent: 0xff2e12, speed: 0.75 }
   });
 
+  // 槍械／配件／彈匣展示圖，路徑依 blender/軍械圖片對接契約.json。
+  const weaponArt = new Set([
+    'ak47', 'm4a1', 'scar', 'mp5', 'vector', 'p90', 'm870', 'm24', 'm249', 'revolver357',
+    'frostlance', 'stormmaw', 'starfall', 'sunwheel', 'stygian'
+  ]);
+  const magazineArt = new Set(['mag_std', 'mag_fast', 'mag_ext', 'mag_drum', 'mag_quantum']);
+
+  // hd=true 取展示大圖（icons/…/hd/），其餘為卡片縮圖。
+  function getWeaponImage(id, hd = false) {
+    return weaponArt.has(id) ? 'icons/weapons/' + (hd ? 'hd/' : '') + id + '.webp?v=' + (root.GameData?.APP_BUILD || 0) : '';
+  }
+
+  function getPartImage(id, hd = false) {
+    const key = String(id || '').replace(/^gear_/, '').replace(/^att_/, '');
+    const known = magazineArt.has(key) || Object.values(root.GameData?.ATTACHMENTS || {}).some(slot => key !== 'none' && slot[key]);
+    return known ? 'icons/attachments/' + (hd ? 'hd/' : '') + key + '.webp?v=' + (root.GameData?.APP_BUILD || 0) : '';
+  }
+
+  // 只有原廠塗裝且未改裝的槍使用靜態圖；帶塗裝或配件者交給即時 3D 縮圖，確保所見即所得。
+  function getItemImage(item, hd = false) {
+    if (!item) return '';
+    if (item.gearType === 'weapon' || item.unlockWeaponId) {
+      const modded = Object.values(item.mods || {}).some(v => v && v !== 'none');
+      if (modded || (item.skinId && item.skinId !== 'default')) return '';
+      return getWeaponImage(item.unlockWeaponId || item.gearId, hd);
+    }
+    if (item.attId || item.gearType === 'attachment') return getPartImage(item.attId || item.gearId || item.id, hd);
+    if (item.gearType === 'magazine' || item.gearType === 'mag') return getPartImage(item.gearId || item.id, hd);
+    return '';
+  }
+
   root.EquipmentVisuals = Object.freeze({
+    getWeaponImage,
+    getPartImage,
+    getItemImage,
     helmetKits: true, // models/helmet_<id>.glb 全數交付後改 true
     levelFx,
     upgradeThemes,

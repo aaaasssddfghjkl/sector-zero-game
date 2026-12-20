@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 266,
+  "build": 273,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "交易行整潔化重構（外層只看槍、詳情點開、金融中心分頁）、槍階與刀款特效、地圖/引擎/模型/存檔與伺服器更新"
+  "notes": "單人裝備來源隔離修復與發版：局內搜得裝備換下/卸下正確進隔離倉，防止撤離繞過"
 }

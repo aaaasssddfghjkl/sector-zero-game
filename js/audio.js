@@ -168,7 +168,7 @@ window.GameAudio = (function () {
       const id = String(weaponId || '').toLowerCase();
       if (silenced) {
         // Tight suppressed pneumatic thump + crisp per-gun mechanical bolt click (zero screech)
-        const fMap = { m24: 155, scar: 170, ak47: 180, m870: 145, vector: 240, mp5: 220, p90: 210 };
+        const fMap = { m24: 155, scar: 170, ak47: 180, m870: 145, vector: 240, mp5: 220, p90: 210, frostlance: 165, stormmaw: 150, starfall: 235, sunwheel: 190, stygian: 140 };
         const pHz = fMap[id] || 195;
         playPunch(pHz, Math.max(40, pHz * 0.30), 0.072, 0.27, 0);
         playNoise(0.048, 1550, 0.14, 'bandpass', 0, 1.3);
@@ -245,6 +245,31 @@ window.GameAudio = (function () {
           playNoise(0.13, 1180, 0.35, 'bandpass', 0, 0.88);
           playTone(690, 280, 0.065, 'triangle', 0.16, 0.004, 1800);
           playPlasmaLayer(1180, 320, 0.11, 0.095, 0.006);
+          return;
+        case 'frostlance':
+          playPunch(188, 42, 0.14, 0.42, 0);
+          playNoise(0.10, 1500, 0.30, 'bandpass', 0, 0.95);
+          playPlasmaLayer(1420, 420, 0.12, 0.095, 0.005);
+          return;
+        case 'stormmaw':
+          playPunch(158, 36, 0.13, 0.44, 0);
+          playNoise(0.11, 720, 0.36, 'lowpass', 0, 0.7);
+          playPlasmaLayer(520, 160, 0.08, 0.08, 0.006);
+          return;
+        case 'starfall':
+          playPunch(238, 78, 0.052, 0.26, 0);
+          playNoise(0.046, 1850, 0.22, 'bandpass', 0, 1.15);
+          playPlasmaLayer(980, 420, 0.05, 0.06, 0.004);
+          return;
+        case 'sunwheel':
+          playPunch(176, 52, 0.070, 0.32, 0);
+          playNoise(0.062, 1240, 0.26, 'bandpass', 0, 0.9);
+          playPlasmaLayer(700, 240, 0.06, 0.06, 0.005);
+          return;
+        case 'stygian':
+          playPunch(160, 28, 0.30, 0.54, 0);
+          playNoise(0.24, 700, 0.40, 'lowpass', 0, 0.7);
+          playPlasmaLayer(1900, 180, 0.24, 0.12, 0.004);
           return;
       }
       // Fallback by weapon type

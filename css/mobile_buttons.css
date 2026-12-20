@@ -245,3 +245,262 @@ html body.mobile-mode #mobile-controls .mobile-top-actions {
     bottom: calc(328px + env(safe-area-inset-bottom));
   }
 }
+
+/* 原生横屏和模拟横屏都以实际游戏视口为准。 */
+body.compact-landscape #auth-modal .auth-card {
+  display: grid !important;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 8px 12px;
+  width: min(500px, 94vmax) !important;
+  max-height: 96vmin !important;
+  padding: 12px 16px !important;
+  overflow-y: auto;
+}
+body.compact-landscape .auth-card > * { grid-column: 1 / -1; }
+body.compact-landscape .auth-card > :is(.auth-crest-top, p, #auth-error:empty),
+body.compact-landscape #tut-modal-step-badge { display: none !important; }
+body.compact-landscape .auth-card .brand { margin: 0 !important; }
+body.compact-landscape .auth-card .brand h2 { font-size: 18px !important; }
+body.compact-landscape .auth-card .auth-fields { gap: 6px; }
+body.compact-landscape .auth-card .cyber-input { width: 100%; min-height: 37px; }
+body.compact-landscape .auth-card > label { margin: 0 !important; min-height: 26px; }
+body.compact-landscape #btn-auth-guest,
+body.compact-landscape #btn-auth-submit {
+  grid-row: 6;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px !important;
+  font-size: 13px !important;
+  letter-spacing: .04em;
+}
+body.compact-landscape #btn-auth-guest {
+  grid-column: 1;
+  border: 1px solid #337681;
+  border-radius: 6px;
+}
+body.compact-landscape #btn-auth-submit { grid-column: 2; }
+body.compact-landscape #tutorial-modal .modal-card {
+  gap: 8px !important;
+  max-height: 96vmin !important;
+  padding: 12px 16px !important;
+}
+body.compact-landscape #tutorial-modal :is(#tut-title, #tut-mode-tabs, #tut-body, .modal-actions) {
+  margin: 0 !important;
+}
+body.compact-landscape #tut-title { font-size: 16px; }
+body.compact-landscape #tut-body { padding: 8px 12px !important; }
+body.compact-landscape #tut-mode-tabs { flex-wrap: nowrap !important; overflow-x: auto; flex-shrink: 0; }
+body.compact-landscape #tut-mode-tabs button { white-space: nowrap; }
+
+/* 角色名、装备开关与角色选择各占自己的空间。 */
+body.compact-landscape #tab-multi .aaa-lobby-stage {
+  grid-template-columns: clamp(108px, 18vmax, 156px) minmax(0, 1fr) clamp(168px, 25vmax, 216px) !important;
+}
+body.compact-landscape #lobby-hero-showcase {
+  flex: 1 1 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+body.compact-landscape #lobby-hero-showcase .aaa-hero-overlay-meta {
+  top: 8px !important;
+  bottom: auto !important;
+  flex-direction: column;
+  align-items: flex-start !important;
+  gap: 3px !important;
+}
+body.compact-landscape #lobby-hero-name {
+  font-size: 20px !important;
+  line-height: 1.2;
+}
+body.compact-landscape #btn-lobby-toggle-gear {
+  left: 8px;
+  bottom: 8px;
+  padding: 6px 9px;
+}
+body.compact-landscape #tab-multi .op-selector-bar {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+}
+body.compact-landscape #operator-selector-row {
+  gap: 4px;
+  padding: 5px 2px 1px;
+  max-height: none !important;
+}
+body.compact-landscape #operator-selector-row > .op-card {
+  flex-direction: row-reverse !important;
+  min-height: 44px !important;
+  height: 44px !important;
+  gap: 4px !important;
+}
+body.compact-landscape #tab-multi .aaa-card-body {
+  padding: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+body.compact-landscape #tab-multi .aaa-card-title {
+  font-size: 12px !important;
+  margin: 0 !important;
+  line-height: 1.25 !important;
+}
+body.compact-landscape #tab-multi :is(.aaa-card-tag, .aaa-card-sub, .aaa-price-list) { display: none !important; }
+body.compact-landscape #lobby-qd-card .lobby-qd-body { padding-top: 44px !important; }
+body.compact-landscape #lobby-qd-card { min-height: 0 !important; }
+body.compact-landscape #lobby-qd-meta { line-height: 1.35; }
+
+/* 列表过长时从首项开始滚动，不能把左端的武器排到滚动范围外。 */
+#range-quick-bar, #range-challenge-bar {
+  justify-content: safe center !important;
+  overflow-x: auto;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+}
+#range-quick-bar button {
+  cursor: pointer;
+  color: #e6f4ff;
+  background: rgba(18,32,54,.9);
+  border: 1px solid rgba(120,155,195,.4);
+}
+#range-quick-bar button[aria-pressed="true"] {
+  background: rgba(44,244,255,.28);
+  border-color: #2cf4ff !important;
+}
+body:not(.mobile-mode):not(.virtual-landscape) #range-quick-bar {
+  top: 66px !important;
+  left: 208px !important;
+  right: 20px;
+  transform: none !important;
+}
+body:is(.mobile-mode,.virtual-landscape) #range-quick-bar > span,
+body:is(.mobile-mode,.virtual-landscape) #range-challenge-bar .range-key { display: none; }
+body:is(.mobile-mode,.virtual-landscape) #range-quick-bar button { min-height: 30px; font-size: 11px !important; }
+body.compact-landscape:is(.mobile-mode,.virtual-landscape) #range-quick-bar,
+body.compact-landscape:is(.mobile-mode,.virtual-landscape) .hud-top:has(#range-challenge-bar:not(.hidden)) {
+  left: 156px !important;
+  width: max(104px, calc(100% - 442px)) !important;
+  max-width: none !important;
+}
+body.compact-landscape #hud-screen #range-challenge-bar { max-width: 100% !important; }
+body.compact-landscape #range-challenge-bar button { min-height: 25px; flex: none; }
+#range-challenge-bar:not(.in-challenge) #btn-range-free,
+#range-challenge-bar.in-challenge .btn-outline:not(#btn-range-free) { display: none !important; }
+body.compact-landscape #range-challenge-bar.in-challenge #range-challenge-status { font-size: 10.5px !important; }
+body.compact-landscape #tutorial-hud-banner {
+  top: 6px;
+  left: calc(50% - 65px);
+  max-width: min(332px, max(164px, 100% - 442px));
+  container-type: inline-size;
+}
+@container (max-width: 278px) {
+  #tut-step-dots { display: none; }
+  #tut-step-live { font-size: 10px; }
+  .tut-hud-main { flex-wrap: wrap; gap: 2px 6px; }
+  .tut-skip-btn { white-space: nowrap; }
+}
+body.compact-landscape #hud-screen:has(#range-challenge-bar:not(.hidden)) #hud-toast { top: 100px !important; }
+body.compact-landscape .hud-top:has(#range-challenge-bar:not(.hidden)) { container-type: inline-size; }
+@container (max-width: 275px) {
+  #range-challenge-bar:not(.in-challenge) #range-challenge-status { display: none; }
+}
+body.compact-landscape #hud-screen:has(#tutorial-hud-banner:not(.hidden)) #hud-toast { top: 110px !important; }
+/* 右上角留給小地圖與彈藥，擊倒訊息放在控制鍵下方。 */
+body.compact-landscape:is(.mobile-mode,.virtual-landscape) #hud-screen #hud-killfeed {
+  right: 112px !important;
+  top: 132px !important;
+}
+#tut-reward-items:not(.hidden) {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(24,255,168,.07);
+  font-size: 14px;
+}
+#tut-reward-items > div { display: flex; justify-content: space-between; gap: 12px; }
+#tut-reward-items b { color: #64f8c0; }
+#extract-progress-box.blocked .extract-title { color: #ffd038; }
+#extract-progress-box.blocked .extract-bar-bg { display: none; }
+body.compact-landscape #extract-progress-box {
+  top: 24%;
+  padding: 6px 12px;
+  min-width: 210px;
+}
+body.compact-landscape #extract-progress-box :is(.extract-title,.extract-countdown) { font-size: 12px; margin: 3px 0; }
+body.compact-landscape #tactical-map-overlay { padding: 6px; }
+body.compact-landscape #tactical-map-overlay .tactical-map-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(192px, 250px);
+  grid-template-rows: auto 1fr;
+  align-items: center;
+  width: min(100%, calc(100vmin + 250px));
+  max-width: 100%;
+  max-height: 100%;
+  padding: 8px;
+  gap: 8px 14px;
+  overflow: auto;
+}
+body.compact-landscape .tactical-map-body { display: contents; }
+body.compact-landscape #tactical-map-canvas {
+  grid-area: 1 / 1 / 3 / 2;
+  width: min(100%, calc(100vmin - 36px));
+  height: auto;
+  aspect-ratio: 1;
+  justify-self: center;
+}
+body.compact-landscape .tactical-map-header { grid-column: 2; gap: 6px; }
+body.compact-landscape #tmap-waypoint-info { flex-basis: 100%; }
+body.compact-landscape .tactical-map-header button { min-height: 32px !important; }
+body.compact-landscape .tactical-map-legend {
+  grid-column: 2;
+  justify-content: flex-start;
+  align-self: start;
+  gap: 5px 10px;
+  font-size: 11px;
+}
+body.compact-landscape #tmap-extract-legend { flex-basis: 100%; }
+body.compact-landscape #pause-overlay .modal-card.compact {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(660px, 94%) !important;
+  padding: 14px 18px !important;
+  gap: 12px 16px !important;
+}
+body.compact-landscape #pause-overlay :is(h2, .setting-row:has(select), .modal-actions) {
+  grid-column: 1 / -1;
+  margin: 0 !important;
+}
+body.compact-landscape #pause-overlay h2 { font-size: 17px !important; }
+body.compact-landscape #pause-overlay p { display: none !important; }
+body.compact-landscape #pause-overlay .setting-row { gap: 4px !important; min-width: 0; }
+body.compact-landscape #pause-overlay .setting-row label { font-size: 12px !important; }
+body.compact-landscape #pause-overlay .setting-row:has(select) { flex-direction: row !important; gap: 16px !important; }
+body.compact-landscape #pause-overlay :is(.setting-row > div, select, input) { min-width: 0; width: 100%; }
+body.compact-landscape #pause-overlay .modal-actions button { font-size: 13px !important; padding: 6px 10px !important; }
+
+/* P2-06：小螢幕 HUD 橫幅精簡——純版面收斂，不觸及遊戲邏輯 */
+@media (max-width: 640px), (max-height: 500px) {
+  #hud-screen .hud-top .hud-banner {
+    max-width: min(94vw, 560px) !important;
+    padding: 3px 9px !important;
+    gap: 5px !important;
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+    border-radius: 6px !important;
+  }
+  #hud-screen .hud-banner .sep { display: none !important; }
+  #hud-screen .hud-banner .timer { font-size: 12px !important; }
+  #hud-screen #hud-extraction-bar #hud-zone-name,
+  #hud-screen #hud-arena-bar .arena-goal,
+  #hud-screen #hud-vehicle-bar > span:last-child { display: none !important; }
+  #hud-screen #hud-br-bar #hud-br-radius {
+    max-width: 120px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  #hud-screen #range-challenge-bar { flex-wrap: nowrap !important; }
+  #hud-screen #range-challenge-bar button { padding: 2px 5px !important; font-size: 10px !important; }
+}

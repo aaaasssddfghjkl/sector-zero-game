@@ -43,6 +43,7 @@ window.GameStorage = (function () {
       claimedPaid: []
     },
     tutorialDone: false,
+    tutorialRewardClaimed: false,
     safeContainerId: 'safe_2x2',
     safeBoxSeason: 'S1',
     gunsmithPresets: [],
@@ -119,7 +120,12 @@ window.GameStorage = (function () {
       vector: 'default',
       p90: 'default',
       scar: 'default',
-      m249: 'default'
+      m249: 'default',
+      frostlance: 'default',
+      stormmaw: 'default',
+      starfall: 'default',
+      sunwheel: 'default',
+      stygian: 'default'
     },
     weaponXpCards: 3, // 武器经验卡 (5v5 爆破模式获取，用于快速升级枪械解锁高级配件!)
     weaponXp: {},     // { weaponId: totalXp }
@@ -137,7 +143,12 @@ window.GameStorage = (function () {
       vector: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' },
       p90: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' },
       scar: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' },
-      m249: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' }
+      m249: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' },
+      frostlance: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' },
+      stormmaw: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' },
+      starfall: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' },
+      sunwheel: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' },
+      stygian: { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' }
     },
     supplies: {
       medkit: 4,
@@ -146,6 +157,11 @@ window.GameStorage = (function () {
       flash: 2,
       smoke: 2
     },
+    partsPhysicalV1: true,  // 配件已實體化（舊存檔無此旗標者於讀檔時遷移）
+    boundParts: {},         // 舊版免費裝上的配件：{ 'slot:id': 件數 }，可用可拆但不可出售
+    ammoVault: {},          // 出擊期間留在倉庫、不隨身攜帶的彈藥（回大廳自動併回）
+    loadoutKits: [],        // 自存整裝方案（最多 3 套）
+    lastRaidKit: null,      // 上次出擊配置（陣亡後一鍵整裝用）
     stash: [],
     soloStash: [], // Strictly isolated solo-mode stash (never shared with multiplayer!)
     lootCollection: {}, // Permanent Trophy Vault: { lootId: { count, deposited, firstAt, pinned } }
@@ -346,6 +362,11 @@ window.GameStorage = (function () {
     if (typeof next.showFps !== 'boolean') next.showFps = true;
     if (!next.language) next.language = 'zh-CN';
     if (typeof next.tutorialDone !== 'boolean') next.tutorialDone = false;
+    // 旧版看过说明也会写 tutorialDone。仅在同时有旧赠品时推定领过奖励。
+    if (typeof parsed.tutorialRewardClaimed !== 'boolean') {
+      next.tutorialRewardClaimed = next.tutorialDone &&
+        next.ownedSkins.some(id => id === 'green_jungle' || id === 'green_desert');
+    }
     if (!next.mobileLayout || typeof next.mobileLayout !== 'object') next.mobileLayout = { scale: 1.0, opacity: 0.85, positions: {} };
     if (!next.mobileLayout.positions || typeof next.mobileLayout.positions !== 'object') next.mobileLayout.positions = {};
     if (window.GameData) {
@@ -361,6 +382,7 @@ window.GameStorage = (function () {
       if (next.equippedBackpack && !GameData.BACKPACKS[next.equippedBackpack]) next.equippedBackpack = '';
       // 下架枪皮：转换 + 一次性补偿（读档与云端同步共用入口，离线玩家自动补发）
       if (GameData.applySkinCompensation && GameData.applySkinCompensation(next).changed) skinCompDirty = true;
+      migrateGear(next, !parsed.partsPhysicalV1);
     }
     return next;
   }
@@ -410,6 +432,374 @@ window.GameStorage = (function () {
     return state;
   }
 
+  // ===== 實體配件、彈藥占格與整裝方案 =====
+  // 配件＝倉庫裡的 1×1 物品；裝上槍後離開倉庫，拆下或被換下時回到倉庫。
+  function migrateGear(s, firstTime) {
+    if (!s.boundParts || typeof s.boundParts !== 'object') s.boundParts = {};
+    if (!Array.isArray(s.backpackItems)) s.backpackItems = [];
+    if (!Array.isArray(s.loadoutKits)) s.loadoutKits = [];
+    const weaponMods = Object.values(s.weaponMods || {});
+    const paidMounted = [];
+    // 舊「已解鎖配件庫」→ 倉庫實體；已裝在槍上的那一件不重複發放
+    GameData.MOD_SLOTS.forEach(slot => {
+      const owned = (s.ownedAttachments && s.ownedAttachments[slot]) || [];
+      owned.forEach(id => {
+        const it = GameData.makeAttachmentItem(slot, id);
+        if (!it) return;
+        if (firstTime && weaponMods.some(m => m && m[slot] === id)) paidMounted.push(slot + ':' + id);
+        else s.stash.push(it);
+      });
+      s.ownedAttachments[slot] = ['none'];
+    });
+    if (firstTime) {
+      s.boundParts = countMountedParts(s);
+      paidMounted.forEach(k => { s.boundParts[k]--; }); // 花錢買過的那件仍可正常出售
+      s.partsPhysicalV1 = true;
+    }
+    s.stash.forEach(it => {
+      const mag = it && it.gearType === 'magazine' && GameData.MAGAZINES[it.gearId];
+      if (mag) { it.w = mag.w; it.h = mag.h; }
+    });
+    s.stash = splitAmmo(s.stash);
+    s.backpackItems = splitAmmo(s.backpackItems);
+    settleBackpack(s);
+    mergeAmmoVault(s);
+  }
+
+  // 超過單格上限的彈藥堆拆成數疊，總發數與總值不變
+  function splitAmmo(list) {
+    return list.flatMap(it => {
+      if (!it || it.gearType !== 'ammo' || !GameData.AMMO_TIERS[it.gearId]) return [it];
+      const cnt = Math.floor(Number(it.ammoCount || it.ammoAmt) || GameData.AMMO_TIERS[it.gearId].packSize);
+      it.ammoCount = cnt;
+      if (cnt <= GameData.getAmmoStackMax(it.gearId)) return [it];
+      const { uid, name, w, h, gx, gy, value, ammoAmt, ...extra } = it;
+      return GameData.makeAmmoStacks(it.gearId, cnt, extra).map(st => ({ ...st, value: Math.round((value || 0) * st.ammoCount / cnt) }));
+    });
+  }
+
+  function backpackSize(s) {
+    const b = GameData.BACKPACKS[s.equippedBackpack];
+    return b ? { cols: b.cols, rows: b.rows } : { cols: 2, rows: 2 };
+  }
+
+  // 背包實際擺得下才留著；擺不下的退回倉庫（否則入場時會憑空消失）。回傳退回件數
+  function settleBackpack(s) {
+    const { cols, rows } = backpackSize(s);
+    if (!GameData.packGrid(s.backpackItems, cols, rows).overflow.length) return 0;
+    const area = it => (it.w || 1) * (it.h || 1);
+    s.backpackItems.sort((a, b) => area(b) - area(a));
+    const { overflow } = GameData.packGrid(s.backpackItems, cols, rows);
+    s.backpackItems = s.backpackItems.filter(it => !overflow.includes(it));
+    s.stash.push(...overflow);
+    return overflow.length;
+  }
+
+  function canFitInBackpack(item) {
+    const s = get(), { cols, rows } = backpackSize(s);
+    return !GameData.packGrid((s.backpackItems || []).concat(item), cols, rows).overflow.length;
+  }
+
+  function mergeAmmoVault(s) {
+    Object.entries(s.ammoVault || {}).forEach(([id, n]) => {
+      if (n > 0) s.ammoStock[id] = (s.ammoStock[id] || 0) + n;
+    });
+    s.ammoVault = {};
+  }
+
+  function countMountedParts(s) {
+    const out = {};
+    const add = mods => Object.entries(mods || {}).forEach(([slot, id]) => {
+      if (GameData.getAttachment(slot, id)) out[slot + ':' + id] = (out[slot + ':' + id] || 0) + 1;
+    });
+    Object.values(s.weaponMods || {}).forEach(add);
+    [].concat(s.stash || [], s.backpackItems || []).forEach(it => { if (it && it.gearType === 'weapon') add(it.mods); });
+    return out;
+  }
+
+  function countAttachment(slot, id) {
+    return (get().stash || []).filter(it => it && it.gearType === 'attachment' && it.gearId === id && (it.attSlot || slot) === slot).length;
+  }
+
+  function addAttachment(slot, id, extra) {
+    const it = GameData.makeAttachmentItem(slot, id, extra);
+    if (it) get().stash.push(it);
+    return !!it;
+  }
+
+  // 從倉庫取出一件配件（優先用不可出售的舊版配件）
+  function takeAttachment(slot, id) {
+    const s = get();
+    const match = it => it && it.gearType === 'attachment' && it.gearId === id && (it.attSlot || slot) === slot;
+    let i = s.stash.findIndex(it => match(it) && it.bound);
+    if (i < 0) i = s.stash.findIndex(match);
+    if (i < 0) return false;
+    const it = s.stash.splice(i, 1)[0];
+    if (it.bound) s.boundParts[slot + ':' + id] = (s.boundParts[slot + ':' + id] || 0) + 1;
+    return true;
+  }
+
+  function returnPart(slot, id) {
+    const s = get(), key = slot + ':' + id;
+    const bound = (s.boundParts[key] || 0) > 0;
+    if (addAttachment(slot, id, bound ? { bound: true, value: 0 } : {}) && bound) s.boundParts[key]--;
+  }
+
+  // 把一組改裝上的所有配件拆回倉庫，並把該組清空
+  function detachMods(mods) {
+    let n = 0;
+    Object.keys(mods || {}).forEach(slot => {
+      if (GameData.getAttachment(slot, mods[slot])) { returnPart(slot, mods[slot]); n++; }
+      mods[slot] = 'none';
+    });
+    return n;
+  }
+
+  // 裝卸配件。target：槍械 id（身上／改槍台）或倉庫裡的槍械物品；modId='none' 為拆下。
+  // 倉庫沒有該配件時需 opts.buy 才會扣款購入，否則回傳 reason:'missing' 與價格
+  function setMod(target, slot, modId, opts = {}) {
+    const s = get();
+    const mods = typeof target === 'string' ? getWeaponMods(target)
+      : (target.mods = { ...GameData.emptyMods(), ...(target.mods || {}) });
+    const next = modId || 'none', cur = mods[slot] || 'none';
+    if (cur === next) return { ok: true, cost: 0 };
+    let cost = 0;
+    if (next !== 'none') {
+      const att = GameData.getAttachment(slot, next);
+      if (!att) return { ok: false, reason: 'invalid' };
+      if (!takeAttachment(slot, next)) {
+        if (!opts.buy) return { ok: false, reason: 'missing', price: att.price };
+        if ((s.credits || 0) < att.price) return { ok: false, reason: 'credits', price: att.price };
+        cost = att.price;
+        s.credits -= cost;
+      }
+    }
+    if (GameData.getAttachment(slot, cur)) returnPart(slot, cur);
+    mods[slot] = next;
+    save();
+    return { ok: true, cost };
+  }
+
+  function buyAttachment(slot, id) {
+    const s = get(), att = GameData.getAttachment(slot, id);
+    if (!att) return { ok: false, reason: 'invalid' };
+    if ((s.credits || 0) < att.price) return { ok: false, reason: 'credits', price: att.price };
+    s.credits -= att.price;
+    addAttachment(slot, id);
+    save();
+    return { ok: true, cost: att.price };
+  }
+
+  // 一次計算套用整組改裝還缺哪些配件與總價（改槍預設結帳用）
+  function quoteMods(weaponId, mods) {
+    const cur = getWeaponMods(weaponId);
+    const missing = GameData.MOD_SLOTS
+      .filter(slot => GameData.getAttachment(slot, (mods || {})[slot]) && cur[slot] !== mods[slot] && !countAttachment(slot, mods[slot]))
+      .map(slot => ({ slot, id: mods[slot], name: GameData.getAttachment(slot, mods[slot]).name, price: GameData.getAttachment(slot, mods[slot]).price }));
+    return { missing, cost: missing.reduce((n, m) => n + m.price, 0) };
+  }
+
+  const GEAR_FIELDS = { weapon: 'equippedWeapon', magazine: 'equippedMag', helmet: 'equippedHelmet', armor: 'equippedArmor', backpack: 'equippedBackpack' };
+  const GEAR_ICONS = { weapon: '🔫', magazine: '📦', helmet: '⛑️', armor: '🛡️', backpack: '🎒' };
+  const gearTable = type => ({ weapon: GameData.WEAPONS, magazine: GameData.MAGAZINES, helmet: GameData.HELMETS, armor: GameData.ARMORS, backpack: GameData.BACKPACKS })[type];
+
+  function unequipToStash(type) {
+    const s = get(), field = GEAR_FIELDS[type], id = field && s[field];
+    if (!id) return true;
+    s[field] = '';
+    const cfg = gearTable(type)[id];
+    if (!cfg) return true;
+    const price = cfg.price || 3000;
+    const item = {
+      id: 'gear_' + id, name: cfg.name, icon: GEAR_ICONS[type], ...getItemGridSize(type, id),
+      value: Math.round(price * 0.65),
+      rarity: (cfg.lv >= 4 || price >= 20000) ? 'gold' : ((cfg.lv >= 3 || price >= 10000) ? 'epic' : 'rare'),
+      gearType: type, gearId: id, firVerified: true
+    };
+    if (type === 'weapon') {
+      item.mods = { ...GameData.emptyMods(), ...getWeaponMods(id) };
+      item.skinId = (s.weaponSkins && s.weaponSkins[id]) || 'default';
+      s.weaponMods[id] = GameData.emptyMods();
+    }
+    return addItemToStash(item);
+  }
+
+  // 穿上一件已離開倉庫的裝備；改槍台上替該槍裝好的配件會一併併入，被取代的退回倉庫
+  function wearGear(type, item) {
+    const s = get();
+    unequipToStash(type);
+    s[GEAR_FIELDS[type]] = item.gearId;
+    if (type !== 'weapon') return;
+    const bench = getWeaponMods(item.gearId);
+    const own = { ...GameData.emptyMods(), ...(item.mods || {}) };
+    GameData.MOD_SLOTS.forEach(slot => {
+      if (!GameData.getAttachment(slot, bench[slot])) return;
+      if (GameData.getAttachment(slot, own[slot])) returnPart(slot, own[slot]);
+      own[slot] = bench[slot];
+    });
+    s.weaponMods[item.gearId] = own;
+    if (item.skinId && GameData.SKINS[item.skinId]) s.weaponSkins[item.gearId] = item.skinId;
+  }
+
+  // 目前配置實際會帶多少彈入場：槍內一匣＋彈掛備彈（同時受槍械備彈上限與彈掛格數限制）
+  function getRaidAmmoPlan() {
+    const s = get();
+    const stock = (s.ammoStock[s.equippedAmmo] || 0) + ((s.ammoVault || {})[s.equippedAmmo] || 0);
+    const base = GameData.WEAPONS[s.equippedWeapon];
+    const mag = GameData.MAGAZINES[s.equippedMag];
+    let loaded = 0, reserveCap = 0;
+    if (base) {
+      const w = GameData.getModifiedWeapon(base.id, getWeaponMods(base.id));
+      loaded = Math.min(stock, Math.max(1, Math.round(w.magSize * (mag ? mag.magMult : 1))));
+      reserveCap = w.reserve + (mag ? Math.round(w.magSize * mag.extraMags) : 0);
+    }
+    const rig = GameData.planRig(s.equippedMag, s.equippedAmmo, Math.min(stock - loaded, reserveCap));
+    return { ...rig, stock, loaded, reserveCap, carry: loaded + rig.rounds, stay: stock - loaded - rig.rounds };
+  }
+
+  // 出擊前：退回背包溢出物、留存整裝快照、把帶不走的彈藥鎖在倉庫（陣亡不損失）
+  function prepareRaid() {
+    const s = get();
+    mergeAmmoVault(s);
+    const movedItems = settleBackpack(s);
+    if (s.equippedWeapon) s.lastRaidKit = captureKit('上次出击配置');
+    const plan = getRaidAmmoPlan();
+    if (s.equippedAmmo && plan.stay > 0) {
+      s.ammoStock[s.equippedAmmo] = plan.carry;
+      s.ammoVault = { [s.equippedAmmo]: plan.stay };
+    }
+    save();
+    return { movedItems, plan };
+  }
+
+  // 戰局結算身上裝備。entry＝入場帶走的 { weaponId, ammoId, rounds }，一律先扣除，再依結果寫回實際帶出的部分；
+  // partsOut＝局內從槍上拆下的舊版綁定配件鍵值（拆下後由物品自身的 bound 標記接手）
+  function settleRaidLoadout({ success, entry = {}, weaponId = '', mods, magId = '', ammoId = '', rounds = 0, partsOut = [] }) {
+    const s = get();
+    partsOut.forEach(k => { s.boundParts[k] = Math.max(0, (s.boundParts[k] || 0) - 1); });
+    if (entry.ammoId) s.ammoStock[entry.ammoId] = Math.max(0, (s.ammoStock[entry.ammoId] || 0) - (entry.rounds || 0));
+    if (entry.weaponId) s.weaponMods[entry.weaponId] = GameData.emptyMods();
+    if (!success) {
+      s.equippedMag = '';
+      s.equippedAmmo = '';
+      s.backpackItems = [];
+      return;
+    }
+    s.equippedMag = magId;
+    if (ammoId && rounds > 0) {
+      s.ammoStock[ammoId] = (s.ammoStock[ammoId] || 0) + rounds;
+      s.equippedAmmo = ammoId;
+    }
+    if (weaponId) {
+      detachMods(getWeaponMods(weaponId)); // 改槍台上替同款槍預裝的配件退回倉庫，不被覆蓋
+      s.weaponMods[weaponId] = { ...GameData.emptyMods(), ...mods };
+    }
+  }
+
+  // 回大廳：併回倉庫彈藥，並把戰局帶回的彈藥依堆疊上限整理
+  function settleAfterRaid() {
+    const s = get();
+    mergeAmmoVault(s);
+    s.stash = splitAmmo(s.stash);
+    s.backpackItems = splitAmmo(s.backpackItems || []);
+    const mounted = countMountedParts(s);
+    Object.keys(s.boundParts).forEach(k => { s.boundParts[k] = Math.min(s.boundParts[k], mounted[k] || 0); });
+  }
+
+  function captureKit(name) {
+    const s = get(), sup = s.supplies || {};
+    return {
+      name, weapon: s.equippedWeapon, mods: s.equippedWeapon ? { ...getWeaponMods(s.equippedWeapon) } : {},
+      mag: s.equippedMag, helmet: s.equippedHelmet, armor: s.equippedArmor, backpack: s.equippedBackpack,
+      ammo: s.equippedAmmo, ammoAmt: getRaidAmmoPlan().carry,
+      supplies: { medkit: Math.min(3, sup.medkit || 0), shield_cell: Math.min(3, sup.shield_cell || 0) }
+    };
+  }
+
+  // 缺件清單。每列 status：ok 已就緒｜stash 倉庫調用｜buy 需補買（cost）
+  function planKit(kit) {
+    const s = get(), rows = [];
+    const push = (kind, slot, id, name, status, price, extra) =>
+      rows.push({ kind, slot, id, name, status, cost: status === 'buy' ? price : 0, ...extra });
+    let gunMods = {};
+    [['weapon', 'weapon'], ['magazine', 'mag'], ['helmet', 'helmet'], ['armor', 'armor'], ['backpack', 'backpack']].forEach(([type, key]) => {
+      const id = kit[key], cfg = id && gearTable(type)[id];
+      if (!cfg) return;
+      let status = 'ok', item = null;
+      if (s[GEAR_FIELDS[type]] !== id) {
+        const match = it => GameData.MOD_SLOTS.filter(sl => (it.mods || {})[sl] === (kit.mods || {})[sl]).length;
+        item = s.stash.filter(it => it && it.gearType === type && it.gearId === id).sort((a, b) => match(b) - match(a))[0] || null;
+        status = item ? 'stash' : 'buy';
+      }
+      if (type === 'weapon') {
+        const bench = getWeaponMods(id);
+        gunMods = { ...((item && item.mods) || {}) };
+        GameData.MOD_SLOTS.forEach(sl => { if (GameData.getAttachment(sl, bench[sl])) gunMods[sl] = bench[sl]; });
+      }
+      push('gear', type, id, cfg.name, status, cfg.price, { item });
+    });
+    if (GameData.WEAPONS[kit.weapon]) GameData.MOD_SLOTS.forEach(slot => {
+      const att = GameData.getAttachment(slot, (kit.mods || {})[slot]);
+      if (!att) return;
+      push('mod', slot, att.id, att.name, gunMods[slot] === att.id ? 'ok' : (countAttachment(slot, att.id) ? 'stash' : 'buy'), att.price);
+    });
+    const am = GameData.AMMO_TIERS[kit.ammo];
+    if (am && kit.ammoAmt > 0) {
+      const inStash = s.stash.filter(it => it && it.gearType === 'ammo' && it.gearId === am.id).reduce((n, it) => n + (it.ammoCount || 0), 0);
+      const short = kit.ammoAmt - (s.ammoStock[am.id] || 0);
+      const packs = Math.max(0, Math.ceil((short - inStash) / am.packSize));
+      push('ammo', 'ammo', am.id, `${am.name} ×${kit.ammoAmt}`, short <= 0 ? 'ok' : (packs ? 'buy' : 'stash'), packs * am.price, { packs });
+    }
+    Object.entries(kit.supplies || {}).forEach(([id, want]) => {
+      const sp = GameData.SUPPLIES[id], lack = want - ((s.supplies || {})[id] || 0);
+      if (sp && want > 0) push('supply', id, id, `${sp.name} ×${want}`, lack <= 0 ? 'ok' : 'buy', lack * sp.price, { lack });
+    });
+    return { rows, cost: rows.reduce((n, r) => n + r.cost, 0), ready: rows.every(r => r.status === 'ok') };
+  }
+
+  // 一鍵整裝：優先調用倉庫；buy=true 時扣款補齊缺件，錢不夠則整筆不執行
+  function applyKit(kit, buy = true) {
+    const s = get(), plan = planKit(kit);
+    if (buy && plan.cost > (s.credits || 0)) return { ok: false, reason: 'credits', cost: plan.cost };
+    let spent = 0, skipped = 0, gunReady = true;
+    const pay = r => { s.credits -= r.cost; spent += r.cost; };
+    plan.rows.forEach(r => {
+      if (r.kind === 'ammo') {
+        if (r.status !== 'ok') {
+          s.stash = s.stash.filter(it => {
+            if (!it || it.gearType !== 'ammo' || it.gearId !== r.id) return true;
+            s.ammoStock[r.id] = (s.ammoStock[r.id] || 0) + (it.ammoCount || 0);
+            return false;
+          });
+          if (r.packs && buy) { pay(r); s.ammoStock[r.id] = (s.ammoStock[r.id] || 0) + r.packs * GameData.AMMO_TIERS[r.id].packSize; }
+          else if (r.packs) skipped++;
+        }
+        if ((s.ammoStock[r.id] || 0) > 0) s.equippedAmmo = r.id;
+        return;
+      }
+      if (r.status === 'ok') return;
+      if ((r.status === 'buy' && !buy) || (r.kind === 'mod' && !gunReady)) {
+        skipped++;
+        if (r.slot === 'weapon') gunReady = false;
+        return;
+      }
+      if (r.kind === 'gear') {
+        if (r.item) s.stash.splice(s.stash.indexOf(r.item), 1); else pay(r);
+        wearGear(r.slot, r.item || { gearId: r.id });
+        const owned = { weapon: 'ownedWeapons', helmet: 'ownedHelmets', armor: 'ownedArmors', backpack: 'ownedBackpacks' }[r.slot];
+        if (owned && !s[owned].includes(r.id)) s[owned].push(r.id);
+      } else if (r.kind === 'mod') {
+        const res = setMod(kit.weapon, r.slot, r.id, { buy });
+        if (res.ok) spent += res.cost; else skipped++;
+      } else {
+        pay(r);
+        s.supplies[r.id] = (s.supplies[r.id] || 0) + r.lack;
+      }
+    });
+    save();
+    return { ok: true, cost: spent, skipped };
+  }
+
   function getWeaponMods(weaponId) {
     const s = get();
     if (!s.weaponMods[weaponId]) {
@@ -428,9 +818,9 @@ window.GameStorage = (function () {
 
   function getItemGridSize(type, id) {
     if (type === 'weapon') {
-      if (id === 'revolver357') return { w: 2, h: 1 }; // 2格
+      if (id === 'revolver357' || id === 'starfall') return { w: 2, h: 1 }; // 2格
       if (id === 'mp5') return { w: 3, h: 2 };         // 6格
-      if (id === 'm24') return { w: 5, h: 2 };         // 10格
+      if (id === 'm24' || id === 'stygian' || id === 'sunwheel') return { w: 5, h: 2 }; // 10格
       return { w: 4, h: 2 };                           // 8格 (步枪/霰弹)
     }
     if (type === 'helmet') return { w: 2, h: 2 };      // 4格
@@ -441,6 +831,9 @@ window.GameStorage = (function () {
     if (type === 'backpack') {
       const lv = (GameData.BACKPACKS[id] && GameData.BACKPACKS[id].lv) || 1;
       return lv >= 3 ? { w: 3, h: 4 } : (lv >= 2 ? { w: 3, h: 3 } : { w: 2, h: 3 }); // 6 / 9 / 12格
+    }
+    if (type === 'magazine' && GameData.MAGAZINES[id]) {
+      return { w: GameData.MAGAZINES[id].w, h: GameData.MAGAZINES[id].h }; // 2 / 4格
     }
     return { w: 1, h: 1 };
   }
@@ -613,10 +1006,7 @@ window.GameStorage = (function () {
   function deliverMailAttachment(s, item) {
     if (!item) return true;
     if (item.attSlot && item.attId) {
-      if (!s.ownedAttachments) s.ownedAttachments = {};
-      if (!Array.isArray(s.ownedAttachments[item.attSlot])) s.ownedAttachments[item.attSlot] = ['none'];
-      if (!s.ownedAttachments[item.attSlot].includes(item.attId)) s.ownedAttachments[item.attSlot].push(item.attId);
-      return true;
+      return addAttachment(item.attSlot, item.attId);
     }
     if (item.gearType === 'ammo' && item.gearId && item.ammoCount > 0) {
       if (!s.ammoStock) s.ammoStock = {};
@@ -815,6 +1205,22 @@ window.GameStorage = (function () {
     resetKeybinds,
     formatKeyCode,
     getWeaponMods,
+    countAttachment,
+    addAttachment,
+    buyAttachment,
+    setMod,
+    detachMods,
+    quoteMods,
+    unequipToStash,
+    wearGear,
+    canFitInBackpack,
+    getRaidAmmoPlan,
+    prepareRaid,
+    settleRaidLoadout,
+    settleAfterRaid,
+    captureKit,
+    planKit,
+    applyKit,
     getStashValue,
     getItemGridSize,
     getStashUsedCells,

@@ -154,7 +154,12 @@ window.GameGLB = (function () {
         .replace('mapN.xy *= normalScale;', `
           vec2 hem = min(vUv, 1.0 - vUv);
           mapN.xy *= normalScale * smoothstep(0.0, 2.0 / 1024.0, min(hem.x, hem.y));
-        `);
+        `) + `
+        // 織紋擾動若直接進硬切色階，明暗門檻附近會逐像素翻轉成雜點。
+        // 受光改回幾何法線，織紋另存為連續明暗，整片布料都看得到且不閃爍。
+        vec3 szThread = normal - geometryNormal;
+        normal = geometryNormal;
+      `;
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', detail);
     }
     if (shader.defines.SZ_DYED) {
@@ -181,6 +186,9 @@ window.GameGLB = (function () {
           gl_FragColor.rgb = szAnimeCel(diffuseColor.rgb, metalnessFactor, roughnessFactor, gl_FragColor.rgb, reflectedLight.directDiffuse,
             reflectedLight.directSpecular, reflectedLight.indirectSpecular, totalEmissiveRadiance,
             normal, geometry.viewDir, SZ_ANIME_FLOOR, SZ_ANIME_RIM, SZ_ANIME_WARM);
+          #ifdef SZ_WEAVE
+            gl_FragColor.rgb *= 1.0 + clamp(dot(szThread, vec3(0.45, 0.80, 0.40)) * 0.75, -0.10, 0.10);
+          #endif
         #endif
         #include <tonemapping_fragment>
         gl_FragColor.rgb += totalEmissiveRadiance * SZ_ANIME_POP;
@@ -316,6 +324,27 @@ window.GameGLB = (function () {
     return mat;
   }
 
+  // 臉部與頭皮的多邊形較大，原法線經三階色階硬切後，下頜與臉頰會出現三角形色塊。
+  // 法線大部分改取包覆頭型的橢球，明暗交界成為平順弧線；保留少量原法線維持鼻樑與眼窩。
+  function smoothFaceNormals(geo) {
+    const pos = geo.attributes.position, nor = geo.attributes.normal;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) / 0.0110, y = (pos.getY(i) - 0.118) / 0.0182, z = pos.getZ(i) / 0.0121;
+      const k = 0.85 / (Math.hypot(x, y, z) || 1);
+      const nx = x * k + nor.getX(i) * 0.15, ny = y * k + nor.getY(i) * 0.15, nz = z * k + nor.getZ(i) * 0.15;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      nor.setXYZ(i, nx / l, ny / l, nz / l);
+    }
+  }
+
+  // 多名行者內嵌同一張粗糙金屬度圖。內容與用途相同時只建立一份貼圖，避免重複解碼與佔用顯示記憶體。
+  const sharedTextures = new Map();
+  function textureKey(bytes, role) {
+    let h = 2166136261;
+    for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 16777619);
+    return role + ':' + bytes.length + ':' + (h >>> 0);
+  }
+
   function parseGLB(buffer) {
     if (!window.THREE || !buffer || buffer.byteLength < 20) return null;
     const dv = new DataView(buffer);
@@ -358,12 +387,18 @@ window.GameGLB = (function () {
 
     // Load embedded textures (PNG/JPEG)
     const isMobTex = !!(typeof window !== 'undefined' && window.SZ_DEVICE && (window.SZ_DEVICE.isMobile || window.SZ_DEVICE.isLowEnd));
-    const textures = (json.textures || []).map(tex => {
+    const colorTextures = new Set();
+    (json.materials || []).forEach(m => [m.pbrMetallicRoughness?.baseColorTexture, m.emissiveTexture]
+      .forEach(t => t && colorTextures.add(t.index)));
+    const textures = (json.textures || []).map((tex, texIdx) => {
       try {
         const imgDef = json.images && json.images[tex.source];
         if (!imgDef || imgDef.bufferView == null) return null;
         const bv = json.bufferViews[imgDef.bufferView];
         const bytes = new Uint8Array(buffer, binStart + (bv.byteOffset || 0), bv.byteLength);
+        // 色彩與資料貼圖的編碼不同，用途列入鍵值。解碼失敗者移出快取，之後可重試。
+        const key = textureKey(bytes, (colorTextures.has(texIdx) ? 'color' : 'data') + (isMobTex ? 4 : 8));
+        if (sharedTextures.has(key)) return sharedTextures.get(key);
         const blob = new Blob([bytes], { type: imgDef.mimeType || 'image/png' });
         const url = URL.createObjectURL(blob);
         const img = new Image();
@@ -376,6 +411,8 @@ window.GameGLB = (function () {
         t.magFilter = THREE.LinearFilter;
         t.anisotropy = isMobTex ? 4 : 8;
         img.onload = () => { t.needsUpdate = true; URL.revokeObjectURL(url); };
+        img.onerror = () => { sharedTextures.delete(key); URL.revokeObjectURL(url); };
+        sharedTextures.set(key, t);
         img.src = url;
         return t;
       } catch { return null; }
@@ -573,6 +610,7 @@ window.GameGLB = (function () {
           const mat = (prim.material != null && materials[prim.material])
             ? materials[prim.material]
             : new THREE.MeshStandardMaterial({ color: 0xb0c4d8, metalness: 0.72, roughness: 0.28 });
+          if (nd.name === 'Head_AnimeFace' && /^Mat_(Face|Skin)$/.test(mat.name)) smoothFaceNormals(geo);
           const mesh = new THREE.Mesh(geo, mat);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
@@ -730,7 +768,8 @@ window.GameGLB = (function () {
   }
 
   const ANIME_WALKER_IDS = ['vanguard', 'phantom', 'aegis', 'bastion', 'nova', 'umbra', 'solis', 'vulcan'];
-  const BLENDER_WEAPON_IDS = ['ak47', 'm4a1', 'scar', 'mp5', 'vector', 'p90', 'm249', 'm870', 'm24', 'revolver357'];
+  const BLENDER_WEAPON_IDS = ['ak47', 'm4a1', 'scar', 'mp5', 'vector', 'p90', 'm249', 'm870', 'm24', 'revolver357',
+    'frostlance', 'stormmaw', 'starfall', 'sunwheel', 'stygian'];
   const pendingModels = new Map();
   const modelQueue = [];
   let activeModelLoads = 0;
@@ -826,6 +865,20 @@ window.GameGLB = (function () {
     return queueModel('builtin_weapon_' + id, 'weapon_' + id + '.glb', 'blenderWeaponsReady');
   }
 
+  // 配件與獨立彈匣模型：原點即裝配面，鍵名 part_<id>。
+  function ensurePartLoaded(id) {
+    if (!id || id === 'none' || !/^[a-z0-9_]+$/.test(id)) return Promise.resolve(false);
+    return queueModel('part_' + id, 'attachment_' + id + '.glb', 'blenderWeaponsReady');
+  }
+
+  // 近戰刀模：保留原尺寸與原點（握把落在各刀 handleZ），鍵名 builtin_<刀款>。
+  function ensureKnifeLoaded(id) {
+    // 当前刀身由 createKnifeModel 生成。只下载明确配置了独立文件的刀款。
+    const file = window.GameData?.KNIFE_SKINS?.[id]?.modelFile;
+    if (!file) return Promise.resolve(false);
+    return queueModel('builtin_' + id, file, 'knifeModelReady');
+  }
+
   function loadKnifeAnimation() {
     return queueModel('anim_knife_switch', 'knife_switch_anim.glb', 'knifeSwitchAnimReady');
   }
@@ -835,23 +888,26 @@ window.GameGLB = (function () {
     return Promise.all([
       ...ANIME_WALKER_IDS.map(ensureWalkerLoaded),
       ...BLENDER_WEAPON_IDS.map(ensureWeaponLoaded),
+      ...Object.keys(window.GameData?.KNIFE_SKINS || {}).filter(id => GameData.KNIFE_SKINS[id].modelFile).map(ensureKnifeLoaded),
       loadKnifeAnimation(),
     ]);
   }
 
   async function preloadEquippedModels() {
-    let eqWalker = 'phantom', eqWeapon = 'ak47';
+    let eqWalker = 'phantom', eqWeapon = 'ak47', eqKnife = 'knife_default', eqParts = [];
     try {
       const sv = window.GameStorage && GameStorage.get && GameStorage.get();
       if (sv && sv.equippedOperator && ANIME_WALKER_IDS.includes(sv.equippedOperator)) eqWalker = sv.equippedOperator;
       if (sv && sv.equippedWeapon && BLENDER_WEAPON_IDS.includes(sv.equippedWeapon)) eqWeapon = sv.equippedWeapon;
+      eqKnife = window.GameData?.resolveKnifeId?.(sv?.equippedKnife) || eqKnife;
+      eqParts = Object.values(sv?.weaponMods?.[eqWeapon] || {});
     } catch { }
 
     const walker = ensureWalkerLoaded(eqWalker).then(loaded => {
       const base = window.GameData?.WALKER_BASE?.[eqWalker];
       if (!loaded && base) return ensureWalkerLoaded(base);
     });
-    await Promise.all([walker, ensureWeaponLoaded(eqWeapon), loadKnifeAnimation()]);
+    await Promise.all([walker, ensureWeaponLoaded(eqWeapon), loadKnifeAnimation(), ensureKnifeLoaded(eqKnife), ...eqParts.map(ensurePartLoaded)]);
   }
 
   // Auto-load user-imported .glb models + built-in Blender Anime Walkers on startup
@@ -862,5 +918,5 @@ window.GameGLB = (function () {
     });
   }
 
-  return { importFile, deleteRaw, hasCustom, hasRaw, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureWeaponLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook };
+  return { importFile, deleteRaw, hasCustom, hasRaw, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureWeaponLoaded, ensurePartLoaded, ensureKnifeLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook };
 })();

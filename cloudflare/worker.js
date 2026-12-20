@@ -502,7 +502,11 @@ export class EclipseGameHub extends DurableObject {
           id: p.id, name: p.name, squadId: p.squadId, team: p.team, operatorId: p.operatorId,
           weaponId: p.weaponId, skinId: p.skinId,
           helmetId: p.helmetId || '', armorId: p.armorId || '', backpackId: p.backpackId || '',
-          x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: p.hp, alive: p.alive
+          x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: p.hp, alive: p.alive,
+          eyeHeight: p.eyeHeight, pitch: p.pitch, spd: p.spd, slot: p.slot, knifeId: p.knifeId,
+          walkerId: p.walkerId || p.operatorId, opSkinId: p.opSkinId,
+          sliding: p.sliding, crouching: p.crouching, airborne: p.airborne, velY: p.velY,
+          ads: p.ads, inspecting: p.inspecting, reloading: p.reloading, slash: p.slash
         });
       }
     }
@@ -775,6 +779,7 @@ export class EclipseGameHub extends DurableObject {
         const room = this.rooms.get(player.roomId);
         if (!room) return;
         player.x = msg.x; player.y = msg.y; player.z = msg.z;
+        player.eyeHeight = Number.isFinite(msg.eyeHeight) ? Math.max(0.85, Math.min(1.7, msg.eyeHeight)) : undefined;
         player.yaw = msg.yaw; player.pitch = msg.pitch;
         player.hp = msg.hp; player.armor = msg.armor;
         player.alive = msg.alive !== false;
@@ -814,6 +819,7 @@ export class EclipseGameHub extends DurableObject {
           backpackId: player.backpackId || '',
           slot: player.slot,
           x: player.x, y: player.y, z: player.z,
+          eyeHeight: player.eyeHeight,
           yaw: player.yaw, pitch: player.pitch,
           hp: player.hp, armor: player.armor,
           alive: player.alive,

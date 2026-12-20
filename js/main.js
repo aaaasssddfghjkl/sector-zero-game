@@ -282,12 +282,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
   function syncVirtualLandscapeMetrics() {
     const rootStyle = document.documentElement.style;
+    const dims = window.getGameViewportSize();
+    document.body.classList.toggle('compact-landscape', dims.width > dims.height && dims.height <= 500);
     if (!window.isVirtualLandscape()) {
       rootStyle.removeProperty('--vl-w');
       rootStyle.removeProperty('--vl-h');
       return;
     }
-    const dims = computeVirtualLandscapeDims();
     rootStyle.setProperty('--vl-w', dims.width + 'px');
     rootStyle.setProperty('--vl-h', dims.height + 'px');
   }
@@ -468,17 +469,19 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  const onPhysicalOrientationSync = () => {
+  const onPhysicalOrientationSync = event => {
+    // triggerViewportSync 会派发 resize，处理它时不可再派发同一个事件。
+    syncVirtualLandscapeMetrics();
     if (isRealHardwareLandscape()) {
       if (window.isVirtualLandscape()) {
         window.exitVirtualLandscape();
       }
       if (rotOv) rotOv.classList.add('dismissed');
-    } else if (window.isVirtualLandscape()) {
-      syncVirtualLandscapeMetrics();
+    } else if (window.isVirtualLandscape() && event?.target !== window) {
       triggerViewportSync();
     }
   };
+  syncVirtualLandscapeMetrics();
   window.addEventListener('orientationchange', () => setTimeout(onPhysicalOrientationSync, 120));
   window.addEventListener('resize', onPhysicalOrientationSync);
   if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {

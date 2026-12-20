@@ -619,7 +619,7 @@ window.GameModels = (function () {
     return maps;
   }
 
-  function createFirstPersonArms(walkerSkin = null, walkerId = 'phantom', weaponId = 'm4a1') {
+  function createFirstPersonArms(walkerSkin = null, walkerId = 'phantom', weaponId = 'm4a1', weaponData = {}) {
     const walkerPal = {
       vanguard: { body: 0x1b1d24, accent: 0xf97316 },
       phantom:  { body: 0x141522, accent: 0xc048f0 },
@@ -650,9 +650,14 @@ window.GameModels = (function () {
       m249:        [-0.012, -0.018, -0.35],
       m870:        [-0.010, -0.024, -0.32],
       m24:         [-0.010, -0.014, -0.38],
-      revolver357: [-0.018, -0.072,  0.022]
+      revolver357: [-0.018, -0.072,  0.022],
+      frostlance:  [-0.010, -0.018, -0.32],
+      stormmaw:    [-0.010, -0.026, -0.31],
+      starfall:    [-0.018, -0.072,  0.022],
+      sunwheel:    [-0.012, -0.020, -0.36],
+      stygian:     [-0.010, -0.018, -0.42]
     };
-    const isRev = weaponId === 'revolver357';
+    const isRev = isPistolWeapon(weaponId);
     const lGt = LEFT_GRIP_TARGETS[weaponId] || LEFT_GRIP_TARGETS.m4a1;
 
     // 1. Hand meshes locked directly to weapon grip anchors (parented to gunMesh)
@@ -689,6 +694,14 @@ window.GameModels = (function () {
     lHand.name = 'fpLeftHand';
     lHand.position.set(lGt[0], lGt[1], lGt[2]);
     lHand.rotation.set(isRev ? -0.16 : -0.04, isRev ? 0.22 : 0.34, isRev ? 0.14 : 0.10);
+    const grip = weaponData.buildMods?.grip;
+    const mount = weaponData.mount;
+    if (!isRev && mount && ['vertical', 'stubby_ergo', 'apex_vert', 'angled'].includes(grip)) {
+      // 手指包住下挂握把，掌心避开护木底面；以各枪的实际安装点为准。
+      const depth = grip === 'angled' ? 0.039 : grip === 'stubby_ergo' ? 0.052 : 0.074;
+      lHand.position.set(-0.018, mount.gripY - depth, mount.gripZ + 0.025);
+      lHand.rotation.set(grip === 'angled' ? -0.25 : -0.08, 0.22, 0.12);
+    }
     lHand.userData.basePos = lHand.position.clone();
     gunHandsGroup.add(lHand);
 
@@ -824,7 +837,8 @@ window.GameModels = (function () {
     ud.rPole.set(s.right.x - s.x, s.right.y + .35 * s.y, s.right.z);
     s.yaw += (yaw - s.yaw) * k;
     s.roll += (roll - s.roll) * k;
-    s.support.lerp(hand.position, reset ? 1 : 1 - Math.exp(-40 * dt));
+    // 弹匣与手使用同一条位移曲线，避免低帧率时二次插值导致手指滞后。
+    s.support.lerp(hand.position, reset || hand.userData.onMagazine ? 1 : 1 - Math.exp(-40 * dt));
     hand.position.copy(s.support);
     const twist = THREE.MathUtils.clamp(s.yaw - yaw, -.11, .11);
     const bank = THREE.MathUtils.clamp(s.roll - roll, -.10, .10);
@@ -993,6 +1007,91 @@ window.GameModels = (function () {
 
       fx.orbiters.push(cloud);
     }
+  }
+
+  function isPistolWeapon(weaponId) {
+    return GameData.WEAPONS[weaponId]?.type === 'REVOLVER';
+  }
+
+  // 新槍 GLB 尚未載入（或載入失敗）時沿用的備援外形；配件掛點同步改用該外形的數值。
+  const WEAPON_FALLBACK_SHAPE = Object.freeze({
+    frostlance: 'scar', stormmaw: 'm870', starfall: 'revolver357', sunwheel: 'm249', stygian: 'm24'
+  });
+
+  // 掛點以實際 GLB 外殼射線量測為準：重新匯出模型後配件不會懸空或陷入槍身，量不到才退回表定值。
+  const _mountCache = new Map();
+  function calibrateWeaponMount(weaponId, gun, table) {
+    const cached = _mountCache.get(weaponId);
+    if (cached) return cached;
+    const out = { ...table, mag: { ...table.mag } };
+    const shell = [], mags = [], tips = [], dots = [];
+    const visit = (o, inherited) => {
+      const name = o.name || inherited;
+      if (o.isMesh) {
+        if (/^(Mag_|AmmoDrum_)/.test(name)) mags.push(o);
+        else if (/^Sight_FrontDot/.test(name)) dots.push(o);
+        else if (/^Tip/.test(name)) tips.push(o);
+        else if (!/^(Sight_|Stock_|PDW|ShotStock|Grip_|Trig)/.test(name)) shell.push(o);
+      }
+      o.children.forEach(c => visit(c, name));
+    };
+    gun.updateMatrixWorld(true);
+    visit(gun, '');
+    const ray = new THREE.Raycaster();
+    const hit = (x, y, z, dx, dy, dz, axis) => {
+      ray.set(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, dy, dz));
+      const h = ray.intersectObjects(shell, false)[0];
+      return h ? h.point[axis] : null;
+    };
+    const pick = (values, fn, fallback, tolerance) => {
+      const ok = values.filter(v => v != null && Math.abs(v - fallback) <= tolerance);
+      return ok.length ? fn(...ok) : fallback;
+    };
+    const boxOf = list => list.reduce((b, o) => b.expandByObject(o), new THREE.Box3());
+    const around = (z, span) => [-1, -0.5, 0, 0.5, 1].map(k => z + k * span);
+
+    out.railTopY = pick(around(table.opticZ, 0.028).map(z => hit(0, 0.4, z, 0, -1, 0, 'y')), Math.max, table.railTopY, 0.03);
+    out.gripY = pick(around(table.gripZ, 0.010).map(z => hit(0, -0.4, z, 0, 1, 0, 'y')), Math.max, table.gripY, 0.03);
+    const hgZs = around(table.hgZ, table.hgLen * 0.42);
+    out.hgTopY = pick(hgZs.map(z => hit(0, 0.4, z, 0, -1, 0, 'y')), Math.max, table.hgTopY, 0.02);
+    out.hgBotY = pick(hgZs.map(z => hit(0, -0.4, z, 0, 1, 0, 'y')), Math.min, table.hgBotY, 0.02);
+    const midY = (out.hgTopY + out.hgBotY) / 2;
+    out.hgHalfX = pick(hgZs.map(z => hit(0.4, midY, z, -1, 0, 0, 'x')), Math.max, table.hgHalfX, 0.02);
+    const rear = pick([hit(0, table.stockY, 0.5, 0, 0, -1, 'z')], Math.max, table.stockZ, 0.05);
+    out.stockZ = rear === table.stockZ ? rear : rear + 0.010;
+    if (tips.length) {
+      const b = boxOf(tips);
+      out.barrelY = (b.min.y + b.max.y) / 2;
+      out.barrelEndZ = b.min.z;
+      // 槍口配件 GLB 原點在尾端、本體往 -Z 延伸；seat 必須取 Tip 最前端（b.min.z）。
+      // 舊值 b.max.z - 0.012 落在 Tip 後端（機匣側），會讓消音器整根往後縮 3.3~6cm（俗稱跑歪）。
+      // 前端再向後重叠 6mm，確保套筒咬住槍管、不留浮空接縫。
+      out.muzzleSeatZ = b.min.z + 0.006;
+    }
+    if (dots.length) {
+      const b = boxOf(dots);
+      out.ironY = (b.min.y + b.max.y) / 2;
+    }
+    if (mags.length && table.mag.hasMag) {
+      const b = boxOf(mags), v = new THREE.Vector3();
+      // 彈鏈／彈鼓可能高於井口，只取井口高度附近的頂緣。
+      const lip = Math.min(b.max.y, table.mag.y + 0.012);
+      let near = Infinity, far = -Infinity;
+      mags.forEach(o => {
+        const pos = o.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          if (v.y < lip - 0.014 || v.y > lip + 0.001) continue;
+          near = Math.min(near, v.z);
+          far = Math.max(far, v.z);
+        }
+      });
+      const z = (near + far) / 2;
+      out.mag.y = lip;
+      if (Number.isFinite(z) && Math.abs(z - table.mag.z) < 0.05) out.mag.z = z;
+    }
+    _mountCache.set(weaponId, out);
+    return out;
   }
 
   function createWeaponModel(weaponId, skinId = 'default', mods = {}) {
@@ -1246,16 +1345,13 @@ window.GameModels = (function () {
       addTopRail(g, zRear - 0.01, zFront + 0.01, 0.008 + radius, darkM);
     }
 
-    const blenderGun = (window.GameGLB && GameGLB.getRawClone) ? GameGLB.getRawClone('builtin_weapon_' + weaponId) : null;
-    if (!blenderGun) window.GameGLB?.ensureWeaponLoaded?.(weaponId);
-    if (blenderGun) {
-      const isDefaultSk = (skinId === 'default');
-      const cBody = new THREE.Color(skin.body);
-      const cAcc = new THREE.Color(skin.accent);
-      const cGlow = new THREE.Color(skin.emissive || 0x2cf4ff);
-      blenderGun.traverse(o => {
-        // GLB 載入器把名稱放在群組上，子網格本身可能沒有名稱。
-        if (mOptic !== 'none' && weaponId !== 'm24' && /^Sight_/i.test(o.name)) o.visible = false;
+    const shapeId = WEAPON_FALLBACK_SHAPE[weaponId] || weaponId;
+    const isDefaultSk = (skinId === 'default');
+    const cBody = new THREE.Color(skin.body);
+    const cAcc = new THREE.Color(skin.accent);
+    const cGlow = new THREE.Color(skin.emissive || 0x2cf4ff);
+    // 槍身與配件 GLB 共用同一套材質命名，塗裝一併套用。
+    const tintGlb = root => root.traverse(o => {
         if (!o.isMesh || !o.material) return;
         const mn = o.material.name || '';
         if (mn.includes('Mat_Wep_Body')) {
@@ -1285,13 +1381,35 @@ window.GameModels = (function () {
             o.material.emissiveIntensity = tier === 'red' ? 1.9 : (tier === 'gold' ? 1.55 : 1.35);
           }
         }
+    });
+
+    const missingAssets = [];
+    const partClone = id => {
+      if (!id || id === 'none' || !window.GameGLB?.ensurePartLoaded) return null;
+      const clone = GameGLB.getRawClone('part_' + id);
+      if (!clone) { missingAssets.push(GameGLB.ensurePartLoaded(id)); return null; }
+      tintGlb(clone);
+      if (id === 'transparent_45') clone.traverse(o => {
+        if (o.isMesh && (o.material.name || '').includes('Mat_Wep_Accent')) {
+          o.material.transparent = true;
+          o.material.opacity = 0.42;
+          o.material.depthWrite = false;
+        }
       });
+      return clone;
+    };
+    const blenderGun = (window.GameGLB && GameGLB.getRawClone) ? GameGLB.getRawClone('builtin_weapon_' + weaponId) : null;
+    if (!blenderGun && window.GameGLB?.ensureWeaponLoaded) missingAssets.push(GameGLB.ensureWeaponLoaded(weaponId));
+    if (blenderGun) {
+      blenderGun.traverse(o => {
+        // GLB 載入器把名稱放在群組上，子網格本身可能沒有名稱。
+        if (mOptic !== 'none' && weaponId !== 'm24' && weaponId !== 'stygian' && /^Sight_/i.test(o.name)) o.visible = false;
+      });
+      tintGlb(blenderGun);
       g.add(blenderGun);
       // 新外殼已內建準星座、發光條和側面讀數，不再疊加固定座標的舊裝飾。
-      const bEndMap = { ak47: -0.68, m4a1: -0.70, scar: -0.72, mp5: -0.47, vector: -0.40, p90: -0.34, m249: -0.80, m870: -0.71, m24: -0.96, revolver357: -0.31 };
-      barrelEndZ = bEndMap[weaponId] || -0.70;
       g.userData.isBlenderWeapon = true;
-    } else if (weaponId === 'revolver357') {
+    } else if (shapeId === 'revolver357') {
       g.add(extrudeSideProfile(s => {
         s.moveTo(-0.08, 0.038);
         s.lineTo(0.13, 0.038);
@@ -1323,7 +1441,7 @@ window.GameModels = (function () {
       }, 0.034, woodM, 0.005));
       addCleanTrigger(g, -0.01, darkM, steelM);
       barrelEndZ = -0.46;
-    } else if (weaponId === 'mp5') {
+    } else if (shapeId === 'mp5') {
       g.add(bevelBox(0.042, 0.064, 0.32, bodyM, 0, -0.004, -0.09, 0.008));
       g.add(cyl(0.022, 0.022, 0.32, 16, bodyM, 0, 0.024, -0.09, Math.PI / 2));
       g.add(cyl(0.014, 0.015, 0.25, 14, accM, 0, 0.036, -0.23, Math.PI / 2));
@@ -1362,7 +1480,7 @@ window.GameModels = (function () {
       }, 0.038, darkM, 0.003));
       addCleanTrigger(g, -0.03, darkM, steelM);
       barrelEndZ = -0.53;
-    } else if (weaponId === 'm870') {
+    } else if (shapeId === 'm870') {
       g.add(bevelBox(0.046, 0.074, 0.31, bodyM, 0, 0, -0.08, 0.008));
       g.add(cyl(0.022, 0.022, 0.31, 14, bodyM, 0, 0.026, -0.08, Math.PI / 2));
       addReceiverDetails(-0.08, null, 0.074);
@@ -1398,7 +1516,7 @@ window.GameModels = (function () {
       g.add(bevelBox(0.042, 0.104, 0.018, darkM, 0, -0.062, 0.358, 0.004));
       addCleanTrigger(g, 0.01, darkM, steelM);
       barrelEndZ = -0.80;
-    } else if (weaponId === 'm24') {
+    } else if (shapeId === 'm24') {
       g.add(bevelBox(0.046, 0.068, 0.48, bodyM, 0, 0, -0.14, 0.007));
       addReceiverDetails(-0.06, -0.14, 0.068);
       g.add(cyl(0.012, 0.017, 0.64, 16, steelM, 0, 0.020, -0.66, Math.PI / 2));
@@ -1445,7 +1563,7 @@ window.GameModels = (function () {
       addScopeGlassAndReticle(0.030, 0.094, -0.382, 0.062, skin.emissive || 0x2cf4ff);
       addCleanTrigger(g, -0.01, darkM, steelM);
       barrelEndZ = -1.04;
-    } else if (weaponId === 'm4a1') {
+    } else if (shapeId === 'm4a1') {
       g.add(bevelBox(0.044, 0.046, 0.28, bodyM, 0, 0.016, -0.08, 0.006));
       g.add(bevelBox(0.042, 0.042, 0.24, accM, 0, -0.022, -0.07, 0.006));
       g.add(bevelBox(0.026, 0.014, 0.045, steelM, 0, 0.038, 0.055, 0.002));
@@ -1475,7 +1593,7 @@ window.GameModels = (function () {
       g.add(makeCTRStock(accM, darkM, 0.068));
       addCleanTrigger(g, -0.03, darkM, steelM);
       barrelEndZ = -0.77;
-    } else if (weaponId === 'vector') {
+    } else if (shapeId === 'vector') {
       g.add(bevelBox(0.044, 0.062, 0.30, bodyM, 0, 0.018, -0.11, 0.006));
       g.add(extrudeSideProfile(s => {
         s.moveTo(0.14, 0.015); s.lineTo(0.31, 0.015);
@@ -1505,7 +1623,7 @@ window.GameModels = (function () {
       }, 0.030, darkM, 0.003));
       addCleanTrigger(g, -0.04, darkM, steelM);
       barrelEndZ = -0.57;
-    } else if (weaponId === 'p90') {
+    } else if (shapeId === 'p90') {
       const p90Body = extrudeSideProfile(s => {
         s.moveTo(-0.185, 0.024);
         s.lineTo(0.145, 0.024);
@@ -1540,7 +1658,7 @@ window.GameModels = (function () {
       g.add(cyl(0.013, 0.013, 0.14, 12, steelM, 0, 0.004, -0.32, Math.PI / 2));
       g.add(cyl(0.018, 0.016, 0.048, 10, darkM, 0, 0.004, -0.40, Math.PI / 2));
       barrelEndZ = -0.43;
-    } else if (weaponId === 'scar') {
+    } else if (shapeId === 'scar') {
       g.add(bevelBox(0.048, 0.056, 0.44, bodyM, 0, 0.018, -0.15, 0.006));
       g.add(bevelBox(0.044, 0.044, 0.25, accM, 0, -0.026, -0.06, 0.005));
       addReceiverDetails(-0.08, -0.17, 0.082);
@@ -1566,7 +1684,7 @@ window.GameModels = (function () {
       g.add(bevelBox(0.044, 0.132, 0.020, darkM, 0, -0.030, 0.336, 0.004));
       addCleanTrigger(g, -0.03, darkM, steelM);
       barrelEndZ = -0.72;
-    } else if (weaponId === 'm249') {
+    } else if (shapeId === 'm249') {
       g.add(bevelBox(0.064, 0.092, 0.42, bodyM, 0, 0.008, -0.12, 0.006));
       g.add(bevelBox(0.058, 0.028, 0.26, accM, 0, 0.062, -0.08, 0.005));
       addTopRail(g, 0.04, -0.20, 0.078, darkM);
@@ -1656,7 +1774,7 @@ window.GameModels = (function () {
     const mGrip   = (mods && mods.grip)   || 'none';
     const mMag    = (mods && mods.mag)    || 'none';
     const mStock  = (mods && mods.stock)  || 'none';
-    const isPistol = weaponId === 'revolver357';
+    const isPistol = isPistolWeapon(weaponId);
     const isBlender = !!g.userData.isBlenderWeapon;
 
     // Exact per-weapon mount coordinates calibrated directly from Blender GLB + procedural mesh bounds (zero floating!)
@@ -1670,9 +1788,39 @@ window.GameModels = (function () {
       m249:        { railTopY: 0.074, opticZ: -0.05, hgZ: -0.365, hgLen: 0.25,  hgHalfX: 0.036, hgTopY: 0.062, hgBotY: -0.010, barrelY: 0.026, gripZ: -0.36, gripY: -0.012, stockZ: 0.10, stockY: 0.014, mag: { y: -0.026, z: -0.120, rotX: 0,     hasMag: true } },
       m870:        { railTopY: 0.058, opticZ: -0.05, hgZ: -0.335, hgLen: 0.18,  hgHalfX: 0.025, hgTopY: 0.050, hgBotY: -0.026, barrelY: 0.034, gripZ: -0.34, gripY: -0.026, stockZ: 0.08, stockY: 0.004, mag: { y: 0,      z: -0.2,   rotX: 0,     hasMag: false } },
       m24:         { railTopY: 0.054, opticZ: -0.08, hgZ: -0.42,  hgLen: 0.20,  hgHalfX: 0.026, hgTopY: 0.048, hgBotY: -0.006, barrelY: 0.024, gripZ: -0.42, gripY: -0.008, stockZ: 0.10, stockY: 0.010, mag: { y: -0.028, z: -0.100, rotX: 0,     hasMag: true } },
-      revolver357: { railTopY: 0.048, opticZ: -0.14, hgZ: -0.19,  hgLen: 0.14,  hgHalfX: 0.016, hgTopY: 0.048, hgBotY: 0.002,  barrelY: 0.032, gripZ: -0.18, gripY: 0.000,  stockZ: 0.06, stockY: 0.000, mag: { y: 0,      z: 0,      rotX: 0,     hasMag: false } }
+      revolver357: { railTopY: 0.048, opticZ: -0.14, hgZ: -0.19,  hgLen: 0.14,  hgHalfX: 0.016, hgTopY: 0.048, hgBotY: 0.002,  barrelY: 0.032, gripZ: -0.18, gripY: 0.000,  stockZ: 0.06, stockY: 0.000, mag: { y: 0,      z: 0,      rotX: 0,     hasMag: false } },
+      frostlance:  { railTopY: 0.064, opticZ: -0.05, hgZ: -0.320, hgLen: 0.25,  hgHalfX: 0.027, hgTopY: 0.054, hgBotY: -0.012, barrelY: 0.024, gripZ: -0.33, gripY: -0.014, stockZ: 0.09, stockY: 0.012, mag: { y: -0.026, z: -0.110, rotX: 0,     hasMag: true } },
+      stormmaw:    { railTopY: 0.066, opticZ: -0.05, hgZ: -0.310, hgLen: 0.20,  hgHalfX: 0.030, hgTopY: 0.056, hgBotY: -0.022, barrelY: 0.028, gripZ: -0.32, gripY: -0.024, stockZ: 0.09, stockY: 0.010, mag: { y: -0.028, z: -0.115, rotX: 0,     hasMag: true } },
+      starfall:    { railTopY: 0.050, opticZ: -0.08, hgZ: -0.160, hgLen: 0.12,  hgHalfX: 0.016, hgTopY: 0.050, hgBotY: 0.000,  barrelY: 0.030, gripZ: -0.15, gripY: 0.000,  stockZ: 0.06, stockY: 0.000, mag: { y: 0,      z: 0,      rotX: 0,     hasMag: false } },
+      sunwheel:    { railTopY: 0.074, opticZ: -0.05, hgZ: -0.365, hgLen: 0.25,  hgHalfX: 0.036, hgTopY: 0.062, hgBotY: -0.014, barrelY: 0.024, gripZ: -0.36, gripY: -0.016, stockZ: 0.10, stockY: 0.014, mag: { y: -0.028, z: -0.120, rotX: 0,     hasMag: true } },
+      stygian:     { railTopY: 0.056, opticZ: -0.08, hgZ: -0.450, hgLen: 0.20,  hgHalfX: 0.028, hgTopY: 0.050, hgBotY: -0.010, barrelY: 0.026, gripZ: -0.45, gripY: -0.012, stockZ: 0.10, stockY: 0.010, mag: { y: -0.028, z: -0.100, rotX: 0,     hasMag: true } }
     };
-    const mount = WEAPON_MOUNTS[weaponId] || WEAPON_MOUNTS.m4a1;
+    const mountTable = WEAPON_MOUNTS[isBlender ? weaponId : shapeId] || WEAPON_MOUNTS.m4a1;
+    const mount = isBlender ? calibrateWeaponMount(weaponId, blenderGun, mountTable) : mountTable;
+    if (mount.barrelEndZ != null) barrelEndZ = mount.barrelEndZ;
+    g.userData.mount = mount;
+    const hasBuiltInScope = weaponId === 'm24' || weaponId === 'stygian';
+
+    // 各配件區段完成後標記所屬槽位，商店／倉庫的配件圖直接取用同一批零件，避免圖與實裝不一致。
+    let slotMark = g.children.length;
+    const placePart = (id, x, y, z) => {
+      const part = partClone(id);
+      if (!part) return null;
+      part.updateMatrixWorld(true);
+      part.userData.partBox = new THREE.Box3().setFromObject(part);
+      part.position.set(x, y, z);
+      g.add(part);
+      return part;
+    };
+    // 換裝槍管／槍口時拆掉原廠槍口件，新零件直接鎖在槍管座上。
+    if (isBlender && mount.muzzleSeatZ != null && (mMuzzle !== 'none' || mBarrel !== 'none')) {
+      blenderGun.traverse(o => { if (/^Tip/.test(o.name)) o.visible = false; });
+      barrelEndZ = mount.muzzleSeatZ;
+    }
+    const tagSlot = slot => {
+      for (let i = slotMark; i < g.children.length; i++) g.children[i].userData.modSlot = slot;
+      slotMark = g.children.length;
+    };
     if (isBlender && !g.userData.magWell) g.userData.magWell = mount.mag;
 
     // Hide Blender sub-meshes cleanly when upgraded Gunsmith hardware replaces them (wood handguard / base mag / base stock)
@@ -1720,7 +1868,11 @@ window.GameModels = (function () {
       const rlZ = mount.hgZ;
       const rlLen = mount.hgLen;
       const segs = Math.max(5, Math.round(rlLen * 44));
-      if (mRail === 'picatinny_quad') {
+      const railPart = placePart(mRail, 0, hgMidY, rlZ);
+      if (railPart) {
+        const b = railPart.userData.partBox;
+        railPart.scale.set((mount.hgHalfX + 0.006) / 0.029, (hgH / 2 + 0.006) / 0.029, rlLen / Math.max(0.05, b.max.z - b.min.z));
+      } else if (mRail === 'picatinny_quad') {
         // 四向磁悬浮脉冲导轨: Twin structural clamping collars + 4 flush glowing superconducting rails
         [-rlLen * 0.34, rlLen * 0.34].forEach(dz => {
           g.add(bevelBox(hgW + 0.007, hgH + 0.007, 0.018, steelM, 0, hgMidY, rlZ + dz, 0.0025));
@@ -1776,10 +1928,18 @@ window.GameModels = (function () {
       }
     }
 
+    tagSlot('rail');
+
     // 3. BARREL ATTACHMENTS (科幻精密枪管系统)
     if (!isPistol) {
       const bY = mount.barrelY;
-      if (mBarrel === 'heavy_fluted') {
+      // 新槍管套住原槍管後段，只讓 ext 長度伸出槍口，總長維持合理。
+      const ext = { short_cqb: 0.03, heavy_fluted: 0.13, carbon_match: 0.20, rail_overdrive: 0.18 }[mBarrel] || 0;
+      const barrelPart = placePart(mBarrel, 0, bY, 0);
+      if (barrelPart) {
+        barrelPart.position.z = barrelEndZ - ext - barrelPart.userData.partBox.min.z;
+        barrelEndZ -= ext;
+      } else if (mBarrel === 'heavy_fluted') {
         g.add(cyl(0.020, 0.022, 0.16, 14, steelM, 0, bY, barrelEndZ - 0.06, Math.PI / 2));
         g.add(bevelBox(0.030, 0.032, 0.034, darkM, 0, bY, barrelEndZ - 0.01, 0.004));
         barrelEndZ -= 0.13;
@@ -1803,18 +1963,50 @@ window.GameModels = (function () {
       }
     }
 
+    tagSlot('barrel');
+
     // 4. OPTICS (全贴合科幻瞄具 — 零间隙卡扣 + 全息镀膜镜片 + 等离子准星 + 精确 ADS 归零坐标)
     const IRON_SIGHT_Y = {
       ak47: 0.072, m4a1: 0.082, scar: 0.088, mp5: 0.068,
       vector: 0.076, p90: 0.104, m249: 0.088, m870: 0.070,
-      m24: 0.094, revolver357: 0.060
+      m24: 0.094, revolver357: 0.060, stygian: 0.098
     };
-    let adsSightY = IRON_SIGHT_Y[weaponId] || (mount.railTopY + 0.018);
+    let adsSightY = mount.ironY ?? IRON_SIGHT_Y[isBlender ? weaponId : shapeId] ?? (mount.railTopY + 0.018);
     let adsTargetZ = -0.26;
-    if (mOptic !== 'none' && weaponId !== 'm24') {
+    if (mOptic !== 'none' && !hasBuiltInScope) {
       const optZ = mount.opticZ;
       const optY = mount.railTopY + 0.001;
-      if (mOptic === 'reflex_coyote' || mOptic === 'red_dot' || mOptic === 'holo_2x' || mOptic === 'holo_prism_3x') {
+      // [瞄準軸高, 鏡片半徑, 是否筒鏡]，對應配件模型的光軸。
+      const OPTIC_AXIS = {
+        reflex_coyote: [0.029, 0.015, false], red_dot: [0.031, 0.013, false], holo_2x: [0.033, 0.018, false], holo_prism_3x: [0.037, 0.020, false],
+        acog_4x: [0.039, 0.015, true], lpvo_6x: [0.041, 0.013, true], thermal_8x: [0.045, 0.021, true], smart_target_6x: [0.046, 0.019, true]
+      };
+      const opticPart = OPTIC_AXIS[mOptic] && placePart(mOptic, 0, optY - 0.0015, optZ);
+      if (opticPart) {
+        const [axisY, lensR, tube] = OPTIC_AXIS[mOptic];
+        const b = opticPart.userData.partBox;
+        const eyeY = optY - 0.0015 + axisY;
+        if (tube) {
+          const warm = mOptic === 'thermal_8x';
+          addScopeGlassAndReticle(lensR, eyeY, optZ + b.min.z + 0.004, optZ + b.max.z - 0.004, mOptic === 'smart_target_6x' ? 0x00ffaa : (warm ? 0xff922b : (skin.emissive || 0x2cf4ff)));
+          adsTargetZ = Math.min(-0.16, -0.20 - optZ);
+        } else {
+          const red = mOptic === 'reflex_coyote' || mOptic === 'red_dot';
+          const hue = red ? 0xff2244 : 0x2cf4ff;
+          const glass = new THREE.Mesh(new THREE.CircleGeometry(lensR, 24), new THREE.MeshBasicMaterial({ color: red ? 0xff6688 : 0x66e8ff, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false }));
+          glass.position.set(0, eyeY, optZ);
+          const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0013, 10), new THREE.MeshBasicMaterial({ color: hue, side: THREE.DoubleSide }));
+          dot.position.set(0, eyeY, optZ + 0.001);
+          g.add(glass, dot);
+          if (!red) {
+            const halo = new THREE.Mesh(new THREE.RingGeometry(0.0082, 0.0093, 28), new THREE.MeshBasicMaterial({ color: hue, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+            halo.position.set(0, eyeY, optZ + 0.001);
+            g.add(halo);
+          }
+          adsTargetZ = Math.min(-0.14, -(mOptic === 'holo_prism_3x' ? 0.175 : 0.165) - optZ);
+        }
+        adsSightY = eyeY;
+      } else if (mOptic === 'reflex_coyote' || mOptic === 'red_dot' || mOptic === 'holo_2x' || mOptic === 'holo_prism_3x') {
         const isHolo = mOptic === 'holo_2x' || mOptic === 'holo_prism_3x';
         const isPrism3 = mOptic === 'holo_prism_3x';
         const isCoyote = mOptic === 'reflex_coyote';
@@ -1915,10 +2107,19 @@ window.GameModels = (function () {
       }
     }
 
+    tagSlot('optic');
+
     // 5. MUZZLE DEVICES (精确贴合枪口坐标 mount.barrelY)
     {
       const mY = mount.barrelY;
-      if (mMuzzle === 'suppressor' || mMuzzle === 'quantum_sil' || mMuzzle === 'void_suppressor') {
+      const muzzlePart = placePart(mMuzzle, 0, mY, barrelEndZ);
+      if (muzzlePart) {
+        // 防呆：槍口件尾端（本地 partBox.max.z）必須落在 barrelEndZ。
+        // 現行 GLB 尾端恰為 z=0；若日後換成原點居中的零件，自動前移避免插入槍身。
+        const tailZ = muzzlePart.userData.partBox.max.z;
+        if (Math.abs(tailZ) > 1e-4) muzzlePart.position.z -= tailZ;
+        barrelEndZ += muzzlePart.userData.partBox.min.z - tailZ;
+      } else if (mMuzzle === 'suppressor' || mMuzzle === 'quantum_sil' || mMuzzle === 'void_suppressor') {
         const isQ = mMuzzle === 'quantum_sil' || mMuzzle === 'void_suppressor';
         const isVoid = mMuzzle === 'void_suppressor';
         const sLen = isVoid ? 0.30 : (isQ ? 0.28 : 0.24);
@@ -1963,11 +2164,27 @@ window.GameModels = (function () {
       }
     }
 
+    tagSlot('muzzle');
+
     // 6. UNDERBARREL GRIPS / LASER / BIPOD (贴合每把枪实际下护木坐标 mount.gripZ / mount.gripY)
     if (!isPistol) {
       const gZ = mount.gripZ;
       const gY = mount.gripY;
-      if (mGrip === 'vertical' || mGrip === 'stubby_ergo' || mGrip === 'apex_vert') {
+      const gripPart = placePart(mGrip, 0, gY + 0.001, gZ);
+      if (gripPart) {
+        if (mGrip === 'laser') {
+          // 鐳射鎖在護木右側；下掛面保留給左手。
+          gripPart.rotation.z = Math.PI / 2;
+          gripPart.position.set(mount.hgHalfX - 0.002, hgMidY, mount.hgZ - mount.hgLen * 0.15);
+          const beam = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.0016, 0.0016, 0.36, 6),
+            new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.45, depthWrite: false })
+          );
+          beam.rotation.x = Math.PI / 2;
+          beam.position.set(mount.hgHalfX + 0.024, hgMidY, gripPart.position.z - 0.23);
+          g.add(beam);
+        }
+      } else if (mGrip === 'vertical' || mGrip === 'stubby_ergo' || mGrip === 'apex_vert') {
         const isStub = mGrip === 'stubby_ergo';
         const isApex = mGrip === 'apex_vert';
         const gH = isStub ? 0.088 : 0.132;
@@ -2030,6 +2247,8 @@ window.GameModels = (function () {
       }
     }
 
+    tagSlot('grip');
+
     // 7. MAGAZINE UPGRADES — True Curved Extruded Tactical Rifle Magazines (PMAG / Curved Banana / Twin-Drum / Transparent Brass!)
     const mw = g.userData.magWell;
     if (!isPistol && mw && mw.hasMag && mMag !== 'none') {
@@ -2038,6 +2257,7 @@ window.GameModels = (function () {
       }
       const magGrp = new THREE.Group();
       magGrp.name = 'activeMagGroup';
+      magGrp.userData.modSlot = 'mag';
       magGrp.position.set(0, mw.y + 0.016, mw.z);
       magGrp.rotation.x = mw.rotX * 0.45;
 
@@ -2068,7 +2288,12 @@ window.GameModels = (function () {
         return sub;
       }
 
-      if (mMag === 'dual_drum') {
+      const magPart = partClone(mMag);
+      if (magPart) {
+        // 彈匣模型原點在井口平面，群組已上移 16 mm，這裡扣回並保留 6 mm 入井量。
+        magPart.position.y = -0.010;
+        magGrp.add(magPart);
+      } else if (mMag === 'dual_drum') {
         magGrp.add(bevelBox(0.032, 0.14, 0.056, accM, 0, -0.028, 0, 0.005));
         [-1, 1].forEach(side => {
           const sx = side * 0.058;
@@ -2109,6 +2334,8 @@ window.GameModels = (function () {
         magGrp.add(qBar);
       } else if (mMag === 'extended') {
         magGrp.add(makeCurvedMagShell(0.23, 0.058, 0.052, 0.026, accM, 5));
+      } else {
+        magGrp.add(makeCurvedMagShell(0.165, 0.056, 0.026, 0.024, darkM, 3));
       }
       g.add(magGrp);
       g.userData.magObj = magGrp;
@@ -2126,17 +2353,67 @@ window.GameModels = (function () {
       }
     }
 
+    // 無下掛彈匣井的槍種（頂置／管式／手槍）改以側掛供彈模組呈現，避免裝了彈匣配件卻看不到。
+    if (mMag !== 'none' && !(mw && mw.hasMag)) {
+      const feed = new THREE.Group();
+      feed.userData.modSlot = 'mag';
+      if (shapeId === 'p90') {
+        [-1, 1].forEach(s => {
+          feed.add(bevelBox(0.010, 0.024, 0.200, darkM, s * 0.028, 0.061, 0.005, 0.002));
+          feed.add(bevelBox(0.004, 0.008, 0.180, glowM, s * 0.034, 0.061, 0.005, 0.001));
+        });
+      } else if (isPistol) {
+        if (shapeId === 'revolver357' && weaponId !== 'starfall') {
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.039, 0.0035, 8, 24), glowM);
+          ring.position.set(0, 0.018, -0.030);
+          feed.add(ring);
+        } else {
+          feed.add(bevelBox(0.034, 0.030, 0.056, darkM, 0, -0.152, 0.092, 0.004));
+          feed.add(bevelBox(0.036, 0.006, 0.050, glowM, 0, -0.152, 0.092, 0.001));
+        }
+      } else {
+        const sx = -(mount.hgHalfX + 0.012);
+        feed.add(bevelBox(0.008, 0.046, 0.150, darkM, sx + 0.004, 0.006, -0.075, 0.002));
+        for (let i = 0; i < 6; i++) {
+          feed.add(cyl(0.0085, 0.0085, 0.046, 12, accM, sx - 0.006, 0.010, -0.016 - i * 0.024));
+          feed.add(cyl(0.0088, 0.0088, 0.012, 12, brassGunM, sx - 0.006, -0.016, -0.016 - i * 0.024));
+        }
+      }
+      g.add(feed);
+    }
+
+    // 原廠 GLB 彈匣收進同一群組，換彈動畫才能真的抽出與插回（以往只有備援模型會動）。
+    if (isBlender && !g.userData.magObj) {
+      const parts = [];
+      blenderGun.traverse(o => { if (!o.isMesh && /^(Mag_|AmmoDrum_)/.test(o.name) && o.visible) parts.push(o); });
+      if (!parts.length) blenderGun.traverse(o => { if (o.isMesh && /^(Mag_|AmmoDrum_)/.test(o.name) && o.visible) parts.push(o); });
+      if (parts.length) {
+        const wrap = new THREE.Group();
+        wrap.name = 'activeMagGroup';
+        parts[0].parent.add(wrap);
+        parts.forEach(o => wrap.add(o));
+        g.userData.magObj = wrap;
+        g.userData.magBaseY = 0;
+      }
+    }
+
+    slotMark = g.children.length;
+
     // 8. STOCK ATTACHMENTS (贴合每把枪实际枪托基准坐标 mount.stockZ / mount.stockY)
     if (!isPistol && weaponId !== 'p90' && mStock !== 'none') {
       const sZ = mount.stockZ;
       const sY = mount.stockY;
-      if (mStock === 'skeleton_fold') {
+      const stockPart = placePart(mStock, 0, sY, sZ - 0.014);
+      if (stockPart) {
+        // 槍托模型自帶緩衝管，前端沒入機匣 14 mm。
+      } else if (mStock === 'skeleton_fold') {
         g.add(bevelBox(0.042, 0.042, 0.032, steelM, 0, sY, sZ, 0.004));
         g.add(cyl(0.010, 0.010, 0.22, 10, darkM, 0, sY + 0.014, sZ + 0.12, Math.PI / 2));
         g.add(cyl(0.0085, 0.0085, 0.23, 10, steelM, 0, sY - 0.032, sZ + 0.12, Math.PI / 2 - 0.18));
         g.add(bevelBox(0.032, 0.105, 0.020, darkM, 0, sY - 0.016, sZ + 0.24, 0.004));
       } else if (mStock === 'sniper_cheek') {
         g.add(bevelBox(0.040, 0.036, 0.040, steelM, 0, sY, sZ, 0.004));
+        g.add(cyl(0.014, 0.014, 0.16, 12, steelM, 0, sY, sZ + 0.06, Math.PI / 2));
         g.add(bevelBox(0.042, 0.024, 0.12, accM, 0, sY + 0.036, sZ + 0.13, 0.007));
         g.add(cyl(0.006, 0.006, 0.034, 8, steelM, 0, sY + 0.016, sZ + 0.10));
         g.add(cyl(0.006, 0.006, 0.034, 8, steelM, 0, sY + 0.016, sZ + 0.16));
@@ -2159,6 +2436,8 @@ window.GameModels = (function () {
       }
     }
 
+    tagSlot('stock');
+
     // Exact per-weapon 3D local anchor coordinates for Workshop 3D Callout Leader Lines
     g.userData.slotAnchors = {
       optic:  new THREE.Vector3(0, mount.railTopY + 0.020, mount.opticZ),
@@ -2172,7 +2451,7 @@ window.GameModels = (function () {
 
     // True open hollow muzzle bore on EVERY firearm
     const muzzleY = mount.barrelY;
-    const muzzleOuterR = (mMuzzle === 'suppressor' || mMuzzle === 'quantum_sil' || mMuzzle === 'void_suppressor') ? 0.024 : (weaponId === 'm870' ? 0.018 : 0.014);
+    const muzzleOuterR = (mMuzzle === 'suppressor' || mMuzzle === 'quantum_sil' || mMuzzle === 'void_suppressor') ? 0.024 : (GameData.WEAPONS[weaponId]?.type === 'SHOTGUN' ? 0.018 : 0.014);
     if (!isBlender || mMuzzle !== 'none' || mBarrel !== 'none') {
       addHollowMuzzleBore(muzzleY, barrelEndZ, muzzleOuterR);
     }
@@ -2218,7 +2497,7 @@ window.GameModels = (function () {
 
     // 只有備用程式模型需要另外加上讀數面板與基礎光條。
     if (!isBlender) {
-      const stripLen = weaponId === 'revolver357' ? 0.14 : 0.24;
+      const stripLen = isPistol ? 0.14 : 0.24;
       if (motif % 3 === 0) {
         g.add(bevelBox(0.0028, 0.0055, stripLen, glowM, 0.023, 0.024, -0.10, 0.0006));
         g.add(bevelBox(0.0028, 0.0055, stripLen, glowM, -0.023, 0.024, -0.10, 0.0006));
@@ -2329,7 +2608,7 @@ window.GameModels = (function () {
 
     // 5. Red (典藏神话级): Ultra-Luxurious Signature Core (Singularity Orb / Triple Crown / Phoenix Wings / Void Rift!)
     if (tier === 'red') {
-      const coreZ = weaponId === 'revolver357' ? -0.18 : -0.28;
+      const coreZ = isPistol ? -0.18 : -0.28;
       if (motif === 0 || motif === 3) {
         // Floating Eclipse Singularity Micro-Core + Inner White-Gold Orbit Ring
         const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.014, 1), new THREE.MeshBasicMaterial({ color: 0x0b0414 }));
@@ -2357,6 +2636,10 @@ window.GameModels = (function () {
     
 
     g.userData.adsEyeOffset = { x: 0, y: -adsSightY, z: adsTargetZ };
+    // 仍使用備援外形時，資產全部到位後通知持有者重建。
+    g.userData.buildSkin = skinId;
+    g.userData.buildMods = mods;
+    if (missingAssets.length) g.userData.assetsReady = Promise.all(missingAssets).then(r => r.every(Boolean));
 
     return g;
   }
@@ -2377,14 +2660,16 @@ window.GameModels = (function () {
     const grip = new THREE.Group();
     grip.name = 'KnifeHandRig';
     grip.position.set(x, y, z);
-    grip.rotation.set(pitch, -0.14, -0.06);
+    const hold = GameData.KNIFE_SKINS[knifeId].motion.third;
+    pitch += hold.pitch - 0.42;
+    grip.rotation.set(pitch, hold.yaw, hold.roll);
     // 握柄中心對準前臂的掌心錨點，轉動時始終繞掌心。
     knife.rotation.y = Math.PI;
     knife.position.z = KNIFE_3P_FIT[knifeId].handleZ * knife.scale.z;
     grip.add(knife);
     host.add(grip);
     walker.userData.knifeMotion = {
-      grip, pitch, wrist: pitch, bladeInertia: knifeId === 'knife_katana' ? 0.62 : 1,
+      grip, pitch, hold, wrist: pitch, bladeInertia: knifeId === 'knife_katana' ? 0.62 : 1,
       butterfly: knife.getObjectByName('butterflyHandleR')
     };
     return walker.userData.knifeMotion;
@@ -2393,7 +2678,7 @@ window.GameModels = (function () {
   function updateThirdPersonKnifeMotion(walker, dt, phase, stride, run, sprint, slide, now) {
     const motion = walker.userData.knifeMotion;
     if (!motion) return;
-    const { grip, pitch, bladeInertia, butterfly, fallbackArm } = motion;
+    const { grip, pitch, hold, bladeInertia, butterfly, fallbackArm } = motion;
     const step = Math.cos(phase);
     const impact = Math.sin(phase * 2 - 0.5);
     const swing = run * (0.22 + 0.16 * sprint) * stride;
@@ -2412,13 +2697,13 @@ window.GameModels = (function () {
       if (parts.elbowR) parts.elbowR.obj.rotation.x += elbow;
     }
 
-    const target = pitch + 1.55 * run - 0.34 * slide +
+    const target = pitch + hold.trail * run - 0.34 * slide +
       bladeInertia * (run * ((0.12 + 0.08 * sprint) * step + 0.035 * impact) + 0.045 * slideRattle);
     const follow = 1 - Math.exp(-20 * dt);
     motion.wrist += (target - motion.wrist) * follow;
     grip.rotation.x = motion.wrist;
-    grip.rotation.y = -0.14 + bladeInertia * (run * (0.09 + 0.07 * stride) + 0.28 * slide);
-    grip.rotation.z = -0.06 + bladeInertia * (run * 0.10 * step + 0.16 * slide);
+    grip.rotation.y = hold.yaw + bladeInertia * (run * (0.09 + 0.07 * stride) + 0.28 * slide);
+    grip.rotation.z = hold.roll + bladeInertia * (run * 0.10 * step + 0.16 * slide);
     // 左柄維持掌心接觸，右柄僅在轉軸上輕微向外回彈。
     if (butterfly) butterfly.rotation.x = run * (0.014 + 0.014 * impact) + slide * 0.012 * (1 + Math.sin(now * 34));
   }
@@ -2496,8 +2781,14 @@ window.GameModels = (function () {
       if (customK) return customK;
     }
 
-    const k = GameData.KNIFE_SKINS[knifeId] || GameData.KNIFE_SKINS.knife_default;
     const g = new THREE.Group();
+    // 正式刀模到貨即用，未到貨先以程序化刀模頂上並於背景下載。
+    const asset = window.GameGLB?.hasRaw('builtin_' + knifeId) && GameGLB.getRawClone('builtin_' + knifeId);
+    if (!asset && GameData.KNIFE_SKINS[knifeId]?.modelFile) {
+      const loading = window.GameGLB?.ensureKnifeLoaded?.(knifeId);
+      if (loading) g.userData.assetsReady = loading;
+    }
+    const k = GameData.KNIFE_SKINS[knifeId] || GameData.KNIFE_SKINS.knife_default;
     const bodyM = new THREE.MeshStandardMaterial({
       color: new THREE.Color(k.body).lerp(new THREE.Color(0x879db3), 0.25),
       roughness: 0.32, metalness: 0.78, envMapIntensity: 1.25,
@@ -2537,7 +2828,8 @@ window.GameModels = (function () {
       g.add(grip);
     }
 
-    if (knifeId === 'knife_butterfly') {
+    if (asset) g.add(asset);
+    else if (knifeId === 'knife_butterfly') {
       const shell = new THREE.Shape();
       shell.moveTo(0.014, 0.005);
       shell.quadraticCurveTo(0.016, 0.014, 0.002, 0.014);
@@ -3313,7 +3605,13 @@ window.GameModels = (function () {
       } else {
         geometry = mergeDetailGeometry(parts, joint, palette ? slots : null);
       }
-      const mesh = new THREE.Mesh(geometry, palette ? walkerPalette(materials) : first.material);
+      let mesh = new THREE.Mesh(geometry, palette ? walkerPalette(materials) : first.material);
+      const kneeRig = joint.userData.kneeRig;
+      if (kneeRig) {
+        const full = select, rigid = new THREE.Matrix4();
+        mesh = skinLegMesh(mesh, mesh, kneeRig).skin;
+        if (full) select = limit => skinLegGeometry(full(limit), rigid, kneeRig);
+      }
       if (select && !preview) lodBatches.push({ mesh, select });
       if (preview) mesh.name = first.parent.name + '_Batch';
       mesh.userData = { ...first.userData, sharedGeo: shared };
@@ -3337,9 +3635,29 @@ window.GameModels = (function () {
   // 描邊獨立合批。只對反向殼平均同座標法線，原甲片保留折線。
   const outlineCache = new WeakMap();
   let outlineInk;
+  // 髮線取各人髮色的深階，皮膚用暖褐，其餘維持墨色。
+  const HAIR_INK = { vanguard: 0x4c5470, phantom: 0x26123c, aegis: 0x6a4a2c, bastion: 0x120e1a,
+    nova: 0x4a5064, umbra: 0x4b4160, solis: 0x0a2c32, vulcan: 0x485060 };
+  // 線寬跟著鏡頭距離走：以 720 高畫面約 2 像素為準，遠看不糊成黑塊，近看不變粗條。
+  // 外推方向存在 normal，長度即該表面的線寬比例。
+  function outlineWidth(shader) {
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      {
+        float szDepth = max(-(modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z, 0.05);
+        float szWide = clamp(szDepth / projectionMatrix[1][1] * 0.0062, 0.0010, 0.0080);
+        transformed += normal * szWide / max(length(modelMatrix[1].xyz), 0.001);
+      }
+    `);
+  }
   function addWalkerOutlines(glb) {
-    outlineInk ||= new THREE.MeshBasicMaterial({ name: 'SZ_Outline', color: 0x181a24,
-      side: THREE.BackSide, toneMapped: false });
+    if (!outlineInk) {
+      outlineInk = new THREE.MeshBasicMaterial({ name: 'SZ_Outline', vertexColors: true,
+        side: THREE.BackSide, toneMapped: false });
+      outlineInk.onBeforeCompile = outlineWidth;
+    }
+    const hairInk = new THREE.Color(HAIR_INK[(glb.parent?.parent?.userData.assetKey || glb.parent?.userData.assetKey || '').slice(7)] ?? 0x181a24);
+    const skinInk = new THREE.Color(0x5a3434), bodyInk = new THREE.Color(0x181a24);
     const groups = new Map();
     glb.traverseVisible(o => {
       const m = o.material;
@@ -3361,6 +3679,7 @@ window.GameModels = (function () {
       if (!shell) {
         shell = mergeDetailGeometry(parts, pivot);
         const { position: pos, normal } = shell.attributes;
+        const tint = new Float32Array(pos.count * 3);
         let start = 0;
         const v = new THREE.Vector3();
         for (const part of parts) {
@@ -3373,14 +3692,18 @@ window.GameModels = (function () {
             dir.add(v.fromBufferAttribute(normal, i));
             dirs.push(dir);
           }
-          const width = /Face|Skin/.test(part.material.name) ? .006 : .008;
+          const name = part.material.name, skin = /Face|Skin/.test(name);
+          const ink = skin ? skinInk : /Hair/.test(name) || /^Head_.*(Hair|Tail|Crown|Bang)/.test(part.parent.name) ? hairInk : bodyInk;
+          // 合併方向全部算完再寫回，後面的頂點才不會讀到已改過的法線。
           for (let i = start; i < end; ++i) {
-            v.fromBufferAttribute(pos, i).addScaledVector(dirs[i-start].normalize(), width);
-            pos.setXYZ(i, v.x, v.y, v.z);
+            v.copy(dirs[i-start]).normalize().multiplyScalar(skin ? .75 : 1);
+            normal.setXYZ(i, v.x, v.y, v.z);
+            ink.toArray(tint, i * 3);
           }
           start = end;
         }
-        shell.deleteAttribute('normal'); shell.deleteAttribute('uv');
+        shell.deleteAttribute('uv');
+        shell.setAttribute('color', new THREE.BufferAttribute(tint, 3));
         cache?.set(key, shell);
       }
       const ink = new THREE.Mesh(shell, outlineInk);
@@ -3439,6 +3762,109 @@ window.GameModels = (function () {
         const spread = (heavy ? .194 : .134) - Math.abs(leg.position.x) - .015;
         leg.rotation.set(0,sign * rad(9),sign * Math.atan2(spread,leg.position.y),'ZXY');
         levelWalkerBoot(leg);
+      }
+    }
+  }
+
+  // 膝踝骨架：GLB 的腿是整段網格，依高度權重切成大腿／小腿／足三節，供引擎用兩段 IK 驅動。
+  function insertWalkerKnee(leg) {
+    const box = new THREE.Box3();
+    leg.updateWorldMatrix(true, true);
+    const inverse = leg.matrixWorld.clone().invert(), local = new THREE.Matrix4();
+    const meshes = [];
+    leg.traverse(o => {
+      if (!o.isMesh || !(/^Lower_Leg/.test(o.name) || /^Lower_Leg/.test(o.parent.name))) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box.union(o.geometry.boundingBox.clone().applyMatrix4(local.multiplyMatrices(inverse, o.matrixWorld)));
+      meshes.push(o);
+    });
+    if (!meshes.length) return null;
+    const len = -box.min.y, kneeY = -0.475 * len, ankleY = 0.10 - len;
+    const side = leg.name.slice(-1);
+    const knee = new THREE.Bone(), ankle = new THREE.Bone();
+    knee.name = 'Knee_' + side;
+    ankle.name = 'Ankle_' + side;
+    knee.position.y = kneeY;
+    ankle.position.y = ankleY - kneeY;
+    knee.add(ankle);
+    leg.add(knee);
+    const rig = {
+      knee, ankle, kneeY, ankleY,
+      thigh: -kneeY, shin: kneeY - ankleY, sole: len + ankleY,
+      toe: box.max.z, heel: box.min.z,
+      skeleton: new THREE.Skeleton([leg, knee, ankle], [
+        new THREE.Matrix4(),
+        new THREE.Matrix4().makeTranslation(0, -kneeY, 0),
+        new THREE.Matrix4().makeTranslation(0, -ankleY, 0)
+      ])
+    };
+    leg.userData.kneeRig = rig;
+    return rig;
+  }
+
+  function skinLegGeometry(geometry, matrix, rig) {
+    if (geometry.attributes.skinIndex) return geometry;
+    const pos = geometry.attributes.position, e = matrix.elements;
+    const index = new Uint8Array(pos.count * 4), weight = new Float32Array(pos.count * 4);
+    for (let i = 0; i < pos.count; i++) {
+      const y = e[1] * pos.getX(i) + e[5] * pos.getY(i) + e[9] * pos.getZ(i) + e[13];
+      const shin = 1 - THREE.MathUtils.smoothstep(y, rig.kneeY - 0.055, rig.kneeY + 0.055);
+      const foot = 1 - THREE.MathUtils.smoothstep(y, rig.ankleY - 0.04, rig.ankleY + 0.04);
+      index.set([0, 1, 2, 0], i * 4);
+      weight.set([1 - shin, shin - foot, foot, 0], i * 4);
+    }
+    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4));
+    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4));
+    return geometry;
+  }
+
+  let skinnedInk;
+  function skinLegMesh(mesh, leg, rig) {
+    const bind = new THREE.Matrix4();
+    for (let o = mesh; o !== leg; o = o.parent) { o.updateMatrix(); bind.premultiply(o.matrix); }
+    let material = mesh.material;
+    if (mesh.userData.szOutline) {
+      // 描邊墨色全角色共用，腿部另留一份蒙皮版本，避免著色器來回重編。
+      if (!skinnedInk) { skinnedInk = material.clone(); skinnedInk.skinning = true; skinnedInk.onBeforeCompile = material.onBeforeCompile; }
+      material = skinnedInk;
+    } else material.skinning = true;
+    const skin = new THREE.SkinnedMesh(skinLegGeometry(mesh.geometry, bind, rig), material);
+    skin.name = mesh.name;
+    skin.userData = mesh.userData;
+    skin.layers.mask = mesh.layers.mask;
+    skin.castShadow = mesh.castShadow;
+    skin.receiveShadow = mesh.receiveShadow;
+    skin.position.copy(mesh.position);
+    skin.quaternion.copy(mesh.quaternion);
+    skin.scale.copy(mesh.scale);
+    if (mesh.userData.szOutline) skin.raycast = mesh.raycast;
+    skin.normalizeSkinWeights = () => {}; // 權重已正規化且幾何共用
+    skin.bind(rig.skeleton, bind);
+    return { skin, bind };
+  }
+
+  // 合批後仍留在大腿樞軸下的單件與描邊改為蒙皮；小腿以下的護具改掛小腿骨。
+  function skinWalkerLegs(glb) {
+    for (const side of ['L', 'R']) {
+      const leg = glb.getObjectByName('Pivot_Leg' + side), rig = leg?.userData.kneeRig;
+      if (!rig) continue;
+      leg.updateWorldMatrix(true, true);
+      const plain = [], center = new THREE.Vector3();
+      leg.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) plain.push(o); });
+      for (const mesh of plain) {
+        let gear = mesh;
+        while (gear.parent !== leg && !/^Gear_/.test(gear.name)) gear = gear.parent;
+        if (/^Gear_/.test(gear.name)) {
+          if (gear.parent !== leg) continue;
+          new THREE.Box3().setFromObject(gear).getCenter(center);
+          if (leg.worldToLocal(center).y < rig.kneeY) rig.knee.attach(gear);
+          continue;
+        }
+        const { skin } = skinLegMesh(mesh, leg, rig);
+        const parent = mesh.parent;
+        parent.add(skin);
+        for (const child of mesh.children.slice()) skin.add(child);
+        parent.remove(mesh);
       }
     }
   }
@@ -3651,7 +4077,7 @@ window.GameModels = (function () {
         elbowLObj.rotation.set(-0.40, isHeavy ? 0.22 : 0.18, -0.04);
       }
       // 沿原槍軸反解左肩與左肘，掌距依護木位置及槍身縮放調整，保留右手與瞄準方向。
-      const shortGrip = wKey === 'revolver357' ? 0 : (wKey === 'vector' || wKey === 'p90') ? 1 : wKey === 'mp5' ? 2 : -1;
+      const shortGrip = isPistolWeapon(wKey) ? 0 : (wKey === 'vector' || wKey === 'p90') ? 1 : wKey === 'mp5' ? 2 : -1;
       if (!displayPose && shortGrip >= 0) {
         const poses = poseMode === 'lobby' ? (isHeavy ? [
           [-.6584,.5625,.5128,-.8124,.3887,.1134], [-.3388,.5254,.2803,-.978,.3326,.0458], [-.2114,.4401,.186,-.9945,.3083,.0044]
@@ -3683,9 +4109,17 @@ window.GameModels = (function () {
     g.userData.animParts = animParts;
     if (motionRoot) {
       glb.updateWorldMatrix(true, true);
-      const feet = [animParts.legL, animParts.legR].filter(Boolean).map(part => ({
-        joint: part.obj, sole: captureWalkerSole(part.obj)
-      })).filter(foot => foot.sole.length);
+      const feet = [animParts.legL, animParts.legR].filter(Boolean).flatMap(part => {
+        const sole = captureWalkerSole(part.obj);
+        const rig = part.rig = insertWalkerKnee(part.obj);
+        if (!rig) return [{ joint: part.obj, sole }];
+        const foot = [], shin = [];
+        for (let i = 0; i < sole.length; i += 3) {
+          const low = sole[i + 1] < rig.ankleY;
+          (low ? foot : shin).push(sole[i], sole[i + 1] - (low ? rig.ankleY : rig.kneeY), sole[i + 2]);
+        }
+        return [{ joint: rig.ankle, sole: foot }, { joint: rig.knee, sole: shin }];
+      }).filter(foot => foot.sole.length);
       if (feet.length) g.userData.walkerGrounding = {
         glb, feet, rest: glb.position.clone(), inverse: new THREE.Matrix3(), up: new THREE.Vector3(), offset: 0
       };
@@ -3758,6 +4192,7 @@ window.GameModels = (function () {
     attachEquippedGearToWalker(g, glb, headObj, upperObj, equippedLoadout, isHeavy, wId, teamRingHex != null);
     if (teamRingHex == null && !window.SZ_DEVICE?.isLowEnd) addWalkerOutlines(glb);
     batchWalkerJoints(glb, teamRingHex == null);
+    skinWalkerLegs(glb);
 
     return g;
   }
@@ -4810,7 +5245,7 @@ window.GameModels = (function () {
         st.floorY = opts.groundY ?? (st.airborne ? st.floorY : height);
         floor = opts.groundY ?? Math.min(height, st.floorY ?? -Infinity);
         // 明確的離地旗標由已完成本幀主姿勢的動畫呼叫端提供。
-        if (opts.airborne != null) fitWalkerSoles(rig, floor, st.airborne, dt);
+        if (opts.airborne != null) fitWalkerSoles(rig, floor + (opts.soleLift || 0), st.airborne, dt);
       } else if (!mesh.userData.animParts) {
         matchGroundStride(mesh, st, nowT, spd, velY);
       }
@@ -5611,6 +6046,42 @@ window.GameModels = (function () {
     return { stand, exhibit };
   }
 
+  const MAGAZINE_PART = Object.freeze({
+    mag_std: 'standard', mag_fast: 'fast_pull', mag_ext: 'extended', mag_drum: 'dual_drum', mag_quantum: 'quantum_60_mag'
+  });
+
+  function resolveModPart(item) {
+    if (!item) return null;
+    const id = String(item.attId || item.gearId || item.id || '').toLowerCase().replace(/^(gear_)?att_/, '').replace(/^gear_/, '');
+    if (MAGAZINE_PART[id]) return { slot: 'mag', id: MAGAZINE_PART[id], art: id };
+    const slots = GameData.ATTACHMENTS || {};
+    const slot = Object.keys(slots).find(k => id !== 'none' && slots[k][id]);
+    if (slot) return { slot, id };
+    if (item.gearType === 'magazine' || item.gearType === 'mag') return { slot: 'mag', id: 'standard' };
+    if (item.gearType === 'attachment') return { slot: 'optic', id: 'red_dot' };
+    return null;
+  }
+
+  // 從實裝槍枝取出該槽位零件，縮放置中後作為道具模型。
+  function createModPartModel(part) {
+    const holder = new THREE.Group();
+    const glb = window.GameGLB?.getRawClone?.('part_' + (part.art || part.id));
+    if (glb) holder.add(glb);
+    else window.GameGLB?.ensurePartLoaded?.(part.art || part.id);
+    const gun = glb ? new THREE.Group() : createWeaponModel('m4a1', 'default', { [part.slot]: part.id });
+    gun.children.filter(c => c.userData.modSlot === part.slot).forEach(c => {
+      const isBeam = c.isMesh && c.material.transparent && c.geometry.type === 'CylinderGeometry';
+      if (!isBeam) holder.add(c);
+    });
+    const box = new THREE.Box3().setFromObject(holder);
+    const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+    const scale = 0.46 / Math.max(size.x, size.y, size.z, 0.01);
+    holder.scale.setScalar(scale);
+    holder.position.copy(center).multiplyScalar(-scale);
+    holder.position.y += 0.26;
+    return holder;
+  }
+
   function createItem3DModelRaw(item) {
     const body = new THREE.Group();
     body.name = 'itemBody';
@@ -5663,7 +6134,7 @@ window.GameModels = (function () {
       const wId = item.unlockWeaponId || item.gearId || 'ak47';
       const skId = item.skinId || 'default';
       const wMesh = createWeaponModel(wId, skId, item.mods || {});
-      wMesh.rotation.z = Math.PI / 2;
+      // 槍管沿 -Z、機匣頂朝 +Y；不得繞槍管軸滾轉，否則所有展示面都會變成側躺。
       wMesh.position.y = 0.24;
       wMesh.scale.setScalar(1.3);
       body.add(wMesh);
@@ -5692,22 +6163,9 @@ window.GameModels = (function () {
       body.add(bevelBox(0.36, 0.035, 0.27, glowMat(rCol), 0, 0.19, 0, 0.005));
       [-0.13, 0.13].forEach(bx => body.add(bevelBox(0.024, 0.055, 0.024, steel, bx, 0.35, 0, 0.005)));
       body.add(bevelBox(0.28, 0.022, 0.028, steel, 0, 0.38, 0, 0.006));
-    } else if (gType === 'mag' || gType === 'magazine' || idStr.includes('mag_')) {
-      // Curved Tactical Magazine with visible brass cartridges at feed lips
-      const magBody = bevelBox(0.09, 0.32, 0.17, metalDark, 0, 0.22, 0, 0.016);
-      magBody.rotation.x = -0.14;
-      body.add(magBody);
-      body.add(bevelBox(0.11, 0.05, 0.19, metalMid, 0, 0.07, 0.025, 0.012));
-      const stripe = bevelBox(0.096, 0.14, 0.028, glowMat(rCol), 0, 0.22, 0, 0.004);
-      stripe.rotation.x = -0.14;
-      body.add(stripe);
-      [-0.02, 0.02].forEach(bx => body.add(cyl(0.015, 0.016, 0.13, 12, goldMat, bx, 0.39, -0.02, Math.PI / 2, 0)));
-    } else if (gType === 'attachment' || idStr.includes('att_')) {
-      // Precision Machined Tactical Optic / Attachment Module
-      body.add(bevelBox(0.13, 0.07, 0.28, metalDark, 0, 0.14, 0, 0.012));
-      body.add(cyl(0.08, 0.08, 0.26, 20, metalMid, 0, 0.24, 0, Math.PI / 2, 0));
-      body.add(cyl(0.062, 0.062, 0.02, 18, glowMat(rCol), 0, 0.24, 0.132, Math.PI / 2, 0));
-      body.add(cyl(0.052, 0.052, 0.02, 18, glowMat(0x2cf4ff), 0, 0.24, -0.132, Math.PI / 2, 0));
+    } else if (resolveModPart(item)) {
+      body.add(createModPartModel(resolveModPart(item)));
+      body.userData.sideView = true;
     } else if (rawId === 'medkit') {
       body.add(bevelBox(0.40, 0.15, 0.32, mat(0xeaf2fa, 0x000000, 0.28, 0.25), 0, 0.18, 0, 0.028));
       body.add(bevelBox(0.17, 0.028, 0.055, glowMat(0xff2a44), 0, 0.265, 0, 0.006));
@@ -6611,7 +7069,7 @@ window.GameModels = (function () {
 
   function _getThumbKey(item, wCells = 1, hCells = 1) {
     if (!item) return '';
-    return `${item.id || ''}|${item.gearType || ''}|${item.gearId || item.unlockWeaponId || ''}|${item.skinId || ''}|${item.rarity || 'common'}|${wCells}x${hCells}`;
+    return `${item.id || ''}|${item.gearType || ''}|${item.gearId || item.unlockWeaponId || ''}|${item.skinId || ''}|${item.rarity || 'common'}|${JSON.stringify(item.mods || '')}|${wCells}x${hCells}`;
   }
 
   function _ensureThumbRenderer() {
@@ -6677,8 +7135,10 @@ window.GameModels = (function () {
     try {
       const cols = Math.max(1, Number(wCells) || 1);
       const rows = Math.max(1, Number(hCells) || 1);
-      const pxW = Math.min(280, Math.max(128, Math.round(cols * 108)));
-      const pxH = Math.min(260, Math.max(128, Math.round(rows * 108)));
+      // 槍枝細節多，以兩倍取樣避免縮圖糊邊。
+      const density = (item.unlockWeaponId || item.gearType === 'weapon') ? 2 : 1.5;
+      const pxW = Math.min(640, Math.max(192, Math.round(cols * 108 * density)));
+      const pxH = Math.min(480, Math.max(192, Math.round(rows * 108 * density)));
       if (st.canvas.width !== pxW || st.canvas.height !== pxH) {
         st.renderer.setSize(pxW, pxH, false);
       }
@@ -6686,7 +7146,9 @@ window.GameModels = (function () {
       const raw = createItem3DModel(item);
       const isLongGun = !!(item.unlockWeaponId || item.gearType === 'weapon');
       if (isLongGun) {
-        raw.rotation.set(0.10, Math.PI * 0.48, 0.16);
+        raw.rotation.set(0.10, Math.PI * 0.46, 0.10);
+      } else if (raw.userData.sideView || raw.getObjectByName('itemBody')?.userData.sideView) {
+        raw.rotation.set(0.16, Math.PI * 0.34, 0.06);
       } else {
         raw.rotation.set(0.24, -0.56, 0.04);
       }
@@ -6768,6 +7230,12 @@ window.GameModels = (function () {
         const cached = getCachedItemThumb(item, wC, hC);
         if (cached) {
           applyThumb(wrap, cached);
+          continue;
+        }
+        // 先等正式槍模到位再拍縮圖，避免把備援外形永久存進快取。
+        const gunId = item.unlockWeaponId || (item.gearType === 'weapon' ? item.gearId : '');
+        if (gunId && window.GameGLB?.ensureWeaponLoaded && !GameGLB.hasRaw('builtin_weapon_' + gunId)) {
+          GameGLB.ensureWeaponLoaded(gunId).then(() => applyThumb(wrap, renderItemThumb(item, wC, hC)));
           continue;
         }
         const url = renderItemThumb(item, wC, hC);

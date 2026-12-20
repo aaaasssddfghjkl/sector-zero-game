@@ -20,8 +20,8 @@ window.GameUI = (function () {
       }
       let resolvedTone = tone;
       if (!resolvedTone) {
-        if (/失败|无法|错误|屏蔽|失效|非法|封禁|异常/.test(text)) resolvedTone = 'error';
-        else if (/⚠️|🚨|不足|暂无|请先|请输入|仅限|已满|上限|未配备|没有|至少|不可|不能/.test(text)) resolvedTone = 'warn';
+        if (/失败|失敗|无法|無法|错误|錯誤|屏蔽|失效|非法|封禁|异常|異常/.test(text)) resolvedTone = 'error';
+        else if (/⚠️|🚨|不足|不够|不夠|钱不够|錢不夠|缺少|缺失|暂无|暫無|请先|請先|请输入|請輸入|仅限|僅限|已满|已滿|上限|未配备|未配備|未装备|未裝備|没有|沒有|至少|不可|不能|禁止/.test(text)) resolvedTone = 'warn';
         else if (/✅|🎉|👑|📥|📮|成功|已装备|已复制|已开启|已保存|已发放|已解锁|恭喜|升级/.test(text)) resolvedTone = 'success';
         else resolvedTone = 'info';
       }
@@ -460,7 +460,7 @@ window.GameUI = (function () {
   let workshopSubtab = 'mods';
   let skinDrag = false;
   let skinLastX = 0;
-  let skinRotY = 0.6;
+  let skinRotY = Math.PI * 0.42; // 武器預設側面斜角立姿
   let previewKnifeId = null;
   let skinRotX = 0.15;
 
@@ -844,6 +844,7 @@ window.GameUI = (function () {
     // Auto-heal legacy / boss-dropped / exchange-bought stash items so EVERY equippable item can be equipped!
     function normalizeStashGearItem(it) {
       if (!it || typeof it !== 'object') return it;
+      if (it.gearType === 'attachment' && it.gearId && !it.attSlot) it.attSlot = GameData.findAttachmentSlot(it.gearId);
       if (it.gearType && it.gearId) return it;
       if (it.unlockWeaponId && GameData.WEAPONS && GameData.WEAPONS[it.unlockWeaponId]) {
         it.gearType = 'weapon'; it.gearId = it.unlockWeaponId; return it;
@@ -890,36 +891,8 @@ window.GameUI = (function () {
 
     // Equipment selects (Helmet / Armor / Weapon / Backpack / Magazine)
     // Strict physical gear conservation helpers (1 item = 1 physical entity, zero free-equip or dupe!)
-    function unequipSlotToStash(gearType, allowOverflow = false) {
-      const s = GameStorage.get();
-      const fieldMap = { weapon: 'equippedWeapon', magazine: 'equippedMag', helmet: 'equippedHelmet', armor: 'equippedArmor', backpack: 'equippedBackpack' };
-      const cfgMap = { weapon: GameData.WEAPONS, magazine: GameData.MAGAZINES, helmet: GameData.HELMETS, armor: GameData.ARMORS, backpack: GameData.BACKPACKS };
-      const iconMap = { weapon: '🔫', magazine: '📦', helmet: '⛑️', armor: '🛡️', backpack: '🎒' };
-      const f = fieldMap[gearType];
-      const curId = f ? s[f] : '';
-      if (!curId) return true;
-      const cfg = cfgMap[gearType] && cfgMap[gearType][curId];
-      if (!cfg) { s[f] = ''; return true; }
-      const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize(gearType, curId) : { w: 2, h: 2 };
-      if (!allowOverflow && !GameStorage.canFitInStash(sz.w, sz.h, false)) {
-        alert('⚠️ 多人仓库空间不足，无法卸下当前装备，请先清理仓库！');
-        return false;
-      }
-      const stashObj = {
-        id: 'gear_' + curId, name: cfg.name, icon: iconMap[gearType] || '📦',
-        w: sz.w, h: sz.h, value: Math.round((cfg.price || 3000) * 0.65),
-        rarity: (cfg.lv >= 4 || (cfg.price || 0) >= 20000) ? 'gold' : ((cfg.lv >= 3 || (cfg.price || 0) >= 10000) ? 'epic' : 'rare'),
-        gearType, gearId: curId, firVerified: true
-      };
-      if (gearType === 'weapon') {
-        stashObj.mods = Object.assign({ optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none' }, (s.weaponMods && s.weaponMods[curId]) || {});
-        stashObj.skinId = (s.weaponSkins && s.weaponSkins[curId]) || 'default';
-        if (s.weaponMods) s.weaponMods[curId] = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none' };
-      }
-      if (allowOverflow) s.stash.push(stashObj);
-      else GameStorage.addItemToStash(stashObj, false);
-      s[f] = '';
-      return true;
+    function unequipSlotToStash(gearType) {
+      return GameStorage.unequipToStash(gearType);
     }
 
     function equipPhysicalItemFromStash(gearType, stashIdx) {
@@ -942,42 +915,21 @@ window.GameUI = (function () {
         return true;
       }
 
-      // Gunsmith Attachment in Stash -> unlock & mount directly onto currently equipped weapon!
+      // 倉庫配件：直接裝到身上主武器，被換下的舊配件回倉庫
       if (effType === 'attachment') {
-        const slotKey = item.attSlot;
-        if (!slotKey || !GameData.ATTACHMENTS || !GameData.ATTACHMENTS[slotKey] || !GameData.ATTACHMENTS[slotKey][item.gearId]) return false;
-        s.stash.splice(stashIdx, 1);
-        if (!s.ownedAttachments) s.ownedAttachments = {};
-        if (!Array.isArray(s.ownedAttachments[slotKey])) s.ownedAttachments[slotKey] = ['none'];
-        if (!s.ownedAttachments[slotKey].includes(item.gearId)) s.ownedAttachments[slotKey].push(item.gearId);
-        if (s.equippedWeapon) {
-          const wm = GameStorage.getWeaponMods(s.equippedWeapon);
-          wm[slotKey] = item.gearId;
+        if (!s.equippedWeapon) {
+          showUiToast('请先装备主武器，或点「装到枪上」选择仓库里的枪');
+          return false;
         }
-        return true;
+        return GameStorage.setMod(s.equippedWeapon, item.attSlot, item.gearId).ok;
       }
 
+      if (!['weapon', 'magazine', 'helmet', 'armor', 'backpack', 'knife'].includes(effType)) return false;
       // Remove chosen item from stash first so its grid space is freed for any swapped-out equipped item
       s.stash.splice(stashIdx, 1);
-      // Allow swap overflow cleanly so equipping NEVER gets blocked by tight stash grids!
-      unequipSlotToStash(effType, true);
-      if (effType === 'weapon') {
-        s.equippedWeapon = item.gearId;
-        if (!s.weaponMods) s.weaponMods = {};
-        s.weaponMods[item.gearId] = item.mods ? { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none', ...item.mods } : { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none' };
-        if (item.skinId && GameData.SKINS && GameData.SKINS[item.skinId]) {
-          if (!s.weaponSkins) s.weaponSkins = {};
-          s.weaponSkins[item.gearId] = item.skinId;
-        }
-      } else if (effType === 'helmet') {
-        s.equippedHelmet = item.gearId;
-      } else if (effType === 'armor') {
-        s.equippedArmor = item.gearId;
-      } else if (effType === 'backpack') {
-        s.equippedBackpack = item.gearId;
-      } else if (effType === 'magazine') {
-        s.equippedMag = item.gearId;
-      } else if (effType === 'knife') {
+      if (effType !== 'knife') {
+        GameStorage.wearGear(effType, item);
+      } else {
         if (!Array.isArray(s.ownedKnives)) s.ownedKnives = ['knife_default'];
         if (!s.ownedKnives.includes(item.gearId)) s.ownedKnives.push(item.gearId);
         s.equippedKnife = item.gearId;
@@ -1130,7 +1082,7 @@ window.GameUI = (function () {
           curS.gearTickets[tier]--;
           if (tier === 'basic' && prevFull) curS.gearTickets.lastBasicRefillAt = Date.now();
           // Return currently worn gear safely to unlimited warehouse!
-          ['weapon', 'magazine', 'helmet', 'armor', 'backpack'].forEach(gt => unequipSlotToStash(gt, true));
+          ['weapon', 'magazine', 'helmet', 'armor', 'backpack'].forEach(gt => unequipSlotToStash(gt));
           curS.equippedWeapon = opt.weapon;
           curS.equippedMag = opt.mag;
           curS.equippedArmor = opt.armor;
@@ -1139,6 +1091,7 @@ window.GameUI = (function () {
           curS.equippedAmmo = opt.ammo;
           if (opt.mods) {
             if (!curS.weaponMods) curS.weaponMods = {};
+            GameStorage.detachMods(GameStorage.getWeaponMods(opt.weapon)); // 改槍台上自購的配件先退回倉庫
             curS.weaponMods[opt.weapon] = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none', ...opt.mods };
           }
           if (!curS.ammoStock) curS.ammoStock = {};
@@ -1236,7 +1189,7 @@ window.GameUI = (function () {
             const iconMap = { weapon: '🔫', helmet: '⛑️', armor: '🛡️', backpack: '🎒', magazine: '📦' };
             const eqField = fieldMap[category];
             // If slot already has an item, safely move old item to stash and equip new item!
-            if (eqField && save[eqField]) unequipSlotToStash(category, true);
+            if (eqField && save[eqField]) unequipSlotToStash(category);
             if (eqField) {
               save[eqField] = id;
               if (category === 'weapon' && !save.ownedWeapons.includes(id)) save.ownedWeapons.push(id);
@@ -1328,6 +1281,7 @@ window.GameUI = (function () {
         refreshLobby();
       });
     }
+    initKitAndParts();
     initLeaderboardUI();
     initMailboxUI();
     initExchangeUI();
@@ -3117,6 +3071,7 @@ window.GameUI = (function () {
   // ==================== LOBBY RENDERING ====================
   function refreshLobby() {
     const save = GameStorage.get();
+    if (!(window.GameEngine && GameEngine.isRunning && GameEngine.isRunning())) GameStorage.settleAfterRaid();
     syncGmPortalVisibility();
     document.getElementById('ui-credits').textContent = '¥' + save.credits.toLocaleString();
     const diaEl = document.getElementById('ui-diamonds');
@@ -3494,12 +3449,7 @@ window.GameUI = (function () {
       save.ownedSkins = Object.keys(GameData.SKINS).filter(id => !GameData.SKINS[id].retired);
       save.ownedKnives = Object.keys(GameData.KNIFE_SKINS);
       save.ownedOperatorSkins = Object.keys(GameData.OPERATOR_SKINS);
-      save.ownedAttachments = {
-        optic: Object.keys(GameData.ATTACHMENTS.optic),
-        muzzle: Object.keys(GameData.ATTACHMENTS.muzzle),
-        grip: Object.keys(GameData.ATTACHMENTS.grip),
-        mag: Object.keys(GameData.ATTACHMENTS.mag)
-      };
+      GameData.MOD_SLOTS.forEach(slot => Object.keys(GameData.ATTACHMENTS[slot]).forEach(id => GameStorage.addAttachment(slot, id)));
       save.credits = Math.max(save.credits, 999999);
       save.diamonds = Math.max(save.diamonds || 0, 99999);
       save.supplies.medkit = 99;
@@ -4405,10 +4355,14 @@ window.GameUI = (function () {
     renderLobbyHeroShowcase();
   }
 
-  function buildItemThumbHtml(item, wCells = 1, hCells = 1, thumbKey = '') {
+  function buildItemThumbHtml(item, wCells = 1, hCells = 1, thumbKey = '', hd = false) {
     if (!item) return '';
     const wC = Math.max(1, Number(wCells) || 1);
     const hC = Math.max(1, Number(hCells) || 1);
+    const art = window.EquipmentVisuals?.getItemImage?.(item, hd);
+    if (art) {
+      return `<div class="item-3d-wrap thumb-ready is-art"><img class="item-3d-thumb loaded" src="${art}" alt="${item.name || ''}" loading="lazy" decoding="async" /></div>`;
+    }
     const cached = (window.GameModels && GameModels.getCachedItemThumb)
       ? GameModels.getCachedItemThumb(item, wC, hC)
       : null;
@@ -4517,6 +4471,8 @@ window.GameUI = (function () {
   }
 
   let selectedStashIdx = 0;
+  let stashDragPart = null; // 正在拖曳的倉庫配件
+
   function renderStashTab() {
     const save = GameStorage.get();
     // Auto-heal every item in stash so boss-dropped / exchange-bought gear & ammo ALWAYS show up as equippable!
@@ -4838,6 +4794,8 @@ window.GameUI = (function () {
       `;
     }
 
+    renderRigBox();
+
     const grid = document.getElementById('stash-items-grid');
     const isSoloView = currentStashScope === 'solo';
     if (!Array.isArray(save.soloStash)) save.soloStash = [];
@@ -4979,7 +4937,7 @@ window.GameUI = (function () {
           <span style="font-size:11px;color:#ffd038;font-weight:800;">装弹：</span>
           ${stockEntries.map(([aid, cnt]) => {
             const am = GameData.AMMO_TIERS[aid];
-            const packAmt = Math.min(am.packSize || 60, cnt);
+            const packAmt = Math.min(GameData.getAmmoStackMax(aid), cnt);
             return `<button class="btn-outline" data-pack-ammo-id="${aid}" style="padding:2px 8px;font-size:10.5px;border-color:rgba(255,208,56,0.55);color:#ffe484;">+ ${am.name} ×${packAmt}</button>`;
           }).join('')}
         </div>` : '';
@@ -5045,19 +5003,13 @@ window.GameUI = (function () {
           if (!am) return;
           const curStock = (save.ammoStock && save.ammoStock[aid]) || 0;
           if (curStock <= 0) return;
-          const curBagUsed = (save.backpackItems || []).reduce((s, it) => s + Math.max(1, (it.w || 1) * (it.h || 1)), 0);
-          if (curBagUsed + 1 > maxBagCells) {
-            return alert(`随身背包空间不足（当前 ${curBagUsed}/${maxBagCells} 格，弹药盒占 1 格）！请先穿戴更大背包或腾出 1 格空间。`);
+          const stack = GameData.makeAmmoStacks(aid, Math.min(GameData.getAmmoStackMax(aid), curStock), { fromStock: true })[0];
+          if (!GameStorage.canFitInBackpack(stack)) {
+            return alert(`随身背包空间不足（当前 ${usedBagCells}/${maxBagCells} 格，弹药占 1 格）！请先穿戴更大背包或腾出空间。`);
           }
-          const packAmt = Math.min(am.packSize || 60, curStock);
-          save.ammoStock[aid] = Math.max(0, curStock - packAmt);
-          save.equippedAmmo = aid;
-          const rByLv = ['common', 'uncommon', 'rare', 'gold'];
-          save.backpackItems.push({
-            id: aid, name: `${am.name} ×${packAmt}`, icon: '🔥', w: 1, h: 1,
-            value: Math.round((am.price || 1200) * 0.7), rarity: rByLv[Math.min(3, (am.lv || 1) - 1)],
-            gearType: 'ammo', gearId: aid, ammoCount: packAmt, fromStock: true, firVerified: true
-          });
+          save.ammoStock[aid] = curStock - stack.ammoCount;
+          if (!save.equippedAmmo) save.equippedAmmo = aid;
+          save.backpackItems.push(stack);
           GameStorage.save();
           GameAudio.uiClick();
           refreshLobby();
@@ -5098,9 +5050,11 @@ window.GameUI = (function () {
         <div class="ssb-actions">
           <button class="btn-outline sm" data-inspect-idx="${selectedStashIdx}">3D 检视</button>
           ${isLootCollectible ? `<button class="btn-outline sm" data-collect-idx="${selectedStashIdx}" style="border-color:rgba(255,59,78,0.75);color:#ff6b7d;">🏛️ 入藏大红大厅</button>` : ''}
-          ${isGear ? `<button class="btn-amber sm" data-equip-idx="${selectedStashIdx}">立即穿戴</button>` : ''}
+          ${isGear && it.gearType === 'weapon' ? `<button class="btn-outline sm" data-mod-gun-idx="${selectedStashIdx}">🔧 改配件</button>` : ''}
+          ${isGear && it.gearType === 'attachment' ? `<button class="btn-amber sm" data-mount-idx="${selectedStashIdx}">🔧 装到枪上</button>` : ''}
+          ${isGear && it.gearType !== 'attachment' ? `<button class="btn-amber sm" data-equip-idx="${selectedStashIdx}">${it.gearType === 'ammo' ? '拆入弹药库' : '立即穿戴'}</button>` : ''}
           ${!isSoloView ? `<button class="btn-outline sm" data-pack-idx="${selectedStashIdx}">装入背包</button>` : ''}
-          <button class="btn-outline sm" data-sell-idx="${selectedStashIdx}" style="border-color:rgba(255,92,114,0.5);color:#ff7b8e;">${isSoloView ? '丢弃' : '出售'}</button>
+          <button class="btn-outline sm" data-sell-idx="${selectedStashIdx}" ${it.bound ? 'disabled title="旧版赠送配件，不可出售"' : ''} style="border-color:rgba(255,92,114,0.5);color:#ff7b8e;">${isSoloView ? '丢弃' : '出售'}</button>
         </div>
       `;
       if (window.GameModels && GameModels.hydrateItemThumbs) {
@@ -5109,6 +5063,14 @@ window.GameUI = (function () {
           return Number.isFinite(i) ? activeList[i] : null;
         });
       }
+      selBarEl.querySelectorAll('button[data-mod-gun-idx]').forEach(btn => btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        openPartsModal(save.stash[+btn.dataset.modGunIdx]);
+      }));
+      selBarEl.querySelectorAll('button[data-mount-idx]').forEach(btn => btn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        openPartGunPicker(save.stash[+btn.dataset.mountIdx]);
+      }));
       selBarEl.querySelectorAll('button[data-inspect-idx]').forEach(btn => {
         btn.addEventListener('click', () => {
           const idx = parseInt(btn.dataset.inspectIdx, 10);
@@ -5141,10 +5103,8 @@ window.GameUI = (function () {
           const idx = parseInt(btn.dataset.packIdx, 10);
           const item = save.stash[idx];
           if (!item) return;
-          const need = Math.max(1, (item.w || 1) * (item.h || 1));
-          const curBagUsed = (save.backpackItems || []).reduce((s, x) => s + Math.max(1, (x.w || 1) * (x.h || 1)), 0);
-          if (curBagUsed + need > maxBagCells) {
-            return alert(`随身背包空间不足（当前 ${curBagUsed}/${maxBagCells} 格，装入【${item.name}】需 ${need} 格）！请先穿戴更大背包或清空背包。`);
+          if (!GameStorage.canFitInBackpack(item)) {
+            return alert(`随身背包摆不下（当前 ${usedBagCells}/${maxBagCells} 格，【${item.name}】需 ${item.w || 1}×${item.h || 1} 连续空位）！请先穿戴更大背包或清空背包。`);
           }
           save.stash.splice(idx, 1);
           save.backpackItems.push(item);
@@ -5178,6 +5138,7 @@ window.GameUI = (function () {
           }
           const item = save.stash.splice(idx, 1)[0];
           if (item) {
+            stripPartsBeforeSale(item);
             pruneOwnedIfGone(save, item);
             const val = Math.round((item.value || 0) * 0.75);
             GameStorage.addMail({
@@ -5205,6 +5166,25 @@ window.GameUI = (function () {
         GameAudio.uiClick();
         renderStashSelectedBar();
       });
+      const cardItem = activeList[+card.dataset.stashSelectIdx];
+      if (!isSoloView && cardItem.gearType === 'attachment') {
+        card.draggable = true;
+        card.addEventListener('dragstart', e => {
+          stashDragPart = cardItem;
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', cardItem.id);
+        });
+        card.addEventListener('dragend', () => { stashDragPart = null; });
+      } else if (!isSoloView && cardItem.gearType === 'weapon') {
+        card.addEventListener('dragover', e => { if (stashDragPart) { e.preventDefault(); card.classList.add('part-drop'); } });
+        card.addEventListener('dragleave', () => card.classList.remove('part-drop'));
+        card.addEventListener('drop', e => {
+          card.classList.remove('part-drop');
+          if (!stashDragPart) return;
+          e.preventDefault();
+          mountPartOn(cardItem, stashDragPart);
+        });
+      }
       card.addEventListener('dblclick', () => {
         const idx = parseInt(card.dataset.stashSelectIdx, 10);
         const item = activeList[idx];
@@ -5232,6 +5212,7 @@ window.GameUI = (function () {
       if (tab === 'loot' && !isLoot) return;
       if (tab === 'gear' && !isGear) return;
       if (tab === 'ammo' && !isAmmo) return;
+      if (it.bound) return; // 舊版免費配件不可出售
       const sellPrice = Math.max(100, Math.round(it.value || 1000));
       sellEntries.push({ kind: 'stash', idx, item: it, sellPrice, isAmmo, isGear, isLoot });
     });
@@ -5300,10 +5281,7 @@ window.GameUI = (function () {
         if (!item) return;
         const payout = Math.max(100, Math.round(item.value || 1000));
         s.stash.splice(idx, 1);
-        if (item.gearType === 'ammo' && item.gearId && s.ammoStock) {
-          const pack = item.packSize || 60;
-          s.ammoStock[item.gearId] = Math.max(0, (s.ammoStock[item.gearId] || 0) - pack);
-        }
+        stripPartsBeforeSale(item);
         s.credits = (s.credits || 0) + payout;
         GameStorage.save();
         GameAudio.pickup();
@@ -6008,7 +5986,7 @@ window.GameUI = (function () {
       return `
         <div class="skin-card ${tInfo.css} ${isEq ? 'equipped' : ''}" data-preview-knife="${k.id}" style="cursor:pointer;${isPrev && !isEq ? 'outline:1.5px solid var(--cyan);' : ''}">
           <span class="skin-tier-badge" style="color:${tInfo.color};background:${tInfo.color}22;border:1px solid ${tInfo.color}66;">${tInfo.name} · 伤害 ${k.damage}</span>
-          <div class="skin-swatch" style="background:${k.swatch}"></div>
+          <div class="skin-swatch" style="background:${k.swatch};height:72px;"><img src="icons/knives/${k.id}.webp?v=${GameData.APP_BUILD}" alt="" loading="lazy" onerror="this.parentNode.style.height='';this.remove()" style="width:100%;height:100%;object-fit:contain;display:block;"></div>
           <div style="font-weight:800;font-size:13.5px;">${k.name}</div>
           <div style="font-size:11px;color:var(--cyan);">✨ F键检视：${k.inspectName}</div>
           <div style="font-size:10.5px;color:var(--muted);">${k.desc}</div>
@@ -6053,6 +6031,237 @@ window.GameUI = (function () {
         refreshLobby();
       });
     });
+  }
+
+  function partTag(slot, id) {
+    if (id === 'none') return '拆下';
+    const n = GameStorage.countAttachment(slot, id);
+    return n ? `库存 ×${n}` : `✦${GameData.ATTACHMENTS[slot][id].price.toLocaleString()}`;
+  }
+
+  // 裝卸配件：倉庫有就直接用，沒有則確認後扣款購入。target 見 GameStorage.setMod
+  async function installPart(target, slot, modId) {
+    let r = GameStorage.setMod(target, slot, modId);
+    if (r.reason === 'missing') {
+      const att = GameData.getAttachment(slot, modId);
+      const credits = GameStorage.get().credits || 0;
+      if (credits < att.price) {
+        alert(`✦ 断层币不足！【${att.name}】需 ✦${att.price.toLocaleString()}，当前仅有 ✦${credits.toLocaleString()}。`);
+        return false;
+      }
+      if (!(await showUiConfirm(`仓库没有【${att.name}】。\n花费 ✦${att.price.toLocaleString()} 购买并立即装配？`, { title: '购买配件', confirmText: `支付 ✦${att.price.toLocaleString()}` }))) return false;
+      r = GameStorage.setMod(target, slot, modId, { buy: true });
+    }
+    if (!r.ok) return false;
+    GameAudio.uiClick();
+    return true;
+  }
+
+  // ---------- 倉庫直接改裝：身上的槍（target 為槍 id）或倉庫裡的槍（target 為物品） ----------
+  let partsTarget = null, partsSlot = 'muzzle';
+
+  function openPartsModal(target, slot) {
+    partsTarget = target;
+    if (slot) partsSlot = slot;
+    document.getElementById('parts-modal').classList.remove('hidden');
+    renderPartsModal();
+  }
+
+  function renderPartsModal() {
+    const modal = document.getElementById('parts-modal');
+    const save = GameStorage.get();
+    const worn = typeof partsTarget === 'string';
+    const gone = worn ? save.equippedWeapon !== partsTarget : !save.stash.includes(partsTarget);
+    if (gone) { modal.classList.add('hidden'); return; }
+    const wid = worn ? partsTarget : partsTarget.gearId;
+    const mods = worn ? GameStorage.getWeaponMods(wid) : { ...GameData.emptyMods(), ...(partsTarget.mods || {}) };
+    const eff = GameData.getModifiedWeapon(wid, mods), base = GameData.WEAPONS[wid];
+    const gun = { gearType: 'weapon', gearId: wid, name: base.name, mods: { ...mods }, skinId: worn ? save.weaponSkins[wid] : partsTarget.skinId };
+    const stat = (label, val, orig, lowerBetter) => {
+      const cls = val === orig ? '' : ((val > orig) !== !!lowerBetter ? 'up' : 'down');
+      return `<span>${label}<b class="${cls}">${val}</b></span>`;
+    };
+    const owned = a => GameStorage.countAttachment(partsSlot, a.id);
+    const parts = Object.values(GameData.ATTACHMENTS[partsSlot]).sort((a, b) => owned(b) - owned(a));
+    document.getElementById('parts-modal-title').textContent = `🔧 ${worn ? '身上' : '仓库'} · ${base.name}`;
+    document.getElementById('parts-modal-credits').textContent = `✦ ${(save.credits || 0).toLocaleString()}`;
+    const body = document.getElementById('parts-modal-body');
+    body.innerHTML = `
+      <div class="parts-preview">${buildItemThumbHtml(gun, 5, 2, 'gun', true)}</div>
+      <div class="parts-stats">
+        ${stat('伤害', eff.damage, base.damage)}${stat('射程', eff.range, base.range)}${stat('弹容', eff.magSize, base.magSize)}
+        ${stat('换弹', eff.reloadTime, base.reloadTime, true)}${stat('后坐', +(eff.recoil * 1000).toFixed(1), +(base.recoil * 1000).toFixed(1), true)}<span>消音<b>${eff.silenced ? '是' : '否'}</b></span>
+      </div>
+      <div class="parts-slots">${GameData.MOD_SLOTS.map(sl => {
+        const att = GameData.getAttachment(sl, mods[sl]);
+        return `<button data-parts-slot="${sl}" class="${sl === partsSlot ? 'active' : ''} ${att ? 'filled' : ''}"><small>${GameData.MOD_SLOT_NAMES[sl]}</small>${att ? att.name : '原厂'}</button>`;
+      }).join('')}</div>
+      <div class="parts-list">${parts.map(a => {
+        const on = (mods[partsSlot] || 'none') === a.id;
+        const img = window.EquipmentVisuals?.getPartImage?.(a.id);
+        return `<button data-parts-mod="${a.id}" class="${on ? 'active' : ''}" ${on ? 'disabled' : ''}>
+          ${img ? `<img src="${img}" alt="" loading="lazy" decoding="async" />` : '<i></i>'}
+          <span><b>${a.name}</b><small>${String(a.desc || '').replace(/^【[^】]*】/, '')}</small></span>
+          <em class="${owned(a) ? 'owned' : ''}">${on ? '✓ 已装' : partTag(partsSlot, a.id)}</em>
+        </button>`;
+      }).join('')}</div>`;
+    if (window.GameModels && GameModels.hydrateItemThumbs) GameModels.hydrateItemThumbs(body, () => gun);
+    body.querySelectorAll('[data-parts-slot]').forEach(b => b.addEventListener('click', () => { partsSlot = b.dataset.partsSlot; GameAudio.uiClick(); renderPartsModal(); }));
+    body.querySelectorAll('[data-parts-mod]').forEach(b => b.addEventListener('click', async () => {
+      if (await installPart(partsTarget, partsSlot, b.dataset.partsMod)) {
+        refreshLobby();
+        renderPartsModal();
+      }
+    }));
+  }
+
+  // 把倉庫配件裝到某把槍（拖曳或選槍後呼叫）
+  async function mountPartOn(target, item) {
+    if (!(await installPart(target, item.attSlot, item.gearId))) return;
+    showUiToast(`✅ 【${item.name}】已装上 ${GameData.WEAPONS[typeof target === 'string' ? target : target.gearId].name}`, 'success');
+    refreshLobby();
+  }
+
+  // 選一把槍來裝這件配件
+  function openPartGunPicker(item) {
+    const save = GameStorage.get();
+    const guns = save.stash.filter(it => it && it.gearType === 'weapon' && GameData.WEAPONS[it.gearId]);
+    if (save.equippedWeapon) guns.unshift(save.equippedWeapon);
+    if (!guns.length) return alert('身上和仓库都没有枪，请先购买一把主武器。');
+    const modal = document.getElementById('parts-modal');
+    document.getElementById('parts-modal-title').textContent = `🔧 【${item.name}】装到哪把枪？`;
+    document.getElementById('parts-modal-credits').textContent = '';
+    const body = document.getElementById('parts-modal-body');
+    body.innerHTML = `<div class="parts-list">${guns.map((g, i) => {
+      const worn = typeof g === 'string', wid = worn ? g : g.gearId;
+      const cur = GameData.getAttachment(item.attSlot, (worn ? GameStorage.getWeaponMods(wid) : g.mods || {})[item.attSlot]);
+      return `<button data-pick-gun="${i}"><img src="${window.EquipmentVisuals?.getWeaponImage?.(wid) || ''}" alt="" />
+        <span><b>${GameData.WEAPONS[wid].name}</b><small>${GameData.MOD_SLOT_NAMES[item.attSlot]}：${cur ? cur.name + '（换下后回仓库）' : '原厂'}</small></span><em>${worn ? '身上' : '仓库'}</em></button>`;
+    }).join('')}</div>`;
+    body.querySelectorAll('[data-pick-gun]').forEach(b => b.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      mountPartOn(guns[+b.dataset.pickGun], item);
+    }));
+    modal.classList.remove('hidden');
+  }
+
+  // ---------- 一鍵整裝 ----------
+  let kitSel = 0;
+
+  function openKitModal() {
+    kitSel = 0;
+    document.getElementById('kit-modal').classList.remove('hidden');
+    renderKitModal();
+  }
+
+  function renderKitModal() {
+    const save = GameStorage.get();
+    const last = save.lastRaidKit ? [save.lastRaidKit] : [];
+    const kits = last.concat(save.loadoutKits, GameData.DEFAULT_KITS);
+    const ownFrom = last.length, ownTo = ownFrom + save.loadoutKits.length;
+    kitSel = Math.max(0, Math.min(kits.length - 1, kitSel));
+    const kit = kits[kitSel], plan = GameStorage.planKit(kit);
+    const credits = save.credits || 0, short = plan.cost > credits;
+    const hasStash = plan.rows.some(r => r.status === 'stash');
+    const icons = { weapon: '🔫', magazine: '📦', helmet: '⛑️', armor: '🛡️', backpack: '🎒', ammo: '🔥' };
+    const tag = r => r.status === 'ok' ? '✓ 已就绪' : (r.status === 'stash' ? '📦 仓库调用' : `✦${r.cost.toLocaleString()}`);
+    const body = document.getElementById('kit-modal-body');
+    body.innerHTML = `
+      <div class="kit-tabs">${kits.map((k, i) => `<button data-kit="${i}" class="${i === kitSel ? 'active' : ''}">${escHtml(k.name)}</button>`).join('')}
+        <button id="btn-kit-save" class="kit-save" ${save.equippedWeapon ? '' : 'disabled'}>＋ 保存当前配置</button></div>
+      <div class="kit-rows">${plan.rows.map(r => `<div class="kit-row ${r.status}"><span>${icons[r.slot] || (r.kind === 'mod' ? '🔧' : '💉')} ${r.name}</span><b>${tag(r)}</b></div>`).join('')}</div>
+      <div class="kit-foot">
+        <span>余额 ✦${credits.toLocaleString()} · 需补买 <b class="${short ? 'bad' : ''}">✦${plan.cost.toLocaleString()}</b>${short ? `（差 ✦${(plan.cost - credits).toLocaleString()}）` : ''}</span>
+        ${kitSel >= ownFrom && kitSel < ownTo ? '<button id="btn-kit-del" class="btn-outline sm">删除方案</button>' : ''}
+        <button id="btn-kit-stash" class="btn-outline sm" ${hasStash ? '' : 'disabled'}>仅用仓库现有</button>
+        <button id="btn-kit-apply" class="btn-primary-glow" ${plan.ready || short ? 'disabled' : ''}>${plan.ready ? '✓ 已整装完毕' : (short ? '断层币不足' : (plan.cost ? `一键整装 ✦${plan.cost.toLocaleString()}` : '一键整装'))}</button>
+      </div>`;
+    const apply = buy => {
+      const r = GameStorage.applyKit(kit, buy);
+      if (!r.ok) return alert(`✦ 断层币不足，需要 ✦${r.cost.toLocaleString()}。`);
+      GameAudio.lootReveal('gold');
+      refreshLobby();
+      showUiToast(r.skipped ? `已装上仓库现有装备，仍缺 ${r.skipped} 件` : `✅ 整装完成${r.cost ? `，花费 ✦${r.cost.toLocaleString()}` : ''}`, r.skipped ? 'warn' : 'success');
+      if (r.skipped) renderKitModal(); else document.getElementById('kit-modal').classList.add('hidden');
+    };
+    body.querySelectorAll('[data-kit]').forEach(b => b.addEventListener('click', () => { kitSel = +b.dataset.kit; GameAudio.uiClick(); renderKitModal(); }));
+    body.querySelector('#btn-kit-apply').addEventListener('click', () => apply(true));
+    body.querySelector('#btn-kit-stash').addEventListener('click', () => apply(false));
+    body.querySelector('#btn-kit-save').addEventListener('click', async () => {
+      if (save.loadoutKits.length >= 3) return alert('最多保存 3 套自定义方案，请先删除旧方案。');
+      const name = await showUiPrompt('给当前配置起个名字：', `我的配置 ${save.loadoutKits.length + 1}`, { title: '保存整装方案', maxLength: 10 });
+      if (!name || !name.trim()) return;
+      const kitNow = GameStorage.captureKit(name.trim().slice(0, 10));
+      kitNow.ammoAmt = Math.max(kitNow.ammoAmt, 60);
+      if (!kitNow.ammo) kitNow.ammo = 'ammo_lv1';
+      save.loadoutKits.push(kitNow);
+      kitSel = ownTo;
+      GameStorage.save();
+      renderKitModal();
+    });
+    const del = body.querySelector('#btn-kit-del');
+    if (del) del.addEventListener('click', () => {
+      save.loadoutKits.splice(kitSel - ownFrom, 1);
+      GameStorage.save();
+      renderKitModal();
+    });
+  }
+
+  function initKitAndParts() {
+    ['parts-modal', 'kit-modal'].forEach(id => {
+      const modal = document.getElementById(id);
+      modal.addEventListener('click', e => {
+        if (e.target === modal || e.target.closest('[data-close]')) { GameAudio.uiClick(); modal.classList.add('hidden'); }
+      });
+    });
+    document.querySelectorAll('[data-open-kit]').forEach(b => b.addEventListener('click', () => {
+      GameAudio.uiClick();
+      document.getElementById('predeploy-modal').classList.add('hidden');
+      if (b.id === 'btn-result-kit') {
+        document.getElementById('result-overlay').classList.add('hidden');
+        GameEngine.stopToLobby();
+      }
+      openKitModal();
+    }));
+    document.getElementById('btn-mod-equipped').addEventListener('click', () => {
+      const wid = GameStorage.get().equippedWeapon;
+      if (!wid) return showUiToast('请先装备主武器');
+      GameAudio.uiClick();
+      openPartsModal(wid);
+    });
+    // 倉庫配件拖到身上武器欄＝直接裝上
+    const wCard = document.getElementById('pd-card-weapon');
+    wCard.addEventListener('dragover', e => { if (stashDragPart && GameStorage.get().equippedWeapon) { e.preventDefault(); wCard.classList.add('part-drop'); } });
+    wCard.addEventListener('dragleave', () => wCard.classList.remove('part-drop'));
+    wCard.addEventListener('drop', e => {
+      wCard.classList.remove('part-drop');
+      const wid = GameStorage.get().equippedWeapon;
+      if (!stashDragPart || !wid) return;
+      e.preventDefault();
+      mountPartOn(wid, stashDragPart);
+    });
+    // 出擊前整理彈藥與背包（只影響斷層突襲）
+    const rawStart = GameEngine.start;
+    GameEngine.start = function (mode, ...args) {
+      if (mode === 'extraction') {
+        const { movedItems } = GameStorage.prepareRaid();
+        if (movedItems) showUiToast(`🎒 背包摆不下的 ${movedItems} 件物品已退回仓库`, 'warn');
+      }
+      return rawStart.call(GameEngine, mode, ...args);
+    };
+  }
+
+  function renderRigBox() {
+    const box = document.getElementById('stash-rig-box');
+    if (!box) return;
+    const p = GameStorage.getRaidAmmoPlan();
+    box.innerHTML = `
+      <div class="rig-head"><span>战术弹挂 ${p.cols}×${p.rows}</span><b>${p.usedCells}/${p.cols * p.rows} 格</b></div>
+      <div class="rig-grid" style="grid-template-columns:repeat(${p.cols},1fr);">
+        ${Array.from({ length: p.cols * p.rows }, (_, i) => `<i style="grid-column:${i % p.cols + 1};grid-row:${Math.floor(i / p.cols) + 1};"></i>`).join('')}
+        ${p.items.map(it => `<div class="rig-item ${it.gearType}" style="grid-column:${it.gx + 1}/span ${it.w};grid-row:${it.gy + 1}/span ${it.h};border-color:${resolveItemRarity(it).color};" title="${it.name}">${it.gearType === 'ammo' ? it.ammoCount : '弹匣'}</div>`).join('')}
+      </div>
+      <div class="rig-foot">出击携带 <b>${p.carry}</b> 发（枪内 ${p.loaded} ＋ 弹挂 ${p.rounds}）${p.stay > 0 ? ` · ${p.stay} 发留在仓库` : ''}</div>`;
   }
 
   function renderGunsmithMods() {
@@ -6103,7 +6312,11 @@ window.GameUI = (function () {
         <input id="inp-glb-file" type="file" accept=".glb" style="display:none;" />
       </div>` : `<input id="inp-glb-file" type="file" accept=".glb" style="display:none;" />`;
 
+    const benchNote = save.equippedWeapon === skinWeaponId
+      ? '正在改装身上这把枪 · 未持有的配件点击即可购买'
+      : '此枪未穿戴：配件先装在改枪台，穿上同型号枪时自动并入（也可到仓库直接改装）';
     const presetsHtml = xpMasteryHtml + `
+      <div class="parts-hint">${benchNote}<b>✦${(save.credits || 0).toLocaleString()}</b></div>
       <div class="mod-group stitch-preset-group">
         <div class="mod-group-title" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;color:#e8a838;">
           <span>PRESETS // 配装 (${presets.length}/5)</span>
@@ -6126,11 +6339,13 @@ window.GameUI = (function () {
         const eq = (curMods[slotKey] || 'none') === att.id;
         const lockedByLv = isBombZone && att.reqLv && wLvInfo.lv < att.reqLv;
         const cleanDesc = isBombZone ? att.desc : String(att.desc || '').replace(/^【枪械\s*Lv\.\d+\s*解锁】/, '');
+        const art = att.id === 'none' ? window.EquipmentVisuals?.getWeaponImage?.(skinWeaponId) : window.EquipmentVisuals?.getPartImage?.(att.id);
         return `
-          <button class="mod-btn ${eq ? 'equipped' : ''}" data-mod-slot="${slotKey}" data-mod-id="${att.id}" title="${cleanDesc}" style="${lockedByLv ? 'opacity:0.6;' : ''}">
+          <button class="mod-btn has-art ${eq ? 'equipped' : ''}" data-mod-slot="${slotKey}" data-mod-id="${att.id}" title="${cleanDesc}" style="${lockedByLv ? 'opacity:0.6;' : ''}">
+            <img class="mod-art" src="${art || ''}" alt="" loading="lazy" decoding="async" />
             <div class="mod-btn-top">
               <b>${att.name}</b>
-              <span class="m-price" style="${lockedByLv ? 'color:#f87171;' : ''}">${eq ? '已装配' : (lockedByLv ? `Lv.${att.reqLv}` : '可用')}</span>
+              <span class="m-price" style="${lockedByLv ? 'color:#f87171;' : ''}">${eq ? '已装配' : (lockedByLv ? `Lv.${att.reqLv}` : partTag(slotKey, att.id))}</span>
             </div>
             <span class="m-desc">${cleanDesc}</span>
           </button>
@@ -6266,7 +6481,7 @@ window.GameUI = (function () {
       });
     });
     panel.querySelectorAll('button[data-load-preset]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const idx = parseInt(btn.dataset.loadPreset, 10);
         const s = GameStorage.get();
         const pre = s.gunsmithPresets && s.gunsmithPresets[idx];
@@ -6284,11 +6499,15 @@ window.GameUI = (function () {
           }
           appliedMods[sk] = mid;
         });
+        const bill = GameStorage.quoteMods(pre.weaponId, appliedMods);
+        if (bill.cost > (s.credits || 0)) {
+          return alert(`✦ 断层币不足！本方案缺 ${bill.missing.length} 件配件，共需 ✦${bill.cost.toLocaleString()}，当前仅有 ✦${(s.credits || 0).toLocaleString()}。`);
+        }
+        if (bill.cost && !(await showUiConfirm(`方案【${pre.name}】还缺 ${bill.missing.length} 件配件：\n${bill.missing.map(m => `· ${m.name} ✦${m.price.toLocaleString()}`).join('\n')}\n\n合计 ✦${bill.cost.toLocaleString()}，确认结账并装配？`, { title: '改枪结账', confirmText: `支付 ✦${bill.cost.toLocaleString()}` }))) return;
         skinWeaponId = pre.weaponId;
         const wSel = document.getElementById('skin-weapon-select');
         if (wSel) wSel.value = skinWeaponId;
-        if (!s.weaponMods) s.weaponMods = {};
-        s.weaponMods[skinWeaponId] = appliedMods;
+        Object.entries(appliedMods).forEach(([sk, mid]) => GameStorage.setMod(skinWeaponId, sk, mid, { buy: true }));
         GameStorage.save();
         GameAudio.lootReveal('gold');
         updateSkinPreviewModel();
@@ -6310,11 +6529,11 @@ window.GameUI = (function () {
             return alert(`🔒【${att.name}】在 5v5 爆破模式中需要将该枪械升级至 Lv.${att.reqLv} 解锁！\n请点击上方「⬆️ 吃经验卡 (+100XP)」或使用该枪实战升级。`);
           }
         }
-        GameAudio.uiClick();
-        curMods[slotKey] = modId;
-        GameStorage.save();
-        updateSkinPreviewModel();
-        refreshLobby();
+        installPart(skinWeaponId, slotKey, modId).then(ok => {
+          if (!ok) return;
+          updateSkinPreviewModel();
+          refreshLobby();
+        });
       });
     });
   }
@@ -6393,7 +6612,7 @@ window.GameUI = (function () {
 
     if (!window._blenderGunsmithBound) {
       window._blenderGunsmithBound = true;
-      window.addEventListener('blenderWeaponsReady', () => {
+      for (const ready of ['blenderWeaponsReady', 'knifeModelReady']) window.addEventListener(ready, () => {
         if (skinScene) {
           try { updateSkinPreviewModel(); } catch {}
         }
@@ -6590,7 +6809,7 @@ window.GameUI = (function () {
           const eq = (curMods[slotKey] || 'none') === att.id;
           const lockedByLv = isBombZone && att.reqLv && curLv < att.reqLv;
           return `<button data-pop-mod="${att.id}" style="padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;opacity:${lockedByLv ? '0.6' : '1'};background:${eq ? 'rgba(44,244,255,0.22)' : 'rgba(18,32,54,0.92)'};border:1px solid ${eq ? '#2cf4ff' : (lockedByLv ? 'rgba(255,92,114,0.5)' : 'rgba(120,155,195,0.4)')};color:#e6f4ff;">
-            <b>${att.name}</b> <small style="color:${eq ? '#18ffa8' : (lockedByLv ? '#ff7b8e' : '#ffd038')};">${eq ? '✓已装' : (lockedByLv ? `🔒Lv.${att.reqLv}` : '装配')}</small>
+            <b>${att.name}</b> <small style="color:${eq ? '#18ffa8' : (lockedByLv ? '#ff7b8e' : '#ffd038')};">${eq ? '✓已装' : (lockedByLv ? `🔒Lv.${att.reqLv}` : partTag(slotKey, att.id))}</small>
           </button>`;
         }).join('')}
       </div>`;
@@ -6604,12 +6823,12 @@ window.GameUI = (function () {
         if (isBombZone && att && att.reqLv && curLv < att.reqLv) {
           return alert(`🔒【${att.name}】在 5v5 爆破模式中需要将该枪械升级至 Lv.${att.reqLv} 解锁！`);
         }
-        GameAudio.uiClick();
-        GameStorage.getWeaponMods(skinWeaponId)[slotKey] = modId;
-        GameStorage.save();
-        updateSkinPreviewModel();
-        refreshLobby();
-        openGunsmithSlotPopover(slotKey);
+        installPart(skinWeaponId, slotKey, modId).then(ok => {
+          if (!ok) return;
+          updateSkinPreviewModel();
+          refreshLobby();
+          openGunsmithSlotPopover(slotKey);
+        });
       });
     });
   }
@@ -6720,7 +6939,7 @@ window.GameUI = (function () {
     holder.userData.fxEmbers = rawWep.userData.fxEmbers;
     skinModel = holder;
     if (skinCamera) {
-      skinCamera.position.set(0, 0.14, 1.72);
+      skinCamera.position.set(0, 0.10, 1.36);
       skinCamera.lookAt(0, 0.01, 0);
     }
     skinScene.add(skinModel);
@@ -6859,6 +7078,7 @@ window.GameUI = (function () {
           <div style="display:flex;gap:6px;align-items:center;width:100%;">
             <select id="ext-sel-ammo" class="cyber-select" style="flex:1;min-width:130px;height:30px;padding:3px 8px;font-size:11px;">${extAmmoOpts}</select>
             <button id="btn-ext-quick-buy-cur-ammo" class="btn-amber sm" style="height:30px;padding:0 9px;font-size:11px;white-space:nowrap;">买60发 ✦${((GameData.AMMO_TIERS && GameData.AMMO_TIERS[eqAmmoId] && GameData.AMMO_TIERS[eqAmmoId].price) || 1200).toLocaleString()}</button>
+            <button id="btn-ext-open-kit" class="btn-amber sm" style="height:30px;padding:0 9px;font-size:11px;white-space:nowrap;">一键整装</button>
             <button id="btn-ext-quick-buy-all-ammo" class="btn-outline sm" style="height:30px;padding:0 9px;font-size:11px;white-space:nowrap;">补给</button>
           </div>
         </div>`;
@@ -6888,6 +7108,7 @@ window.GameUI = (function () {
           refreshLobby();
         });
       }
+      extBox.querySelector('#btn-ext-open-kit').addEventListener('click', () => { GameAudio.uiClick(); openKitModal(); });
       const extBuyAllBtn = extBox.querySelector('#btn-ext-quick-buy-all-ammo');
       if (extBuyAllBtn) {
         extBuyAllBtn.addEventListener('click', () => {
@@ -7271,6 +7492,7 @@ window.GameUI = (function () {
                   <span class="cod-wc-tag" style="color:${cat.color};">${cat.short}</span>
                   ${isSel ? '<span class="cod-wc-eq">装备中</span>' : ''}
                 </div>
+                <div class="cod-wc-art"><img src="${window.EquipmentVisuals?.getWeaponImage?.(w.id) || ''}" alt="" loading="lazy" decoding="async" /></div>
                 <div class="cod-wc-name">${w.name}</div>
                 <div class="cod-wc-stats">伤 ${w.damage}${w.pellets > 1 ? '×' + w.pellets : ''} · ${w.rpm} RPM · ${w.magSize}发</div>
               </button>`;
@@ -8070,6 +8292,13 @@ window.GameUI = (function () {
   let cachedMyListings = [];
   let selectedKlineItemId = 'ak47';
   const EXCHANGE_COMM = 0.08;
+
+  // 賣槍只賣槍身：槍上的配件自動拆回倉庫
+  function stripPartsBeforeSale(item) {
+    if (!item || item.gearType !== 'weapon') return;
+    const n = GameStorage.detachMods(item.mods);
+    if (n) showUiToast(`🔧 ${item.name} 上的 ${n} 件配件已拆回仓库`);
+  }
 
   function pruneOwnedIfGone(save, stItem) {
     if (!stItem || !stItem.gearType || !stItem.gearId) return;
@@ -9058,32 +9287,21 @@ window.GameUI = (function () {
     const w = GameData.getModifiedWeapon ? GameData.getModifiedWeapon(wId, mods) : (GameData.WEAPONS[wId] || GameData.WEAPONS.m4a1);
     const codeHash = (wId + JSON.stringify(mods)).split('').reduce((a, c) => ((a * 31 + c.charCodeAt(0)) & 0xffffffff), 7);
     const buildCode = Math.abs(codeHash).toString(16).toUpperCase().padStart(8, '0').slice(0, 8) + '8B';
-    const intervalMs = Math.round(60000 / Math.max(60, w.rpm || 600));
-    const adsMs = Math.round(240 + (w.range || 60) * 1.4 - (mods.grip === 'angled' ? 35 : 0) - (mods.optic === 'red_dot' ? 18 : 0));
-    const walkSpd = +(4.45 - (w.range || 60) * 0.0045).toFixed(2);
-    const sprintSpd = +(walkSpd * 1.28).toFixed(2);
-    const adsSpd = +(walkSpd * 0.56).toFixed(2);
-    const sprintToFireMs = Math.round(140 + (w.recoil || 0.02) * 1200);
-    const emptyReload = +(w.reloadTime * 1.15).toFixed(2);
-    const flinch = +(0.48 + (w.recoil || 0.02) * 4.5).toFixed(2);
-    const adsSpread = +(6.5 + (w.spread || 0.02) * 420).toFixed(1);
-    const adsInitSpread = +(adsSpread * 0.48).toFixed(1);
-    const hipSpread = Math.round(160 + (w.spread || 0.02) * 3200);
-    const d1 = Math.round(w.damage);
-    const d2 = Math.max(12, Math.round(d1 * 0.94));
-    const d3 = Math.max(10, Math.round(d1 * 0.85));
-    const d4 = Math.max(8, Math.round(d1 * 0.72));
-    const r1 = Math.round((w.range || 60) * 0.32);
-    const r2 = Math.round((w.range || 60) * 0.58);
-    const r3 = Math.round((w.range || 60) * 0.84);
-    const r4 = Math.round(w.range || 60);
-    const headMult = w.id === 'm24' ? 2.2 : (w.id === 'revolver357' ? 1.8 : 1.5);
-    return { w, buildCode, intervalMs, adsMs, walkSpd, sprintSpd, adsSpd, sprintToFireMs, emptyReload, flinch, adsSpread, adsInitSpread, hipSpread, d1, d2, d3, d4, r1, r2, r3, r4, headMult };
+    const intervalMs = Math.round(60000 / w.rpm);
+    const emptyReload = +(w.reloadTime * (w.type === 'SHOTGUN' ? w.magSize : 1)).toFixed(2);
+    const headMult = GameData.hitMultiplier(w, 'head');
+    const distances = [0, 0.28, 0.64, 1].map(f => Math.round(w.range * f));
+    const damage = distances.map(d => Math.max(1, Math.round(w.damage * GameData.distanceMultiplier(w, d))));
+    const radiusCm = (ads, bloom) => +(2000 * GameData.weaponSpread(w, ads, bloom)).toFixed(1);
+    const maxBloom = w.maxBloom || 0.068;
+    return { w, buildCode, intervalMs, emptyReload, distances, damage, headMult,
+      adsSpread: radiusCm(true, maxBloom * 0.82), adsInitSpread: radiusCm(true, 0),
+      hipSpread: radiusCm(false, maxBloom * 1.25), hipInitSpread: radiusCm(false, 0) };
   }
 
   function renderBodyHeatSVG(headMult) {
     return `
-      <svg viewBox="0 0 110 120" style="width:92px;height:102px;flex-shrink:0;">
+      <svg viewBox="-5 0 125 120" style="width:120px;height:110px;flex-shrink:0;">
         <circle cx="55" cy="18" r="10" fill="#ff3b4e"/>
         <path d="M38 32 L72 32 L68 62 L42 62 Z" fill="#ff8c24"/>
         <path d="M42 63 L68 63 L65 82 L45 82 Z" fill="#ffd038"/>
@@ -9093,10 +9311,10 @@ window.GameUI = (function () {
         <path d="M56 83 L65 83 L68 114 L58 114 Z" fill="#7c4dff"/>
         <text x="86" y="21" fill="#ff6b81" font-size="10" font-weight="800">${headMult}×</text>
         <line x1="65" y1="18" x2="83" y2="18" stroke="#ff6b81" stroke-width="1"/>
-        <text x="4" y="54" fill="#2cf4ff" font-size="9.5" font-weight="700">0.9×</text>
-        <text x="85" y="54" fill="#ffb74d" font-size="9.5" font-weight="700">1.1×</text>
-        <text x="85" y="75" fill="#ffd038" font-size="9.5" font-weight="700">1.0×</text>
-        <text x="4" y="100" fill="#b388ff" font-size="9.5" font-weight="700">0.7×</text>
+        <text x="4" y="54" fill="#2cf4ff" font-size="9.5" font-weight="700">${GameData.hitMultipliers.arm}×</text>
+        <text x="85" y="54" fill="#ffb74d" font-size="9.5" font-weight="700">${GameData.hitMultipliers.upper}×</text>
+        <text x="85" y="75" fill="#ffd038" font-size="9.5" font-weight="700">${GameData.hitMultipliers.lower}×</text>
+        <text x="4" y="100" fill="#b388ff" font-size="9.5" font-weight="700">${GameData.hitMultipliers.leg}×</text>
       </svg>`;
   }
 
@@ -9125,30 +9343,24 @@ window.GameUI = (function () {
             </div>
             ${renderBodyHeatSVG(m.headMult)}
           </div>
-          <div style="flex:1;min-width:220px;">
+          <div style="flex:1;min-width:min(100%,230px);">
             <div style="font-size:11px;color:var(--muted);margin-bottom:3px;display:flex;justify-content:space-between;">
-              <span>伤害分段</span><span>射程衰减 (0m → ${m.r4}m)</span>
+              <span>无甲胸部伤害 · ${m.w.pellets > 1 ? '每颗弹丸' : '每发'}</span><span>按距离取样</span>
             </div>
-            <div style="display:grid;grid-template-columns:32% 26% 26% 16%;height:20px;border-radius:4px;overflow:hidden;font-size:10.5px;font-weight:900;text-align:center;line-height:20px;margin-bottom:2px;">
-              <div style="background:#ff4d66;color:#fff;">${m.d1}</div>
-              <div style="background:#ff9436;color:#fff;">${m.d2}</div>
-              <div style="background:#ffd038;color:#101824;">${m.d3}</div>
-              <div style="background:#2de38a;color:#081810;">${m.d4}</div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);border-radius:4px;overflow:hidden;font-size:11px;text-align:center;margin-bottom:8px;">
+              ${m.distances.map((dist,i) => `<div>
+                <div style="background:${['#ff4d66','#ff9436','#ffd038','#2de38a'][i]};color:#081810;font-weight:900;line-height:20px;">${m.damage[i]}</div>
+                <div style="color:#9db4cc;padding-top:2px;">${dist}m</div>
+              </div>`).join('')}
             </div>
-            <div style="display:flex;justify-content:space-between;font-size:9.5px;color:#9db4cc;margin-bottom:8px;">
-              <span>0m</span><span>${m.r1}m</span><span>${m.r2}m</span><span>${m.r3}m</span><span>${m.r4}m</span>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:11px;color:#c9d8ea;">
-              <div style="display:flex;justify-content:space-between;"><span>射击间隔</span><b>${m.intervalMs}ms</b></div>
-              <div style="display:flex;justify-content:space-between;"><span>开镜时间</span><b>${m.adsMs}ms</b></div>
-              <div style="display:flex;justify-content:space-between;"><span>行走速度</span><b>${m.walkSpd}m/s</b></div>
-              <div style="display:flex;justify-content:space-between;"><span>奔跑移速</span><b>${m.sprintSpd}m/s</b></div>
-              <div style="display:flex;justify-content:space-between;"><span>举镜移速</span><b>${m.adsSpd}m/s</b></div>
-              <div style="display:flex;justify-content:space-between;"><span>跑射延迟</span><b>${m.sprintToFireMs}ms</b></div>
-              <div style="display:flex;justify-content:space-between;"><span>弹匣容量</span><b>${m.w.magSize}</b></div>
-              <div style="display:flex;justify-content:space-between;"><span>换弹时间</span><b>${m.w.reloadTime}s</b></div>
-              <div style="display:flex;justify-content:space-between;"><span>空仓换弹</span><b>${m.emptyReload}s</b></div>
-              <div style="display:flex;justify-content:space-between;"><span>受击上抬</span><b>${m.flinch}</b></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:4px 10px;font-size:11px;color:#c9d8ea;">
+              ${[
+                ['射击间隔', m.intervalMs + 'ms'], ['射速', m.w.rpm + ' RPM'],
+                ['开火模式', m.w.auto ? '自动' : '单发'], ['每发弹丸', m.w.pellets || 1],
+                ['近距爆头', Math.round(m.w.damage * m.headMult)], ['备弹', m.w.reserve],
+                ['弹匣容量', m.w.magSize], [m.w.type === 'SHOTGUN' ? '装填一发' : '换弹时间', m.w.reloadTime + 's'],
+                ['空仓装满', m.emptyReload + 's'], ['消音', m.w.silenced ? '是' : '否']
+              ].map(([label,value]) => `<div style="display:flex;justify-content:space-between;gap:4px;"><span>${label}</span><b>${value}</b></div>`).join('')}
             </div>
           </div>
         </div>
@@ -9158,25 +9370,26 @@ window.GameUI = (function () {
     const maxHip = Math.max(300, mA.hipSpread, mB.hipSpread);
 
     panel.innerHTML = `
-      <div style="display:grid;grid-template-columns:1fr 220px;gap:10px;align-items:start;">
-        <div style="display:flex;flex-direction:column;gap:8px;">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;">
+        <div style="display:flex;flex:1 1 396px;min-width:0;flex-direction:column;gap:8px;">
+          <div style="font-size:11px;color:#b7c6d8;">按当前枪械配件计算，未计入战术弹匣、弹药等级和技能加成。</div>
           ${buildCard('A', mA, '#ffd038', 'wc-sel-a')}
           ${buildCard('B', mB, '#2cf4ff', 'wc-sel-b')}
         </div>
-        <div style="background:rgba(10,18,32,0.92);border:1px solid rgba(44,244,255,0.35);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
-          <div style="font-size:12px;font-weight:900;color:#ffd038;">▎最大散发 (初始散发)</div>
+        <div style="flex:1 1 200px;min-width:0;background:rgba(10,18,32,0.92);border:1px solid rgba(44,244,255,0.35);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:12px;font-weight:900;color:#ffd038;">20m 静止散布半径 · cm</div>
           <div style="font-size:10.5px;color:#c9d8ea;">
-            <div>举镜散发</div>
+            <div>开镜 · 上限（首发）</div>
             <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mA.adsSpread / maxAds) * 100)}px;background:#ffd038;border-radius:2px;"></div><span style="color:#ffd038;">${mA.adsSpread}(${mA.adsInitSpread})</span></div>
             <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mB.adsSpread / maxAds) * 100)}px;background:#2cf4ff;border-radius:2px;"></div><span style="color:#2cf4ff;">${mB.adsSpread}(${mB.adsInitSpread})</span></div>
-            <div style="margin-top:5px;">腰射散发</div>
-            <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mA.hipSpread / maxHip) * 100)}px;background:#ffd038;border-radius:2px;"></div><span style="color:#ffd038;">${mA.hipSpread}</span></div>
-            <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mB.hipSpread / maxHip) * 100)}px;background:#2cf4ff;border-radius:2px;"></div><span style="color:#2cf4ff;">${mB.hipSpread}</span></div>
+            <div style="margin-top:5px;">腰射 · 上限（首发）</div>
+            <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mA.hipSpread / maxHip) * 100)}px;background:#ffd038;border-radius:2px;"></div><span style="color:#ffd038;">${mA.hipSpread}(${mA.hipInitSpread})</span></div>
+            <div style="display:flex;align-items:center;gap:5px;margin:2px 0;"><div style="height:4px;width:${Math.round((mB.hipSpread / maxHip) * 100)}px;background:#2cf4ff;border-radius:2px;"></div><span style="color:#2cf4ff;">${mB.hipSpread}(${mB.hipInitSpread})</span></div>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);border-top:1px solid rgba(255,255,255,0.08);padding-top:6px;">
-            <span>随机弹道 (黄A / 青B)</span><span>20m</span>
+            <span>后坐示意</span><span>黄 A / 青 B</span>
           </div>
-          <canvas id="wc-recoil-canvas" width="200" height="220" style="width:100%;height:215px;border-radius:6px;background:#070d18;border:1px solid rgba(255,255,255,0.08);"></canvas>
+          <canvas id="wc-recoil-canvas" width="200" height="220" style="width:100%;max-width:220px;height:auto;align-self:center;border-radius:6px;background:#070d18;border:1px solid rgba(255,255,255,0.08);"></canvas>
         </div>
       </div>`;
 
@@ -9467,7 +9680,7 @@ window.GameUI = (function () {
     const cells = (it.w || 1) * (it.h || 1);
 
     artEl.classList.toggle('is-gun', it.gearType === 'weapon');
-    patchHTML(artEl, buildItemThumbHtml(it, it.w || 1, it.h || 1, it.id));
+    patchHTML(artEl, buildItemThumbHtml(it, it.w || 1, it.h || 1, it.id, true));
     patchHTML(infoEl, `
       <div class="ex-detail-name" style="color:${rMeta.color};">${rarityTagHtml(rMeta, true)}<span>${it.name}</span><small>${cells}格</small></div>
       <div class="ex-price-row"><span>均价</span><span class="ex-cur-price">✦ ${it.currentPrice.toLocaleString()}</span><span class="ex-trend ${trend.cls}">${trend.txt}</span></div>
@@ -9530,11 +9743,8 @@ window.GameUI = (function () {
         save.credits -= paidPrice;
         let deliveryMsg = '已直接放入 10×10 多人仓库';
         if (boughtItem.attSlot && boughtItem.attId) {
-          if (!save.ownedAttachments[boughtItem.attSlot]) save.ownedAttachments[boughtItem.attSlot] = ['none'];
-          if (!save.ownedAttachments[boughtItem.attSlot].includes(boughtItem.attId)) {
-            save.ownedAttachments[boughtItem.attSlot].push(boughtItem.attId);
-          }
-          deliveryMsg = '已解锁并存入改枪配件库';
+          GameStorage.addAttachment(boughtItem.attSlot, boughtItem.attId);
+          deliveryMsg = '配件已存入多人仓库，可直接装枪';
         } else if (boughtItem.gearType === 'ammo' && boughtItem.gearId) {
           const addAmmo = boughtItem.ammoCount || 60;
           if (!save.ammoStock) save.ammoStock = {};
@@ -9591,24 +9801,13 @@ window.GameUI = (function () {
     // 1. ALL Multiplayer warehouse items can be sold freely (equipped body gear is NOT in save.stash and must be unequipped first!)
     // Even items not in the fixed server catalog are now sellable via direct Exchange settlement!
     (save.stash || []).forEach((it, idx) => {
+      if (it.bound) return; // 舊版免費配件不可出售
       const exId = matchStashItemToExchangeId(it);
       if (exId) {
         list.push({ kind: 'stash', idx, exId, label: `${it.icon || '📦'} [仓库] ${it.name}` });
       } else {
         list.push({ kind: 'custom_stash', idx, exId: 'custom_' + idx, customItem: it, label: `${it.icon || '📦'} [仓库直售] ${it.name} (估价 ✦${(it.value || 1000).toLocaleString()})` });
       }
-    });
-    // 2. Owned spare Gunsmith Attachments across ALL 7 slots (not mounted on currently equipped weapon!)
-    const eqWeaponMods = (save.equippedWeapon && save.weaponMods && save.weaponMods[save.equippedWeapon]) || {};
-    ['optic', 'muzzle', 'barrel', 'rail', 'grip', 'mag', 'stock'].forEach(slot => {
-      const owned = (save.ownedAttachments && save.ownedAttachments[slot]) || [];
-      owned.forEach(attId => {
-        if (attId === 'none') return;
-        if (eqWeaponMods[slot] === attId) return; // Currently mounted on active gun -> cannot sell!
-        const exId = 'att_' + attId;
-        const exObj = cachedExchangeItems.find(x => x.id === exId);
-        if (exObj) list.push({ kind: 'att', slot, attId, exId, label: `${exObj.icon} [配件] ${exObj.name}` });
-      });
     });
     // 3. Ammo packs (>= 60 rounds) & Tactical supplies (>= 1 unit)
     Object.entries(save.ammoStock || {}).forEach(([ammoId, cnt]) => {
@@ -9667,8 +9866,7 @@ window.GameUI = (function () {
           const it = d.item;
           if (it) {
             if (it.attSlot && it.attId) {
-              if (!save.ownedAttachments[it.attSlot]) save.ownedAttachments[it.attSlot] = ['none'];
-              if (!save.ownedAttachments[it.attSlot].includes(it.attId)) save.ownedAttachments[it.attSlot].push(it.attId);
+              GameStorage.addAttachment(it.attSlot, it.attId);
             } else if (it.gearType === 'ammo' && it.gearId) {
               if (!save.ammoStock) save.ammoStock = {};
               save.ammoStock[it.gearId] = (save.ammoStock[it.gearId] || 0) + (it.ammoCount || 60);
@@ -9715,7 +9913,6 @@ window.GameUI = (function () {
         else if (t.kind === 'custom_stash') key = `custom_stash|${t.idx}|${t.exId}`;
         else if (t.kind === 'ammo') key = `ammo|${t.ammoId}|${t.exId}`;
         else if (t.kind === 'supply') key = `supply|${t.supId}|${t.exId}`;
-        else key = `att|${t.slot}:${t.attId}|${t.exId}`;
         return `<option value="${key}">${t.label}</option>`;
       }).join(''));
     }
@@ -9775,6 +9972,7 @@ window.GameUI = (function () {
       const askPrice = Math.round(Number(inp.value) || baseV);
       if (askPrice < minP || askPrice > maxP) return alert(`定价超出保护区间！允许范围：✦${minP.toLocaleString()} ~ ✦${maxP.toLocaleString()}`);
       const removed = save.stash.splice(idx, 1)[0];
+      stripPartsBeforeSale(removed);
       pruneOwnedIfGone(save, removed);
       const fee = Math.round(askPrice * EXCHANGE_COMM);
       const net = Math.max(100, askPrice - fee);
@@ -9817,16 +10015,13 @@ window.GameUI = (function () {
       if (kind === 'stash') {
         const idx = parseInt(ref, 10);
         const removed = save.stash.splice(idx, 1)[0];
+        stripPartsBeforeSale(removed);
         pruneOwnedIfGone(save, removed);
       } else if (kind === 'ammo') {
         const pack = (GameData.AMMO_TIERS && GameData.AMMO_TIERS[ref] && GameData.AMMO_TIERS[ref].packSize) || 60;
         save.ammoStock[ref] = Math.max(0, (save.ammoStock[ref] || 0) - pack);
       } else if (kind === 'supply') {
         save.supplies[ref] = Math.max(0, (save.supplies[ref] || 0) - 1);
-      } else if (kind === 'att') {
-        const [slot, attId] = ref.split(':');
-        save.ownedAttachments[slot] = (save.ownedAttachments[slot] || ['none']).filter(x => x !== attId);
-        Object.values(save.weaponMods || {}).forEach(wm => { if (wm[slot] === attId) wm[slot] = 'none'; });
       }
 
       GameStorage.save();
@@ -9857,6 +10052,7 @@ window.GameUI = (function () {
       const t = tradables[i];
       if (t.kind === 'custom_stash') {
         const removed = save.stash.splice(t.idx, 1)[0];
+        stripPartsBeforeSale(removed);
         pruneOwnedIfGone(save, removed);
         const askP = Math.max(200, Math.round(removed.value || 1000));
         const fee = Math.round(askP * EXCHANGE_COMM);
@@ -9882,15 +10078,13 @@ window.GameUI = (function () {
         if (r.ok && d.ok) {
           if (t.kind === 'stash') {
             const removed = save.stash.splice(t.idx, 1)[0];
+            stripPartsBeforeSale(removed);
             pruneOwnedIfGone(save, removed);
           } else if (t.kind === 'ammo') {
             const pack = (GameData.AMMO_TIERS && GameData.AMMO_TIERS[t.ammoId] && GameData.AMMO_TIERS[t.ammoId].packSize) || 60;
             save.ammoStock[t.ammoId] = Math.max(0, (save.ammoStock[t.ammoId] || 0) - pack);
           } else if (t.kind === 'supply') {
             save.supplies[t.supId] = Math.max(0, (save.supplies[t.supId] || 0) - 1);
-          } else {
-            save.ownedAttachments[t.slot] = (save.ownedAttachments[t.slot] || ['none']).filter(x => x !== t.attId);
-            Object.values(save.weaponMods || {}).forEach(wm => { if (wm[t.slot] === t.attId) wm[t.slot] = 'none'; });
           }
           listed++;
         }
@@ -9907,7 +10101,11 @@ window.GameUI = (function () {
   async function handleRecycleAllToBlackMarket() {
     const save = GameStorage.get();
     if (!save.stash || !save.stash.length) return alert('多人仓库空空如也，没有可回收至黑市的物品！');
-    const rawTotal = save.stash.reduce((sum, it) => sum + (it.value || 0), 0);
+    const partsValue = it => it.gearType !== 'weapon' ? 0 : GameData.MOD_SLOTS.reduce((n, sl) => {
+      const key = sl + ':' + (it.mods || {})[sl], att = GameData.getAttachment(sl, (it.mods || {})[sl]);
+      return n + (att && !(save.boundParts[key] > 0) ? Math.round(att.price * 0.65) : 0);
+    }, 0);
+    const rawTotal = save.stash.reduce((sum, it) => sum + (it.value || 0) + partsValue(it), 0);
     const recycleVal = Math.round(rawTotal * 0.75);
     if (!(await showUiConfirm(`♻️ 一键回收至黑市：\n将回收多人仓库内全部 ${save.stash.length} 件物品（身上穿戴的装备不受影响），黑市按 75% 回收价结算 ✦${recycleVal.toLocaleString()} 星尘币发往邮箱。\n确定回收吗？`, { title: '一键回收至黑市', confirmText: '确认全部回收', danger: true }))) return;
     const removedItems = save.stash.splice(0, save.stash.length);
@@ -10074,6 +10272,137 @@ window.GameUI = (function () {
     return null;
   }
 
+  // ============ 戰利品／裝備拖曳與子彈彈匣占格（WorkBuddy） ============
+  const RAID_GEAR_SLOTS = ['helmet', 'armor', 'weapon', 'backpack', 'magazine', 'knife'];
+  const RAID_SLOT_FIELD = { helmet: 'helmetId', armor: 'armorId', weapon: 'weaponId', backpack: 'backpackId' };
+  let dragPayload = null;
+  let dropBannerTimer = null;
+
+  function getGearKind(it) {
+    if (!it || typeof it !== 'object') return '';
+    const raw = String(it.gearType || it.type || '').toLowerCase();
+    if (RAID_GEAR_SLOTS.includes(raw)) return raw;
+    const id = String(it.gearId || it.unlockWeaponId || it.unlockArmorId || it.id || '').replace(/^gear_/, '');
+    if (GameData.HELMETS && GameData.HELMETS[id]) return 'helmet';
+    if (GameData.ARMORS && GameData.ARMORS[id]) return 'armor';
+    if (GameData.BACKPACKS && GameData.BACKPACKS[id]) return 'backpack';
+    if (GameData.MAGAZINES && GameData.MAGAZINES[id]) return 'magazine';
+    if (it.gearType === 'attachment' || it.attSlot || (id && typeof GameData.findAttachmentSlot === 'function' && GameData.findAttachmentSlot(id))) return 'attachment';
+    if (id && GameData.WEAPONS && GameData.WEAPONS[id]) return 'weapon';
+    if (GameData.AMMO_TIERS && GameData.AMMO_TIERS[id]) return 'ammo';
+    if (raw === 'ammo' || (Number(it.ammoCount) || 0) > 0) return 'ammo';
+    if (/刀|knife/i.test(String(it.name || ''))) return 'knife';
+    return '';
+  }
+
+  function showDropBanner(msg) {
+    const el = document.getElementById('loot-drop-banner');
+    if (!el) { showToast(msg); return; }
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    requestAnimationFrame(() => el.classList.add('show'));
+    clearTimeout(dropBannerTimer);
+    dropBannerTimer = setTimeout(() => {
+      el.classList.remove('show');
+      setTimeout(() => el.classList.add('hidden'), 200);
+    }, 2800);
+  }
+
+  function raidGridRef(type) {
+    if (type === 'bag') return curBag;
+    if (type === 'safe') return curSafe;
+    if (type === 'crate' && curCrate) return curCrate;
+    return null;
+  }
+  function raidGridItems(type) {
+    const g = raidGridRef(type);
+    return g ? g.items : [];
+  }
+  function raidGridCanAccept(type, item) {
+    const g = raidGridRef(type);
+    if (!g) return false;
+    return !!findFreeSlot(g, Math.max(1, item.w || 1), Math.max(1, item.h || 1));
+  }
+
+  // 引擎約定：unequipRaidGear(slotType, dropToGround=false) 回傳 true/false，內部處理入包或丟地並提示（由主總管對接 Claude 線）
+  function unequipRaidSlotToBag(slotType, dropToGround = false) {
+    if (window.GameEngine && typeof GameEngine.unequipRaidGear === 'function') {
+      const ok = GameEngine.unequipRaidGear(slotType, dropToGround);
+      if (ok !== false) renderRaidGrids();
+      return ok;
+    }
+    showDropBanner('⚠️ 卸下裝備需引擎介面 unequipRaidGear（待引擎線對接），目前未掛載');
+    return false;
+  }
+
+  // 換裝前預判：背包是否裝得下即將被換下的舊裝備
+  function previewEquipOverflow(slotType) {
+    if (!window.GameEngine || !GameEngine.getRaidLoadout || !curBag) return false;
+    const field = RAID_SLOT_FIELD[slotType];
+    if (!field) return false;
+    const oldId = GameEngine.getRaidLoadout()[field];
+    if (!oldId) return false;
+    const sz = (window.GameStorage && GameStorage.getItemGridSize)
+      ? GameStorage.getItemGridSize(slotType, oldId) : { w: 2, h: 2 };
+    return !findFreeSlot(curBag, Math.max(1, sz.w || 1), Math.max(1, sz.h || 1));
+  }
+
+  function handleGridDrop(targetType, e) {
+    const p = dragPayload;
+    if (!p) return;
+    if (p.kind === 'equip') {
+      if (p.fromSelf) unequipRaidSlotToBag(p.slotType, false);
+      return;
+    }
+    if (p.kind !== 'item') return;
+    const { source, idx, item } = p;
+    const srcItems = raidGridItems(source);
+    if (idx < 0 || idx >= srcItems.length) return;
+    const grid = raidGridRef(targetType);
+    if (!grid) return;
+    const slot = findFreeSlot(grid, Math.max(1, item.w || 1), Math.max(1, item.h || 1));
+    if (!slot) {
+      showDropBanner(`🎒 ${targetType === 'safe' ? '安全箱' : targetType === 'crate' ? '物資箱' : '背包'}已滿，【${item.name}】無法放入，已保留原位`);
+      return;
+    }
+    srcItems.splice(idx, 1);
+    grid.items.push({ ...item, gx: slot.gx, gy: slot.gy, searched: true });
+    if (window.GameAudio && GameAudio.uiClick) GameAudio.uiClick();
+    renderRaidGrids();
+  }
+
+  function bindRaidDragOut() {
+    if (bindRaidDragOut._done) return;
+    bindRaidDragOut._done = true;
+    document.addEventListener('dragover', e => {
+      if (!dragPayload) return;
+      const win = document.querySelector('.inv-window');
+      if (win && win.contains(e.target)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+    });
+    document.addEventListener('drop', e => {
+      if (!dragPayload) return;
+      const win = document.querySelector('.inv-window');
+      if (win && win.contains(e.target)) return;
+      e.preventDefault();
+      const p = dragPayload;
+      if (p.kind === 'item') {
+        const items = raidGridItems(p.source);
+        const realIdx = items.findIndex(x => x === p.item);
+        if (realIdx >= 0) items.splice(realIdx, 1);
+        if (window.GameEngine && GameEngine.dropItemToWorld) GameEngine.dropItemToWorld(p.item);
+        showDropBanner(`🗑️ 已把【${p.item.name}】丟到地面（可重新撿取）`);
+        renderRaidGrids();
+      } else if (p.kind === 'equip' && p.fromSelf) {
+        unequipRaidSlotToBag(p.slotType, true);
+        showDropBanner('🗑️ 已把身上的裝備脫下並丟到地面');
+      }
+      dragPayload = null;
+      if (win) win.classList.remove('drop-armed');
+    });
+  }
+
   function renderMiniPaperDoll(containerEl, loadout, isBotLoot = false) {
     if (!containerEl) return;
     if (!loadout) {
@@ -10147,23 +10476,111 @@ window.GameUI = (function () {
           <div class="mini-pd-name">${b ? b.name : '仅2×2口袋'}</div>
         </div>
       </div>
+      ${!isBotLoot ? (() => {
+        const live = (window.GameEngine && GameEngine.getRaidLoadout) ? (GameEngine.getRaidLoadout() || loadout) : loadout;
+        const magId = live.magId || '';
+        const magCfg = magId && GameData.MAGAZINES ? GameData.MAGAZINES[magId] : null;
+        let mods = live.weaponMods || {};
+        if (live.weaponId && mods[live.weaponId] && !mods.optic && !mods.muzzle) mods = mods[live.weaponId] || {};
+        const modBits = (GameData.MOD_SLOTS || []).filter(s => mods[s] && mods[s] !== 'none').map(s => {
+          const a = typeof GameData.getAttachment === 'function' ? GameData.getAttachment(s, mods[s]) : null;
+          return a ? a.name : mods[s];
+        });
+        return `<div class="mini-pd-gear-strip">
+          <button type="button" class="mini-pd-mag ${magCfg ? '' : 'empty'}" data-pd-mag="1">📦 弹匣：${magCfg ? escHtml(magCfg.name) : '标准弹匣'}${magCfg ? ' ✕ 点击卸下' : ''}</button>
+          <div class="mini-pd-mods">🔧 已装配件：${modBits.length ? escHtml(modBits.join(' · ')) : '原厂配置'}</div>
+        </div>`;
+      })() : ''}
     `;
 
-    if (isBotLoot) {
-      containerEl.querySelectorAll('.mini-pd-slot.lootable').forEach(slotEl => {
+    containerEl.querySelectorAll('.mini-pd-slot').forEach(slotEl => {
+      const st = slotEl.dataset.pdSlot;
+      const id = slotEl.dataset.pdId;
+      if (!st) return;
+
+      // 自己身上的裝備：可拖出脫下入包 / 拖出視窗丟地 / 點擊亦可脫下
+      if (!isBotLoot && id) {
+        slotEl.classList.add('equip-draggable');
+        slotEl.title = '拖到背包可脫下 · 拖出視窗直接丟地 · 點擊亦可脫下';
+        slotEl.draggable = true;
+        slotEl.addEventListener('dragstart', e => {
+          dragPayload = { kind: 'equip', slotType: st, itemId: id, fromSelf: true };
+          e.dataTransfer.effectAllowed = 'move';
+          try { e.dataTransfer.setData('text/plain', `raid-equip:${st}`); } catch { }
+          const win = document.querySelector('.inv-window');
+          if (win) win.classList.add('drop-armed');
+        });
+        slotEl.addEventListener('dragend', () => {
+          dragPayload = null;
+          const win = document.querySelector('.inv-window');
+          if (win) win.classList.remove('drop-armed');
+        });
+      }
+
+      // 裝備槽作為放置目標：接受對應類型的裝備物品拖入穿戴
+      slotEl.addEventListener('dragover', e => {
+        if (!dragPayload || dragPayload.kind !== 'item' || !dragPayload.item) return;
+        if (getGearKind(dragPayload.item) !== st) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        slotEl.classList.add('drop-target');
+      });
+      slotEl.addEventListener('dragleave', () => slotEl.classList.remove('drop-target'));
+      slotEl.addEventListener('drop', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        slotEl.classList.remove('drop-target');
+        const p = dragPayload;
+        if (!p || p.kind !== 'item' || !p.item) return;
+        const it = p.item;
+        if (getGearKind(it) !== st) return;
+        const gearId = String(it.gearId || it.unlockWeaponId || it.id || '').replace(/^gear_/, '');
+        if (!gearId || !window.GameEngine || !GameEngine.equipRaidGear) return;
+        const extra = { skinId: it.skinId, mods: it.mods, name: it.name, carried: !!it.carried, modCarried: it.modCarried };
+        const willOverflow = previewEquipOverflow(st);
+        const srcItems = raidGridItems(p.source);
+        const realIdx = srcItems.indexOf(it);
+        if (realIdx >= 0) srcItems.splice(realIdx, 1);
+        if (GameEngine.equipRaidGear(st, gearId, extra)) {
+          if (willOverflow) showDropBanner('⚠️ 背包已滿，替換下來的舊裝備已被丟到地面！');
+          else showDropBanner(`✅ 已把【${it.name}】穿戴到身上`);
+          GameAudio.lootReveal('gold');
+          renderRaidGrids();
+        } else {
+          if (realIdx >= 0) srcItems.splice(realIdx, 0, it);
+          showDropBanner(`⚠️ 無法穿戴【${it.name}】，物品已保留`);
+        }
+      });
+
+      if (isBotLoot) {
         slotEl.addEventListener('click', () => {
-          const st = slotEl.dataset.pdSlot;
-          const id = slotEl.dataset.pdId;
           if (!id || !window.GameEngine || !GameEngine.equipRaidGear) return;
+          const willOverflow = previewEquipOverflow(st);
           if (GameEngine.equipRaidGear(st, id)) {
             if (st === 'helmet') loadout.helmetId = '';
             else if (st === 'armor') loadout.armorId = '';
             else if (st === 'weapon') loadout.weaponId = '';
             else if (st === 'backpack') loadout.backpackId = '';
+            if (willOverflow) showDropBanner('⚠️ 背包已滿，替換下來的舊裝備已被丟到地面！');
             GameAudio.lootReveal('gold');
             renderRaidGrids();
           }
         });
+      } else {
+        slotEl.addEventListener('click', () => {
+          if (id) unequipRaidSlotToBag(st, false);
+        });
+      }
+    });
+
+    if (!isBotLoot) {
+      const magBtn = containerEl.querySelector('[data-pd-mag]');
+      if (magBtn) magBtn.addEventListener('click', e => {
+        e.preventDefault();
+        const live = (window.GameEngine && GameEngine.getRaidLoadout) ? GameEngine.getRaidLoadout() : null;
+        if (live && live.magId) unequipRaidSlotToBag('magazine', false);
+        else showToast('目前未裝備戰術彈匣');
       });
     }
   }
@@ -10198,7 +10615,7 @@ window.GameUI = (function () {
       if (!curCrate) { stopSearchTimer(); return; }
       const next = curCrate.items.find(it => !it.searched);
       if (!next) { stopSearchTimer(); return; }
-      const need = GameData.RARITIES[next.rarity].searchTime || 0.4;
+      const need = (GameData.RARITIES[next.rarity] || {}).searchTime || 0.5;
       next.searchProgress = (next.searchProgress || 0) + 0.1;
       if (next.searchProgress >= need) {
         next.searched = true;
@@ -10240,26 +10657,68 @@ window.GameUI = (function () {
         div.innerHTML = `<span>🔍 解密中</span>`;
       } else {
         const rMeta = resolveItemRarity(it);
+        const kind = getGearKind(it);
         div.className = `grid-item rarity-${rMeta.key}`;
         const thumbHtml = buildItemThumbHtml(it, it.w || 1, it.h || 1, String(idx));
         const cells = (it.w || 1) * (it.h || 1);
+        let ammoInfoHtml = '';
+        if (kind === 'ammo') {
+          const cnt = Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0);
+          ammoInfoHtml = `<div class="gi-ammo-info ammo-kind">🔥 ${cnt} 发 · ${cells}格</div>`;
+        } else if (kind === 'magazine') {
+          const magId = String(it.gearId || it.id || '').replace(/^gear_/, '');
+          const cfg = (GameData.MAGAZINES || {})[magId];
+          const rounds = Number(it.rounds != null ? it.rounds : it.ammoCount);
+          const extra = Number.isFinite(rounds) ? ` · 余 ${rounds} 发` : '';
+          ammoInfoHtml = `<div class="gi-ammo-info mag-kind">📦 ${cfg ? String(cfg.name).replace(/^Lv\d+\s*/, '') : '弹匣'}${extra} · ${cells}格</div>`;
+        }
         div.innerHTML = `
           ${thumbHtml}
           <div style="position:relative;z-index:2;width:100%;display:flex;justify-content:space-between;align-items:center;gap:2px;padding:0 2px;">
             ${rarityTagHtml(rMeta, true)}
             <span class="gi-name" style="margin:0;text-align:left;color:${rMeta.color};flex:1;min-width:0;">${it.name}</span>
+            ${(kind === 'attachment' || kind === 'magazine' || kind === 'ammo') ? `<button type="button" class="gi-quick-use" data-quick-use="1" aria-label="快速裝配">⚡</button>` : ''}
             ${(it.w > 1 || it.h > 1) ? `<span class="sgi-size">${cells}格</span>` : ''}
           </div>
+          ${ammoInfoHtml}
           <div class="gi-val" style="position:relative;z-index:2;margin-top:auto;">✦${(it.value / 1000).toFixed(1)}k</div>
         `;
 
-        div.addEventListener('mouseenter', () => {
-          const rInfo = GameData.RARITIES[it.rarity];
-          document.getElementById('inv-item-detail').innerHTML =
-            `<b style="color:${rInfo.color}">[${rInfo.name}] ${it.name}</b> · 占格 ${it.w}×${it.h} · 估值 <b style="color:var(--amber)">¥${it.value.toLocaleString()}</b>` +
-            (it.usable ? ' · (在背包右键可直接使用)' : '');
+        div.draggable = true;
+        div.title = '拖曳整理 / 拖到身上穿戴 / 拖出视窗丢地面 · 右键装备或丢弃';
+
+        div.addEventListener('dragstart', e => {
+          dragPayload = { kind: 'item', source: sourceType, idx, item: it };
+          e.dataTransfer.effectAllowed = 'move';
+          try { e.dataTransfer.setData('text/plain', `raid:${sourceType}:${idx}`); } catch { }
+          div.classList.add('dragging');
+          const win = document.querySelector('.inv-window');
+          if (win) win.classList.add('drop-armed');
+        });
+        div.addEventListener('dragend', () => {
+          div.classList.remove('dragging');
+          dragPayload = null;
+          const win = document.querySelector('.inv-window');
+          if (win) win.classList.remove('drop-armed');
+          el.querySelectorAll('.drop-hover, .drop-blocked').forEach(x => x.classList.remove('drop-hover', 'drop-blocked'));
         });
 
+        div.addEventListener('mouseenter', () => {
+          const rInfo = GameData.RARITIES[it.rarity] || { name: rMeta.label, color: rMeta.color };
+          let stat = `<b style="color:${rInfo.color}">[${rInfo.name}] ${it.name}</b> · 占格 ${it.w}×${it.h} · 估值 <b style="color:var(--amber)">¥${it.value.toLocaleString()}</b>`;
+          if (kind === 'ammo') stat += ` · 🔥 子弹 <b style="color:#ffb347">${Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0)} 发</b>（单格上限 ${GameData.getAmmoStackMax(it.gearId)} 发，占 ${cells} 格）`;
+          if (kind === 'magazine') stat += ` · 📦 弹匣（占 ${cells} 格）${Number.isFinite(Number(it.rounds)) ? ` · 余弹 ${it.rounds} 发` : ''}`;
+          if (RAID_GEAR_SLOTS.includes(kind)) stat += ' · 可拖到身上穿戴 / 右键装备';
+          if (it.usable) stat += ' · (在背包右键可直接使用)';
+          document.getElementById('inv-item-detail').innerHTML = stat;
+        });
+
+        const quickBtn = div.querySelector('.gi-quick-use');
+        if (quickBtn) quickBtn.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          quickUseRaidItem(sourceType, idx);
+        });
         div.addEventListener('click', () => handleItemClick(sourceType, idx));
         div.addEventListener('contextmenu', e => {
           e.preventDefault();
@@ -10268,6 +10727,28 @@ window.GameUI = (function () {
       }
       el.appendChild(div);
     });
+
+    if (!el._raidDropBound) {
+      el._raidDropBound = true;
+      el.addEventListener('dragover', e => {
+        if (!dragPayload || dragPayload.kind !== 'item') return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        const tgt = e.target.closest ? e.target.closest('.grid-item') : null;
+        el.querySelectorAll('.drop-hover, .drop-blocked').forEach(x => x.classList.remove('drop-hover', 'drop-blocked'));
+        if (tgt) tgt.classList.add(raidGridCanAccept(sourceType, dragPayload.item) ? 'drop-hover' : 'drop-blocked');
+      });
+      el.addEventListener('dragleave', e => {
+        if (!el.contains(e.relatedTarget)) el.querySelectorAll('.drop-hover, .drop-blocked').forEach(x => x.classList.remove('drop-hover', 'drop-blocked'));
+      });
+      el.addEventListener('drop', e => {
+        if (!dragPayload || dragPayload.kind !== 'item') return;
+        e.preventDefault();
+        e.stopPropagation();
+        handleGridDrop(sourceType, e);
+      });
+    }
     if (window.GameModels && GameModels.hydrateItemThumbs) {
       GameModels.hydrateItemThumbs(el, wrap => {
         const i = parseInt(wrap.dataset.thumbKey, 10);
@@ -10277,49 +10758,141 @@ window.GameUI = (function () {
   }
 
   function handleItemClick(source, idx) {
+    const grid = raidGridRef(source);
+    if (!grid) return;
+    const it = grid.items[idx];
+    if (!it) return;
+    if (source === 'crate' && !it.searched) return;
+    // 背包／安全箱內的配件、彈匣、散彈：單擊（手機點按）即裝；箱子內仍維持單擊拾取，可拖曳或 ⚡ 鈕直裝
+    const quickKind = getGearKind(it);
+    if (source !== 'crate' && (quickKind === 'attachment' || quickKind === 'ammo' || quickKind === 'magazine') && quickUseRaidItem(source, idx)) return;
+    let placed = false;
     if (source === 'crate') {
-      const it = curCrate.items[idx];
-      if (!it || !it.searched) return;
-      // Try Backpack first, then Safe
       let slot = findFreeSlot(curBag, it.w, it.h);
       if (slot) {
         curCrate.items.splice(idx, 1);
         curBag.items.push({ ...it, gx: slot.gx, gy: slot.gy });
-        GameAudio.uiClick();
+        placed = true;
       } else {
         slot = findFreeSlot(curSafe, it.w, it.h);
         if (slot) {
           curCrate.items.splice(idx, 1);
           curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy });
-          GameAudio.uiClick();
+          placed = true;
         }
       }
     } else if (source === 'bag') {
-      const it = curBag.items[idx];
-      if (!it) return;
       const slot = findFreeSlot(curSafe, it.w, it.h);
       if (slot) {
         curBag.items.splice(idx, 1);
         curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy });
-        GameAudio.uiClick();
+        placed = true;
       }
     } else if (source === 'safe') {
-      const it = curSafe.items[idx];
-      if (!it) return;
       const slot = findFreeSlot(curBag, it.w, it.h);
       if (slot) {
         curSafe.items.splice(idx, 1);
         curBag.items.push({ ...it, gx: slot.gx, gy: slot.gy });
-        GameAudio.uiClick();
+        placed = true;
       }
     }
+    if (placed) GameAudio.uiClick();
+    else if (source === 'crate') showDropBanner(`🎒 背包與安全箱都已滿，【${it.name}】無法拾取！請先清理空間，或直接拖到身上穿戴。`);
     renderRaidGrids();
   }
 
+  // 配件／彈匣／散裝子彈「點選即裝」：桌機右鍵、手機單擊、⚡ 快捷鈕共用同一入口
+  function quickUseRaidItem(source, idx) {
+    const grid = raidGridRef(source);
+    if (!grid) return false;
+    const it = grid.items[idx];
+    if (!it || (source === 'crate' && !it.searched)) return false;
+    if (!window.GameEngine || typeof GameEngine.equipRaidGear !== 'function') return false;
+    const kind = getGearKind(it);
+
+    if (kind === 'attachment') {
+      const gearId = String(it.attId || it.gearId || it.id || '').replace(/^gear_/, '');
+      const slot = it.attSlot || (typeof GameData.findAttachmentSlot === 'function' ? GameData.findAttachmentSlot(gearId) : '');
+      if (!gearId || !slot) return false;
+      grid.items.splice(idx, 1);
+      if (GameEngine.equipRaidGear('attachment', gearId, { attSlot: slot, name: it.name, carried: !!it.carried }) !== false) {
+        const slotName = (GameData.MOD_SLOT_NAMES || {})[slot] || '配件';
+        showDropBanner(`✅ 已把【${it.name}】裝上主武器「${slotName}」槽`);
+        if (GameAudio.lootReveal) GameAudio.lootReveal(it.rarity || 'gold');
+        renderRaidGrids();
+        return true;
+      }
+      grid.items.splice(idx, 0, it);
+      showDropBanner(`⚠️ 無法裝配【${it.name}】，物品已保留`);
+      return false;
+    }
+
+    if (kind === 'magazine') {
+      const magId = String(it.gearId || it.id || '').replace(/^gear_/, '');
+      if (!magId || !(GameData.MAGAZINES || {})[magId]) return false;
+      grid.items.splice(idx, 1);
+      if (GameEngine.equipRaidGear('magazine', magId, { name: it.name, rounds: it.rounds, ammoCount: it.rounds, carried: !!it.carried }) !== false) {
+        showDropBanner(`✅ 已裝上【${it.name}】`);
+        if (GameAudio.uiClick) GameAudio.uiClick();
+        renderRaidGrids();
+        return true;
+      }
+      grid.items.splice(idx, 0, it);
+      showDropBanner(`⚠️ 無法裝上【${it.name}】，物品已保留`);
+      return false;
+    }
+
+    if (kind === 'ammo') {
+      const ammoId = String(it.gearId || it.id || '').replace(/^gear_/, '');
+      const cnt = Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0);
+      if (!ammoId || cnt <= 0) return false;
+      grid.items.splice(idx, 1);
+      if (GameEngine.equipRaidGear('ammo', ammoId, { ammoCount: cnt, ammoAmt: cnt, name: it.name, carried: !!it.carried }) !== false) {
+        showDropBanner(`🔥 已把【${it.name}】${cnt} 發併入備彈`);
+        if (GameAudio.uiClick) GameAudio.uiClick();
+        renderRaidGrids();
+        return true;
+      }
+      grid.items.splice(idx, 0, it);
+      showDropBanner('⚠️ 無法併入備彈，物品已保留');
+      return false;
+    }
+    return false;
+  }
+
   function handleItemRightClick(source, idx) {
-    if (source !== 'bag') return;
-    const it = curBag.items[idx];
+    const grid = raidGridRef(source);
+    if (!grid) return;
+    const it = grid.items[idx];
     if (!it) return;
+
+    // 配件／彈匣／子彈：右鍵即裝；即使失敗也保留物品，不誤觸後續「丟地面」流程（手機改點 ⚡ 鈕）
+    const quickKind = getGearKind(it);
+    if (quickKind === 'attachment' || quickKind === 'ammo' || quickKind === 'magazine') {
+      quickUseRaidItem(source, idx);
+      return;
+    }
+
+    // 裝備類物品：右鍵直接穿戴（箱子/背包/安全箱皆可），替換下來的舊裝備交給引擎入包或丟地
+    const kind = getGearKind(it);
+    if (RAID_GEAR_SLOTS.includes(kind) && kind !== 'knife' && window.GameEngine && GameEngine.equipRaidGear) {
+      const gearId = String(it.gearId || it.unlockWeaponId || it.id || '').replace(/^gear_/, '');
+      if (gearId) {
+        const willOverflow = previewEquipOverflow(kind);
+        const extra = { skinId: it.skinId, mods: it.mods, name: it.name, carried: !!it.carried, modCarried: it.modCarried };
+        grid.items.splice(idx, 1);
+        if (GameEngine.equipRaidGear(kind, gearId, extra)) {
+          if (willOverflow) showDropBanner('⚠️ 背包已滿，替換下來的舊裝備已被丟到地面！');
+          else showDropBanner(`✅ 已穿戴【${it.name}】`);
+          GameAudio.lootReveal('gold');
+          renderRaidGrids();
+          return;
+        }
+        grid.items.splice(idx, 0, it);
+      }
+    }
+
+    if (source !== 'bag') return;
     if (it.usable === 'heal') {
       curBag.items.splice(idx, 1);
       GameEngine.healDirect(50);
@@ -10342,12 +10915,14 @@ window.GameUI = (function () {
     } else if (window.GameEngine && GameEngine.dropItemToWorld) {
       GameEngine.dropItemToWorld(it);
     }
+    showDropBanner(`🗑️ 已把【${it.name}】丟到地面`);
     GameAudio.uiClick();
     renderRaidGrids();
   }
 
   function lootAllFromCrate() {
     if (!curCrate) return;
+    let leftBehind = 0;
     for (let i = curCrate.items.length - 1; i >= 0; i--) {
       const it = curCrate.items[i];
       if (!it.searched) continue;
@@ -10360,14 +10935,18 @@ window.GameUI = (function () {
         if (slot) {
           curCrate.items.splice(i, 1);
           curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy });
+        } else {
+          leftBehind++;
         }
       }
     }
     GameAudio.uiClick();
+    if (leftBehind > 0) showDropBanner(`⚠️ 背包與安全箱已滿，尚有 ${leftBehind} 件物品留在箱内！拖到身上可穿戴或先清理空間。`);
     renderRaidGrids();
   }
 
   function renderRaidGrids() {
+    bindRaidDragOut();
     if (window.GameEngine && GameEngine.getRaidLoadout) {
       renderMiniPaperDoll(document.getElementById('inv-self-paperdoll'), GameEngine.getRaidLoadout(), false);
     }
@@ -10418,6 +10997,9 @@ window.GameUI = (function () {
     document.getElementById('result-stats').innerHTML = data.stats.map(s => `
       <div class="res-stat-box"><span>${s.label}</span><b>${s.value}</b></div>
     `).join('');
+
+    // 斷層突襲陣亡才掉裝備：直接給整裝入口
+    document.getElementById('btn-result-kit').classList.toggle('hidden', data.success || GameEngine.getMode() !== 'extraction');
 
     const lootList = document.getElementById('result-loot-list');
     if (data.items && data.items.length > 0) {
@@ -10554,7 +11136,10 @@ window.GameUI = (function () {
     const idx = MODE_TUTORIAL_ORDER.indexOf(tutModeKey);
     if (badge) badge.textContent = info.badge;
     if (title) title.textContent = info.title;
-    if (body) body.innerHTML = info.body;
+    if (body) {
+      body.innerHTML = info.body;
+      body.scrollTop = 0;
+    }
     document.querySelectorAll('#tut-mode-tabs .set-tab-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.tutMode === tutModeKey);
     });

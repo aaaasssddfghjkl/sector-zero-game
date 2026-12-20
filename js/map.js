@@ -106,47 +106,117 @@ window.GameMap = (function () {
     dome.renderOrder = -10;
     dome.frustumCulled = false;
     dome.userData.baseHorizonColor = horizonCol.clone();
+    // 區域天幕的地平線亮度為 0.68；霧沿用同一色階，遠樓與地面才會融入天空。
+    if (th.district) dome.userData.hazeColor = horizonCol.clone().multiplyScalar(.68);
     return dome;
   }
 
-  function createGridTexture(bgHex, lineRgba, maxAniso = 4) {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = bgHex;
-    ctx.fillRect(0, 0, 512, 512);
-
-    // Subtle tarmac/concrete slab wear & micro-aggregate grain
-    for (let i = 0; i < 650; i++) {
-      const gx = (i * 197) % 508;
-      const gy = (i * 313) % 508;
-      ctx.fillStyle = (i % 3 === 0) ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.065)';
-      ctx.fillRect(gx, gy, (i % 4) + 2, 2);
+  // 六公尺一組材質。使用獨立亂數，建圖不改變戰利品或出生點序列。
+  function createPavement(id, th, compact, maxAniso) {
+    const snow = id === 'frost_harbor', mud = id === 'sand_citadel';
+    const asphalt = id === 'cargo_bay', natural = snow || mud;
+    const size = compact ? 256 : 512, mask = size - 1;
+    const color = new Uint8ClampedArray(size * size * 4);
+    const normals = new Uint8Array(color.length);
+    const heights = new Float32Array(size * size);
+    const base = new THREE.Color(th.floorBg).multiplyScalar(255);
+    let seed = 4721;
+    function noise() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296 - .5;
     }
-
-    // Beveled concrete expansion joints
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, 508, 508);
-
-    ctx.strokeStyle = lineRgba;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(4, 4, 504, 504);
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
-    ctx.lineWidth = 1;
-    for (let i = 128; i < 512; i += 128) {
-      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+    // 首尾共用格點，讓積雪風紋、泥土團塊及磨損跨越貼圖邊緣。
+    function field(cols, rows) {
+      const values = Float32Array.from({length: cols * rows}, noise);
+      return (x, y) => {
+        const u = x * cols / size, v = y * rows / size;
+        const i = u | 0, j = v | 0, k = (i + 1) % cols;
+        const a = j * cols, b = ((j + 1) % rows) * cols;
+        let dx = u - i, dy = v - j;
+        dx *= dx * (3 - 2 * dx);
+        dy *= dy * (3 - 2 * dy);
+        return (values[a+i] * (1-dx) + values[a+k] * dx) * (1-dy)
+          + (values[b+i] * (1-dx) + values[b+k] * dx) * dy;
+      };
     }
+    const patches = field(5, 6), ridges = field(snow ? 9 : 28, snow ? 54 : 26);
+    const chips = field(96, 96);
+    const pitch = size / (id === 'red_reactor' ? 2 : 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const p = y * size + x, k = 4 * p;
+      const large = patches(x,y), mid = ridges(x,y), fine = chips(x,y), grain = noise();
+      const wear = large + mid * .42 + fine * .23;
+      let height, rough, shade, tint = 0;
+      if (natural) {
+        const crust = Math.min(1, Math.max(0, .54 + wear * 1.65 + grain * .16));
+        height = crust * (snow ? 3.4 : 2) + mid * .48 + fine * .16 + grain * .085;
+        rough = (snow ? .42 : .36) + crust * .51;
+        shade = (snow ? .82 : .65) + grain * .21 + mid * .25;
+        tint = crust * (snow ? 64 : 29);
+      } else if (asphalt) {
+        // 斷續補縫與外露骨材，避免每塊路面都出現規整亮框。
+        const seam = Math.max(0, 1 - Math.abs(x / size - .5 + mid * .012 + fine * .004) * 210)
+          * Math.min(1, Math.max(0, .42 + large * 2));
+        height = grain * .19 + fine * .15 + mid * .17 - seam * .55;
+        rough = .59 + wear * .53 + grain * .13;
+        shade = .94 + grain * .47 + fine * .23 + wear * .24 - seam * .56;
+      } else {
+        const u = (x + .5) % pitch, v = (y + .5) % pitch;
+        const dist = Math.min(u, v, pitch-u, pitch-v) * 512 / size;
+        const joint = Math.max(0, 1 - dist / (2.7 + fine * 1.7));
+        const rim = Math.max(0, 1 - Math.abs(dist - 3.3) * .75);
+        const slab = ((Math.floor(x/pitch)*7 + Math.floor(y/pitch)*3) % 5 - 2) * .038;
+        height = -joint * .96 + rim * .1 + grain * .055 + fine * .06;
+        rough = .54 + wear * .37 + joint * .37 + slab;
+        shade = 1 + slab + wear * .23 + grain * .12 - joint * .76 + rim * .19;
+      }
+      heights[p] = height;
+      color[k]   = base.r * shade + tint * (snow ? .68 : 1.45) + (mud ? 9 : 0);
+      color[k+1] = base.g * shade + tint * (snow ? .92 : .88) + (mud ? 6 : 0);
+      color[k+2] = base.b * shade + tint * (snow ? 1.1 : .32);
+      color[k+3] = 255 * Math.min(1, Math.max(.27, rough));
+    }
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const row = y * size, k = 4 * (row + x);
+      const dx = heights[row + ((x-1)&mask)] - heights[row + ((x+1)&mask)];
+      const dy = heights[((y-1)&mask)*size+x] - heights[((y+1)&mask)*size+x];
+      const scale = 127 / Math.sqrt(1 + dx*dx + dy*dy);
+      normals[k] = 128 + dx * scale;
+      normals[k+1] = 128 + dy * scale;
+      normals[k+2] = 128 + scale;
+      normals[k+3] = 255;
+    }
+    function texture(bytes) {
+      const tex = new THREE.DataTexture(bytes, size, size, THREE.RGBAFormat);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = maxAniso;
+      tex.needsUpdate = true;
+      return tex;
+    }
+    const mat = new THREE.MeshStandardMaterial({
+      map: texture(new Uint8Array(color.buffer)), normalMap: texture(normals),
+      roughness: 1, metalness: natural ? .025 : asphalt ? .06 : .18,
+      envMapIntensity: .55, side: THREE.DoubleSide
+    });
+    // 底色的 Alpha 存粗糙度。旋轉縮放的第二層打散遠景重複，沿用同一張貼圖。
+    mat.onBeforeCompile = shadePavement;
+    return mat;
+  }
 
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = maxAniso;
-    tex.repeat.set(35, 35);
-    return tex;
+  function shadePavement(shader) {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      float weather = texture2D(map, mat2(.157,.089,-.089,.157)*vUv).a - .58;
+      float surfaceRoughness = clamp(diffuseColor.a + weather*.56, .26, 1.);
+      diffuseColor.a = opacity;
+      diffuseColor.rgb *= 1. + weather*.54;
+    `).replace('#include <roughnessmap_fragment>', `
+      #include <roughnessmap_fragment>
+      roughnessFactor *= surfaceRoughness;
+    `);
   }
 
   function createWallTexture(baseHex, stripeHex, maxAniso = 4, district = null) {
@@ -208,34 +278,58 @@ window.GameMap = (function () {
     return tex;
   }
 
-  // Procedural Illuminated Sci-Fi Building Facade (metallic architectural panels + glowing horizontal window bands)
+  // 一個開間、一層樓。用同一張圖烘入遮簷陰影、窗框內緣、玻璃反射與通風格柵。
   function createFacadeTexture(baseHex, windowHex, trimHex, maxAniso = 4) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 256;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = baseHex;
-    ctx.fillRect(0, 0, 256, 256);
-    // Vertical architectural cladding ribs
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-    ctx.lineWidth = 2;
-    for (let x = 0; x < 256; x += 32) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+    function panel(x,y,w,h,paint) {
+      ctx.fillStyle = paint;
+      ctx.fillRect(x,y,w,h);
     }
-    // Glowing sci-fi window bands with dark mullions & varied occupancy brightness
-    for (let y = 26; y < 220; y += 54) {
-      ctx.fillStyle = '#09111d';
-      ctx.fillRect(10, y, 236, 24);
-      ctx.fillStyle = windowHex;
-      for (let wx = 14, wi = 0; wx < 236; wx += 38, wi++) {
-        ctx.globalAlpha = ((wi + (y >> 4)) % 3 === 0) ? 0.34 : 0.78;
-        ctx.fillRect(wx, y + 4, 32, 16);
-      }
-      ctx.globalAlpha = 1.0;
+    const shell = ctx.createLinearGradient(0,0,0,256);
+    shell.addColorStop(0,'#090e1b');
+    shell.addColorStop(.17,baseHex);
+    shell.addColorStop(.72,baseHex);
+    shell.addColorStop(1,'#0b1120');
+    panel(0,0,256,256,shell);
+    panel(0,7,256,4,'#97baf449');
+    panel(0,237,256,19,'#070c18');
+    panel(0,241,256,2,'#9ebfe451');
+    for (const x of [0,238]) {
+      panel(x,0,18,238,'#060918');
+      panel(x+2,4,14,224,'#394560');
+      panel(x+3,5,2,221,'#8693ad');
+      panel(x+6,36,8,140,'#10192c');
     }
-    // Top & bottom neon architectural trim strip
-    ctx.fillStyle = trimHex;
-    ctx.fillRect(0, 0, 256, 6);
-    ctx.fillRect(0, 248, 256, 8);
+    panel(21,36,214,134,'#59677b');
+    panel(21,34,214,130,'#050916');
+    panel(24,42,208,115,'#111c30');
+    const glass = ctx.createLinearGradient(0,51,0,151);
+    glass.addColorStop(0,'#050919');
+    glass.addColorStop(.35,'#1d3657');
+    glass.addColorStop(.64,'#335979');
+    glass.addColorStop(.66,'#10213b');
+    glass.addColorStop(1,'#091a2d');
+    for (let i=0; i<4; i++) {
+      const x = 29 + i*51;
+      panel(x,51,45,100,glass);
+      ctx.globalAlpha = [.14,.53,.39,.065][i];
+      panel(x,53,45,97,windowHex);
+      ctx.globalAlpha = 1;
+      panel(x,54,45,3,'#9ddcff7a');
+      panel(x,57,2,92,'#b2ecff4d');
+      panel(x,118,45,4,'#091326');
+      if (i===1 || i===2) panel(x+3,68,37,4,'#ceffffc9');
+      if (i===3) for (let y=61; y<115; y+=7) panel(x,y,45,3,'#081320b0');
+    }
+    panel(21,169,214,12,'#01051c92');
+    panel(23,163,210,3,'#afc6de');
+    panel(24,186,127,42,'#ffffff12');
+    for (let i=0; i<5; i++) panel(163,187+i*8,68,5,'#080f20');
+    panel(29,192,64,4,trimHex);
+    panel(29,202,27,2,'#bacfea');
+    for (let i=0; i<4; i++) panel(120+i*7,210,4,11,'#b6c8e57a');
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -243,7 +337,80 @@ window.GameMap = (function () {
     return tex;
   }
 
-  function generateCrateItems(tier, extraItems = [], mapTier = 0) {
+  // 武器箱／軍火箱專用戰利品表。優先讀取 data.js 對外介面（Claude 預留的 WEAPON_BOX_LOOT_TABLE），
+  // 若尚未寫入則用內建後備表，確保舊存檔與並行開發期間都不會出現空箱或報錯。
+  const WEAPON_BOX_FALLBACK = {
+    weapons: ['mp5', 'm4a1', 'ak47', 'scar', 'vector', 'p90', 'm870', 'm24', 'm249', 'revolver357'],
+    attachments: ['red_dot', 'holo_2x', 'acog_4x', 'suppressor', 'compensator', 'flash_hider', 'vertical', 'angled', 'laser'],
+    mags: ['mag_std', 'mag_fast', 'mag_ext', 'mag_drum'],
+    ammo: ['ammo_lv1', 'ammo_lv2', 'ammo_lv3', 'ammo_lv4']
+  };
+  const WEAPON_BOX_WEIGHT = { weapons: 30, attachments: 28, mags: 18, ammo: 24 };
+
+  function weaponBoxItem(kind, id, mapTier) {
+    const D = window.GameData || {};
+    const uid = 'wb_' + Math.random().toString(36).slice(2, 9);
+    const mult = mapTier <= 0 ? 0.75 : (mapTier >= 2 ? 1.25 : 1);
+    const priceRarity = p => p >= 20000 ? 'gold' : (p >= 10000 ? 'purple' : (p >= 5000 ? 'rare' : 'uncommon'));
+    const grid = (type, key, fb) => (window.GameStorage && window.GameStorage.getItemGridSize)
+      ? (window.GameStorage.getItemGridSize(type, key) || fb) : fb;
+    if (kind === 'weapons' || kind === 'weapon') {
+      const c = D.WEAPONS?.[id]; if (!c) return null;
+      const sz = grid('weapon', id, { w: 2, h: 3 });
+      return { id: 'gear_' + id, uid, name: c.name, icon: '🔫', w: sz.w, h: sz.h,
+        value: Math.round((c.price || 8000) * 0.7 * mult), rarity: priceRarity(c.price || 8000),
+        gearType: 'weapon', gearId: id, unlockWeaponId: id, skinId: 'default' };
+    }
+    if (kind === 'attachments') {
+      let slot = '', c = null;
+      for (const [s, list] of Object.entries(D.ATTACHMENTS || {})) {
+        if (list?.[id]) { slot = s; c = list[id]; break; }
+      }
+      if (!c) return null;
+      const sz = grid('attachment', id, { w: 1, h: 1 });
+      return { id: 'att_' + id, uid, name: c.name, icon: slot === 'optic' ? '🔭' : (slot === 'muzzle' ? '🔧' : '⚙️'),
+        w: sz.w, h: sz.h, value: Math.round((c.price || 3000) * 0.7 * mult), rarity: priceRarity(c.price || 3000),
+        gearType: 'attachment', attId: id, gearId: id, slot };
+    }
+    if (kind === 'mags') {
+      const c = D.MAGAZINES?.[id]; if (!c) return null;
+      const sz = grid('magazine', id, { w: c.w || 1, h: c.h || 2 });
+      return { id: 'mag_' + id, uid, name: c.name, icon: '🧱', w: sz.w, h: sz.h,
+        value: Math.round((c.price || 3500) * 0.7 * mult), rarity: c.rarity || 'rare',
+        gearType: 'magazine', gearId: id };
+    }
+    const c = D.AMMO_TIERS?.[id]; if (!c) return null;
+    const sz = grid('ammo', id, { w: 1, h: 1 });
+    return { id: 'ammo_' + id, uid, name: c.name + ` ×${c.packSize || 60}`, icon: '🔫', w: sz.w, h: sz.h,
+      value: Math.round((c.price || 1200) * 0.7 * mult), rarity: priceRarity(c.price || 1200),
+      gearType: 'ammo', ammoId: id, gearId: id, ammoAmt: c.packSize || 60 };
+  }
+
+  function weaponBoxItems(tier, mapTier) {
+    const table = window.GameData?.WEAPON_BOX_LOOT_TABLE || WEAPON_BOX_FALLBACK;
+    const groups = Object.keys(WEAPON_BOX_WEIGHT).filter(k => Array.isArray(table[k]) && table[k].length);
+    const out = [];
+    // 軍火箱：至少 1 把槍 + 1 件配件，再補 1~2 件隨機軍械物資。
+    for (const must of ['weapons', 'attachments']) {
+      const pool = table[must]; if (!pool?.length) continue;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      const it = weaponBoxItem(must, typeof pick === 'string' ? pick : pick.id, mapTier);
+      if (it) out.push(it);
+    }
+    const n = tier >= 2 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const total = groups.reduce((s, k) => s + WEAPON_BOX_WEIGHT[k], 0);
+      let r = Math.random() * total, kind = groups[0];
+      for (const k of groups) { r -= WEAPON_BOX_WEIGHT[k]; if (r <= 0) { kind = k; break; } }
+      const pool = table[kind];
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      const it = weaponBoxItem(kind, typeof pick === 'string' ? pick : pick.id, mapTier);
+      if (it) out.push(it);
+    }
+    return out;
+  }
+
+  function generateCrateItems(tier, extraItems = [], mapTier = 0, kind = 'supply') {
     const cols = 4, rows = 4;
     const grid = Array.from({ length: rows }, () => Array(cols).fill(false));
     const items = [];
@@ -274,6 +441,13 @@ window.GameMap = (function () {
     // Place guaranteed gear drops (enemy armor/weapon) first!
     if (Array.isArray(extraItems)) {
       extraItems.forEach(it => tryPlace(it));
+    }
+
+    // 武器箱／軍火箱：改走軍械權重表，保證產出槍械、配件、彈匣與彈藥。
+    if (kind === 'weapon') {
+      weaponBoxItems(tier, mapTier).forEach(it => tryPlace(it));
+      tryPlace(GameData.pickRandomLoot(tier, mapTier));
+      return items;
     }
 
     const count = tier >= 2 ? (2 + Math.floor(Math.random() * 2)) : (1 + Math.floor(Math.random() * 2));
@@ -326,13 +500,20 @@ window.GameMap = (function () {
     for(let y=0;y<16;y++)for(let x=0;x<12;x++){
       const q=(x*37+y*73+x*y*11)%17;
       ctx.fillStyle=q<5?'#221938':q<9?'#322a50':q<13?'#403867':q<15?A:B;
-      ctx.fillRect(x*43,644+y*24,36,9);
+      ctx.fillRect(x*43+3,645+y*24,36,13);
+      ctx.fillStyle='#060919a1';
+      ctx.fillRect(x*43+3,645+y*24,36,3);
+      ctx.fillRect(x*43+20,646+y*24,2,12);
+      ctx.fillStyle='#95a0cc73';
+      ctx.fillRect(x*43,660+y*24,42,2);
+      if(x%3===0)ctx.fillRect(x*43,644+y*24,2,24);
     }
     const glow=ctx.createRadialGradient(768,832,0,768,832,185);
     for(const [t,alpha] of [[0,1],[.12,.66],[.37,.26],[.72,.07],[1,0]])
       glow.addColorStop(t,'rgba(255,255,255,'+alpha+')');
     ctx.fillStyle=glow;ctx.fillRect(560,640,420,384);
     const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy=compact?1:4;
     const surfaces = new THREE.MeshBasicMaterial({map:tex,toneMapped:false});
     // 合批後保留方向明暗，避免金屬側面和正面一樣亮。
     surfaces.onBeforeCompile=shader=>{
@@ -360,9 +541,9 @@ window.GameMap = (function () {
     function box(x,y,z,w,h,d,t,angle=0) {
       put(new THREE.BoxGeometry(w,h,d).rotateZ(angle),x,y,z,t);
     }
-    function pipe(a,b,r,t) {
+    function pipe(a,b,r,t,embedded=false) {
       const v=new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
-      const geo=new THREE.CylinderGeometry(r,r,v.length(),compact?6:10);
+      const geo=new THREE.CylinderGeometry(r,r,v.length(),embedded||compact?6:10,1,embedded);
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());
       geo.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q));
       put(geo,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,t);
@@ -401,17 +582,35 @@ window.GameMap = (function () {
     function station(x,z,w,d,h) {
       const high=Math.abs(x)>150||Math.abs(z)>150;
       const orientation=(x+z)>0?1:-1;
-      if(high||w>=16) tower(x,z,w*.68,d*.62,h+.8,high?27:25+Math.abs(x+z)%24);
+      const hasTower=high||w>=16;
+      if(hasTower) tower(x,z,w*.68,d*.62,h+.71,high?27:25+Math.abs(x+z)%24);
       for(const s of [-1,1]) {
         const face=z+s*(d*.5+.19);
-        box(x,h-.58,face,6.8,1.14,.26,3);
-        sign(x,h-.58,face+s*.20,4.5,1.08,s===orientation?0:2,s===1?0:Math.PI);
+        // 女兒牆退到原有屋頂燈帶後方，簷口與招牌留出深度。
+        box(x,h+.97,face,w+.68,.52,.30,4);
+        box(x+s*(w*.5+.19),h+.97,z,.30,.52,d+.08,4);
+        box(x,h-.58,face,6.8,1.14,.38,3);
+        box(x,h-.09,face+s*.36,7.2,.17,1.18,4);
+        sign(x,h-.66,face+s*.22,5.3,.94,s===orientation?0:2,s===1?0:Math.PI);
+        sign(x+s*(w*.5+.09),h-.55,z,3.84,.94,s===orientation?2:0,s*Math.PI/2);
+        if(!compact) {
+          box(x,h-.14,face+s*.96,6.52,.06,.05,s===orientation?0:1);
+          // 屋頂管線沿側牆折回，與兩側門口保持距離。
+          const px=x+s*(w*.5-.48);
+          pipe([px,h+.88,z-d*.5-.1],[px,h+.88,z+d*.5+.1],.16,5,true);
+          box(px,h+.88,z,.39,.38,.24,4);
+        }
         for(const f of [-1,1]) {
           box(x+f*2.16,(h-1.24)/2,face,.19,h-1.24,.25,f===1?0:1);
-          if(!compact)pipe([x+f*(w*.5-.48),.1,face],[x+f*(w*.5-.48),h,face],.2,4);
+          if(!compact) {
+            const px=x+f*(w*.5-.48);
+            pipe([px,0,face],[px,h+.1,face],.2,4,true);
+            box(px,.55,face,.46,.19,.46,5);
+          }
         }
         if(!compact || high)sign(x+s*(w*.5+.82),h+3.5,z,10,4.8,high?0:3,s*Math.PI/2,true);
       }
+      return hasTower;
     }
     function railway(z) {
       for(const s of [-1,1]){
@@ -579,6 +778,23 @@ window.GameMap = (function () {
     `);
   }
 
+  // 只讓玻璃透光，依樓層及窗格改變明暗。沿用底色取樣，避免重讀自發光貼圖。
+  function shadeFacade(shader) {
+    shadeStructureVertices(shader);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
+      #include <roughnessmap_fragment>
+      vec2 bay = fract(vUv);
+      float pane = step(.114,bay.x)*step(bay.x,.886)*step(.41,bay.y)*step(bay.y,.8);
+      // 分界落在窗框內，不截斷玻璃反射。
+      vec2 room = floor(vUv)*vec2(4.,1.) + vec2(floor((bay.x*256.-26.)/51.),0.);
+      float light = fract(dot(room,vec2(.371,.643))+.17*room.x*room.y);
+      diffuseColor.rgb *= mix(1., .57+.59*light, pane);
+      roughnessFactor = mix(.72,.29,pane);
+    `).replace('#include <emissivemap_fragment>', `
+      totalEmissiveRadiance *= diffuseColor.rgb * (.12+pane*(.6+light*1.35));
+    `);
+  }
+
   // 將週期性 Voronoi 裂紋烘成小貼圖，手機每個像素只需取樣一次。
   function iceCracks() {
     const size = 256, cells = 7;
@@ -668,10 +884,9 @@ window.GameMap = (function () {
   function wetPavement(material, th, atlas, compact, colliders, halfX, halfZ, crates) {
     const occlusion=groundOcclusion(colliders,halfX,halfZ,compact,crates);
     material.addEventListener('dispose',()=>occlusion.dispose());
-    material.roughness=.48;
-    material.metalness=.28;
     material.customProgramCacheKey=()=>compact?'districtWetLow':'districtWet';
     material.onBeforeCompile=shader=>{
+      shadePavement(shader);
       shader.uniforms.districtAtlas={value:atlas};
       const {x,y,z,w,h}=streetSign;
       shader.uniforms.signCenter={value:new THREE.Vector3(x,y,z)};
@@ -703,7 +918,7 @@ window.GameMap = (function () {
         #include <emissivemap_fragment>
         vec3 ray=normalize(floorWorld-cameraPosition);
         ray.y=abs(ray.y);
-        float ripples=texture2D(map,floorWorld.xz*vec2(.16,1.6)).r;
+        float wetness=1.-smoothstep(.36,.92,surfaceRoughness);
         float grain=fract(52.982*fract(dot(floor(floorWorld.xz*vec2(20.,62.)),vec2(.06711,.00584))))-.5;
         ray.y+=grain*.074;
         ray.x+=grain*.024;
@@ -712,7 +927,7 @@ window.GameMap = (function () {
         vec3 reflected=${compact?'wetSign(floorWorld,ray,sign(ray.z))':'wetSign(floorWorld,ray,1.)+wetSign(floorWorld,ray,-1.)'};
         float pool=exp(-abs(length(floorWorld.xz)-12.)*.075);
         vec3 central=neonA*pow(max(0.,dot(normalize(-floorWorld.xz+vec2(.001)),ray.xz)),22.)*pool;
-        totalEmissiveRadiance+=(reflected*.66+central*.34+lanes*.22)*(.53+grain*.6+ripples);
+        totalEmissiveRadiance+=(reflected*.66+central*.34+lanes*.22)*(.13+wetness*(.75+grain*.46));
       `).replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );',`
         float contact=texture2D(contactMap,.5+floorWorld.xz/worldSize).r;
         gl_FragColor=vec4(outgoingLight*mix(.15,1.,contact),diffuseColor.a);
@@ -807,6 +1022,7 @@ window.GameMap = (function () {
     const mapGroup = new THREE.Group();
     const colliders = [];
     const wallMeshes = [];
+    const overheadColliders = [];
     // 只由固定地面、建築及掩體的建立路徑呼叫，不遍歷場景猜測物件用途。
     function addFixedMesh(mesh) {
       mesh.updateMatrix();
@@ -823,38 +1039,38 @@ window.GameMap = (function () {
     const themes = {
       cargo_bay: {
         sky: 0x14122d, fog: 0.0058, hemiTop: 0x9081ba, hemiBot: 0x311c57,
-        floorBg: '#12203c', floorLine: '#00ecff28', wallBase: '#1b2243', wallStripe: '#00ecff',
+        floorBg: '#12203c', wallBase: '#1b2243', wallStripe: '#00ecff',
         accentA: 0x00ecff, accentB: 0xff237b
       },
       frost_harbor: {
         sky: 0x0e2446, fog: 0.0058, hemiTop: 0xaee6ff, hemiBot: 0x193575,
-        floorBg: '#102337', floorLine: '#57faff28', wallBase: '#173454', wallStripe: '#57faff',
+        floorBg: '#102337', wallBase: '#173454', wallStripe: '#57faff',
         accentA: 0x57faff, accentB: 0x859aff
       },
       red_reactor: {
         sky: 0x300e25, fog: 0.0058, hemiTop: 0xfa9b98, hemiBot: 0x562433,
-        floorBg: '#240e21', floorLine: '#ff305d28', wallBase: '#38162a', wallStripe: '#ff305d',
+        floorBg: '#240e21', wallBase: '#38162a', wallStripe: '#ff305d',
         accentA: 0xff305d, accentB: 0xffac18
       },
       sand_citadel: {
         sky: 0x321832, fog: 0.0058, hemiTop: 0xffc383, hemiBot: 0x593152,
-        floorBg: '#231328', floorLine: '#ffc42828', wallBase: '#422133', wallStripe: '#ffc428',
+        floorBg: '#231328', wallBase: '#422133', wallStripe: '#ffc428',
         accentA: 0xffc428, accentB: 0xff5686
       },
       void_citadel: {
         sky: 0x180932, fog: 0.0058, hemiTop: 0xaf85ff, hemiBot: 0x351859,
-        floorBg: '#180e30', floorLine: '#fa1cce28', wallBase: '#29134d', wallStripe: '#fa1cce',
+        floorBg: '#180e30', wallBase: '#29134d', wallStripe: '#fa1cce',
         accentA: 0xfa1cce, accentB: 0x4beaff
       },
       shooting_range: {
         sky: 0x0b1322, fog: 0.0055, hemiTop: 0x8eb8e5, hemiBot: 0x162030,
-        floorBg: '#141c28', floorLine: 'rgba(120, 210, 255, 0.14)',
+        floorBg: '#141c28',
         wallBase: '#1b2638', wallStripe: '#2cf4ff',
         accentA: 0x2cf4ff, accentB: 0xffc838
       },
       collection_hall: {
         sky: 0x16070d, fog: 0.0045, hemiTop: 0xffe4d6, hemiBot: 0x2a0f18,
-        floorBg: '#160a10', floorLine: 'rgba(255, 77, 102, 0.24)',
+        floorBg: '#160a10',
         wallBase: '#241019', wallStripe: '#ff4d66',
         accentA: 0xff4d66, accentB: 0xffd038
       }
@@ -900,6 +1116,12 @@ window.GameMap = (function () {
     const skyDomeRadius = isMegaBr ? (isMobSky ? 360 : 820) : (isMobSky ? 260 : 500);
     const skyDome = createAtmosphericSkyDome(th, dir.position.clone().normalize(), skyDomeRadius);
     mapGroup.add(skyDome);
+    // engine.js 以 scene.background 為霧色基準，兩者需一起設定。
+    const haze = skyDome.userData.hazeColor;
+    if (haze) {
+      scene.background.copy(haze);
+      scene.fog.color.copy(haze);
+    }
 
     // Key POI lights
     [
@@ -1109,11 +1331,9 @@ window.GameMap = (function () {
     }
 
     const surfBump = getSurfaceBumpTexture();
-    const floorTex = createGridTexture(th.floorBg, th.floorLine, maxAniso);
-    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, bumpMap: surfBump, bumpScale: 0.032, roughness: 0.78, metalness: 0.16, envMapIntensity: 0.55, side: THREE.DoubleSide });
+    const floorMat = createPavement(mapId, th, compact, maxAniso);
     if (activeSpec && mapCutouts.length > 0 && outlinePoly.length >= 3) {
       // Irregular L / T / Cross Playable Floor Polygon!
-      floorTex.repeat.set(1, 1);
       const shape = new THREE.Shape();
       outlinePoly.forEach(([px, pz], idx) => {
         if (idx === 0) shape.moveTo(px, -pz);
@@ -1124,7 +1344,7 @@ window.GameMap = (function () {
       const uv = sGeo.attributes.uv;
       const pos = sGeo.attributes.position;
       for (let i = 0; i < uv.count; i++) {
-        uv.setXY(i, pos.getX(i) / 4.5, -pos.getY(i) / 4.5);
+        uv.setXY(i, pos.getX(i) / 6, pos.getY(i) / 6);
       }
       uv.needsUpdate = true;
       const floor = new THREE.Mesh(sGeo, floorMat);
@@ -1143,12 +1363,10 @@ window.GameMap = (function () {
     } else {
       const fW = isRange ? 144 : mapHalfX * 2;
       const fD = isRange ? 144 : mapHalfZ * 2;
-      if (isMegaBr) {
-        floorTex.repeat.set(Math.min(240, Math.round(fW / 7.5)), Math.min(240, Math.round(fD / 7.5)));
-      } else {
-        floorTex.repeat.set(Math.max(16, Math.round(fW / 4.5)), Math.max(16, Math.round(fD / 4.5)));
-      }
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(fW, fD), floorMat);
+      const plane = new THREE.PlaneGeometry(fW, fD);
+      const uv = plane.attributes.uv;
+      for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*fW/6,uv.getY(i)*fD/6);
+      const floor = new THREE.Mesh(plane, floorMat);
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
       addFixedMesh(floor);
@@ -1156,7 +1374,9 @@ window.GameMap = (function () {
 
     // Keep architectural metalness low (0.12~0.22) so faces away from the sun NEVER turn pitch-black!
     const facadeTexA = createFacadeTexture(th.wallBase, th.wallStripe, th.wallStripe, maxAniso);
-    const facadeTexB = createFacadeTexture(district ? th.wallBase : '#233652', district ? '#'+th.accentB.toString(16).padStart(6,'0') : '#44e5ff', '#ffc838', maxAniso);
+    // B 棟底色提亮，與 A 棟的深色石材拉開層次。
+    const glassBase = district ? '#' + new THREE.Color(th.wallBase).lerp(new THREE.Color(th.hemiTop), .24).getHexString() : '#233652';
+    const facadeTexB = createFacadeTexture(glassBase, district ? '#'+th.accentB.toString(16).padStart(6,'0') : '#44e5ff', '#ffc838', maxAniso);
     const matWall = new THREE.MeshStandardMaterial({ map: createWallTexture(th.wallBase, th.wallStripe, maxAniso, district), bumpMap: surfBump, bumpScale: 0.025, roughness: 0.62, metalness: 0.16, envMapIntensity: 0.55 });
     const matFacadeA = new THREE.MeshStandardMaterial({ map: facadeTexA, emissive: new THREE.Color(th.accentA), emissiveMap: facadeTexA, emissiveIntensity: 0.28, roughness: 0.54, metalness: 0.18, envMapIntensity: 0.60 });
     const matFacadeB = new THREE.MeshStandardMaterial({ map: facadeTexB, emissive: new THREE.Color(0x2cf4ff), emissiveMap: facadeTexB, emissiveIntensity: 0.26, roughness: 0.54, metalness: 0.18, envMapIntensity: 0.60 });
@@ -1174,19 +1394,34 @@ window.GameMap = (function () {
       matWall.emissive.setHex(th.accentA);
       matWall.emissiveMap=matWall.map;
       matWall.emissiveIntensity=.14;
-      for (const m of [matWall,matCover,matFacadeA,matFacadeB,matRoof,matSubA,matSubB,matVault]) {
+      for (const m of [matWall,matCover,matRoof,matSubA,matSubB,matVault]) {
         m.onBeforeCompile = shadeStructureVertices;
+      }
+      matFacadeA.onBeforeCompile = matFacadeB.onBeforeCompile = shadeFacade;
+      matFacadeA.emissiveMap = matFacadeB.emissiveMap = null;
+      matFacadeA.color.setHex(0xc2bfd0);
+      matFacadeB.metalness = .3;
+      // 轉運區橋面與高架公路共用柏油法線，貼圖比例按公尺統一。
+      if(mapId==='cargo_bay') {
+        matRoof.bumpMap = null;
+        matRoof.normalMap = floorMat.normalMap;
+        matRoof.normalScale.set(.6,.6);
       }
     }
     const matNeonA = new THREE.MeshBasicMaterial({ color: th.accentA });
     const matNeonB = new THREE.MeshBasicMaterial({ color: th.accentB });
 
     // World-space planar UV scaling so NO wall, building, or skyscraper ever stretches or squishes its texture!
-    function applyWorldBoxUV(geo, w, h, d, tileSize = 6) {
+    function applyWorldBoxUV(geo, w, h, d, tileSize = 6, facade = false) {
       const uv = geo.attributes.uv;
       const pos = geo.attributes.position;
       const norm = geo.attributes.normal;
       if (!uv || !pos || !norm) return;
+      // 完整開間貼齊門邊與樓板。厚度一公尺的牆端只取框柱，避免半扇窗。
+      const scale = span => span < 2 ? .07 / span : Math.max(1, Math.round(span / 5)) / span;
+      const sx = facade ? scale(w) : 1 / tileSize;
+      const sz = facade ? scale(d) : 1 / tileSize;
+      const sy = facade ? Math.max(1, Math.round(h / 3.15)) / h : 1 / tileSize;
       for (let i = 0; i < uv.count; i++) {
         const nx = norm.getX(i);
         const ny = norm.getY(i);
@@ -1195,18 +1430,18 @@ window.GameMap = (function () {
         const pz = pos.getZ(i);
         // 依各面朝外觀看時的右向量展開，避免負 Z 與正 X 牆面反字。
         if (Math.abs(nx) > 0.5) {
-          uv.setXY(i, (-nx * pz + d / 2) / tileSize, (py + h / 2) / tileSize);
+          uv.setXY(i, (-nx * pz + d / 2) * sz, (py + h / 2) * sy);
         } else if (Math.abs(ny) > 0.5) {
           uv.setXY(i, (px + w / 2) / tileSize, (-ny * pz + d / 2) / tileSize);
         } else {
-          uv.setXY(i, (norm.getZ(i) * px + w / 2) / tileSize, (py + h / 2) / tileSize);
+          uv.setXY(i, (norm.getZ(i) * px + w / 2) * sx, (py + h / 2) * sy);
         }
       }
       uv.needsUpdate = true;
     }
 
     // 只接收建圖期間新建、可釋放的幾何，不能傳入模型快取或既有網格。
-    function mergeChunkGeometries(geoms, colors) {
+    function mergeChunkGeometries(geoms, colors, rayParts) {
       let totalVerts = 0;
       let totalIdx = 0;
       for (let i = 0; i < geoms.length; i++) {
@@ -1227,6 +1462,10 @@ window.GameMap = (function () {
         const p = g.attributes.position;
         const n = g.attributes.normal;
         const u = g.attributes.uv;
+        if (rayParts) {
+          g.computeBoundingBox();
+          rayParts.push({ box: g.boundingBox.expandByScalar(0.0001), start: iOff, count: g.index ? g.index.count : p.count });
+        }
         posArr.set(p.array, vOff * 3);
         if (n) normArr.set(n.array, vOff * 3);
         if (u) uvArr.set(u.array, vOff * 2);
@@ -1331,12 +1570,18 @@ window.GameMap = (function () {
       const geo = bevel ? createChamferBoxGeometry(w, h, d, Math.min(0.07, minDim * 0.12)) : new THREE.BoxGeometry(w, h, d);
       if (bevel) {
         applyWorldBoxUV(geo, w, h, d, 2.6);
-      } else if (material && material.map) {
-        applyWorldBoxUV(geo, w, h, d, (material === matFacadeA || material === matFacadeB) ? 8 : (material===matCover?2.6:6));
+      } else if (material && (material.map || material === matRoof)) {
+        applyWorldBoxUV(geo, w, h, d, material===matCover?2.6:6, material===matFacadeA || material===matFacadeB);
       }
       geo.translate(x, y, z);
       const casts = !!(solid && h >= 0.8 && h <= 24);
-      queueStructure(geo, material, x, z, !!solid, casts);
+      // 門楣、屋頂與天橋可擋住射線和投擲物，但不封住下方的通道。
+      const overhead = !solid && material === matRoof && y - h / 2 > 2;
+      queueStructure(geo, material, x, z, solid || overhead, casts);
+      if (overhead) {
+        overheadColliders.push({ minX: x-w/2, maxX: x+w/2, minZ: z-d/2, maxZ: z+d/2,
+          minY: y-h/2, maxY: y+h/2, overhead: true });
+      }
       if (solid) {
         if (mode === 'extraction' && h >= 1 && !material.transparent && material.depthWrite) {
           // 僅使用確實有幾何的實心牆內部，不能拿碰撞代理、圓柱或互動物件當遮擋體。
@@ -1345,16 +1590,46 @@ window.GameMap = (function () {
             new THREE.Vector3(x+w/2, y+h/2, z+d/2)
           ).expandByScalar(-.01));
         }
-        colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, maxY: y + h / 2 });
+        colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, minY: y - h / 2, maxY: y + h / 2 });
       }
       return null;
+    }
+
+    // 建築合批繪製，但射線只需檢查沿途構件。精確命中仍交給 Three.js 處理倒角、圓柱和材質面向。
+    const localRay = new THREE.Ray(), inverseWorld = new THREE.Matrix4();
+    const rayEnd = new THREE.Vector3(), rayBounds = new THREE.Box3();
+    function castStaticBatch(caster, hits) {
+      const geo = this.geometry, range = geo.drawRange;
+      const cast = THREE.Mesh.prototype.raycast;
+      if (!Number.isFinite(caster.far) || range.start !== 0 || range.count !== Infinity) {
+        return cast.call(this, caster, hits);
+      }
+      inverseWorld.copy(this.matrixWorld).invert();
+      localRay.copy(caster.ray).applyMatrix4(inverseWorld);
+      caster.ray.at(caster.far, rayEnd).applyMatrix4(inverseWorld);
+      rayBounds.makeEmpty().expandByPoint(localRay.origin).expandByPoint(rayEnd);
+      if (!rayBounds.intersectsBox(geo.boundingBox)) return;
+      try {
+        for (const part of this._rayParts) {
+          if (!rayBounds.intersectsBox(part.box) || !localRay.intersectsBox(part.box)) continue;
+          geo.setDrawRange(part.start, part.count);
+          cast.call(this, caster, hits);
+        }
+      } finally {
+        geo.setDrawRange(0, Infinity);
+      }
     }
 
     function flushStaticBatches() {
       staticBuckets.forEach(bucket => {
         if (!bucket.geoms.length) return;
-        const mergedGeo = mergeChunkGeometries(bucket.geoms, bucket.colors);
+        const parts = bucket.solid && bucket.geoms.length >= 8 ? [] : null;
+        const mergedGeo = mergeChunkGeometries(bucket.geoms, bucket.colors, parts);
         const mesh = new THREE.Mesh(mergedGeo, bucket.material);
+        if (parts) {
+          mesh._rayParts = parts;
+          mesh.raycast = castStaticBatch;
+        }
         mesh.castShadow = bucket.casts;
         mesh.receiveShadow = bucket.casts;
         if (bucket.fixed) addFixedMesh(mesh);
@@ -1417,7 +1692,7 @@ window.GameMap = (function () {
     // ==================== SCI-FI ARCHITECTURAL BUILDING & CITY DISTRICT BUILDERS ====================
     // Enterable Multi-Room Sci-Fi House / Research / Command Building (zero corner Z-fighting + crisp world-scaled facade UVs!)
     function addSciFiHouse(cx, cz, w, d, h, wallMat, trimMat, hasPartition = true) {
-      if(city) city.station(cx,cz,w,d,h);
+      const hasTower = city && city.station(cx,cz,w,d,h);
       const wallT = 1.0;
       const doorW = 4.0;
       const sideW = Math.max(2.2, (w - doorW) / 2);
@@ -1458,6 +1733,7 @@ window.GameMap = (function () {
       addBox(cx, h + 0.36, cz, w + 1.2, 0.7, d + 1.2, matRoof, false);
       addBox(cx, h + 0.80, cz - d / 2 - 0.52, w + 1.25, 0.16, 0.20, trimMat, false);
       addBox(cx, h + 0.80, cz + d / 2 + 0.52, w + 1.25, 0.16, 0.20, trimMat, false);
+      if (hasTower) return; // 高樓已自帶機房與天線。
       addBox(cx - w * 0.22, h + 1.56, cz - d * 0.15, w * 0.34, 1.65, d * 0.32, matWall, false);
       addBox(cx + w * 0.25, h + 2.85, cz + d * 0.18, 0.35, 4.2, 0.35, matCover, false);
       addBox(cx + w * 0.25, h + 5.18, cz + d * 0.18, 0.7, 0.42, 0.7, trimMat, false);
@@ -1471,8 +1747,10 @@ window.GameMap = (function () {
       const h2 = h - h1 - hTrim;
       addBox(cx, h1 / 2, cz, w, h1, d, facadeMat);
       addBox(cx, h1 + hTrim / 2, cz, w + 0.5, hTrim, d + 0.5, trimMat, false);
-      addBox(cx, h1 + hTrim + h2 / 2, cz, w * 0.76, h2, d * 0.76, matRoof, false);
+      if(city) city.box(cx,h1+hTrim+h2/2,cz,w*.76,h2,d*.76,12);
+      else addBox(cx, h1 + hTrim + h2 / 2, cz, w * 0.76, h2, d * 0.76, matRoof, false);
       addBox(cx, h + 0.20, cz, w * 0.78, 0.32, d * 0.78, trimMat, false);
+      if(city) return;
       addBox(cx - w * 0.22, h + 3.38, cz, 0.45, 6.0, 0.45, matCover, false);
       addBox(cx + w * 0.22, h + 2.38, cz, 0.35, 4.0, 0.35, trimMat, false);
     }
@@ -2404,7 +2682,7 @@ window.GameMap = (function () {
         const tx = Math.cos(ang) * rx * scale;
         const tz = Math.sin(ang) * rz * scale;
         const tGeo = new THREE.BoxGeometry(16, h, 16);
-        applyWorldBoxUV(tGeo, 16, h, 16, 8);
+        applyWorldBoxUV(tGeo, 16, h, 16, 6, true);
         tGeo.translate(tx, h / 2, tz);
         queueStructure(tGeo, i % 2 === 0 ? matFacadeA : matFacadeB, 0, 0, false, false);
         const sGeo = new THREE.BoxGeometry(16.3, 1.0, 16.3);
@@ -2444,21 +2722,28 @@ window.GameMap = (function () {
         { x: -76, z: 3.2, tier: 1, name: '西翼前沿空投箱' },
         { x: 76, z: 3.2, tier: 1, name: '东翼前沿空投箱' },
         { x: 0, z: -72, tier: 2, name: '北区星港空投密箱' },
-        { x: 0, z: 72, tier: 2, name: '南区星港空投密箱' }
+        { x: 0, z: 72, tier: 2, name: '南区星港空投密箱' },
+        // 新增：可搜刮武器箱／軍火箱（產出槍械、配件、彈匣、彈藥）
+        { x: -40, z: -40, tier: 2, name: '🔫 西北战术军火箱', kind: 'weapon' },
+        { x: 40,  z: -40, tier: 2, name: '🔫 东北战术军火箱', kind: 'weapon' },
+        { x: -40, z: 40,  tier: 1, name: '🔫 西南军械补给箱', kind: 'weapon' },
+        { x: 40,  z: 40,  tier: 1, name: '🔫 东南军械补给箱', kind: 'weapon' }
       ];
       crateDefs.concat(outerCrates).forEach((def, idx) => {
         const effTier = Math.min(3, def.tier + effTierBoost);
-        const mesh = GameModels.createCrateModel(effTier);
+        const mesh = GameModels.createCrateModel(effTier, def.name);
         mesh.position.set(def.x, 0, def.z);
+        mesh.userData.kind = def.kind || 'supply';
         mapGroup.add(mesh);
         crates.push({
           id: 'crate_' + idx,
           name: def.name,
           tier: effTier,
+          kind: def.kind || 'supply',
           x: def.x,
           z: def.z,
           mesh,
-          items: generateCrateItems(effTier, [], effTierBoost),
+          items: generateCrateItems(effTier, [], effTierBoost, def.kind),
           openedOnce: false
         });
       });
@@ -2625,6 +2910,7 @@ window.GameMap = (function () {
         mapGroup.add(gen);
         wallMeshes.push(gen);
         const genObj = { site: sh.site, hp: 100, alive: true, wall, gen, col };
+        wall.userData.shieldRef = genObj;
         gen.userData.genObj = genObj;
         shieldGenerators.push(genObj);
       });
@@ -2702,7 +2988,10 @@ window.GameMap = (function () {
 
       const brCrateDefs = [
         { x: -15, z: -15, tier: 3, name: '👑 中央星穹空投箱' },
-        { x: 15,  z: 15,  tier: 3, name: '🔫 核心区军火箱' },
+        { x: 15,  z: 15,  tier: 3, name: '🔫 核心区军火箱', kind: 'weapon' },
+        { x: -15, z: 15,  tier: 2, name: '🔫 西区军械箱', kind: 'weapon' },
+        { x: 15,  z: -15, tier: 2, name: '🔫 东区军械箱', kind: 'weapon' },
+        { x: -15, z: -15, tier: 1, name: '🔫 北区军械箱', kind: 'weapon' },
         { x: -76, z: -72, tier: 2, name: '📦 西北高阶补给箱' },
         { x: 76,  z: -72, tier: 2, name: '📦 东北高阶补给箱' },
         { x: -76, z: 72,  tier: 2, name: '📦 西南高阶补给箱' },
@@ -2719,17 +3008,19 @@ window.GameMap = (function () {
       brCrateDefs.forEach((def, idx) => {
         const mesh = GameModels.createCrateModel(def.tier, def.name);
         mesh.position.set(def.x, 0, def.z);
+        mesh.userData.kind = def.kind || 'supply';
         mapGroup.add(mesh);
         crates.push({
           id: 'br_crate_' + idx,
           name: def.name,
           tier: def.tier,
+          kind: def.kind || 'supply',
           cols: 4,
           rows: 4,
           x: def.x,
           z: def.z,
           mesh,
-          items: generateCrateItems(def.tier, [], 1),
+          items: generateCrateItems(def.tier, [], 1, def.kind),
           openedOnce: false
         });
       });
@@ -2816,8 +3107,7 @@ window.GameMap = (function () {
     const COL_CELL = 24;
     const colGrid = new Map();
     const largeColliders = [];
-    for (let ci = 0; ci < colliders.length; ci++) {
-      const c = colliders[ci];
+    for (const c of colliders.concat(overheadColliders)) {
       if ((c.maxX - c.minX) > 96 || (c.maxZ - c.minZ) > 96) {
         largeColliders.push(c);
         continue;
@@ -2839,13 +3129,14 @@ window.GameMap = (function () {
       }
     }
     let _colQueryStamp = 0;
-    function queryColliders(x, z, r, out) {
+    function queryColliders(x, z, r, out, includeOverhead = false) {
       const res = out || [];
       res.length = 0;
       _colQueryStamp = (_colQueryStamp + 1) | 0;
       if (_colQueryStamp === 0) _colQueryStamp = 1;
       for (let i = 0; i < largeColliders.length; i++) {
         const c = largeColliders[i];
+        if (c.overhead && !includeOverhead) continue;
         c._qs = _colQueryStamp;
         res.push(c);
       }
@@ -2859,6 +3150,7 @@ window.GameMap = (function () {
           if (!bucket) continue;
           for (let i = 0; i < bucket.length; i++) {
             const c = bucket[i];
+            if (c.overhead && !includeOverhead) continue;
             if (c._qs !== _colQueryStamp) {
               c._qs = _colQueryStamp;
               res.push(c);

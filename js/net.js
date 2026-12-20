@@ -517,10 +517,13 @@ window.GameNet = (function () {
     }
   }
 
+  function canSendState(force = false, now = performance.now()) {
+    return connected && !!currentRoom && (force || now - lastStateSend >= 50);
+  }
+
   function sendState(state, force = false) {
-    if (!connected || !currentRoom) return;
     const now = performance.now();
-    if (!force && now - lastStateSend < 50) return; // 20 Hz sync
+    if (!canSendState(force, now)) return;
     lastStateSend = now;
     send({ type: 'state', ...state });
   }
@@ -582,6 +585,7 @@ window.GameNet = (function () {
     leaveRoom,
     startQueue,
     cancelQueue,
+    canSendState,
     sendState,
     sendShoot,
     sendHitPlayer,

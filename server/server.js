@@ -262,6 +262,11 @@ const exchangeItems = {
   p90: {"id":"p90","category":"weapon","name":"旋穹-50 顶置冲锋","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"p90","w":3,"h":2,"basePrice":15800,"currentPrice":15800},
   scar: {"id":"scar","category":"weapon","name":"焚城-H2 重型战步","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"scar","w":4,"h":2,"basePrice":21500,"currentPrice":21500},
   m249: {"id":"m249","category":"weapon","name":"巨阙-L6 聚变机枪","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"m249","w":5,"h":2,"basePrice":32000,"currentPrice":32000},
+  frostlance: {"id":"frostlance","category":"weapon","name":"霜棱-S5 精确步枪","icon":"🎯","rarity":"epic","gearType":"weapon","gearId":"frostlance","w":4,"h":2,"basePrice":18500,"currentPrice":18500},
+  stormmaw: {"id":"stormmaw","category":"weapon","name":"雷殛-24 连发霰弹","icon":"🔫","rarity":"epic","gearType":"weapon","gearId":"stormmaw","w":4,"h":2,"basePrice":19800,"currentPrice":19800},
+  starfall: {"id":"starfall","category":"weapon","name":"星坠-P2 连发手枪","icon":"🔫","rarity":"rare","gearType":"weapon","gearId":"starfall","w":2,"h":1,"basePrice":7200,"currentPrice":7200},
+  sunwheel: {"id":"sunwheel","category":"weapon","name":"曜轮-H9 旋管机枪","icon":"🔫","rarity":"gold","gearType":"weapon","gearId":"sunwheel","w":5,"h":2,"basePrice":36000,"currentPrice":36000},
+  stygian: {"id":"stygian","category":"weapon","name":"冥河-Z1 磁轨重狙","icon":"🎯","rarity":"gold","gearType":"weapon","gearId":"stygian","w":5,"h":2,"basePrice":39000,"currentPrice":39000},
   knife_butterfly: {"id":"knife_butterfly","category":"weapon","name":"双翼折光刃 · 蝶影","icon":"🗡️","rarity":"epic","gearType":"knife","gearId":"knife_butterfly","w":2,"h":1,"basePrice":28560,"currentPrice":28560},
   knife_karambit: {"id":"knife_karambit","category":"weapon","name":"新月弧刃 · 蚀月","icon":"🗡️","rarity":"gold","gearType":"knife","gearId":"knife_karambit","w":2,"h":1,"basePrice":62160,"currentPrice":62160},
   knife_katana: {"id":"knife_katana","category":"weapon","name":"星蚀打刀 · 居合","icon":"🗡️","rarity":"epic","gearType":"knife","gearId":"knife_katana","w":3,"h":1,"basePrice":36960,"currentPrice":36960},
@@ -1238,7 +1243,7 @@ const handleRequest = async (req, res) => {
 // Never fall back to a source-controlled admin credential. Admin routes stay
 // unavailable until the deployment explicitly provides a secret.
 const ADMIN_SECRET = String(process.env.ADMIN_SECRET || '').trim();
-const ALL_WEAPON_IDS = ['ak47', 'm4a1', 'mp5', 'revolver357', 'm870', 'm24', 'vector', 'p90', 'scar', 'm249'];
+const ALL_WEAPON_IDS = ['ak47', 'm4a1', 'mp5', 'revolver357', 'm870', 'm24', 'vector', 'p90', 'scar', 'm249', 'frostlance', 'stormmaw', 'starfall', 'sunwheel', 'stygian'];
 
 function getClientIp(req) {
   const edgeRealIp = String((req.headers && req.headers['x-eclipse-client-ip']) || '').trim();
@@ -2864,6 +2869,7 @@ wss.on('connection', (ws, req) => {
         const room = rooms.get(player.roomId);
         if (!room) return;
         player.x = msg.x; player.y = msg.y; player.z = msg.z;
+        player.eyeHeight = Number.isFinite(msg.eyeHeight) ? Math.max(0.85, Math.min(1.7, msg.eyeHeight)) : undefined;
         player.yaw = msg.yaw; player.pitch = msg.pitch;
         player.hp = msg.hp; player.armor = msg.armor;
         player.alive = msg.alive !== false;
@@ -2903,6 +2909,7 @@ wss.on('connection', (ws, req) => {
           backpackId: player.backpackId || '',
           slot: player.slot,
           x: player.x, y: player.y, z: player.z,
+          eyeHeight: player.eyeHeight,
           yaw: player.yaw, pitch: player.pitch,
           hp: player.hp, armor: player.armor,
           alive: player.alive,
@@ -3109,7 +3116,11 @@ function joinRoom(player, room, preferFirstSquad = false) {
         id: p.id, name: p.name, squadId: p.squadId, team: p.team, operatorId: p.operatorId,
         weaponId: p.weaponId, skinId: p.skinId,
         helmetId: p.helmetId || '', armorId: p.armorId || '', backpackId: p.backpackId || '',
-        x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: p.hp, alive: p.alive
+        x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: p.hp, alive: p.alive,
+        eyeHeight: p.eyeHeight, pitch: p.pitch, spd: p.spd, slot: p.slot, knifeId: p.knifeId,
+        walkerId: p.walkerId || p.operatorId, opSkinId: p.opSkinId,
+        sliding: p.sliding, crouching: p.crouching, airborne: p.airborne, velY: p.velY,
+        ads: p.ads, inspecting: p.inspecting, reloading: p.reloading, slash: p.slash
       });
     }
   }
