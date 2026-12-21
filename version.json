@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 283,
+  "build": 288,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "v1.0.0 #283：戰術胸掛系統與賽博龐克霓虹UI、UI去Emoji戰術SVG圖示與字號/文案濃縮、修復爆破背包頁空白"
+  "notes": "修復保險箱門框鋸齒橫紋與頂蓋泛白、熾弧五階肩甲平滑曲面與全箱體世界尺寸UV"
 }

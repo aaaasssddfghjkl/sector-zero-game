@@ -366,62 +366,100 @@ window.GameModels = (function () {
   function hardCase(g, w, h, d, cx, y0, M, o = {}) {
     const inset = o.inset || 0.06;
     const flangeH = Math.min(0.06, h * 0.08);
-    // 底座法蘭（階梯外擴）＋內縮深色骨架（縫隙底色）
+    // 底座法蘭（階梯外擴）＋內縮深色骨架（縫隙底色；openTop 時改為中空凹艙避免實心塊埋沒內艙）
     g.add(bevelBox(w * 1.04, flangeH, d * 1.04, M.metal, cx, y0 + flangeH / 2, 0, 0.012));
     const coreH = h - flangeH;
-    g.add(bevelBox(w * (1 - inset), coreH, d * (1 - inset), M.dark, cx, y0 + flangeH + coreH / 2, 0, 0.01));
+    const cw = w * (1 - inset), cd = d * (1 - inset);
+    const top = y0 + h;
+    const wallT = 0.056;
+    const cavityDepth = o.openTop ? Math.min(0.22, Math.max(0.15, coreH * 0.32)) : 0;
+    const floorY = top - cavityDepth;
+    if (o.openTop) {
+      const lowerH = Math.max(0.08, floorY - (y0 + flangeH));
+      g.add(bevelBox(cw, lowerH, cd, M.dark, cx, y0 + flangeH + lowerH / 2, 0, 0.01));
+      const wy = floorY + cavityDepth / 2;
+      for (const s of [-1, 1]) {
+        g.add(bevelBox(cw, cavityDepth, wallT, M.dark, cx, wy, s * (cd / 2 - wallT / 2), 0.008));
+        g.add(bevelBox(wallT, cavityDepth, Math.max(0.08, cd - wallT * 2 - 0.004), M.dark, cx + s * (cw / 2 - wallT / 2), wy, 0, 0.008));
+      }
+    } else {
+      g.add(bevelBox(cw, coreH, cd, M.dark, cx, y0 + flangeH + coreH / 2, 0, 0.01));
+    }
     const rows = o.rows || 2, gap = Math.max(0.012, h * 0.022), panT = Math.max(0.018, Math.min(w, d) * 0.03);
     const pH = (coreH - gap * (rows + 1)) / rows;
     for (let r = 0; r < rows; r++) {
       const py = y0 + flangeH + gap + pH / 2 + r * (pH + gap);
-      // 前後面板：內縮後外凸，四周露出深色骨架形成物理接縫
+      // 前後左右外掛面板：內縮後外凸，四周露出深色骨架形成物理接縫
       for (const s of [-1, 1]) {
-        g.add(bevelBox(w * 0.86, pH, panT, M.body, cx, py, s * (d * (1 - inset) / 2 + panT * 0.35), 0.01));
-        g.add(bevelBox(panT, pH, d * 0.82, M.body, cx + s * (w * (1 - inset) / 2 + panT * 0.35), py, 0, 0.01));
+        if (!o.skipFrontPanel || s < 0) {
+          g.add(bevelBox(w * 0.86, pH, panT, M.body, cx, py, s * (cd / 2 + panT * 0.35), 0.01));
+        }
+        g.add(bevelBox(panT, pH, d * 0.82, M.body, cx + s * (cw / 2 + panT * 0.35), py, 0, 0.01));
       }
     }
-    // 頂蓋：兩段階梯（主蓋＋內縮上蓋）
-    const top = y0 + h;
-    g.add(bevelBox(w * 0.98, 0.05, d * 0.98, M.body, cx, top + 0.025, 0, 0.01));
-    g.add(bevelBox(w * 0.78, 0.035, d * 0.70, M.accent, cx, top + 0.0675, 0, 0.008));
-    // 頂蓋加強筋
+    // 頂蓋：兩段階梯（主蓋＋內縮上蓋）＋頂蓋加強筋；若傳入 lidGroup 則直接建於可動掀蓋樞軸上，徹底消除雙層頂蓋穿模畸形
+    const lidHost = o.lidGroup || g;
+    const lidY0 = o.lidGroup ? 0 : top;
+    const lidZ0 = o.lidGroup ? -(o.hingeZ || 0) : 0;
+    const lidX0 = o.lidGroup ? 0 : cx;
+    lidHost.add(bevelBox(w * 0.99, 0.05, d * 0.99, M.body, lidX0, lidY0 + 0.025, lidZ0, 0.01));
+    lidHost.add(bevelBox(w * 0.79, 0.035, d * 0.72, M.accent, lidX0, lidY0 + 0.0675, lidZ0, 0.008));
     const ribN = o.ribs || 3;
     for (let i = 0; i < ribN; i++) {
-      const rx = cx + (ribN > 1 ? (i / (ribN - 1) - 0.5) * w * 0.68 : 0);
-      g.add(bevelBox(0.035, 0.028, d * 0.74, M.metal, rx, top + 0.098, 0, 0.006));
+      const rx = lidX0 + (ribN > 1 ? (i / (ribN - 1) - 0.5) * w * 0.68 : 0);
+      lidHost.add(bevelBox(0.035, 0.028, d * 0.74, M.metal, rx, lidY0 + 0.098, lidZ0, 0.006));
     }
-    // 邊角加固 L 型鐵件（上下各一）
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const yy of [y0 + flangeH + 0.05, top - 0.02]) {
+    // 邊角加固 L 型鐵件（下角焊於箱體，上角隨可動頂蓋同步掀起，避免開蓋後護角懸空）
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const ex = cx + sx * (w / 2 - 0.02), ez = sz * (d / 2 - 0.02);
-      g.add(bevelBox(0.10, 0.10, 0.022, M.metal, ex - sx * 0.035, yy, ez + sz * 0.012, 0.004));
-      g.add(bevelBox(0.022, 0.10, 0.10, M.metal, ex + sx * 0.012, yy, ez - sz * 0.035, 0.004));
-      // 鉚釘（六角）
-      const rv = cyl(0.011, 0.011, 0.012, 6, M.metal, ex - sx * 0.05, yy, ez + sz * 0.026, Math.PI / 2);
-      g.add(rv);
+      const lowY = y0 + flangeH + 0.05;
+      g.add(bevelBox(0.10, 0.10, 0.022, M.metal, ex - sx * 0.035, lowY, ez + sz * 0.012, 0.004));
+      g.add(bevelBox(0.022, 0.10, 0.10, M.metal, ex + sx * 0.012, lowY, ez - sz * 0.035, 0.004));
+      g.add(cyl(0.011, 0.011, 0.012, 6, M.metal, ex - sx * 0.05, lowY, ez + sz * 0.026, Math.PI / 2));
+      const ux = lidX0 + sx * (w / 2 - 0.016), uz = lidZ0 + sz * (d / 2 - 0.016);
+      const upY = o.lidGroup ? 0.024 : (top - 0.02);
+      const upH = o.lidGroup ? 0.064 : 0.10;
+      lidHost.add(bevelBox(0.10, upH, 0.022, M.metal, ux - sx * 0.035, upY, uz + sz * 0.012, 0.004));
+      lidHost.add(bevelBox(0.022, upH, 0.10, M.metal, ux + sx * 0.012, upY, uz - sz * 0.035, 0.004));
+      lidHost.add(cyl(0.011, 0.011, 0.012, 6, M.metal, ux - sx * 0.05, upY, uz + sz * 0.026, Math.PI / 2));
     }
     // 側面百葉散熱柵（45° 斜片）
     if (o.louver !== false) {
       for (const s of [-1, 1]) {
-        const lx = cx + s * (w * (1 - inset) / 2 + panT * 0.9);
+        const lx = cx + s * (cw / 2 + panT * 0.9);
         for (let i = 0; i < 5; i++) {
-          const fin = bevelBox(0.012, 0.022, d * 0.36, M.dark, lx, y0 + flangeH + coreH * 0.55 + i * 0.034, 0, 0.002);
+          const fin = bevelBox(0.012, 0.022, d * 0.36, M.dark, lx, y0 + flangeH + coreH * 0.46 + i * 0.034, 0, 0.002);
           fin.rotation.z = s * 0.78;
           g.add(fin);
         }
       }
     }
-    // 前面卡扣鎖頭（座＋扣舌＋轉軸）
-    const latchN = o.latches || 2;
+    // 前面卡扣鎖頭（下座固定於箱身，扣舌可掛入 latchGroup 做彈開動畫）
+    const latchN = o.latches == null ? 2 : o.latches;
+    const lz = cd / 2 + panT;
     for (let i = 0; i < latchN; i++) {
       const lx = cx + (latchN === 1 ? 0 : (i / (latchN - 1) - 0.5) * w * 0.56);
-      const lz = d * (1 - inset) / 2 + panT;
-      g.add(bevelBox(0.11, 0.075, 0.03, M.metal, lx, top - 0.06, lz + 0.012, 0.004));
-      const tongue = bevelBox(0.07, 0.11, 0.018, M.accent, lx, top - 0.03, lz + 0.032, 0.003);
-      tongue.rotation.x = -0.12;
-      g.add(tongue);
-      g.add(cyl(0.009, 0.009, 0.12, 8, M.metal, lx, top - 0.098, lz + 0.03, 0, Math.PI / 2));
+      g.add(bevelBox(0.11, 0.072, 0.03, M.metal, lx, top - 0.062, lz + 0.012, 0.004));
+      g.add(cyl(0.009, 0.009, 0.12, 8, M.metal, lx, top - 0.096, lz + 0.028, 0, Math.PI / 2));
+      if (o.latchGroup) {
+        const tongue = bevelBox(0.07, 0.105, 0.018, M.accent, lx - cx, 0.052, 0.006, 0.003);
+        tongue.rotation.x = -0.10;
+        o.latchGroup.add(tongue);
+      } else {
+        const tongue = bevelBox(0.07, 0.11, 0.018, M.accent, lx, top - 0.03, lz + 0.032, 0.003);
+        tongue.rotation.x = -0.12;
+        g.add(tongue);
+      }
     }
-    return { top: top + 0.112, seamY: y0 + flangeH + gap + pH + gap / 2, frontZ: d * (1 - inset) / 2 + panT * 0.85 };
+    return {
+      top: top + 0.112,
+      rimY: top,
+      floorY,
+      cavityW: Math.max(0.2, cw - wallT * 2),
+      cavityD: Math.max(0.2, cd - wallT * 2),
+      seamY: y0 + flangeH + gap + pH + gap / 2,
+      frontZ: cd / 2 + panT * 0.85
+    };
   }
 
   // Build 246 去抱枕：45° 直線微倒角（≤ 最短邊 4.5%、單段 bevelSegments:1），取代二次曲線圓角＋三段倒角的肥皂邊。
@@ -527,53 +565,248 @@ window.GameModels = (function () {
     return m;
   }
 
-  // Procedural Studio HDR PBR Environment Map (IBL) — makes all metallic gun steel, gold, chrome & blades gleam realistically!
+  // Engine-Oriented Procedural Tangent-Space PBR Maps (NormalMap + RoughnessMap for Crates, Tactical Armor, Guns & Arms)
+  const hsPbrCache = Object.create(null);
+  function getHardSurfacePBRMaps(kind = 'armor') {
+    if (hsPbrCache[kind]) return hsPbrCache[kind];
+    if (window.SZ_DEVICE?.isLowEnd) return null;
+    const w = kind === 'brushed' ? 256 : 128;
+    const h = 128;
+    const heights = new Float32Array(w * h);
+    const roughBytes = new Uint8Array(w * h * 4);
+    const normBytes = new Uint8Array(w * h * 4);
+    let seed = kind === 'brushed' ? 1337 : (kind === 'polymer' ? 4219 : 7717);
+    const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed & 0xffff) / 65535 - 0.5; };
+
+    if (kind === 'brushed') {
+      // 細膩緞面拉絲微紋理（roughnessMap 採 0.86~1.00 微調倍率，讓材質 roughness 自身保留真實 PBR 二分區間）
+      const rowNoise = new Float32Array(h);
+      for (let y = 0; y < h; y++) rowNoise[y] = rand() * 0.036 + Math.sin(y * 0.35) * 0.008;
+      for (let y = 0; y < h; y++) {
+        const rn = rowNoise[y] * 0.5 + rowNoise[(y + 1) % h] * 0.25 + rowNoise[(y + h - 1) % h] * 0.25;
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const micro = rand() * 0.016;
+          heights[i] = 0.5 + rn + micro;
+          const rVal = Math.max(0.86, Math.min(1.00, 0.94 + rn * 0.8 + micro * 0.6));
+          const b = Math.round(rVal * 255);
+          roughBytes[i * 4] = b; roughBytes[i * 4 + 1] = b; roughBytes[i * 4 + 2] = b; roughBytes[i * 4 + 3] = 255;
+        }
+      }
+    } else if (kind === 'polymer') {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const p = 8;
+          const u = Math.abs(((x + y) % p) - p * 0.5) / (p * 0.5);
+          const v = Math.abs((((x - y) % p + p) % p) - p * 0.5) / (p * 0.5);
+          const bump = Math.max(0, 1 - Math.max(u, v) * 1.15);
+          const n = rand() * 0.05;
+          heights[i] = 0.42 + bump * 0.18 + n;
+          const rVal = Math.max(0.86, Math.min(1.00, 0.96 - bump * 0.08 + n * 0.20));
+          const b = Math.round(rVal * 255);
+          roughBytes[i * 4] = b; roughBytes[i * 4 + 1] = b; roughBytes[i * 4 + 2] = b; roughBytes[i * 4 + 3] = 255;
+        }
+      }
+    } else {
+      // 'armor': machined composite plate seam + countersunk rivets + matte powder-coat micro-grain
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const bx = Math.min(x % 64, 64 - (x % 64));
+          const by = Math.min(y % 64, 64 - (y % 64));
+          const edge = Math.min(bx, by);
+          const seam = edge === 0 ? 1 : (edge === 1 ? 0.55 : 0);
+          const lip = (edge === 2 || edge === 3) ? 0.65 : 0;
+          const lx = x % 64, ly = y % 64;
+          let rivet = 0;
+          for (const [rx, ry] of [[8, 8], [56, 8], [8, 56], [56, 56]]) {
+            const d = Math.hypot(lx - rx, ly - ry);
+            if (d < 3.0) rivet = Math.max(rivet, 1 - d / 3.0);
+          }
+          const grain = rand() * 0.055;
+          heights[i] = 0.54 + grain - seam * 0.28 + lip * 0.06 - rivet * 0.22;
+          const rVal = Math.max(0.82, Math.min(1.00, 0.92 + grain * 0.5 + seam * 0.08 - lip * 0.06 + rivet * 0.06));
+          const b = Math.round(rVal * 255);
+          roughBytes[i * 4] = b; roughBytes[i * 4 + 1] = b; roughBytes[i * 4 + 2] = b; roughBytes[i * 4 + 3] = 255;
+        }
+      }
+    }
+
+    const strength = kind === 'polymer' ? 0.95 : (kind === 'brushed' ? 0.55 : 1.75);
+    for (let y = 0; y < h; y++) {
+      const ym = (y + h - 1) % h, yp = (y + 1) % h;
+      for (let x = 0; x < w; x++) {
+        const xm = (x + w - 1) % w, xp = (x + 1) % w;
+        const dx = (heights[y * w + xp] - heights[y * w + xm]) * strength;
+        const dy = (heights[yp * w + x] - heights[ym * w + x]) * strength;
+        const inv = 127.5 / Math.hypot(dx, dy, 1);
+        const k = (y * w + x) * 4;
+        normBytes[k] = Math.round(127.5 - dx * inv);
+        normBytes[k + 1] = Math.round(127.5 - dy * inv);
+        normBytes[k + 2] = Math.round(127.5 + inv);
+        normBytes[k + 3] = 255;
+      }
+    }
+    const makeTex = (bytes, name, rx, ry) => {
+      const t = new THREE.DataTexture(bytes, w, h, THREE.RGBAFormat);
+      t.name = name;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(rx, ry);
+      t.generateMipmaps = true;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      t.userData = { sharedTex: true };
+      return t;
+    };
+    const rep = [1, 1];
+    const pack = {
+      normalMap: makeTex(normBytes, 'HS_N_' + kind, rep[0], rep[1]),
+      roughnessMap: makeTex(roughBytes, 'HS_R_' + kind, rep[0], rep[1])
+    };
+    hsPbrCache[kind] = pack;
+    return pack;
+  }
+
+  // ==================== 色彩空間管理共用輔助（Three.js r128 完整成套 sRGB/Linear 管線，禁止僅切單開關） ====================
+  function isSrgbPipeline() {
+    return !!(typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT);
+  }
+  function configureRendererColorSpace(renderer) {
+    if (!renderer || !window.THREE) return renderer;
+    const srgb = isSrgbPipeline();
+    if (THREE.SRGBColorSpace && 'outputColorSpace' in renderer) {
+      renderer.outputColorSpace = srgb ? THREE.SRGBColorSpace : (THREE.LinearSRGBColorSpace || renderer.outputColorSpace);
+    } else if ('outputEncoding' in renderer && THREE.sRGBEncoding) {
+      renderer.outputEncoding = srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    }
+    return renderer;
+  }
+  function convertSceneColorsToLinear(root) {
+    if (!root || !window.THREE || !isSrgbPipeline()) return root;
+    const seenMats = new Set();
+    const seenTex = new Set();
+    const markColorTex = (tex) => {
+      if (!tex || seenTex.has(tex) || !THREE.sRGBEncoding) return;
+      seenTex.add(tex);
+      if (tex.encoding !== THREE.sRGBEncoding) {
+        tex.encoding = THREE.sRGBEncoding;
+        tex.needsUpdate = true;
+      }
+    };
+    if (root.isScene) {
+      // Three.js r128 的 WebGLBackground 直接用 gl.clearColor 寫入幀緩衝，不經 LinearTosRGB 編碼；
+      // 因此 scene.background(Color) 必須維持 sRGB，不可 convertSRGBToLinear()，僅 scene.fog.color 需轉線性以對齊著色器輸出！
+      if (root.fog && root.fog.color && !root.userData.__szFogLinear) {
+        root.fog.color.convertSRGBToLinear();
+        root.userData.__szFogLinear = true;
+      }
+    }
+    root.traverse(obj => {
+      if (!obj) return;
+      if (obj.isLight && !obj.userData.__szLightLinear) {
+        if (obj.color && obj.color.isColor) obj.color.convertSRGBToLinear();
+        if (obj.groundColor && obj.groundColor.isColor) obj.groundColor.convertSRGBToLinear();
+        obj.userData.__szLightLinear = true;
+      }
+      const mats = Array.isArray(obj.material) ? obj.material : (obj.material ? [obj.material] : []);
+      for (const m of mats) {
+        if (!m || seenMats.has(m)) continue;
+        seenMats.add(m);
+        if (m.userData && (m.userData.__szColorSpaceManaged || m.userData.__szLinearConverted)) continue;
+        if (m.isShaderMaterial) {
+          // 區域／大氣天幕 ShaderMaterial：把 sRGB 色彩 uniform 轉線性並補上 tonemapping + encodings_fragment，避免與 scene.fog 斷層
+          if (m.uniforms && m.uniforms.uHorizonColor && m.fragmentShader) {
+            ['uTopColor', 'uMidColor', 'uHorizonColor', 'uSunColor', 'uDistrict', 'uSignal'].forEach(k => {
+              const v = m.uniforms[k] && m.uniforms[k].value;
+              if (v && v.isColor) v.convertSRGBToLinear();
+            });
+            if (!m.fragmentShader.includes('encodings_fragment')) {
+              const lastBrace = m.fragmentShader.lastIndexOf('}');
+              if (lastBrace > 0) {
+                m.fragmentShader = m.fragmentShader.slice(0, lastBrace) + '\n  #include <tonemapping_fragment>\n  #include <encodings_fragment>\n' + m.fragmentShader.slice(lastBrace);
+                m.toneMapped = true;
+              }
+            }
+            m.needsUpdate = true;
+          }
+          if (!m.userData) m.userData = {};
+          m.userData.__szLinearConverted = true;
+          continue;
+        }
+        if (m.color && m.color.isColor) m.color.convertSRGBToLinear();
+        if (m.emissive && m.emissive.isColor) m.emissive.convertSRGBToLinear();
+        // 僅轉換色彩貼圖（map / emissiveMap），嚴禁碰觸 normalMap / bumpMap / roughnessMap / metalnessMap / aoMap 資料貼圖
+        if (m.map && !m.map.isDataTexture) markColorTex(m.map);
+        if (m.emissiveMap && !m.emissiveMap.isDataTexture) markColorTex(m.emissiveMap);
+        if (!m.userData) m.userData = {};
+        m.userData.__szLinearConverted = true;
+        m.needsUpdate = true;
+      }
+    });
+    return root;
+  }
+
+  // Procedural True-HDR Studio & Tactical Sky IBL Environment Map (PMREM, sigma=0 for crisp GGX metallic reflections & dark negative-fill contrast!)
   const envMapWeakCache = new WeakMap();
   function createStudioEnvMap(renderer) {
     if (!renderer || !window.THREE || !THREE.PMREMGenerator) return null;
     if (window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd) return null;
-    if (envMapWeakCache.has(renderer)) return envMapWeakCache.get(renderer);
+    const srgbMode = isSrgbPipeline();
+    const cacheBucket = envMapWeakCache.get(renderer);
+    if (cacheBucket && cacheBucket[srgbMode ? 'srgb' : 'linear']) return cacheBucket[srgbMode ? 'srgb' : 'linear'];
     try {
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
       const envScene = new THREE.Scene();
       const disposables = [];
-      // 漸層天空球（天頂冷藍→地平線暖灰→地面深色），取代純黑底避免金屬呈現油亮塑膠反光
+      // 高對比戰術天穹漸層（深邃天頂→清晰地平反光帶→深色吸收地面，為高金屬度槍鋼與裝甲切出真實明暗槽）
       const skyCvs = document.createElement('canvas');
       skyCvs.width = 64; skyCvs.height = 128;
       const sCtx = skyCvs.getContext('2d');
       const sGrad = sCtx.createLinearGradient(0, 0, 0, 128);
-      sGrad.addColorStop(0.0, '#1e3a5f');
-      sGrad.addColorStop(0.38, '#36506e');
-      sGrad.addColorStop(0.52, '#6c7078');
-      sGrad.addColorStop(0.62, '#282d38');
-      sGrad.addColorStop(1.0, '#0c111b');
+      sGrad.addColorStop(0.00, '#0c182c');
+      sGrad.addColorStop(0.32, '#1d314d');
+      sGrad.addColorStop(0.47, '#58697d');
+      sGrad.addColorStop(0.51, '#7c8a99');
+      sGrad.addColorStop(0.55, '#192130');
+      sGrad.addColorStop(0.75, '#0b101a');
+      sGrad.addColorStop(1.00, '#05080f');
       sCtx.fillStyle = sGrad;
       sCtx.fillRect(0, 0, 64, 128);
       const skyTex = new THREE.CanvasTexture(skyCvs);
-      const skyGeo = new THREE.SphereGeometry(28, 16, 12);
-      const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide });
+      if (srgbMode && THREE.sRGBEncoding) skyTex.encoding = THREE.sRGBEncoding;
+      const skyGeo = new THREE.SphereGeometry(28, 24, 16);
+      const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, toneMapped: false });
       envScene.add(new THREE.Mesh(skyGeo, skyMat));
       disposables.push(skyTex, skyGeo, skyMat);
-      const addPanel = (col, x, y, z, w, h, d) => {
-        const g = new THREE.BoxGeometry(w, h, d);
-        const mt = new THREE.MeshBasicMaterial({ color: col });
-        const m = new THREE.Mesh(g, mt);
+      const addHdrPanel = (r, g, b, x, y, z, w, h, d, ry = 0) => {
+        const geo = new THREE.BoxGeometry(w, h, d);
+        const mt = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(r, g, b), toneMapped: false });
+        const m = new THREE.Mesh(geo, mt);
         m.position.set(x, y, z);
+        if (ry) m.rotation.y = ry;
         envScene.add(m);
-        disposables.push(g, mt);
+        disposables.push(geo, mt);
       };
-      // Overhead softbox key + crisp Delta/MWII grazing amber & ice studio rim strips + grounded floor bounce
-      addPanel(0xfff9f0, 0, 8.5, 0.5, 16, 0.3, 14);
-      addPanel(0xdcf4ff, 8.5, 3.8, 3.5, 0.3, 5.2, 11);
-      addPanel(0x4cc9ff, -8.5, 3.4, -2.5, 0.3, 4.8, 11);
-      addPanel(0xffbe6b, 3.2, 2.8, -8.5, 9, 3.2, 0.3);
-      addPanel(0x263854, 0, 0.4, 9.0, 14, 1.8, 0.3);
-      addPanel(0x0c121e, 0, -6, 0, 22, 0.4, 22);
-      const tex = pmrem.fromScene(envScene, 0.04).texture;
+      // 真 HDR 攝影棚主柔光箱（>1.0 能量）+ 冷冰藍與暖琥珀銳利反光條 + 黑旗負補光（切出銳利金屬反射對比）
+      addHdrPanel(2.85, 2.75, 2.58, 0.0, 9.2, 1.2, 13.5, 0.25, 8.5);
+      addHdrPanel(0.75, 2.25, 3.15, 9.2, 4.0, 2.8, 0.25, 3.6, 12.0);
+      addHdrPanel(0.45, 1.85, 2.85, -9.2, 3.6, -2.2, 0.25, 3.2, 11.0);
+      addHdrPanel(2.95, 1.78, 0.82, 2.8, 3.0, -9.2, 9.5, 2.2, 0.25);
+      addHdrPanel(1.35, 1.48, 1.72, -3.5, 5.4, 8.8, 7.5, 1.8, 0.25);
+      // 攝影棚黑旗擋板（Negative Fill）：讓金屬斜面出現乾淨深色反射溝，徹底消除塑膠油光
+      addHdrPanel(0.03, 0.04, 0.06, 6.2, 0.2, 6.5, 4.8, 5.2, 0.25, -0.65);
+      addHdrPanel(0.03, 0.04, 0.06, -6.5, 0.4, 6.0, 4.8, 5.2, 0.25, 0.65);
+      addHdrPanel(0.04, 0.06, 0.10, 0, -6.5, 0, 24, 0.4, 24);
+      // sigma = 0.0 保留原生 GGX 多階粗糙度反射銳度，金屬高光不再糊成一片
+      const tex = pmrem.fromScene(envScene, 0.0).texture;
       disposables.forEach(d => { try { d.dispose(); } catch {} });
       pmrem.dispose();
-      envMapWeakCache.set(renderer, tex);
+      const nextBucket = cacheBucket || {};
+      nextBucket[srgbMode ? 'srgb' : 'linear'] = tex;
+      envMapWeakCache.set(renderer, nextBucket);
       return tex;
     } catch {
       return null;
@@ -636,8 +869,11 @@ window.GameModels = (function () {
     const weave = walkerWeave();
     const sleeveM = new THREE.MeshStandardMaterial({ name: 'Walker_Sleeve', color: sk.body ?? basePal.body,
       roughness: weave ? 0.88 : 0.68, metalness: 0.08, ...weave, normalScale: new THREE.Vector2(0.22,0.22), envMapIntensity: 0.78 });
-    const armorM  = new THREE.MeshStandardMaterial({ color: 0x1a1d26, roughness: 0.28, metalness: 0.76, envMapIntensity: 1.15 });
-    const gloveM  = new THREE.MeshStandardMaterial({ color: 0x14161e, roughness: 0.64, metalness: 0.18, bumpMap: getPolymerStippleTex(), bumpScale: 0.012, envMapIntensity: 0.65 });
+    const armorPbr = getHardSurfacePBRMaps('armor');
+    const brushedPbr = getHardSurfacePBRMaps('brushed');
+    const polyPbr = getHardSurfacePBRMaps('polymer');
+    const armorM  = new THREE.MeshStandardMaterial({ color: 0x1a1d26, roughness: 0.30, metalness: 0.86, ...(brushedPbr || {}), normalScale: new THREE.Vector2(0.45, 0.45), envMapIntensity: 1.42 });
+    const gloveM  = new THREE.MeshStandardMaterial({ color: 0x14161e, roughness: 0.74, metalness: 0.06, ...(polyPbr || { bumpMap: getPolymerStippleTex(), bumpScale: 0.012 }), normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 0.62 });
     const accentM = new THREE.MeshStandardMaterial({ color: sk.accent || basePal.accent, emissive: sk.accent || basePal.accent, emissiveIntensity: 0.85, roughness: 0.2, metalness: 0.3 });
 
     const LEFT_GRIP_TARGETS = {
@@ -3506,6 +3742,7 @@ window.GameModels = (function () {
   function walkerPalette(materials) {
     const mat = materials[0].clone();
     mat.color.setHex(0xffffff);
+    mat.userData.__szColorSpaceManaged = true;
     if (mat.isMeshToonMaterial) {
       const palette = new Float32Array(16 * 3);
       // Build 247：clone() 會丟掉三渲二 defines／onBeforeCompile；重新套用並把暗階／邊光／色溫改為逐表面參數（髮、布、甲共用同一張 4 階色階）。
@@ -3530,6 +3767,7 @@ window.GameModels = (function () {
     }
     mat.emissive.setHex(0);
     mat.emissiveIntensity = 0.85;
+    if (isSrgbPipeline()) mat.defines = Object.assign({}, mat.defines, { SZ_LINEAR_PBR: '' });
     const base = new Float32Array(16 * 4);
     const glow = new Float32Array(16 * 4);
     const power = new Float32Array(16);
@@ -4258,19 +4496,28 @@ window.GameModels = (function () {
   }
 
   // 僅用於剛建好的裝備和物資箱，各零件獨佔幾何體。保留透明排序與具名互動節點。
-  function batchStaticGear(group, opts) {
-    hardenSurfaceGroup(group, opts);
+  function mergeDirectStaticMeshes(parent) {
     const batches = new Map();
-    for (const part of group.children) {
+    for (const part of parent.children) {
       if (!part.isMesh || part.name || !part.visible || part.material.transparent) continue;
       if (!batches.has(part.material)) batches.set(part.material, []);
       batches.get(part.material).push(part);
     }
     for (const [material, parts] of batches) {
       if (parts.length < 2) continue;
-      group.remove(...parts);
-      detailBatch(group, material, parts);
+      parent.remove(...parts);
+      detailBatch(parent, material, parts);
     }
+  }
+
+  function batchStaticGear(group, opts) {
+    hardenSurfaceGroup(group, opts);
+    mergeDirectStaticMeshes(group);
+    group.traverse(sub => {
+      if (sub !== group && sub.isGroup && sub.userData && sub.userData.batchStatic) {
+        mergeDirectStaticMeshes(sub);
+      }
+    });
     return group;
   }
 
@@ -5662,72 +5909,444 @@ window.GameModels = (function () {
 
   function createCrateModel(tier = 0, nameHint = '') {
     const g = new THREE.Group();
-    const isMed = /医疗|补给|急救/.test(nameHint || '');
+    const hint = String(nameHint || '');
+    const isMed = /医疗|补给|急救/.test(hint);
+    const rank = Math.min(3, Math.max(0, tier));
+    // Tier 2 與名稱含「保險／金庫」者採用直立前開裝甲金庫門結構，徹底解決過往「保險箱正面門焊死卻從屋頂掀蓋」與雙層頂蓋穿模畸形。
+    const isVault = rank === 2 || /保险|金库/.test(hint);
     const styles = [
-      { body: isMed ? 0x25445c : 0x24344d, accent: 0x456080, trim: 0x2cf4ff }, // Tier 0: Titanium Supply Case
-      { body: 0x1c3d32, accent: 0x2e5e4e, trim: 0x18ffa8 },                    // Tier 1: Military Armory Case
+      { body: isMed ? 0x25445c : 0x24344d, accent: 0x456080, trim: 0x2cf4ff }, // Tier 0: Titanium Supply / Med Case
+      { body: 0x1c3d32, accent: 0x2e5e4e, trim: 0x18ffa8 },                    // Tier 1: Military Armory Weapon Case
       { body: 0x3b2c12, accent: 0x8f6b24, trim: 0xffd038 },                    // Tier 2: Gold-Obsidian Vault Safe
       { body: 0x3a0f1c, accent: 0x8c1c36, trim: 0xff3355 }                     // Tier 3: Mythic Crimson Relic Chest
     ];
-    const rank = Math.min(3, Math.max(0, tier));
     const c = styles[rank];
-    const bodyM = new THREE.MeshStandardMaterial({ color: c.body, roughness: 0.45, metalness: 0.28, bumpMap: getBrushedGunTex(), bumpScale: 0.008 });
-    const accM = new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.36, metalness: 0.42 });
-    const darkM = new THREE.MeshStandardMaterial({ color: 0x182230, roughness: 0.50, metalness: 0.30 });
-    const trimM = new THREE.MeshStandardMaterial({ color: c.trim, emissive: c.trim, emissiveIntensity: 1.0, roughness: 0.2, metalness: 0.2 });
-
-    // Build 246 硬表面重構：內縮 6% 深色骨架＋外掛面板縫隙＋L 型護角＋鉚釘＋百葉＋卡扣＋底座法蘭（外輪廓與舊版同寬同高）。
-    const metalM = new THREE.MeshStandardMaterial({ color: [0x8d9aab, 0x7f8c84, 0xc9a24a, 0xb8954a][rank], roughness: 0.34, metalness: 0.84 });
+    const armorPbr = getHardSurfacePBRMaps('armor');
+    const brushedPbr = getHardSurfacePBRMaps('brushed');
+    const polyPbr = getHardSurfacePBRMaps('polymer');
+    // 軍規四層材質分區（嚴守 PBR 二分區間）：消光防刮烤漆箱體 / 緞面陽極飾板（防掠射灰白化與門框橫紋） / 咬花聚合物防撞框 / 精工金屬鎖具
+    const bodyM = new THREE.MeshStandardMaterial({
+      color: c.body, roughness: 0.66, metalness: 0.14,
+      ...(armorPbr || { bumpMap: getBrushedGunTex(), bumpScale: 0.008 }),
+      normalScale: new THREE.Vector2(0.72, 0.72), envMapIntensity: 0.88
+    });
+    const accM = new THREE.MeshStandardMaterial({
+      color: c.accent, roughness: 0.58, metalness: 0.14,
+      ...(brushedPbr || {}), normalScale: new THREE.Vector2(0.14, 0.14), envMapIntensity: 0.78
+    });
+    const darkM = new THREE.MeshStandardMaterial({
+      color: 0x141c28, roughness: 0.78, metalness: 0.08,
+      ...(polyPbr || {}), normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 0.62
+    });
+    const metalM = new THREE.MeshStandardMaterial({
+      color: [0x92a1b4, 0x84938a, 0xd4ac4e, 0xc29c50][rank], roughness: 0.44, metalness: 0.80,
+      ...(brushedPbr || {}), normalScale: new THREE.Vector2(0.16, 0.16), envMapIntensity: 0.90
+    });
+    const trimM = new THREE.MeshStandardMaterial({ color: c.trim, emissive: c.trim, emissiveIntensity: 1.15, roughness: 0.18, metalness: 0.14 });
+    const sealM = new THREE.MeshStandardMaterial({ color: 0x0a0e14, roughness: 0.92, metalness: 0.03 });
+    const innerM = new THREE.MeshStandardMaterial({
+      color: [0x14212e, 0x11241c, 0x2a2010, 0x2a0e18][rank], roughness: 0.64, metalness: 0.14,
+      ...(brushedPbr || { bumpMap: getBrushedGunTex(), bumpScale: 0.006 }),
+      normalScale: new THREE.Vector2(0.22, 0.22), envMapIntensity: 0.75
+    });
+    const hingeM = new THREE.MeshStandardMaterial({
+      color: [0xa5b4c4, 0x94a49a, 0xe4be62, 0xd2a458][rank], roughness: 0.40, metalness: 0.84,
+      ...(brushedPbr || {}), normalScale: new THREE.Vector2(0.16, 0.16), envMapIntensity: 1.02
+    });
+    const glowMat = new THREE.MeshBasicMaterial({ color: c.trim, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const M = { body: bodyM, accent: accM, dark: darkM, metal: metalM };
-    const [halfW,halfD,top] = [[0.5,0.41,0.72],[0.67,0.37,0.68],[0.59,0.48,1.3],[0.64,0.5,1.08]][rank];
-    const spec = [
-      { rows: 2, ribs: 3, latches: 2 },
-      { rows: 2, ribs: 4, latches: 2 },
-      { rows: 3, ribs: 3, latches: 1, louver: false },
-      { rows: 2, ribs: 5, latches: 2 }
-    ][rank];
-    const cs = hardCase(g, halfW * 2, top - 0.112, halfD * 2, 0, 0, M, spec);
-    const fz = cs.frontZ;
-    if (rank === 0) {
-      // 生物辨識扣鎖：八角座＋發光環
-      g.add(cyl(0.085, 0.095, 0.03, 8, metalM, 0, cs.seamY, fz + 0.012, Math.PI / 2));
-      g.add(cyl(0.060, 0.060, 0.034, 8, trimM, 0, cs.seamY, fz + 0.016, Math.PI / 2));
-    } else if (rank === 1) {
-      // 長型槍箱：前面兩道橫向加強筋
-      for (const yy of [0.17, 0.43]) g.add(bevelBox(halfW * 1.7, 0.03, 0.03, metalM, 0, yy, fz + 0.01, 0.006));
-    } else if (rank === 2) {
-      // 保險庫門：內縮門框＋外凸門板＋八角轉盤＋十字鎖桿
-      g.add(bevelBox(0.96, 0.98, 0.03, darkM, 0, 0.62, fz + 0.012, 0.006));
-      g.add(bevelBox(0.88, 0.90, 0.05, accM, 0, 0.62, fz + 0.035, 0.01));
-      for (const sx of [-1, 1]) for (const yy of [0.26, 0.98]) g.add(cyl(0.022, 0.022, 0.03, 6, metalM, sx * 0.38, yy, fz + 0.065, Math.PI / 2));
-      for (const yy of [0.36, 0.88]) g.add(bevelBox(0.10, 0.12, 0.05, metalM, -0.47, yy, fz + 0.04, 0.008)); // 門鉸鏈
-      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.026, 4, 8), trimM);
-      wheel.position.set(0, 0.64, fz + 0.09);
-      g.add(wheel);
-      g.add(bevelBox(0.36, 0.04, 0.04, metalM, 0, 0.64, fz + 0.09, 0.006));
-      g.add(bevelBox(0.04, 0.36, 0.04, metalM, 0, 0.64, fz + 0.09, 0.006));
-      g.add(cyl(0.05, 0.05, 0.05, 8, metalM, 0, 0.64, fz + 0.09, Math.PI / 2));
-    } else {
-      // 神話遺物箱：兩側直立護甲柱（六角）＋發光封條＋八折全息鎖環
-      for (const sx of [-1, 1]) {
-        g.add(bevelBox(0.12, top - 0.06, halfD * 2 + 0.06, darkM, sx * (halfW - 0.02), (top - 0.06) / 2, 0, 0.012));
-        for (const sz of [-1, 1]) g.add(cyl(0.035, 0.035, top - 0.02, 6, metalM, sx * (halfW + 0.03), (top - 0.02) / 2, sz * (halfD + 0.03)));
+
+    // 世界公尺尺度三軸 UV（窄邊 <10cm 與 45° 倒角鎖入平滑無縫中心，徹底消除門框鋸齒橫紋與箱體窄邊虛線雜點）
+    const applyCrateWorldUV = (root, tileScale = 1.65) => {
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
+      const ab = new THREE.Vector3(), ac = new THREE.Vector3(), fn = new THREE.Vector3();
+      root.traverse(o => {
+        if (!o.isMesh || !o.geometry || o.material === glowMat || o.material === trimM || o.material === sealM || o.name === 'scanBeacon') return;
+        const geo = o.geometry;
+        if (geo.index || !geo.attributes || !geo.attributes.position || !geo.attributes.uv) return;
+        if (geo.type !== 'ExtrudeGeometry' && geo.type !== 'ExtrudeBufferGeometry') return;
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        const bb = geo.boundingBox;
+        const sx = Math.max(0.001, bb.max.x - bb.min.x);
+        const sy = Math.max(0.001, bb.max.y - bb.min.y);
+        const sz = Math.max(0.001, bb.max.z - bb.min.z);
+        const pos = geo.attributes.position;
+        const uv = geo.attributes.uv;
+        for (let i = 0; i + 2 < pos.count; i += 3) {
+          a.fromBufferAttribute(pos, i);
+          b.fromBufferAttribute(pos, i + 1);
+          d.fromBufferAttribute(pos, i + 2);
+          ab.subVectors(b, a);
+          ac.subVectors(d, a);
+          fn.crossVectors(ab, ac);
+          const len = fn.length();
+          if (len < 1e-8) continue;
+          fn.divideScalar(len);
+          const ax = Math.abs(fn.x), ay = Math.abs(fn.y), az = Math.abs(fn.z);
+          const maxA = Math.max(ax, ay, az);
+          let axis = 2, uSpan = sx, vSpan = sy;
+          if (ax >= ay && ax >= az) { axis = 0; uSpan = sz; vSpan = sy; }
+          else if (ay >= ax && ay >= az) { axis = 1; uSpan = sx; vSpan = sz; }
+          const isNarrowOrBevel = maxA < 0.85 || Math.min(uSpan, vSpan) < 0.10;
+          const sc = isNarrowOrBevel ? 0.04 : tileScale;
+          for (let k = 0; k < 3; k++) {
+            const idx = i + k;
+            const px = pos.getX(idx), py = pos.getY(idx), pz = pos.getZ(idx);
+            const cu = axis === 0 ? pz : px;
+            const cv = axis === 1 ? pz : py;
+            uv.setXY(idx, cu * sc + 0.25, cv * sc + 0.25);
+          }
+        }
+        uv.needsUpdate = true;
+      });
+    };
+
+    if (isVault) {
+      // ==================== 直立前開式裝甲保險箱／數據金庫（無頂蓋穿模、雙階段轉盤退栓＋側開厚門動畫） ====================
+      const halfW = 0.59, halfD = 0.48, top = 1.30;
+      const bodyTop = top - 0.112; // 1.188
+      // 底座法蘭＋四角減震腳墊
+      g.add(bevelBox(halfW * 2.08, 0.072, halfD * 2.08, metalM, 0, 0.036, 0, 0.012));
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        g.add(bevelBox(0.16, 0.022, 0.16, sealM, sx * 0.48, 0.011, sz * 0.38, 0.004));
       }
-      g.add(bevelBox(halfW * 2 + 0.04, 0.05, halfD * 2 + 0.04, trimM, 0, cs.seamY, 0, 0.01));
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 4, 8), trimM);
-      halo.position.set(0, top + 0.2, 0);
-      halo.rotation.x = Math.PI / 2;
-      g.add(halo);
+      // 中空前開式厚重金庫櫃體（左／右／後／底／頂五面圍出真實內艙，正面完全鏤空不擋視線）
+      const cabH = bodyTop - 0.072; // 1.116
+      const cabY = 0.072 + cabH / 2; // 0.63
+      for (const sx of [-1, 1]) g.add(bevelBox(0.14, cabH, 0.90, darkM, sx * 0.49, cabY, 0, 0.01));
+      g.add(bevelBox(0.836, cabH, 0.12, darkM, 0, cabY, -0.39, 0.01)); // 背牆
+      g.add(bevelBox(0.836, 0.10, 0.776, darkM, 0, 0.122, 0.06, 0.008)); // 底檻
+      g.add(bevelBox(0.836, 0.10, 0.776, darkM, 0, bodyTop - 0.05, 0.06, 0.008)); // 頂楣
+      // 左／右／背三面三段式外掛裝甲板（正面留給金庫門）
+      const pGap = 0.024, pH = (cabH - pGap * 4) / 3;
+      for (let r = 0; r < 3; r++) {
+        const py = 0.072 + pGap + pH / 2 + r * (pH + pGap);
+        g.add(bevelBox(0.98, pH, 0.028, bodyM, 0, py, -0.46, 0.008));
+        for (const sx of [-1, 1]) g.add(bevelBox(0.028, pH, 0.78, bodyM, sx * 0.57, py, 0, 0.008));
+      }
+      // 頂部裝甲冠蓋＋加強筋＋八角護角鐵件
+      g.add(bevelBox(1.16, 0.052, 0.95, bodyM, 0, bodyTop + 0.026, 0, 0.01));
+      g.add(bevelBox(0.92, 0.036, 0.74, accM, 0, bodyTop + 0.068, 0, 0.008));
+      for (let i = -1; i <= 1; i++) g.add(bevelBox(0.038, 0.026, 0.72, metalM, i * 0.36, bodyTop + 0.098, 0, 0.006));
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const yy of [0.13, bodyTop - 0.02]) {
+        const ex = sx * 0.57, ez = sz * 0.46;
+        g.add(bevelBox(0.11, 0.10, 0.024, metalM, ex - sx * 0.036, yy, ez + sz * 0.012, 0.004));
+        g.add(bevelBox(0.024, 0.10, 0.11, metalM, ex + sx * 0.012, yy, ez - sz * 0.036, 0.004));
+        g.add(cyl(0.011, 0.011, 0.014, 6, hingeM, ex - sx * 0.05, yy, ez + sz * 0.028, Math.PI / 2));
+      }
+      // 門框氣密橡膠墊圈＋右側三組鎖舌扣槽＋頂楣狀態燈條
+      for (const sx of [-1, 1]) g.add(bevelBox(0.024, 0.92, 0.024, sealM, sx * 0.422, 0.63, 0.435, 0.004));
+      for (const yy of [0.178, 1.082]) g.add(bevelBox(0.84, 0.024, 0.024, sealM, 0, yy, 0.435, 0.004));
+      for (const dy of [-0.30, 0, 0.30]) g.add(bevelBox(0.028, 0.075, 0.045, metalM, 0.438, 0.63 + dy, 0.425, 0.004));
+      g.add(bevelBox(0.76, 0.024, 0.026, trimM, 0, bodyTop - 0.02, 0.462, 0.005));
+      for (let i = -5; i <= 5; i++) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.016, 0.01), trimM);
+        bar.position.set(i * 0.036, 0.122, 0.456);
+        bar.rotation.z = -0.3;
+        g.add(bar);
+      }
+
+      // 左側外部重型三節鉸鏈座＋貫穿式不鏽鋼轉軸銷
+      const hx = -0.455, hy = 0.63, hz = 0.472;
+      g.add(cyl(0.015, 0.015, 0.88, 10, hingeM, hx, hy, hz));
+      for (const dy of [-0.34, 0, 0.34]) {
+        g.add(cyl(0.032, 0.032, 0.11, 10, hingeM, hx, hy + dy, hz));
+        g.add(bevelBox(0.065, 0.095, 0.04, metalM, hx - 0.038, hy + dy, hz - 0.018, 0.005));
+      }
+
+      // 金庫三層可視內艙：拉絲內襯壁、雙層合金隔板、金條／加密伺服器模組／懸浮稜晶核心
+      const interior = new THREE.Group();
+      interior.name = 'crateInterior';
+      interior.userData.batchStatic = true;
+      interior.add(bevelBox(0.81, 0.90, 0.016, innerM, 0, 0.63, -0.32, 0.004));
+      for (const sx of [-1, 1]) {
+        interior.add(bevelBox(0.016, 0.90, 0.68, innerM, sx * 0.408, 0.63, 0.02, 0.004));
+        interior.add(bevelBox(0.014, 0.84, 0.014, glowMat, sx * 0.395, 0.63, 0.33, 0.002));
+      }
+      interior.add(bevelBox(0.78, 0.014, 0.014, glowMat, 0, 1.055, 0.33, 0.002));
+      for (const sy of [0.46, 0.78]) {
+        interior.add(bevelBox(0.80, 0.024, 0.60, metalM, 0, sy, 0.01, 0.004));
+        interior.add(bevelBox(0.76, 0.012, 0.016, glowMat, 0, sy + 0.002, 0.315, 0.002));
+      }
+      // 底層：防震托盤＋三根金條／高純度信用錠
+      interior.add(bevelBox(0.68, 0.022, 0.46, darkM, 0, 0.184, 0.02, 0.004));
+      for (let i = -1; i <= 1; i++) {
+        interior.add(bevelBox(0.15, 0.052, 0.30, hingeM, i * 0.19, 0.22, 0.03, 0.008));
+      }
+      // 中層：加密黑盒終端＋旋轉稜晶核心
+      interior.add(bevelBox(0.32, 0.11, 0.36, darkM, -0.17, 0.528, 0.01, 0.008));
+      interior.add(bevelBox(0.24, 0.022, 0.018, trimM, -0.17, 0.545, 0.195, 0.003));
+      interior.add(cyl(0.085, 0.105, 0.026, 8, metalM, 0.18, 0.485, 0.05));
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.072), trimM);
+      core.name = 'crateCore';
+      core.position.set(0.18, 0.60, 0.05);
+      interior.add(core);
+      // 頂層：特級機密手提匣
+      interior.add(bevelBox(0.46, 0.085, 0.34, accM, -0.05, 0.835, 0.01, 0.008));
+      interior.add(bevelBox(0.18, 0.018, 0.02, trimM, -0.05, 0.84, 0.185, 0.003));
+      g.add(interior);
+
+      const innerGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.80, 0.88), glowMat);
+      innerGlow.name = 'crateInnerGlow';
+      innerGlow.position.set(0, 0.63, 0.30);
+      g.add(innerGlow);
+
+      // 側開式重型裝甲金庫門樞軸（繞左側鉸鏈 Y 軸向外開啟 112°）
+      const doorPivot = new THREE.Group();
+      doorPivot.name = 'crateLidPivot';
+      doorPivot.userData.batchStatic = true;
+      doorPivot.position.set(hx, hy, hz);
+      const dx = -hx; // +0.455 -> 門板幾何中心對齊世界 X=0
+      for (const dy of [-0.17, 0.17]) {
+        doorPivot.add(cyl(0.032, 0.032, 0.11, 10, hingeM, 0, dy, 0));
+        doorPivot.add(bevelBox(0.11, 0.085, 0.034, metalM, 0.055, dy, 0.006, 0.005));
+      }
+      // 多層階梯裝甲門板＋內側防爆塞塊＋四周密封膠條＋四角六角螺栓
+      doorPivot.add(bevelBox(0.87, 0.94, 0.048, accM, dx, 0, -0.004, 0.012));
+      doorPivot.add(bevelBox(0.75, 0.82, 0.024, bodyM, dx + 0.01, 0, 0.028, 0.008));
+      doorPivot.add(bevelBox(0.78, 0.85, 0.032, innerM, dx, 0, -0.042, 0.008));
+      for (const sx of [-1, 1]) doorPivot.add(bevelBox(0.02, 0.86, 0.018, sealM, dx + sx * 0.395, 0, -0.032, 0.003));
+      for (const sy of [-1, 1]) doorPivot.add(bevelBox(0.79, 0.02, 0.018, sealM, dx, sy * 0.43, -0.032, 0.003));
+      for (const sy of [-0.22, 0.22]) doorPivot.add(bevelBox(0.70, 0.036, 0.018, metalM, dx, sy, -0.062, 0.004));
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        doorPivot.add(cyl(0.020, 0.020, 0.022, 6, hingeM, dx + 0.01 + sx * 0.32, sy * 0.35, 0.044, Math.PI / 2));
+      }
+      // 電子密碼讀卡面板＋狀態外環
+      doorPivot.add(bevelBox(0.14, 0.22, 0.02, darkM, dx - 0.23, 0.14, 0.044, 0.005));
+      doorPivot.add(bevelBox(0.10, 0.045, 0.008, trimM, dx - 0.23, 0.20, 0.055, 0.002));
+      const lockRing = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.018, 6, 16), trimM);
+      lockRing.name = 'vaultLockRing';
+      lockRing.position.set(dx + 0.07, -0.02, 0.048);
+      doorPivot.add(lockRing);
+
+      // 可動退栓組：右側三根粗鉻合金門栓於解鎖階段縮回門體
+      const boltsPivot = new THREE.Group();
+      boltsPivot.name = 'vaultBoltsPivot';
+      boltsPivot.userData.batchStatic = true;
+      for (const dy of [-0.30, 0, 0.30]) {
+        boltsPivot.add(cyl(0.022, 0.022, 0.095, 10, hingeM, dx + 0.425, dy, -0.028, 0, Math.PI / 2));
+      }
+      doorPivot.add(boltsPivot);
+
+      // 可動四輻金庫轉盤把手組（解鎖階段先旋轉 225° 再推門）
+      const wheelPivot = new THREE.Group();
+      wheelPivot.name = 'vaultWheelPivot';
+      wheelPivot.userData.batchStatic = true;
+      wheelPivot.position.set(dx + 0.07, -0.02, 0.068);
+      wheelPivot.add(cyl(0.062, 0.072, 0.044, 12, metalM, 0, 0, 0, Math.PI / 2));
+      wheelPivot.add(cyl(0.038, 0.038, 0.056, 10, hingeM, 0, 0, 0.006, Math.PI / 2));
+      const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.015, 6, 14), hingeM);
+      wheelPivot.add(wheelRim);
+      wheelPivot.add(bevelBox(0.28, 0.026, 0.024, hingeM, 0, 0, 0.004, 0.004));
+      wheelPivot.add(bevelBox(0.026, 0.28, 0.024, hingeM, 0, 0, 0.004, 0.004));
+      for (const [sx, sy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        wheelPivot.add(cyl(0.014, 0.014, 0.046, 8, hingeM, sx * 0.138, sy * 0.138, 0.024, Math.PI / 2));
+      }
+      doorPivot.add(wheelPivot);
+      g.add(doorPivot);
+
+      g.userData.crateLid = doorPivot;
+      g.userData.isVaultSafe = true;
+      g.userData.openCrate = function () {
+        if (this._lidAnimating || this._lidOpened) return;
+        this._lidAnimating = true; this._lidOpened = true;
+        const t0 = performance.now(), dur = 780;
+        const step = () => {
+          const p = Math.min(1, (performance.now() - t0) / dur);
+          // 第一階段（0~36%）：四輻轉盤旋轉解鎖＋三根合金鎖栓退入門板
+          const pUnlock = Math.min(1, p / 0.36);
+          const eUnlock = pUnlock < 0.5 ? 2 * pUnlock * pUnlock : 1 - Math.pow(-2 * pUnlock + 2, 2) / 2;
+          wheelPivot.rotation.z = -eUnlock * Math.PI * 1.25;
+          boltsPivot.position.x = -eUnlock * 0.052;
+          trimM.emissiveIntensity = 1.05 + Math.sin(eUnlock * Math.PI) * 0.95;
+          // 第二階段（24%~100%）：厚重裝甲金庫門沿左側鉸鏈向外推開 112°＋內艙金光與核心運轉
+          const pSwing = Math.max(0, Math.min(1, (p - 0.24) / 0.76));
+          const eSwing = 1 - Math.pow(1 - pSwing, 3);
+          doorPivot.rotation.y = -eSwing * 1.95;
+          glowMat.opacity = eSwing * 0.52;
+          core.rotation.y = eSwing * Math.PI * 1.75;
+          core.rotation.x = eSwing * 0.45;
+          core.scale.setScalar(0.72 + eSwing * 0.28);
+          if (p < 1) requestAnimationFrame(step); else this._lidAnimating = false;
+        };
+        requestAnimationFrame(step);
+      };
+      g.add(createScanBeacon(c.trim, rank, halfW, halfD, top));
+      applyCrateWorldUV(g, 2.0);
+      const outVault = batchStaticGear(g);
+      const castSh = !(window.SZ_DEVICE && (window.SZ_DEVICE.isMobile || window.SZ_DEVICE.isLowEnd));
+      outVault.traverse(o => { if (o.isMesh && o.material !== glowMat && o.name !== 'scanBeacon') { o.castShadow = castSh; o.receiveShadow = true; } });
+      return outVault;
     }
-    // 前方接縫發光斜紋條（嵌在面板縫隙內）
+
+    // ==================== 上掀式硬表面戰術箱（補給／醫療／軍械／神話遺物箱：單一整合掀蓋＋真實中空凹艙） ====================
+    const [halfW, halfD, top] = [[0.5, 0.41, 0.72], [0.67, 0.37, 0.68], [0.59, 0.48, 1.3], [0.64, 0.5, 1.08]][rank];
+    const rimY = top - 0.112;
+    const hingeZ = -halfD + 0.024, lz = halfD - 0.024;
+    const lidPivot = new THREE.Group();
+    lidPivot.name = 'crateLidPivot';
+    lidPivot.userData.batchStatic = true;
+    lidPivot.position.set(0, rimY, hingeZ);
+
+    const latchPivot = new THREE.Group();
+    latchPivot.name = 'crateLatchPivot';
+    latchPivot.userData.batchStatic = true;
+
+    const spec = [
+      { rows: 2, ribs: 3, latches: 2, openTop: true, lidGroup: lidPivot, hingeZ, latchGroup: latchPivot },
+      { rows: 2, ribs: 4, latches: 2, openTop: true, lidGroup: lidPivot, hingeZ, latchGroup: latchPivot },
+      { rows: 3, ribs: 3, latches: 1, louver: false },
+      { rows: 2, ribs: 5, latches: 2, openTop: true, lidGroup: lidPivot, hingeZ, latchGroup: latchPivot }
+    ][rank];
+    const cs = hardCase(g, halfW * 2, rimY, halfD * 2, 0, 0, M, spec);
+    const fz = cs.frontZ;
+    latchPivot.position.set(0, rimY - 0.082, fz + 0.032);
+    g.add(latchPivot);
+
+    let relicHalo = null;
+    if (rank === 0) {
+      if (isMed) {
+        // 醫療補給箱：正面立體十字徽記＋圓環護框
+        g.add(cyl(0.095, 0.105, 0.024, 12, metalM, 0, cs.seamY, fz + 0.01, Math.PI / 2));
+        g.add(bevelBox(0.11, 0.034, 0.016, trimM, 0, cs.seamY, fz + 0.024, 0.003));
+        g.add(bevelBox(0.034, 0.11, 0.016, trimM, 0, cs.seamY, fz + 0.024, 0.003));
+      } else {
+        // 鈦金補給箱：八角生物辨識扣鎖＋發光環
+        g.add(cyl(0.085, 0.095, 0.03, 8, metalM, 0, cs.seamY, fz + 0.012, Math.PI / 2));
+        g.add(cyl(0.060, 0.060, 0.034, 8, trimM, 0, cs.seamY, fz + 0.016, Math.PI / 2));
+      }
+    } else if (rank === 1) {
+      // 長型戰術軍械箱：正面雙道橫向加強筋＋左右折疊式戰術提把
+      for (const yy of [0.16, 0.39]) g.add(bevelBox(halfW * 1.68, 0.028, 0.028, metalM, 0, yy, fz + 0.01, 0.006));
+      for (const sx of [-1, 1]) {
+        const hxSide = sx * (halfW + 0.018);
+        g.add(bevelBox(0.024, 0.055, 0.24, metalM, hxSide, 0.34, 0, 0.004));
+        g.add(cyl(0.012, 0.012, 0.18, 8, sealM, hxSide + sx * 0.02, 0.31, 0, Math.PI / 2));
+      }
+    } else {
+      // 神話遺物箱：兩側六角直立護甲柱（止於箱口下緣不干涉掀蓋）＋發光封條＋動態懸浮八折全息鎖環
+      const pylonH = rimY - 0.04;
+      for (const sx of [-1, 1]) {
+        g.add(bevelBox(0.12, pylonH, halfD * 2 + 0.05, darkM, sx * (halfW - 0.02), pylonH / 2 + 0.02, 0, 0.012));
+        for (const sz of [-1, 1]) g.add(cyl(0.034, 0.034, pylonH + 0.02, 6, metalM, sx * (halfW + 0.028), (pylonH + 0.02) / 2, sz * (halfD + 0.026)));
+      }
+      g.add(bevelBox(halfW * 2 + 0.035, 0.046, halfD * 2 + 0.035, trimM, 0, cs.seamY, 0, 0.01));
+      relicHalo = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.022, 4, 8), trimM);
+      relicHalo.name = 'relicHalo';
+      relicHalo.position.set(0, top + 0.18, 0);
+      relicHalo.rotation.x = Math.PI / 2;
+      g.add(relicHalo);
+    }
+
+    // 前方接縫發光斜紋警示條
     for (let i = -5; i <= 5; i++) {
+      if (rank === 0 && Math.abs(i) <= 3) continue;
       const bar = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.016, 0.008), trimM);
       bar.position.set(i * 0.033, cs.seamY, fz - 0.004);
       bar.rotation.z = -0.3;
-      if (rank !== 0 || Math.abs(i) > 3) g.add(bar);
+      g.add(bar);
     }
+
+    // 後緣不鏽鋼貫穿鉸鏈軸銷＋箱體／頂蓋交錯鉸節＋箱口氣密橡膠封條
+    g.add(cyl(0.012, 0.012, halfW * 1.88, 8, hingeM, 0, rimY, hingeZ, 0, Math.PI / 2));
+    for (const sx of [-1, 0, 1]) g.add(cyl(0.026, 0.026, 0.13, 10, hingeM, sx * halfW * 0.62, rimY, hingeZ, 0, Math.PI / 2));
+    for (const sz of [-1, 1]) g.add(bevelBox(halfW * 1.84, 0.016, 0.024, sealM, 0, rimY + 0.004, sz * (halfD * 0.88), 0.004));
+    for (const sx of [-1, 1]) g.add(bevelBox(0.024, 0.016, halfD * 1.72, sealM, sx * (halfW * 0.88), rimY + 0.004, 0, 0.004));
+
+    // 頂蓋內面襯板＋橡膠壓條＋前緣發光封條＋內側導光條＋交錯鉸節（與 hardCase 建於 lidPivot 的雙層裝甲蓋完美一體）
+    lidPivot.add(bevelBox(halfW * 1.72, 0.014, halfD * 1.66, innerM, 0, -0.004, lz, 0.004));
+    for (const sx of [-1, 1]) lidPivot.add(bevelBox(0.022, 0.014, halfD * 1.72, sealM, sx * halfW * 0.88, -0.006, lz, 0.003));
+    for (const sz of [-1, 1]) lidPivot.add(bevelBox(halfW * 1.80, 0.014, 0.022, sealM, 0, -0.006, lz + sz * halfD * 0.88, 0.003));
+    lidPivot.add(bevelBox(halfW * 1.24, 0.022, 0.028, trimM, 0, 0.026, lz + halfD * 0.96, 0.005));
+    lidPivot.add(bevelBox(halfW * 1.16, 0.012, 0.018, glowMat, 0, -0.014, lz + halfD * 0.66, 0.003));
+    for (const sx of [-1, 1]) lidPivot.add(cyl(0.026, 0.026, 0.12, 10, hingeM, sx * halfW * 0.31, 0, 0, 0, Math.PI / 2));
+    g.add(lidPivot);
+
+    // 真實中空凹艙內部結構：EVA 泡棉防震托盤＋四周導光條＋依箱型分化的 3D 戰術內置物件
+    const interior = new THREE.Group();
+    interior.name = 'crateInterior';
+    interior.userData.batchStatic = true;
+    const trayY = cs.floorY + 0.016;
+    const iw = cs.cavityW, id = cs.cavityD;
+    interior.add(bevelBox(iw, 0.026, id, innerM, 0, trayY, 0, 0.005));
+    for (const s of [-1, 1]) {
+      interior.add(bevelBox(0.014, 0.014, id * 0.92, glowMat, s * (iw * 0.47), rimY - 0.024, 0, 0.002));
+      interior.add(bevelBox(iw * 0.92, 0.014, 0.014, glowMat, 0, rimY - 0.024, s * (id * 0.47), 0.002));
+    }
+    let core = null;
+    if (rank === 1) {
+      // 軍械箱內艙：EVA 槍槽隔板＋合金機匣／槍管模組＋備用彈匣
+      for (const sz of [-1, 1]) interior.add(bevelBox(iw * 0.92, 0.042, 0.045, darkM, 0, trayY + 0.032, sz * id * 0.32, 0.005));
+      interior.add(bevelBox(iw * 0.52, 0.056, 0.095, metalM, -0.08, trayY + 0.044, -0.02, 0.008));
+      interior.add(cyl(0.018, 0.018, iw * 0.34, 8, hingeM, iw * 0.24, trayY + 0.052, -0.02, 0, Math.PI / 2));
+      interior.add(bevelBox(0.11, 0.028, 0.036, trimM, -0.06, trayY + 0.08, -0.02, 0.004));
+      for (let i = 0; i < 3; i++) interior.add(bevelBox(0.075, 0.034, 0.14, accM, -0.22 + i * 0.15, trayY + 0.032, id * 0.15, 0.005));
+    } else if (rank === 3) {
+      // 神話遺物箱內艙：八角符文基座＋四向導能軌＋懸浮赤紅稜晶核心
+      interior.add(cyl(0.16, 0.20, 0.038, 8, darkM, 0, trayY + 0.03, 0));
+      interior.add(cyl(0.11, 0.13, 0.024, 8, metalM, 0, trayY + 0.056, 0));
+      for (const a of [0, Math.PI / 2]) interior.add(bevelBox(a ? 0.03 : iw * 0.78, 0.016, a ? id * 0.78 : 0.03, trimM, 0, trayY + 0.022, 0, 0.003));
+      core = new THREE.Mesh(new THREE.OctahedronGeometry(0.078), trimM);
+      core.name = 'crateCore';
+      core.position.set(0, trayY + 0.125, 0);
+      interior.add(core);
+    } else if (isMed) {
+      // 醫療補給箱內艙：三支發光生物興奮劑注射管＋急救包模組
+      for (let i = -1; i <= 1; i++) {
+        interior.add(cyl(0.024, 0.024, id * 0.52, 8, trimM, -0.16 + i * 0.075, trayY + 0.038, 0, Math.PI / 2));
+        interior.add(cyl(0.027, 0.027, 0.032, 8, metalM, -0.16 + i * 0.075, trayY + 0.038, id * 0.25, Math.PI / 2));
+      }
+      interior.add(bevelBox(0.24, 0.058, id * 0.58, accM, 0.16, trayY + 0.042, 0, 0.008));
+      interior.add(bevelBox(0.08, 0.012, 0.024, trimM, 0.16, trayY + 0.074, 0, 0.002));
+    } else {
+      // 戰術補給箱內艙：泡棉分格＋高能電池匣
+      for (let i = -1; i <= 1; i++) interior.add(bevelBox(iw * 0.27, 0.034, id * 0.74, darkM, i * iw * 0.31, trayY + 0.028, 0, 0.005));
+      for (const sx of [-1, 1]) {
+        interior.add(bevelBox(0.14, 0.054, 0.22, accM, sx * iw * 0.22, trayY + 0.046, 0, 0.006));
+        interior.add(bevelBox(0.09, 0.014, 0.03, trimM, sx * iw * 0.22, trayY + 0.076, 0.06, 0.002));
+      }
+    }
+    g.add(interior);
+
+    const innerGlow = new THREE.Mesh(new THREE.PlaneGeometry(iw * 0.94, id * 0.92), glowMat);
+    innerGlow.name = 'crateInnerGlow';
+    innerGlow.rotation.x = -Math.PI / 2;
+    innerGlow.position.set(0, rimY - 0.018, 0);
+    g.add(innerGlow);
+
+    g.userData.crateLid = lidPivot;
+    // 雙階段開箱動畫：前卡扣先彈開脫鉤（0~22%），隨後單一整合裝甲頂蓋向後掀開 70° 並點亮中空內艙（12%~100%）。
+    g.userData.openCrate = function () {
+      if (this._lidAnimating || this._lidOpened) return;
+      this._lidAnimating = true; this._lidOpened = true;
+      const t0 = performance.now(), dur = 620;
+      const haloBaseY = relicHalo ? relicHalo.position.y : 0;
+      const step = () => {
+        const p = Math.min(1, (performance.now() - t0) / dur);
+        const pLatch = Math.min(1, p / 0.22);
+        latchPivot.rotation.x = (1 - Math.pow(1 - pLatch, 2)) * 0.52;
+        const pLid = Math.max(0, Math.min(1, (p - 0.12) / 0.88));
+        const e = 1 - Math.pow(1 - pLid, 3);
+        lidPivot.rotation.x = -e * 1.22;
+        glowMat.opacity = e * 0.52;
+        if (core) {
+          core.rotation.y = e * Math.PI * 1.6;
+          core.position.y = trayY + 0.125 + e * 0.055;
+        }
+        if (relicHalo) {
+          relicHalo.position.y = haloBaseY + e * 0.24;
+          relicHalo.rotation.z = e * Math.PI * 0.75;
+        }
+        if (p < 1) requestAnimationFrame(step); else this._lidAnimating = false;
+      };
+      requestAnimationFrame(step);
+    };
     g.add(createScanBeacon(c.trim, rank, halfW, halfD, top));
-    return batchStaticGear(g);
+    applyCrateWorldUV(g, 1.65);
+    const outCrate = batchStaticGear(g);
+    const castSh = !(window.SZ_DEVICE && (window.SZ_DEVICE.isMobile || window.SZ_DEVICE.isLowEnd));
+    outCrate.traverse(o => { if (o.isMesh && o.material !== glowMat && o.name !== 'scanBeacon') { o.castShadow = castSh; o.receiveShadow = true; } });
+    return outCrate;
   }
 
   // ==================== 3D THROWABLE SKIN MODELS & DEPLOYED FORMS ====================
@@ -7243,9 +7862,7 @@ window.GameModels = (function () {
       renderer.setPixelRatio(1);
       if (THREE.ACESFilmicToneMapping) renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.28;
-      if (THREE.SRGBColorSpace && 'outputColorSpace' in renderer) {
-        renderer.outputColorSpace = THREE.SRGBColorSpace;
-      }
+      configureRendererColorSpace(renderer);
       renderer.setClearColor(0x000000, 0);
 
       const scene = new THREE.Scene();
@@ -7619,5 +8236,5 @@ window.GameModels = (function () {
     return g;
   }
 
-  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, updateCharacterSecondaryMotion, updateThirdPersonKnifeMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createCollectionShowcase, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
+  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, configureRendererColorSpace, convertSceneColorsToLinear, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, updateCharacterSecondaryMotion, updateThirdPersonKnifeMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createCollectionShowcase, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
 })();

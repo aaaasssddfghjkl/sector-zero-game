@@ -6,13 +6,13 @@
 
 :root {
   /* 1. 色票（Colors — UE5 Cyber-Tactical Obsidian & Telemetry Palette） */
-  --ui-bg-deep: #060a14;
-  --ui-bg-panel: rgba(9, 16, 30, 0.88);
-  --ui-bg-panel-solid: #0b1324;
-  --ui-bg-elevated: rgba(14, 24, 44, 0.92);
+  --ui-bg-deep: #05070f;
+  --ui-bg-panel: rgba(8, 12, 25, 0.90);
+  --ui-bg-panel-solid: #0a1020;
+  --ui-bg-elevated: rgba(12, 20, 38, 0.92);
   --ui-border-primary: rgba(0, 240, 255, 0.50);
   --ui-border-accent: rgba(255, 42, 157, 0.48);
-  --ui-border-hairline: rgba(148, 198, 245, 0.22);
+  --ui-border-hairline: rgba(150, 170, 225, 0.20);
   --ui-border-cyan-strong: rgba(0, 240, 255, 0.76);
   --ui-border-amber: rgba(255, 208, 38, 0.78);
   --ui-accent-cyan: #00f0ff;
@@ -30,9 +30,9 @@
 
   /* UE5 UMG 戰術漸層與能量條色帶（Surface & Telemetry Gradients） */
   --ui-bg-lobby-grad:
-    radial-gradient(ellipse 75% 48% at 78% 0%, rgba(0, 240, 255, 0.14), transparent 70%),
-    radial-gradient(ellipse 68% 46% at 14% 100%, rgba(124, 58, 237, 0.16), transparent 70%),
-    linear-gradient(180deg, #0a1222 0%, #060a14 100%);
+    radial-gradient(ellipse 75% 48% at 78% 0%, rgba(20, 150, 190, 0.13), transparent 72%),
+    radial-gradient(ellipse 68% 46% at 14% 100%, rgba(94, 42, 180, 0.20), transparent 72%),
+    linear-gradient(180deg, #080d1c 0%, #04060e 100%);
   --ui-bg-header-grad: linear-gradient(90deg, rgba(8, 14, 26, 0.96) 0%, rgba(14, 24, 44, 0.94) 55%, rgba(8, 14, 26, 0.96) 100%);
   --ui-bg-nav-bar: rgba(7, 12, 22, 0.94);
   --ui-bg-nav-pill: rgba(14, 23, 42, 0.78);
@@ -40,11 +40,11 @@
   --ui-bg-card-grad: linear-gradient(160deg, rgba(15, 25, 46, 0.90) 0%, rgba(7, 12, 24, 0.95) 100%);
   --ui-bg-card-selected-grad: linear-gradient(155deg, rgba(16, 36, 64, 0.95) 0%, rgba(9, 18, 36, 0.97) 100%);
   --ui-bg-pedestal-grad:
-    radial-gradient(ellipse 58% 42% at 50% 98%, rgba(0, 240, 255, 0.24), transparent 70%),
-    radial-gradient(ellipse 48% 38% at 50% 28%, rgba(124, 58, 237, 0.16), transparent 70%),
-    linear-gradient(180deg, rgba(10, 18, 34, 0.34), rgba(6, 10, 20, 0.74));
+    radial-gradient(ellipse 58% 42% at 50% 98%, rgba(20, 150, 190, 0.18), transparent 72%),
+    radial-gradient(ellipse 48% 38% at 50% 28%, rgba(94, 42, 180, 0.22), transparent 72%),
+    linear-gradient(180deg, rgba(8, 14, 30, 0.34), rgba(4, 7, 16, 0.76));
   --ui-bg-cta-grad: linear-gradient(100deg, #ffe35c 0%, #ffd026 48%, #ffaa00 100%);
-  --ui-bg-hud-grad: linear-gradient(165deg, rgba(8, 15, 28, 0.88) 0%, rgba(5, 9, 18, 0.93) 100%);
+  --ui-bg-hud-grad: linear-gradient(165deg, rgba(7, 12, 24, 0.90) 0%, rgba(4, 7, 15, 0.94) 100%);
   --ui-bar-hp-grad: linear-gradient(90deg, #00d4aa 0%, #00f0ff 100%);
   --ui-bar-hp-crit-grad: linear-gradient(90deg, #ff1e42 0%, #ff5c8a 100%);
   --ui-bar-armor-grad: linear-gradient(90deg, #2b7fff 0%, #00e1ff 100%);
@@ -85,8 +85,8 @@
   /* 4. 字體與視覺特效（Typography & Effects） */
   --ui-font-main: 'Rajdhani', 'Space Grotesk', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
   --ui-font-mono: 'JetBrains Mono', 'Rajdhani', Consolas, monospace;
-  --ui-scanline-alpha: 0.045;
-  --ui-vignette-alpha: 0.28;
+  --ui-scanline-alpha: 0.055;
+  --ui-vignette-alpha: 0.36;
   /* 模型上限、非實測（模型暫定上限，待雙視口實機截圖校正） */
   --ui-evac-alpha-cap: 0.52;
   --ui-glow-cyan: 0 0 14px rgba(0, 240, 255, 0.34);

@@ -449,6 +449,7 @@ window.GameUI = (function () {
   let activeHubZone = 'extraction'; // tracks which Mode Zone is selected for independent rank display
 
   // Raid inventory state
+  let curRigGrid = null;
   let curBag = null;
   let curSafe = null;
   let curCrate = null;
@@ -1528,56 +1529,23 @@ window.GameUI = (function () {
       });
     }
 
-    // Unequip all body gear into multiplayer stash (items on body CANNOT be sold directly!)
+    // Unequip all body gear into multiplayer stash (strictly via GameStorage.unequipToStash so rig/bag settle & 7-slot mods stay consistent)
     const unequipAllBtn = document.getElementById('btn-unequip-all');
     if (unequipAllBtn) {
       unequipAllBtn.addEventListener('click', () => {
         const s = GameStorage.get();
         let moved = 0;
-        const moveGear = (type, id, cfg) => {
-          if (!id || !cfg) return;
-          const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize(type, id) : { w: 2, h: 2 };
-          if (!GameStorage.canFitInStash(sz.w, sz.h, false)) return;
-          GameStorage.addItemToStash({
-            id: id, name: cfg.name, icon: type === 'weapon' ? '🔫' : (type === 'helmet' ? '⛑️' : (type === 'armor' ? '🛡️' : '🎒')),
-            rarity: cfg.lv >= 5 ? 'gold' : (cfg.lv >= 4 ? 'epic' : 'rare'),
-            value: cfg.price || 5000, gearType: type, gearId: id, w: sz.w, h: sz.h
-          }, false);
-          moved++;
-        };
-        if (s.equippedWeapon && GameData.WEAPONS[s.equippedWeapon]) {
-          const curWId = s.equippedWeapon;
-          const curMods = (s.weaponMods && s.weaponMods[curWId]) ? { ...s.weaponMods[curWId] } : { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' };
-          const curSkin = (s.weaponSkins && s.weaponSkins[curWId]) || 'default';
-          const cfg = GameData.WEAPONS[curWId];
-          const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize('weapon', curWId) : { w: 4, h: 2 };
-          if (GameStorage.canFitInStash(sz.w, sz.h, false)) {
-            GameStorage.addItemToStash({
-              id: curWId, name: cfg.name, icon: '🔫', rarity: 'epic',
-              value: cfg.price || 5000, gearType: 'weapon', gearId: curWId, w: sz.w, h: sz.h,
-              mods: curMods, skinId: curSkin // Bind mods strictly to THIS gun instance!
-            }, false);
-            moved++;
-            s.equippedWeapon = '';
-            // Reset weaponMods for this model so any future newly bought gun starts stock (NO inheritance!)
-            if (s.weaponMods) s.weaponMods[curWId] = { optic: 'none', muzzle: 'none', grip: 'none', mag: 'none' };
-          }
-        }
-        if (s.equippedHelmet && GameData.HELMETS[s.equippedHelmet]) {
-          moveGear('helmet', s.equippedHelmet, GameData.HELMETS[s.equippedHelmet]);
-          s.equippedHelmet = '';
-        }
-        if (s.equippedArmor && GameData.ARMORS[s.equippedArmor]) {
-          moveGear('armor', s.equippedArmor, GameData.ARMORS[s.equippedArmor]);
-          s.equippedArmor = '';
-        }
-        if (s.equippedBackpack && GameData.BACKPACKS[s.equippedBackpack]) {
-          moveGear('backpack', s.equippedBackpack, GameData.BACKPACKS[s.equippedBackpack]);
-          s.equippedBackpack = '';
-        }
-        if (s.equippedRig && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[s.equippedRig]) {
-          if (GameStorage.unequipToStash('rig')) moved++;
-        }
+        const slots = [
+          ['weapon', 'equippedWeapon'],
+          ['helmet', 'equippedHelmet'],
+          ['armor', 'equippedArmor'],
+          ['backpack', 'equippedBackpack'],
+          ['rig', 'equippedRig'],
+          ['magazine', 'equippedMag']
+        ];
+        slots.forEach(([type, field]) => {
+          if (s[field] && GameStorage.unequipToStash(type)) moved++;
+        });
         if (moved === 0) return alert('当前身上没有穿戴装备，或多人仓库格子已满！');
         GameStorage.save();
         GameAudio.uiClick();
@@ -3711,7 +3679,7 @@ window.GameUI = (function () {
   let hero3dModel = null, hero3dPedestal = null, hero3dRimLight = null;
   let hero3dEnvGroup = null, hero3dHaloOuter = null, hero3dHaloInner = null, hero3dParticles = null, hero3dBeams = [];
   let hero3dScanRing = null, hero3dScanT = 0;
-  let hero3dLastKey = '', hero3dYaw = -0.26, hero3dYawVel = 0, hero3dPrevYaw = -0.26, hero3dLastTickT = 0, hero3dDragging = false, hero3dLastX = 0, hero3dUserRotated = false;
+  let hero3dLastKey = '', hero3dYaw = -0.26, hero3dPitch = 0, hero3dYawVel = 0, hero3dPrevYaw = -0.26, hero3dLastTickT = 0, hero3dDragging = false, hero3dLastX = 0, hero3dLastY = 0, hero3dUserRotated = false;
 
   function resizeHero3DStage() {
     if (!hero3dRenderer || !hero3dCamera || !hero3dRenderer.domElement) return;
@@ -3750,7 +3718,9 @@ window.GameUI = (function () {
     hero3dRenderer.domElement.style.display = 'block';
     hero3dRenderer.domElement.addEventListener('webglcontextlost', e => e.preventDefault());
     hero3dRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-    hero3dRenderer.toneMappingExposure = 1.04;
+    hero3dRenderer.toneMappingExposure = 1.05;
+    hero3dRenderer.shadowMap.enabled = !dev.isMobile && !dev.isLowEnd;
+    hero3dRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(hero3dRenderer.domElement);
 
     hero3dScene = new THREE.Scene();
@@ -3761,18 +3731,24 @@ window.GameUI = (function () {
     hero3dCamera.position.set(0, 0.08, 2.95);
     hero3dCamera.lookAt(0, -0.09, 0);
 
-    // Calibrated 4-Point Cyberpunk Studio Lighting (warm natural face key + crisp neon rims)
-    hero3dScene.add(new THREE.HemisphereLight(0xe8d8ff, 0x1a0630, 0.65));
-    const keyLight = new THREE.DirectionalLight(0xfff3e6, 1.12);
-    keyLight.position.set(1.8, 2.8, 3.2);
+    // Calibrated 4-Point Cyberpunk Studio Lighting (crisp directional key + shadow + cool/warm tactical rim separation)
+    hero3dScene.add(new THREE.HemisphereLight(0xe4dcff, 0x160a28, 0.56));
+    const keyLight = new THREE.DirectionalLight(0xfff4e8, 1.24);
+    keyLight.position.set(2.0, 3.0, 3.3);
+    if (hero3dRenderer.shadowMap.enabled) {
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.bias = -0.0002;
+      keyLight.shadow.normalBias = 0.02;
+    }
     hero3dScene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x00e5ff, 0.48);
-    fillLight.position.set(-2.8, 1.5, 1.4);
+    const fillLight = new THREE.DirectionalLight(0x38d9ff, 0.52);
+    fillLight.position.set(-2.9, 1.6, 1.5);
     hero3dScene.add(fillLight);
-    hero3dRimLight = new THREE.PointLight(0xff2bd6, 2.5, 9);
+    hero3dRimLight = new THREE.PointLight(0xff2bd6, 2.55, 9);
     hero3dRimLight.position.set(-1.6, 2.2, -1.8);
     hero3dScene.add(hero3dRimLight);
-    const rimCyan = new THREE.PointLight(0x00f6ff, 1.55, 8);
+    const rimCyan = new THREE.PointLight(0x00f6ff, 1.75, 8);
     rimCyan.position.set(1.8, 1.6, -2.0);
     hero3dScene.add(rimCyan);
 
@@ -3780,14 +3756,16 @@ window.GameUI = (function () {
     hero3dPedestal = new THREE.Group();
     const baseHex = new THREE.Mesh(
       new THREE.CylinderGeometry(0.56, 0.64, 0.09, 8),
-      new THREE.MeshStandardMaterial({ color: 0x110c1c, roughness: 0.38, metalness: 0.78 })
+      new THREE.MeshStandardMaterial({ color: 0x110c1c, roughness: 0.42, metalness: 0.84, envMapIntensity: 1.35 })
     );
     baseHex.position.y = -0.735;
+    baseHex.receiveShadow = true;
     const topDeck = new THREE.Mesh(
       new THREE.CylinderGeometry(0.50, 0.52, 0.015, 24),
-      new THREE.MeshStandardMaterial({ color: 0x1a1228, roughness: 0.42, metalness: 0.62 })
+      new THREE.MeshStandardMaterial({ color: 0x1a1228, roughness: 0.50, metalness: 0.24, envMapIntensity: 0.92 })
     );
     topDeck.position.y = -0.688;
+    topDeck.receiveShadow = true;
     const ring1 = new THREE.Mesh(
       new THREE.TorusGeometry(0.54, 0.009, 8, 48),
       new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.85 })
@@ -3845,18 +3823,27 @@ window.GameUI = (function () {
     hero3dScene.add(hero3dEnvGroup);
     startLobbyBackdropLoop();
 
-    // Drag to rotate 360° + rotational inertia + secondary hair/accessory physics!
+    // Drag to rotate 360° + slight vertical tilt + rotational inertia + secondary hair/accessory physics!
     const _heroCoord = ev => (window.isVirtualLandscape && window.isVirtualLandscape()) ? ev.clientY : ev.clientX;
-    container.addEventListener('pointerdown', e => { hero3dDragging = true; hero3dUserRotated = true; hero3dYawVel = 0; hero3dLastX = _heroCoord(e); });
+    const _heroCoordY = ev => (window.isVirtualLandscape && window.isVirtualLandscape()) ? ev.clientX : ev.clientY;
+    container.addEventListener('pointerdown', e => {
+      hero3dDragging = true; hero3dUserRotated = true; hero3dYawVel = 0;
+      hero3dLastX = _heroCoord(e); hero3dLastY = _heroCoordY(e);
+    });
     window.addEventListener('pointermove', e => {
       if (!hero3dDragging) return;
       const curX = _heroCoord(e);
+      const curY = _heroCoordY(e);
       const dYaw = (curX - hero3dLastX) * 0.014;
+      const dPitch = (curY - hero3dLastY) * 0.0045;
       hero3dYaw += dYaw;
+      hero3dPitch = Math.max(-0.22, Math.min(0.28, hero3dPitch + dPitch));
       hero3dYawVel = hero3dYawVel * 0.45 + (dYaw / 0.016) * 0.55;
       hero3dLastX = curX;
+      hero3dLastY = curY;
     });
     window.addEventListener('pointerup', () => { hero3dDragging = false; });
+    window.addEventListener('pointercancel', () => { hero3dDragging = false; });
     window.addEventListener('resize', resizeHero3DStage);
     requestAnimationFrame(resizeHero3DStage);
 
@@ -3870,10 +3857,13 @@ window.GameUI = (function () {
       const nowMs = performance.now();
       if (window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd && (nowMs - heroLastRenderMs < 38)) return;
       heroLastRenderMs = nowMs;
+      const invOvEl = document.getElementById('inventory-overlay');
+      const raidHeroHost = document.getElementById('inv-self-hero-3d');
+      const isRaidHeroActive = !!(invOvEl && !invOvEl.classList.contains('hidden') && raidHeroHost && hero3dRenderer.domElement.parentElement === raidHeroHost);
       const lobbyEl = _heroLobbyEl || document.getElementById('lobby-screen');
       const multiTab = _heroMultiTab || document.getElementById('tab-multi');
       const stashTab = _heroStashTab || document.getElementById('tab-stash');
-      const heroVisible = !!(lobbyEl && lobbyEl.classList.contains('active') &&
+      const heroVisible = isRaidHeroActive || !!(lobbyEl && lobbyEl.classList.contains('active') &&
         ((multiTab && multiTab.classList.contains('active')) || (stashTab && stashTab.classList.contains('active'))));
       if (!heroVisible) return;
       const t = performance.now() * 0.001;
@@ -3932,18 +3922,19 @@ window.GameUI = (function () {
         }
       }
       const isStashActive = !!(stashTab && stashTab.classList.contains('active'));
+      const isCompactHero = isStashActive || isRaidHeroActive;
       if (hero3dTeammates.length) {
         for (let ti = 0; ti < hero3dTeammates.length; ti++) {
           const tmM = hero3dTeammates[ti];
-          tmM.visible = !isStashActive;
-          if (!isStashActive) {
+          tmM.visible = !isCompactHero;
+          if (!isCompactHero) {
             tmM.scale.set(0.48, 0.48 * (1 + Math.sin(t * 2.0 + ti * 1.4) * 0.004), 0.48);
           }
         }
       }
       if (hero3dEnvGroup) {
-        hero3dEnvGroup.visible = !isStashActive;
-        if (!isStashActive) {
+        hero3dEnvGroup.visible = !isCompactHero;
+        if (!isCompactHero) {
           if (hero3dHaloOuter) {
             hero3dHaloOuter.rotation.z = t * 0.18;
             hero3dHaloOuter.rotation.y = Math.sin(t * 0.35) * 0.18;
@@ -3966,13 +3957,13 @@ window.GameUI = (function () {
             if (b && b.material) b.material.opacity = 0.038 + Math.sin(t * 0.9 + idx * 1.7) * 0.014;
           });
           hero3dCamera.position.x = Math.sin(t * 0.28) * 0.075;
-          hero3dCamera.position.y = 0.08 + Math.cos(t * 0.36) * 0.024;
+          hero3dCamera.position.y = 0.08 + Math.cos(t * 0.36) * 0.024 + hero3dPitch * 0.6;
           hero3dCamera.lookAt(0, -0.09, 0);
         }
       }
-      if (isStashActive) {
-        hero3dCamera.position.set(0, 0.08, 2.95);
-        hero3dCamera.lookAt(0, -0.09, 0);
+      if (isCompactHero) {
+        hero3dCamera.position.set(0, 0.08 + hero3dPitch * 0.85, isRaidHeroActive ? 2.75 : 2.95);
+        hero3dCamera.lookAt(0, -0.08, 0);
       }
       hero3dRenderer.render(hero3dScene, hero3dCamera);
     }
@@ -4391,6 +4382,14 @@ window.GameUI = (function () {
   }
 
   function renderLobbyHeroShowcase() {
+    const invOvEl = document.getElementById('inventory-overlay');
+    const raidHeroHost = document.getElementById('inv-self-hero-3d');
+    if (invOvEl && !invOvEl.classList.contains('hidden') && raidHeroHost) {
+      if (window.GameEngine && GameEngine.getRaidLoadout) {
+        mountRaidHero3D(raidHeroHost, GameEngine.getRaidLoadout());
+      }
+      return;
+    }
     const artEl = document.getElementById('lobby-hero-art');
     const stashHost = document.getElementById('stash-hero-3d');
     const stashActive = !!document.getElementById('tab-stash')?.classList.contains('active');
@@ -4443,7 +4442,13 @@ window.GameUI = (function () {
         if (hero3dCamera) { hero3dCamera.aspect = w / h; hero3dCamera.updateProjectionMatrix(); }
         if (!mountHost._heroDragBound) {
           mountHost._heroDragBound = true;
-          mountHost.addEventListener('pointerdown', e => { hero3dDragging = true; hero3dLastX = (window.isVirtualLandscape && window.isVirtualLandscape()) ? e.clientY : e.clientX; });
+          mountHost.addEventListener('pointerdown', e => {
+            hero3dDragging = true; hero3dUserRotated = true; hero3dYawVel = 0;
+            const isVL = !!(window.isVirtualLandscape && window.isVirtualLandscape());
+            hero3dLastX = isVL ? e.clientY : e.clientX;
+            hero3dLastY = isVL ? e.clientX : e.clientY;
+          });
+          mountHost.addEventListener('dblclick', () => { hero3dYaw = -0.26; hero3dPitch = 0; hero3dYawVel = 0; });
         }
       }
       const evm = window.EquipmentVisualMap;
@@ -4515,6 +4520,76 @@ window.GameUI = (function () {
     if (nameEl) nameEl.textContent = op.name;
     if (skinEl) { skinEl.textContent = `${sk.name}`; skinEl.style.color = sk.accentHex || '#94a3b8'; }
     if (quoteEl) quoteEl.textContent = quotes[curOpId] || op.personality || '';
+  }
+
+  // 將玩家本人的實時 3D 行者（含局內實時穿戴頭盔／裝甲／武器／背包）掛載進局內背包預覽區，支援 360° 拖動旋轉與仰俯檢視
+  function mountRaidHero3D(hostEl, loadout) {
+    if (!hostEl) return;
+    const save = GameStorage.get();
+    const opId = (loadout && loadout.operatorId) || save.equippedOperator || 'phantom';
+    const skId = (loadout && loadout.operatorSkinId) || (save.operatorSkinsByWalker && save.operatorSkinsByWalker[opId]) || save.equippedOperatorSkin || 'op_default';
+    const sk = (GameData.OPERATOR_SKINS && GameData.OPERATOR_SKINS[skId]) || (GameData.OPERATOR_SKINS && GameData.OPERATOR_SKINS.op_default) || {};
+    const equippedLoadout = {
+      weaponId: (loadout && loadout.weaponId) ? loadout.weaponId : 'melee_katana',
+      skinId: (loadout && loadout.weaponSkinId) || 'default',
+      mods: (loadout && loadout.weaponMods) || {},
+      knifeId: save.equippedKnife || 'knife_default',
+      helmetId: (loadout && loadout.helmetId) || '',
+      armorId: (loadout && loadout.armorId) || '',
+      backpackId: (loadout && loadout.backpackId) || '',
+      hideGear: false
+    };
+
+    if (window.THREE && window.GameModels && GameModels.createOperatorPreviewModel) {
+      ensureHero3DStage(hostEl);
+      if (hero3dRenderer && hero3dRenderer.domElement) {
+        if (hero3dRenderer.domElement.parentElement !== hostEl) {
+          hostEl.innerHTML = '';
+          hostEl.appendChild(hero3dRenderer.domElement);
+        }
+        const w = Math.max(150, hostEl.clientWidth || 180);
+        const h = Math.max(200, hostEl.clientHeight || 240);
+        hero3dRenderer.setSize(w, h, false);
+        if (hero3dCamera) { hero3dCamera.aspect = w / h; hero3dCamera.updateProjectionMatrix(); }
+        const stageWrap = hostEl.closest('.raid-hero-viewport') || hostEl;
+        if (!stageWrap._raidHeroDragBound) {
+          stageWrap._raidHeroDragBound = true;
+          stageWrap.addEventListener('pointerdown', e => {
+            e.stopPropagation();
+            hero3dDragging = true; hero3dUserRotated = true; hero3dYawVel = 0;
+            const isVL = !!(window.isVirtualLandscape && window.isVirtualLandscape());
+            hero3dLastX = isVL ? e.clientY : e.clientX;
+            hero3dLastY = isVL ? e.clientX : e.clientY;
+          });
+          stageWrap.addEventListener('dblclick', () => { hero3dYaw = -0.26; hero3dPitch = 0; hero3dYawVel = 0; });
+        }
+        const modelKey = `RAID_${opId}_${skId}_${equippedLoadout.weaponId}_${equippedLoadout.skinId}_${equippedLoadout.helmetId}_${equippedLoadout.armorId}_${equippedLoadout.backpackId}_${JSON.stringify(equippedLoadout.mods || {})}`;
+        if (hero3dScene && modelKey !== hero3dLastKey) {
+          hero3dLastKey = modelKey;
+          if (hero3dModel) hero3dScene.remove(hero3dModel);
+          hero3dModel = GameModels.createOperatorPreviewModel(skId, opId, equippedLoadout);
+          hero3dModel.scale.setScalar(0.56);
+          hero3dModel.position.set(0, -0.60, 0);
+          hero3dScene.add(hero3dModel);
+          if (hero3dScanRing) hero3dScanT = 0.001;
+          if (hero3dRimLight && sk.accent) hero3dRimLight.color.setHex(sk.accent);
+        }
+        // 立即同步渲染首幀並隱藏大廳背景／隊友，避免開包首幀空白
+        if (hero3dTeammates.length) hero3dTeammates.forEach(m => { m.visible = false; });
+        if (hero3dEnvGroup) hero3dEnvGroup.visible = false;
+        if (hero3dCamera && hero3dScene) {
+          hero3dCamera.position.set(0, 0.08 + hero3dPitch * 0.85, 2.75);
+          hero3dCamera.lookAt(0, -0.08, 0);
+          if (hero3dModel) hero3dModel.rotation.y = hero3dUserRotated ? hero3dYaw : -0.26;
+          hero3dRenderer.render(hero3dScene, hero3dCamera);
+        }
+        requestAnimationFrame(() => resizeHero3DStage());
+        return;
+      }
+    }
+    // Graceful visual fallback: player's own walker portrait instead of generic stick figure
+    const portraitSrc = (GameData.walkerIconSrc && GameData.walkerIconSrc(opId)) || `icons/walker_${opId}.png`;
+    hostEl.innerHTML = `<img class="raid-hero-fallback-art" src="${portraitSrc}" alt="${opId}" onerror="if(window.GameData&&GameData.walkerIconFallback)GameData.walkerIconFallback(this,'${opId}')" />`;
   }
 
   function renderOperatorSelector() {
@@ -4683,7 +4758,182 @@ window.GameUI = (function () {
   }
 
   let selectedStashIdx = 0;
+  let selectedContainerRef = { source: 'stash', index: 0 };
   let stashDragPart = null; // 正在拖曳的倉庫配件
+
+  // ==================== SQUARE VISUAL ITEM CARD & COMPACT CATEGORY TAG HELPERS ====================
+  function getCompactCardTag(it) {
+    if (!it) return '';
+    const kind = String(it.gearType || '').toLowerCase();
+    const rawId = String(it.gearId || it.unlockWeaponId || it.id || '').replace(/^gear_/, '').replace(/^att_/, '');
+    if (kind === 'helmet' || GameData.HELMETS?.[rawId]) {
+      const lv = it.lv || GameData.HELMETS?.[rawId]?.lv || 1;
+      return `${lv}级盔`;
+    }
+    if (kind === 'armor' || GameData.ARMORS?.[rawId]) {
+      const lv = it.lv || GameData.ARMORS?.[rawId]?.lv || 1;
+      return `${lv}级甲`;
+    }
+    if (kind === 'rig' || GameData.TACTICAL_RIGS?.[rawId]) {
+      const lv = it.lv || GameData.TACTICAL_RIGS?.[rawId]?.lv || 1;
+      return `${lv}级胸挂`;
+    }
+    if (kind === 'backpack' || GameData.BACKPACKS?.[rawId]) {
+      const lv = it.lv || GameData.BACKPACKS?.[rawId]?.lv || 1;
+      return `${lv}级包`;
+    }
+    if (kind === 'weapon' || GameData.WEAPONS?.[rawId]) {
+      return rawId ? rawId.toUpperCase() : '武器';
+    }
+    if (kind === 'magazine') return '弹匣';
+    if (kind === 'ammo') {
+      const lv = it.lv || GameData.AMMO_TIERS?.[rawId]?.lv || 1;
+      return `L${lv}弹`;
+    }
+    if (kind === 'attachment') return '配件';
+    if (it.usable === 'heal') return '医疗';
+    if (it.usable === 'shield') return '护盾';
+    const nm = String(it.name || '').replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '');
+    return nm.slice(0, 4);
+  }
+
+  function buildZeroTextCardInner(it, wCells = 1, hCells = 1, thumbKey = '') {
+    if (!it) return '';
+    const thumbHtml = buildItemThumbHtml(it, wCells, hCells, thumbKey);
+    const kind = String(it.gearType || '').toLowerCase();
+    const tagTxt = getCompactCardTag(it);
+    const tagHtml = tagTxt ? `<span class="zt-card-tag">${tagTxt}</span>` : '';
+    let badgeHtml = '';
+    let barHtml = '';
+    if (kind === 'magazine') {
+      const rounds = Math.max(0, Number(it.rounds ?? it.loadedRounds ?? it.ammoCount ?? 0) || 0);
+      const maxR = Math.max(1, Number(it.maxRounds) || rounds || 30);
+      const pct = Math.max(0, Math.min(100, Math.round((rounds / maxR) * 100)));
+      const cls = rounds <= 0 ? 'mag-empty' : (rounds >= maxR ? 'mag-full' : '');
+      const barCol = rounds <= 0 ? '#ff5067' : (pct >= 80 ? '#a5ff3d' : '#26e8ff');
+      badgeHtml = `<span class="zt-num-badge rig-item-rounds ${rounds <= 0 ? 'empty ' : ''}${cls}">${rounds}</span>`;
+      barHtml = `<span class="zt-micro-bar" style="--bar-c:${barCol}"><i style="width:${pct}%"></i></span>`;
+    } else if (kind === 'ammo' || (Number(it.ammoCount || it.ammoAmt) || 0) > 0) {
+      const cnt = Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0);
+      badgeHtml = `<span class="zt-num-badge rig-item-rounds">${cnt}</span>`;
+    } else if (Number(it.count) > 1) {
+      badgeHtml = `<span class="zt-num-badge">${it.count}</span>`;
+    } else if (Number.isFinite(Number(it.durability)) && Number(it.maxDurability) > 0) {
+      const dur = Math.max(0, Number(it.durability));
+      const maxD = Math.max(1, Number(it.maxDurability));
+      const pct = Math.max(0, Math.min(100, Math.round((dur / maxD) * 100)));
+      const barCol = pct < 35 ? '#ff5067' : (pct < 70 ? '#ffd038' : '#42ffce');
+      barHtml = `<span class="zt-micro-bar" style="--bar-c:${barCol}"><i style="width:${pct}%"></i></span>`;
+      if (pct < 100) badgeHtml = `<span class="zt-num-badge">${pct}%</span>`;
+    }
+    return `${tagHtml}${thumbHtml}${badgeHtml}${barHtml}`;
+  }
+
+  function buildZeroTextTooltipHtml(it) {
+    if (!it) return '';
+    const rMeta = resolveItemRarity(it);
+    const w = Math.max(1, it.w || 1), h = Math.max(1, it.h || 1);
+    const rawId = String(it.gearId || it.unlockWeaponId || it.unlockArmorId || it.id || '').replace(/^gear_/, '').replace(/^att_/, '');
+    const kind = String(it.gearType || '').toLowerCase();
+    const pairs = [];
+    const tierLv = it.lv || (GameData.HELMETS?.[rawId]?.lv) || (GameData.ARMORS?.[rawId]?.lv) || (GameData.TACTICAL_RIGS?.[rawId]?.lv) || (GameData.BACKPACKS?.[rawId]?.lv) || (GameData.AMMO_TIERS?.[rawId]?.lv) || rMeta.rank;
+    pairs.push(`<span class="zt-tt-pair" style="color:${rMeta.color};">L${tierLv}</span>`);
+    const asciiCode = /^[a-z0-9_]+$/i.test(rawId) && (GameData.WEAPONS?.[rawId] || GameData.MAGAZINES?.[rawId] || GameData.AMMO_TIERS?.[rawId] || GameData.TACTICAL_RIGS?.[rawId] || GameData.BACKPACKS?.[rawId])
+      ? rawId.replace(/^(ammo_|mag_|rig_|bag_|helmet_|armor_)/i, '').toUpperCase()
+      : '';
+    if (asciiCode && /^[A-Z0-9.-]{2,10}$/.test(asciiCode) && !/^LV\d+$/i.test(asciiCode)) {
+      pairs.push(`<span class="zt-tt-pair" style="color:#c8f6ff;">${asciiCode}</span>`);
+    }
+    pairs.push(`<span class="zt-tt-pair">${uiIcon('ico-grid')} ${w}×${h}</span>`);
+    if (kind === 'magazine') {
+      const rounds = Math.max(0, Number(it.rounds ?? it.loadedRounds ?? it.ammoCount ?? 0) || 0);
+      const maxR = Math.max(rounds, Number(it.maxRounds) || 30);
+      pairs.push(`<span class="zt-tt-pair" style="color:#a5ff3d;">${uiIcon('ico-ammo')} ${rounds}/${maxR}</span>`);
+    } else if (kind === 'ammo' || GameData.AMMO_TIERS?.[rawId]) {
+      const cnt = Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0);
+      const am = GameData.AMMO_TIERS?.[rawId];
+      if (cnt > 0) pairs.push(`<span class="zt-tt-pair" style="color:#ffb347;">${uiIcon('ico-ammo')} ${cnt}</span>`);
+      if (am) pairs.push(`<span class="zt-tt-pair" style="color:#26e8ff;">${uiIcon('ico-target')} ${Math.round((am.pen || 0) * 100)}%</span>`);
+    } else if (kind === 'weapon' || GameData.WEAPONS?.[rawId]) {
+      const wp = GameData.WEAPONS?.[rawId];
+      if (wp) {
+        pairs.push(`<span class="zt-tt-pair" style="color:#ff6b7d;">${uiIcon('ico-target')} ${wp.damage}${wp.pellets > 1 ? '×' + wp.pellets : ''}</span>`);
+        pairs.push(`<span class="zt-tt-pair" style="color:#26e8ff;">${uiIcon('ico-bolt')} ${wp.rpm}</span>`);
+      }
+    } else if (kind === 'helmet' || GameData.HELMETS?.[rawId]) {
+      const hm = GameData.HELMETS?.[rawId];
+      if (hm) pairs.push(`<span class="zt-tt-pair" style="color:#2cf4ff;">${uiIcon('ico-shield')} +${hm.shield} · ${Math.round((hm.headDr || 0) * 100)}%</span>`);
+    } else if (kind === 'armor' || GameData.ARMORS?.[rawId]) {
+      const ar = GameData.ARMORS?.[rawId];
+      if (ar) pairs.push(`<span class="zt-tt-pair" style="color:#2cf4ff;">${uiIcon('ico-shield')} +${ar.shield} · ${Math.round((ar.dr || 0) * 100)}%</span>`);
+    } else if (kind === 'rig' || GameData.TACTICAL_RIGS?.[rawId]) {
+      const rg = GameData.TACTICAL_RIGS?.[rawId];
+      if (rg) pairs.push(`<span class="zt-tt-pair" style="color:#26e8ff;">${uiIcon('ico-rig')} ${rg.cols}×${rg.rows}</span>`);
+    } else if (kind === 'backpack' || GameData.BACKPACKS?.[rawId]) {
+      const bg = GameData.BACKPACKS?.[rawId];
+      if (bg) pairs.push(`<span class="zt-tt-pair" style="color:#26e8ff;">${uiIcon('ico-bag')} ${bg.cols}×${bg.rows}</span>`);
+    } else if (it.usable === 'heal' || it.usable === 'shield') {
+      pairs.push(`<span class="zt-tt-pair" style="color:#18ffa8;">${uiIcon(it.usable === 'shield' ? 'ico-shield' : 'ico-med')} +65</span>`);
+    }
+    pairs.push(`<span class="zt-tt-pair" style="color:#ffd038;">✦${(it.value || 0).toLocaleString()}</span>`);
+    return { html: pairs.join(''), color: rMeta.color };
+  }
+
+  function showZeroTextTooltip(it, clientX, clientY) {
+    const tt = document.getElementById('zero-text-tooltip');
+    if (!tt || !it || (rigDragState && rigDragState.active)) return;
+    const info = buildZeroTextTooltipHtml(it);
+    if (!info || !info.html) return;
+    tt.innerHTML = info.html;
+    tt.style.setProperty('--tt-c', info.color || '#26e8ff');
+    tt.classList.remove('hidden');
+    const vw = window.innerWidth || 1280, vh = window.innerHeight || 720;
+    const rect = tt.getBoundingClientRect();
+    const left = Math.max(8, Math.min(vw - (rect.width || 180) - 8, clientX + 14));
+    const top = Math.max(8, Math.min(vh - (rect.height || 36) - 8, clientY - 38));
+    tt.style.left = `${left}px`;
+    tt.style.top = `${top}px`;
+  }
+
+  function hideZeroTextTooltip() {
+    const tt = document.getElementById('zero-text-tooltip');
+    if (tt) tt.classList.add('hidden');
+  }
+
+  let _ztTouchDismissBound = false;
+  function bindZeroTextTooltip(el, getItem) {
+    if (!el || el.dataset.ztTtBound === '1') return;
+    el.dataset.ztTtBound = '1';
+    el.removeAttribute('title');
+    if (!_ztTouchDismissBound) {
+      _ztTouchDismissBound = true;
+      window.addEventListener('pointerdown', ev => {
+        if (!ev.target || !ev.target.closest || !ev.target.closest('[data-zt-tt-bound="1"]')) {
+          hideZeroTextTooltip();
+        }
+      }, { passive: true });
+      window.addEventListener('scroll', hideZeroTextTooltip, { passive: true, capture: true });
+    }
+    el.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch') return;
+      const it = getItem();
+      if (it) showZeroTextTooltip(it, e.clientX, Math.max(44, e.clientY - 16));
+    }, { passive: true });
+    el.addEventListener('pointerenter', e => {
+      if (e.pointerType === 'touch') return;
+      const it = getItem();
+      if (it) showZeroTextTooltip(it, e.clientX, e.clientY);
+    });
+    el.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') return;
+      const tt = document.getElementById('zero-text-tooltip');
+      if (tt && !tt.classList.contains('hidden')) {
+        const it = getItem();
+        if (it) showZeroTextTooltip(it, e.clientX, e.clientY);
+      }
+    });
+    el.addEventListener('pointerleave', hideZeroTextTooltip);
+  }
 
   function renderStashTab() {
     const save = GameStorage.get();
@@ -4712,52 +4962,105 @@ window.GameUI = (function () {
         badge.style.borderColor = (hasItem && rarityMeta) ? rarityMeta.color + '88' : '';
       }
       const statBox = document.getElementById(key === 'bag' ? 'bag-stats-box' : `${key}-stats-box`);
-      if (statBox) statBox.textContent = statText;
+      if (statBox) statBox.innerHTML = statText;
     }
 
-    // Populate slot dropdowns STRICTLY from currently equipped item + actual physical items in save.stash (NO free owned catalog!)
-    const buildPhysicalSlotOptions = (gearType, curId, cfgMap, emptyLabel) => {
+    // Zero-Text compact slot options: model/code + numeric dimensions/level only
+    const formatZeroTextGearOption = (gearType, cfg) => {
+      if (!cfg) return '—';
+      if (gearType === 'rig' || gearType === 'backpack') return `L${cfg.lv || 1} · ${cfg.cols}×${cfg.rows}`;
+      if (gearType === 'helmet') return `L${cfg.lv || 1} · +${cfg.shield} · ${Math.round((cfg.headDr || 0) * 100)}%`;
+      if (gearType === 'armor') return `L${cfg.lv || 1} · +${cfg.shield} · ${Math.round((cfg.dr || 0) * 100)}%`;
+      if (gearType === 'magazine') return `L${cfg.lv || 1} · ×${Number(cfg.magMult || 1).toFixed(2)}`;
+      if (gearType === 'weapon') return `${String(cfg.id || '').toUpperCase()} · ${cfg.damage}/${cfg.rpm}`;
+      return `L${cfg.lv || 1}`;
+    };
+
+    const buildPhysicalSlotOptions = (gearType, curId, cfgMap) => {
       const curCfg = curId ? cfgMap[curId] : null;
-      let html = `<option value="" ${!curCfg ? 'selected' : ''}>${curCfg ? '-- 卸下回仓库 --' : emptyLabel}</option>`;
+      let html = `<option value="" ${!curCfg ? 'selected' : ''}>—</option>`;
       if (curCfg) {
-        html += `<option value="__equipped__" selected>[已穿戴] ${curCfg.name}</option>`;
+        html += `<option value="__equipped__" selected>● ${formatZeroTextGearOption(gearType, curCfg)}</option>`;
       }
       (save.stash || []).forEach((it, idx) => {
         if (it && it.gearType === gearType && it.gearId && cfgMap[it.gearId]) {
-          html += `<option value="stash:${idx}">[仓库] ${it.name || cfgMap[it.gearId].name}</option>`;
+          html += `<option value="stash:${idx}">○ ${formatZeroTextGearOption(gearType, cfgMap[it.gearId])}</option>`;
         }
       });
       return html;
     };
 
     const hSel = document.getElementById('select-helmet');
-    if (hSel) hSel.innerHTML = buildPhysicalSlotOptions('helmet', save.equippedHelmet, GameData.HELMETS || {}, '-- 未装备 --');
+    if (hSel) hSel.innerHTML = buildPhysicalSlotOptions('helmet', save.equippedHelmet, GameData.HELMETS || {});
     const curH = save.equippedHelmet ? GameData.HELMETS[save.equippedHelmet] : null;
     const rMetaH = curH ? resolveItemRarity({ gearId: curH.id, lv: curH.lv, value: curH.price }) : null;
-    syncPaperDollSlot('helmet', !!curH, curH ? `${rMetaH.short}·Lv${curH.lv}` : '未配', curH ? `🛡+${curH.shield} · 头减${Math.round(curH.headDr * 100)}%` : '无防护', rMetaH);
+    syncPaperDollSlot('helmet', !!curH, curH ? `L${curH.lv}` : '—', curH ? `${uiIcon('ico-shield')}+${curH.shield} · ${Math.round(curH.headDr * 100)}%` : '未装备', rMetaH);
 
     const wSel = document.getElementById('select-weapon');
-    if (wSel) wSel.innerHTML = buildPhysicalSlotOptions('weapon', save.equippedWeapon, GameData.WEAPONS || {}, '-- 未装备 --');
+    if (wSel) wSel.innerHTML = buildPhysicalSlotOptions('weapon', save.equippedWeapon, GameData.WEAPONS || {});
     const curW = save.equippedWeapon ? GameData.WEAPONS[save.equippedWeapon] : null;
     const rMetaW = curW ? resolveItemRarity({ gearId: curW.id, value: curW.price }) : null;
-    syncPaperDollSlot('weapon', !!curW, curW ? `${rMetaW.short}·${curW.type}` : '未配', curW ? `伤${curW.damage}${curW.pellets > 1 ? '×' + curW.pellets : ''} · ${curW.rpm}RPM` : '仅近战', rMetaW);
+    syncPaperDollSlot('weapon', !!curW, curW ? String(curW.id).toUpperCase() : '—', curW ? `${uiIcon('ico-target')}${curW.damage}${curW.pellets > 1 ? '×' + curW.pellets : ''} · ${curW.rpm}` : '未装备', rMetaW);
 
     const aSel = document.getElementById('select-armor');
-    if (aSel) aSel.innerHTML = buildPhysicalSlotOptions('armor', save.equippedArmor, GameData.ARMORS || {}, '-- 未装备 --');
+    if (aSel) aSel.innerHTML = buildPhysicalSlotOptions('armor', save.equippedArmor, GameData.ARMORS || {});
     const curA = save.equippedArmor ? GameData.ARMORS[save.equippedArmor] : null;
     const rMetaA = curA ? resolveItemRarity({ gearId: curA.id, lv: curA.lv, value: curA.price }) : null;
-    syncPaperDollSlot('armor', !!curA, curA ? `${rMetaA.short}·Lv${curA.lv}` : '未配', curA ? `🛡+${curA.shield} · 减伤${Math.round(curA.dr * 100)}%` : '无护甲', rMetaA);
+    syncPaperDollSlot('armor', !!curA, curA ? `L${curA.lv}` : '—', curA ? `${uiIcon('ico-shield')}+${curA.shield} · ${Math.round(curA.dr * 100)}%` : '未装备', rMetaA);
 
     const bSel = document.getElementById('select-backpack');
-    if (bSel) bSel.innerHTML = buildPhysicalSlotOptions('backpack', save.equippedBackpack, GameData.BACKPACKS || {}, '-- 未装备 --');
+    if (bSel) bSel.innerHTML = buildPhysicalSlotOptions('backpack', save.equippedBackpack, GameData.BACKPACKS || {});
     const curB = save.equippedBackpack ? GameData.BACKPACKS[save.equippedBackpack] : null;
     const rMetaB = curB ? resolveItemRarity({ gearId: curB.id, lv: (curB.lv || 1) + 1, value: curB.price }) : null;
-    syncPaperDollSlot('bag', !!curB, curB ? `${rMetaB.short}·${curB.cols}×${curB.rows}` : '未配', curB ? `${curB.cols * curB.rows} 格` : '2×2 口袋', rMetaB);
+    syncPaperDollSlot('bag', !!curB, curB ? `${curB.cols}×${curB.rows}` : '2×2', curB ? `${uiIcon('ico-grid')} ${curB.cols * curB.rows}格` : `${uiIcon('ico-grid')} 4格`, rMetaB);
 
-    // Sync Equipped Tactical Rig Slot Card
+    // Sync Lobby Square Equipment Thumbnails & Unified Pointer Drag-Out to Unequip
+    const lobbyThumbDefs = [
+      { key: 'helmet', type: 'helmet', cfg: curH, ico: 'ico-helmet', cardId: 'pd-card-helmet', extra: {} },
+      { key: 'armor', type: 'armor', cfg: curA, ico: 'ico-armor', cardId: 'pd-card-armor', extra: {} },
+      { key: 'weapon', type: 'weapon', cfg: curW, ico: 'ico-gun', cardId: 'pd-card-weapon', extra: curW ? { skinId: (save.weaponSkins && save.weaponSkins[curW.id]) || 'default', mods: GameStorage.getWeaponMods(curW.id) } : {} },
+      { key: 'bag', type: 'backpack', cfg: curB, ico: 'ico-bag', cardId: 'pd-card-bag', extra: {} }
+    ];
+    const lobbyThumbMap = {};
+    lobbyThumbDefs.forEach(def => {
+      const tEl = document.getElementById(`pd-thumb-${def.key}`);
+      if (tEl) {
+        if (def.cfg) {
+          const fakeIt = { id: 'gear_' + def.cfg.id, gearType: def.type, gearId: def.cfg.id, name: def.cfg.name, w: 2, h: 2, ...def.extra };
+          lobbyThumbMap['pd_' + def.key] = fakeIt;
+          tEl.innerHTML = buildItemThumbHtml(fakeIt, 2, 2, 'pd_' + def.key);
+        } else {
+          tEl.innerHTML = uiIcon(def.ico, 'tactical-eq-empty-ico');
+        }
+      }
+      const cardEl = document.getElementById(def.cardId);
+      if (cardEl) {
+        attachRigPointerDragSource(cardEl, () => {
+          const sNow = GameStorage.get();
+          const fMap = { helmet: 'equippedHelmet', armor: 'equippedArmor', weapon: 'equippedWeapon', backpack: 'equippedBackpack', rig: 'equippedRig' };
+          const cid = sNow[fMap[def.type]];
+          if (!cid) return null;
+          const tbl = { helmet: GameData.HELMETS, armor: GameData.ARMORS, weapon: GameData.WEAPONS, backpack: GameData.BACKPACKS, rig: GameData.TACTICAL_RIGS }[def.type];
+          const cObj = tbl && tbl[cid];
+          if (!cObj) return null;
+          const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize(def.type, cid) : { w: 2, h: 2 };
+          return {
+            source: 'lobby-equip',
+            slotType: def.type,
+            item: { id: 'gear_' + cid, gearType: def.type, gearId: cid, name: cObj.name, w: sz.w, h: sz.h, value: cObj.price || 3000 }
+          };
+        });
+      }
+    });
+    const pdStageEl = document.getElementById('stash-paperdoll');
+    if (pdStageEl && window.GameModels && GameModels.hydrateItemThumbs) {
+      GameModels.hydrateItemThumbs(pdStageEl, wrap => lobbyThumbMap[wrap.dataset.thumbKey] || null);
+    }
+
+    // Sync Equipped Tactical Rig Slot Card (Zero-Text)
     const rigSel = document.getElementById('select-rig');
     if (rigSel && GameData.TACTICAL_RIGS) {
-      rigSel.innerHTML = buildPhysicalSlotOptions('rig', save.equippedRig, GameData.TACTICAL_RIGS, '-- 未装备 --');
+      rigSel.innerHTML = buildPhysicalSlotOptions('rig', save.equippedRig, GameData.TACTICAL_RIGS);
     }
     const curRig = (save.equippedRig && GameData.TACTICAL_RIGS) ? GameData.TACTICAL_RIGS[save.equippedRig] : null;
     const rigBadge = document.getElementById('pd-badge-rig');
@@ -4766,21 +5069,22 @@ window.GameUI = (function () {
     if (rigBadge) {
       if (curRig) {
         const rmR = resolveItemRarity({ gearId: curRig.id, lv: curRig.lv, rarity: curRig.rarity, value: curRig.price });
-        rigBadge.textContent = `${rmR.short}·${curRig.cols}×${curRig.rows}`;
+        rigBadge.textContent = `L${curRig.lv}·${curRig.cols}×${curRig.rows}`;
         rigBadge.classList.add('equipped');
         rigBadge.style.borderColor = rmR.color;
         rigBadge.style.color = rmR.color;
       } else {
-        rigBadge.textContent = '未配';
+        rigBadge.textContent = '—';
         rigBadge.classList.remove('equipped');
         rigBadge.style.borderColor = '';
         rigBadge.style.color = '';
       }
     }
     if (rigStats) {
-      rigStats.textContent = curRig
-        ? `${curRig.cols * curRig.rows} 格 · ${curRig.layoutLabel || curRig.desc}`
-        : '未装备';
+      const pCounts = (curRig && Array.isArray(curRig.pockets)) ? curRig.pockets.map(p => `${p.cols}×${p.rows}`).join(' + ') : '';
+      rigStats.innerHTML = curRig
+        ? `${uiIcon('ico-grid')} ${curRig.cols * curRig.rows}${pCounts ? ` (${pCounts})` : ''}`
+        : '0';
     }
     if (rigThumb) {
       const rigImg = curRig && window.EquipmentVisuals ? EquipmentVisuals.getRigImage(curRig.id) : '';
@@ -4793,60 +5097,53 @@ window.GameUI = (function () {
       }
     }
 
-    // Sync Equipped Magazine Selector & Readiness Box
+    // Sync Equipped Magazine Selector & Readiness Box (Zero-Text Icon + Numeric)
     const mSel = document.getElementById('select-mag');
     if (mSel && GameData.MAGAZINES) {
-      mSel.innerHTML = buildPhysicalSlotOptions('magazine', save.equippedMag, GameData.MAGAZINES, '-- 未装配 --');
+      mSel.innerHTML = buildPhysicalSlotOptions('magazine', save.equippedMag, GameData.MAGAZINES);
     }
     const curM = (save.equippedMag && GameData.MAGAZINES) ? GameData.MAGAZINES[save.equippedMag] : null;
     const magStatsEl = document.getElementById('mag-stats-box');
     if (magStatsEl) {
-      magStatsEl.textContent = curM
-        ? `容${Math.round(curM.magMult * 100)}% · 换${Math.round(curM.reloadMult * 100)}% · +${curM.extraMags}匣`
-        : '未装配';
+      magStatsEl.innerHTML = curM
+        ? `${uiIcon('ico-ammo')} ${Math.round(curM.magMult * 100)}% · ${uiIcon('ico-speed')} ${Math.round(curM.reloadMult * 100)}% · +${curM.extraMags}`
+        : '';
     }
     const rdBox = document.getElementById('stash-readiness-box');
     if (rdBox && GameData.computeCombatReadiness) {
       const rd = GameData.computeCombatReadiness(save);
-      const gt = window.__ensureAndRefillGearTickets ? window.__ensureAndRefillGearTickets(save) : { basic: 1, elite: 0, legend: 0, nextRefillText: '' };
+      const gt = window.__ensureAndRefillGearTickets ? window.__ensureAndRefillGearTickets(save) : { basic: 1, elite: 0, legend: 0 };
       rdBox.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-          <span>战备 <b style="color:${rd.tier.color};">${rd.tier.name}</b></span>
-          <span style="color:#9eb7d8;font-family:'JetBrains Mono',monospace;">✦${rd.value.toLocaleString()}</span>
-        </div>
-        <div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:5px;align-items:center;">
-          <span style="color:#ffd038;font-weight:800;">战备券</span>
-          <button class="btn-outline" data-use-ticket="basic" style="padding:3px 8px;font-size:12px;border-color:#38d98688;color:#38d986;">基础×${gt.basic}</button>
-          <button class="btn-outline" data-use-ticket="elite" style="padding:3px 8px;font-size:12px;border-color:#38a8ff88;color:#38a8ff;">精锐×${gt.elite}</button>
-          <button class="btn-outline" data-use-ticket="legend" style="padding:3px 8px;font-size:12px;border-color:#ffd03888;color:#ffd038;">至尊×${gt.legend}</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="zt-num-chip" style="border-color:${rd.tier.color}88;color:${rd.tier.color};">${uiIcon('ico-shield')} <b>✦${rd.value.toLocaleString()}</b></span>
+          <div style="display:flex;gap:4px;align-items:center;">
+            <button class="btn-outline zt-icon-pill" data-use-ticket="basic" style="border-color:#38d98688;color:#38d986;" aria-label="基础战备券">${uiIcon('ico-bolt')}×${gt.basic}</button>
+            <button class="btn-outline zt-icon-pill" data-use-ticket="elite" style="border-color:#38a8ff88;color:#38a8ff;" aria-label="精锐战备券">${uiIcon('ico-bolt')}×${gt.elite}</button>
+            <button class="btn-outline zt-icon-pill" data-use-ticket="legend" style="border-color:#ffd03888;color:#ffd038;" aria-label="至尊战备券">${uiIcon('ico-bolt')}×${gt.legend}</button>
+          </div>
         </div>`;
       rdBox.querySelectorAll('button[data-use-ticket]').forEach(b => {
         b.addEventListener('click', () => window.__useGearTicket && window.__useGearTicket(b.dataset.useTicket));
       });
     }
 
-    // Seasonal Safe Container Row (S1 Safebox Protocol + Resonance Modules)
+    // Seasonal Safe Container Row (Zero-Text Icon + Dimensions)
     const sbRow = document.getElementById('stash-safebox-row');
     if (sbRow && GameData.SAFE_CONTAINERS) {
       const curSb = GameData.getActiveSafeContainer ? GameData.getActiveSafeContainer(save) : (GameData.SAFE_CONTAINERS[save.safeContainerId || 'safe_2x2'] || GameData.SAFE_CONTAINERS.safe_2x2);
       const curModId = save.resonanceModule || 'pulse_scan';
       const resIcons = { pulse_scan: 'ico-radar', emergency_shield: 'ico-shield' };
-      const resShort = { pulse_scan: '脉冲扫描', emergency_shield: '应急护盾' };
-      const modHtml = GameData.RESONANCE_MODULES ? `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed rgba(44,244,255,0.22);width:100%;">
-          <span style="font-size:12px;color:#2cf4ff;font-weight:800;">共鸣 [9]</span>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;">
-            ${Object.values(GameData.RESONANCE_MODULES).map(m => `
-              <button data-res-mod="${m.id}" title="${m.desc}" style="padding:3px 9px;border-radius:5px;font-size:12px;font-weight:800;cursor:pointer;background:${curModId === m.id ? m.color + '33' : 'rgba(10,18,32,0.85)'};border:1px solid ${curModId === m.id ? m.color : 'rgba(255,255,255,0.16)'};color:${curModId === m.id ? '#fff' : '#8cb2d8'};">${uiIcon(resIcons[m.id] || 'ico-bolt')} ${resShort[m.id] || m.name}</button>
-            `).join('')}
-          </div>
-        </div>` : '';
+      const modBtns = GameData.RESONANCE_MODULES ? Object.values(GameData.RESONANCE_MODULES).map(m => `
+        <button data-res-mod="${m.id}" class="zt-icon-btn" style="background:${curModId === m.id ? m.color + '33' : 'rgba(10,18,32,0.85)'};border:1px solid ${curModId === m.id ? m.color : 'rgba(255,255,255,0.16)'};color:${curModId === m.id ? '#fff' : '#8cb2d8'};" aria-label="${m.id}">${uiIcon(resIcons[m.id] || 'ico-bolt')}</button>
+      `).join('') : '';
       sbRow.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;width:100%;">
-          <span>安全箱 <b style="color:${curSb.color};">${curSb.cols}×${curSb.rows}</b></span>
-          <button id="btn-open-safebox-modal" class="btn-amber sm" style="padding:3px 9px;font-size:12px;">${curSb.id === 'safe_3x3' ? '已满配' : '获取 ▸'}</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;">
+          <span class="zt-num-chip" style="border-color:${curSb.color}88;color:${curSb.color};">${uiIcon('ico-lock')} <b>${curSb.cols}×${curSb.rows}</b></span>
+          <div style="display:flex;align-items:center;gap:4px;">
+            ${modBtns}
+            <button id="btn-open-safebox-modal" class="btn-amber sm zt-icon-btn" aria-label="安全箱升级">${uiIcon(curSb.id === 'safe_3x3' ? 'ico-vault' : 'ico-plus')}</button>
+          </div>
         </div>
-        ${modHtml}
       `;
       sbRow.querySelectorAll('button[data-res-mod]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -4866,14 +5163,14 @@ window.GameUI = (function () {
       }
     }
 
-    // Sync Equipped Ammo Selector
+    // Sync Equipped Ammo Selector (Zero-Text)
     const amSel = document.getElementById('select-ammo');
     if (amSel && GameData.AMMO_TIERS) {
       const stock = save.ammoStock || {};
-      amSel.innerHTML = `<option value="">-- 未装配 --</option>` +
+      amSel.innerHTML = `<option value="">—</option>` +
         Object.values(GameData.AMMO_TIERS).map(am => {
           const cnt = stock[am.id] || 0;
-          return `<option value="${am.id}" ${am.id === save.equippedAmmo ? 'selected' : ''}>${am.name} ×${cnt} (穿${Math.round(am.pen * 100)}%)</option>`;
+          return `<option value="${am.id}" ${am.id === save.equippedAmmo ? 'selected' : ''}>L${am.lv} ×${cnt} · ${Math.round(am.pen * 100)}%</option>`;
         }).join('');
     }
 
@@ -5064,7 +5361,7 @@ window.GameUI = (function () {
     }
     const whTitle = document.querySelector('.warehouse-column h3');
     if (whTitle) {
-      whTitle.innerHTML = `仓库 <span style="font-size:12px;color:var(--cyan);">(${usedCells}格)</span>`;
+      whTitle.innerHTML = `${uiIcon('ico-vault')} <span id="stash-vault-cap-num">${usedCells}/${maxCells}</span>`;
     }
 
     // Fit 10-column warehouse grid cleanly across Portrait (32px), Landscape Phone (40px), and Desktop (54px)
@@ -5099,7 +5396,20 @@ window.GameUI = (function () {
         displayRows = occ.length;
       }
     }
-    function placeInStashMatrix(w, h) {
+    function placeInStashMatrix(w, h, prefGx = null, prefGy = null) {
+      if (Number.isInteger(prefGx) && Number.isInteger(prefGy) && prefGx >= 0 && prefGy >= 0 && prefGx + w <= COLS) {
+        ensureOccRows(prefGy + h);
+        let okPref = true;
+        for (let dr = 0; dr < h && okPref; dr++) {
+          for (let dc = 0; dc < w; dc++) {
+            if (occ[prefGy + dr][prefGx + dc]) { okPref = false; break; }
+          }
+        }
+        if (okPref) {
+          for (let dr = 0; dr < h; dr++) for (let dc = 0; dc < w; dc++) occ[prefGy + dr][prefGx + dc] = true;
+          return { gx: prefGx, gy: prefGy, w, h };
+        }
+      }
       const tryFit = (tw, th) => {
         for (let r = 0; r <= displayRows - th; r++) {
           for (let c = 0; c <= COLS - tw; c++) {
@@ -5129,37 +5439,53 @@ window.GameUI = (function () {
 
     if (activeList.length === 0) selectedStashIdx = 0;
     else selectedStashIdx = Math.max(0, Math.min(activeList.length - 1, selectedStashIdx));
+    if (selectedContainerRef.source === 'stash') selectedContainerRef.index = selectedStashIdx;
 
-    const placedItemsHtml = activeList.map((it, idx) => {
+    // Prioritize items with user-placed (stashGx, stashGy) first so manual coordinates stick!
+    const orderIndices = activeList.map((_, i) => i).sort((a, b) => {
+      const ha = Number.isInteger(activeList[a]?.stashGx) ? 0 : 1;
+      const hb = Number.isInteger(activeList[b]?.stashGx) ? 0 : 1;
+      return ha - hb || a - b;
+    });
+    const stashPosByIdx = new Array(activeList.length);
+    orderIndices.forEach(idx => {
+      const it = activeList[idx];
       const rawW = Math.max(1, Math.min(COLS, it.w || 1));
       const rawH = Math.max(1, Math.min(ROWS, it.h || 1));
-      const pos = placeInStashMatrix(rawW, rawH);
+      const pos = placeInStashMatrix(rawW, rawH, it.stashGx, it.stashGy);
+      it._stashGx = pos.gx;
+      it._stashGy = pos.gy;
+      it.w = pos.w;
+      it.h = pos.h;
+      stashPosByIdx[idx] = pos;
+    });
+
+    const placedItemsHtml = activeList.map((it, idx) => {
+      const pos = stashPosByIdx[idx];
       const left = PAD + pos.gx * (CELL + GAP);
       const top = PAD + pos.gy * (CELL + GAP);
       const width = pos.w * CELL + (pos.w - 1) * GAP;
       const height = pos.h * CELL + (pos.h - 1) * GAP;
-      const cellCount = pos.w * pos.h;
-      const thumbHtml = buildItemThumbHtml(it, pos.w, pos.h, String(idx));
       const rMeta = resolveItemRarity(it);
-      const isSel = idx === selectedStashIdx;
+      const isSel = selectedContainerRef.source === 'stash' && idx === selectedStashIdx;
       return `
-        <div class="stash-grid-item rarity-${rMeta.key} ${isSel ? 'selected' : ''}" data-stash-select-idx="${idx}" style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;" title="[${rMeta.label}] ${it.name} (${pos.w}×${pos.h} · ✦${(it.value || 0).toLocaleString()}) · 点击选中 / 双击 3D 检视">
-          ${thumbHtml}
-          <div class="sgi-head">
-            ${rarityTagHtml(rMeta, true)}
-            <span class="sgi-name" style="color:${rMeta.color};">${it.name}</span>
-            ${pos.w >= 2 ? `<span class="sgi-size">${cellCount}格</span>` : ''}
-          </div>
-          <div class="sgi-foot">
-            <span class="sgi-val">✦${((it.value || 0) >= 1000 ? ((it.value / 1000).toFixed(1) + 'k') : (it.value || 0))}</span>
-          </div>
+        <div class="stash-grid-item zt-grid-item rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''} ${isSel ? 'selected' : ''}" data-tier="${rMeta.key}" data-stash-select-idx="${idx}" data-gx="${pos.gx}" data-gy="${pos.gy}" style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;">
+          ${buildZeroTextCardInner(it, pos.w, pos.h, String(idx))}
         </div>
       `;
     }).join('');
 
+    grid.dataset.cols = String(COLS);
+    grid.dataset.rows = String(displayRows);
+    grid.dataset.cell = String(CELL);
+    grid.dataset.gap = String(GAP);
+    grid.dataset.pad = String(PAD);
     grid.style.gridTemplateRows = `repeat(${displayRows}, ${CELL}px)`;
     bgCellsHtml = '';
-    for (let i = 0; i < COLS * displayRows; i++) bgCellsHtml += `<div class="stash-bg-cell"></div>`;
+    for (let i = 0; i < COLS * displayRows; i++) {
+      const cx = i % COLS, cy = Math.floor(i / COLS);
+      bgCellsHtml += `<div class="stash-bg-cell" data-gx="${cx}" data-gy="${cy}"></div>`;
+    }
     grid.innerHTML = bgCellsHtml + placedItemsHtml;
     if (window.GameModels && GameModels.hydrateItemThumbs) {
       GameModels.hydrateItemThumbs(grid, wrap => {
@@ -5168,11 +5494,14 @@ window.GameUI = (function () {
       });
     }
 
-    // Render Persistent Tactical Backpack Box (transfer freely between Backpack <-> Warehouse!)
+    // ==================== 2D SPATIAL BACKPACK GRID (Simultaneous Visibility + Free (x,y) Placement) ====================
     if (!Array.isArray(save.backpackItems)) save.backpackItems = [];
+    if (GameStorage.settleBackpack) GameStorage.settleBackpack(save);
     const bagBox = document.getElementById('stash-backpack-box');
     const bagCapEl = document.getElementById('stash-backpack-cap');
-    const bagListEl = document.getElementById('stash-backpack-list');
+    const bagDimsEl = document.getElementById('stash-backpack-dims');
+    const bagAmmoBar = document.getElementById('stash-backpack-ammo-bar');
+    const bagGridEl = document.getElementById('stash-backpack-grid');
     const bagAllBtn = document.getElementById('btn-bag-to-stash-all');
     const eqBagCfg = (save.equippedBackpack && GameData.BACKPACKS) ? GameData.BACKPACKS[save.equippedBackpack] : null;
     const bagCols = eqBagCfg ? eqBagCfg.cols : 2;
@@ -5180,82 +5509,19 @@ window.GameUI = (function () {
     const maxBagCells = bagCols * bagRows;
     const usedBagCells = save.backpackItems.reduce((s, it) => s + Math.max(1, (it.w || 1) * (it.h || 1)), 0);
     if (bagBox) bagBox.classList.remove('hidden');
-    if (bagCapEl) bagCapEl.textContent = `(${usedBagCells}/${maxBagCells}格)`;
-    if (bagListEl) {
-      // Quick 1-click Ammo Pack bar so players can ALWAYS bring bullets from ammoStock directly into backpack!
-      const stockEntries = Object.entries(save.ammoStock || {}).filter(([aid, cnt]) => cnt > 0 && GameData.AMMO_TIERS && GameData.AMMO_TIERS[aid]);
-      const ammoQuickHtml = stockEntries.length ? `
-        <div style="width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed rgba(44,244,255,0.22);">
-          <span style="font-size:11px;color:#ffd038;font-weight:800;">装弹：</span>
-          ${stockEntries.map(([aid, cnt]) => {
-            const am = GameData.AMMO_TIERS[aid];
-            const packAmt = Math.min(GameData.getAmmoStackMax(aid), cnt);
-            return `<button class="btn-outline" data-pack-ammo-id="${aid}" style="padding:2px 8px;font-size:10.5px;border-color:rgba(255,208,56,0.55);color:#ffe484;">+ ${am.name} ×${packAmt}</button>`;
-          }).join('')}
-        </div>` : '';
+    if (bagCapEl) bagCapEl.textContent = `${usedBagCells}/${maxBagCells}`;
+    if (bagDimsEl) bagDimsEl.textContent = `${bagCols}×${bagRows}`;
 
-      if (!save.backpackItems.length) {
-        bagListEl.innerHTML = ammoQuickHtml + `<span style="font-size:11px;color:var(--muted);">空背包</span>`;
-      } else {
-        bagListEl.innerHTML = ammoQuickHtml + save.backpackItems.map((it, bIdx) => {
-          const c = Math.max(1, (it.w || 1) * (it.h || 1));
-          const rMeta = resolveItemRarity(it);
-          return `
-            <div class="bag-item-pill ${GameData.canItemGoInRig && GameData.canItemGoInRig(it) ? 'rig-draggable' : ''}" data-bag-drag-idx="${bIdx}" style="display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border-radius:4px;background:rgba(12,20,36,0.92);border:1px solid ${rMeta.color}88;font-size:11px;">
-              ${rarityTagHtml(rMeta, true)}
-              <b style="color:${rMeta.color};">${it.name}</b>
-              <span style="color:var(--muted);font-size:10px;">${c}格</span>
-              <span style="color:#ffd038;font-size:10px;">✦${((it.value || 0) >= 1000 ? ((it.value / 1000).toFixed(1) + 'k') : (it.value || 0))}</span>
-              <button class="btn-outline" data-inspect-bag-idx="${bIdx}" style="padding:1px 6px;font-size:10px;">🧊 3D</button>
-              <button class="btn-outline" data-unpack-idx="${bIdx}" style="padding:1px 6px;font-size:10px;">📥 放仓库</button>
-              <button class="btn-amber" data-sell-bag-idx="${bIdx}" style="padding:1px 6px;font-size:10px;">💰 卖</button>
-            </div>`;
-        }).join('');
-        bagListEl.querySelectorAll('button[data-inspect-bag-idx]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const bIdx = parseInt(btn.dataset.inspectBagIdx, 10);
-            const it = save.backpackItems[bIdx];
-            if (it) openItem3DInspect(it);
-          });
-        });
-        bagListEl.querySelectorAll('button[data-unpack-idx]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const bIdx = parseInt(btn.dataset.unpackIdx, 10);
-            const it = save.backpackItems[bIdx];
-            if (!it) return;
-            save.backpackItems.splice(bIdx, 1);
-            if (it.gearType === 'ammo' && it.gearId && it.fromStock) {
-              if (!save.ammoStock) save.ammoStock = {};
-              save.ammoStock[it.gearId] = (save.ammoStock[it.gearId] || 0) + (it.ammoCount || 60);
-            } else {
-              save.stash.push(it);
-            }
-            GameStorage.save();
-            GameAudio.uiClick();
-            refreshLobby();
-          });
-        });
-        bagListEl.querySelectorAll('button[data-sell-bag-idx]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const bIdx = parseInt(btn.dataset.sellBagIdx, 10);
-            const it = save.backpackItems.splice(bIdx, 1)[0];
-            if (!it) return;
-            const val = Math.max(100, Math.round((it.value || 1000) * 0.75));
-            save.credits = (save.credits || 0) + val;
-            GameStorage.save();
-            GameAudio.lootReveal('gold');
-            refreshLobby();
-          });
-        });
-        bagListEl.querySelectorAll('.bag-item-pill[data-bag-drag-idx]').forEach(pill => {
-          const bIdx = parseInt(pill.dataset.bagDragIdx, 10);
-          const it = save.backpackItems[bIdx];
-          if (it && GameData.canItemGoInRig && GameData.canItemGoInRig(it)) {
-            attachRigPointerDragSource(pill, () => ({ source: 'backpack', index: bIdx, item: save.backpackItems[bIdx] }));
-          }
-        });
-      }
-      bagListEl.querySelectorAll('button[data-pack-ammo-id]').forEach(btn => {
+    if (bagAmmoBar) {
+      const stockEntries = Object.entries(save.ammoStock || {}).filter(([aid, cnt]) => cnt > 0 && GameData.AMMO_TIERS && GameData.AMMO_TIERS[aid]);
+      bagAmmoBar.innerHTML = stockEntries.map(([aid, cnt]) => {
+        const am = GameData.AMMO_TIERS[aid];
+        const packAmt = Math.min(GameData.getAmmoStackMax(aid), cnt);
+        const rKey = ['common', 'uncommon', 'rare', 'epic', 'gold'][Math.max(0, (am.lv || 1) - 1)] || 'common';
+        const col = (ITEM_RARITY_META[rKey] || ITEM_RARITY_META.common).color;
+        return `<button type="button" class="btn-outline zt-icon-pill" data-pack-ammo-id="${aid}" style="border-color:${col}88;color:${col};" aria-label="L${am.lv} +${packAmt}">${uiIcon('ico-ammo')}L${am.lv}+${packAmt}</button>`;
+      }).join('');
+      bagAmmoBar.querySelectorAll('button[data-pack-ammo-id]').forEach(btn => {
         btn.addEventListener('click', () => {
           const aid = btn.dataset.packAmmoId;
           const am = GameData.AMMO_TIERS && GameData.AMMO_TIERS[aid];
@@ -5263,153 +5529,222 @@ window.GameUI = (function () {
           const curStock = (save.ammoStock && save.ammoStock[aid]) || 0;
           if (curStock <= 0) return;
           const stack = GameData.makeAmmoStacks(aid, Math.min(GameData.getAmmoStackMax(aid), curStock), { fromStock: true })[0];
-          if (!GameStorage.canFitInBackpack(stack)) {
-            return alert(`随身背包空间不足（当前 ${usedBagCells}/${maxBagCells} 格，弹药占 1 格）！请先穿戴更大背包或腾出空间。`);
+          const res = GameStorage.autoPlaceItemInBackpack ? GameStorage.autoPlaceItemInBackpack(stack) : { ok: false };
+          if (!res.ok) {
+            showUiToast(`${bagCols}×${bagRows} 0`, 'warn');
+            return;
           }
           save.ammoStock[aid] = curStock - stack.ammoCount;
           if (!save.equippedAmmo) save.equippedAmmo = aid;
-          save.backpackItems.push(stack);
           GameStorage.save();
           GameAudio.uiClick();
           refreshLobby();
         });
       });
     }
+
+    if (bagGridEl) {
+      const bCellPx = isNarrowPhone ? 34 : (isLandscapePhone ? 36 : 40);
+      bagGridEl.dataset.cols = String(bagCols);
+      bagGridEl.dataset.rows = String(bagRows);
+      bagGridEl.style.gridTemplateColumns = `repeat(${bagCols}, ${bCellPx}px)`;
+      bagGridEl.style.gridTemplateRows = `repeat(${bagRows}, ${bCellPx}px)`;
+      let cellsHtml = '';
+      for (let i = 0; i < maxBagCells; i++) {
+        const gx = i % bagCols, gy = Math.floor(i / bagCols);
+        cellsHtml += `<i class="bag-cell rig-art-slot" data-gx="${gx}" data-gy="${gy}" style="grid-column:${gx + 1};grid-row:${gy + 1};"></i>`;
+      }
+      const itemsHtml = save.backpackItems.map((it, bIdx) => {
+        const rMeta = resolveItemRarity(it);
+        const w = Math.max(1, it.w || 1), h = Math.max(1, it.h || 1);
+        const isSel = selectedContainerRef.source === 'backpack' && selectedContainerRef.index === bIdx;
+        return `<div class="bag-item zt-grid-item rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''} ${isSel ? 'selected' : ''}" data-tier="${rMeta.key}" data-bag-idx="${bIdx}" data-gx="${it.gx || 0}" data-gy="${it.gy || 0}" style="grid-column:${(it.gx || 0) + 1}/span ${w};grid-row:${(it.gy || 0) + 1}/span ${h};">
+          ${buildZeroTextCardInner(it, w, h, 'bag_' + bIdx)}
+        </div>`;
+      }).join('');
+      bagGridEl.innerHTML = cellsHtml + itemsHtml;
+      if (window.GameModels && GameModels.hydrateItemThumbs) {
+        GameModels.hydrateItemThumbs(bagGridEl, wrap => {
+          const k = String(wrap.dataset.thumbKey || '');
+          const i = k.startsWith('bag_') ? parseInt(k.slice(4), 10) : parseInt(k, 10);
+          return Number.isFinite(i) ? save.backpackItems[i] : null;
+        });
+      }
+      bagGridEl.querySelectorAll('.bag-item[data-bag-idx]').forEach(el => {
+        const bIdx = parseInt(el.dataset.bagIdx, 10);
+        bindZeroTextTooltip(el, () => save.backpackItems[bIdx]);
+        attachRigPointerDragSource(el, () => ({ source: 'backpack', index: bIdx, item: GameStorage.get().backpackItems[bIdx] }));
+        el.addEventListener('click', () => {
+          selectedContainerRef = { source: 'backpack', index: bIdx };
+          document.querySelectorAll('#tab-stash .zt-grid-item.selected').forEach(n => n.classList.remove('selected'));
+          el.classList.add('selected');
+          GameAudio.uiClick();
+          renderStashSelectedBar();
+        });
+        el.addEventListener('dblclick', () => {
+          const it = save.backpackItems[bIdx];
+          if (it) openItem3DInspect(it);
+        });
+      });
+    }
+
     if (bagAllBtn) {
       bagAllBtn.onclick = () => {
         if (!save.backpackItems.length) return;
-        save.backpackItems.forEach(it => save.stash.push(it));
+        save.backpackItems.forEach(it => {
+          const clean = { ...it };
+          delete clean.gx; delete clean.gy;
+          if (clean.gearType === 'ammo' && clean.gearId && clean.fromStock) {
+            if (!save.ammoStock) save.ammoStock = {};
+            save.ammoStock[clean.gearId] = (save.ammoStock[clean.gearId] || 0) + (clean.ammoCount || 60);
+          } else {
+            save.stash.push(clean);
+          }
+        });
         save.backpackItems = [];
+        selectedContainerRef = { source: 'stash', index: 0 };
         GameStorage.save();
         GameAudio.uiClick();
         refreshLobby();
       };
     }
 
+    // ==================== ZERO-TEXT ICON ACTION BAR (#stash-selected-bar) ====================
     const selBarEl = document.getElementById('stash-selected-bar');
+    function resolveSelectedRefItem() {
+      const src = selectedContainerRef.source;
+      const idx = selectedContainerRef.index;
+      if (src === 'backpack' && save.backpackItems[idx]) return { source: 'backpack', index: idx, list: save.backpackItems, item: save.backpackItems[idx] };
+      if (src === 'rig' && (save.rigItems || [])[idx]) return { source: 'rig', index: idx, list: save.rigItems, item: save.rigItems[idx] };
+      if (activeList[selectedStashIdx]) return { source: 'stash', index: selectedStashIdx, list: activeList, item: activeList[selectedStashIdx] };
+      return null;
+    }
+
     function renderStashSelectedBar() {
       if (!selBarEl) return;
-      const it = activeList[selectedStashIdx];
-      if (!it) {
-        selBarEl.innerHTML = `<span class="ssb-empty">暂无物品</span>`;
+      const sel = resolveSelectedRefItem();
+      if (!sel || !sel.item) {
+        selBarEl.innerHTML = `<span class="zt-num-chip" style="opacity:0.55;">${uiIcon('ico-grid')} 0</span>`;
         return;
       }
+      const { source, index, item: it } = sel;
       const rMeta = resolveItemRarity(it);
       const isGear = !!it.gearType && !isSoloView;
-      const isLootCollectible = !isSoloView && !isGear && rMeta.key === 'red' && GameData.LOOT_ITEMS && GameData.LOOT_ITEMS.some(l => l.id === it.id && l.rarity === 'red');
-      const thumbHtml = buildItemThumbHtml(it, Math.max(1, it.w || 1), Math.max(1, it.h || 1), String(selectedStashIdx));
+      const canRotate = (it.w || 1) !== (it.h || 1);
+      const isLootCollectible = !isSoloView && source === 'stash' && !isGear && rMeta.key === 'red' && GameData.LOOT_ITEMS && GameData.LOOT_ITEMS.some(l => l.id === it.id && l.rarity === 'red');
+      const thumbHtml = buildItemThumbHtml(it, Math.max(1, it.w || 1), Math.max(1, it.h || 1), 'sel_' + index);
+      const info = buildZeroTextTooltipHtml(it);
       selBarEl.innerHTML = `
-        <div class="ssb-info">
-          <div class="ssb-thumb rarity-${rMeta.key}">${thumbHtml}</div>
-          <div class="ssb-meta">
-            <div class="ssb-title">${rarityTagHtml(rMeta, false)} <span style="color:${rMeta.color};">${it.name}</span></div>
-            <div class="ssb-sub">${it.w || 1}×${it.h || 1} 格 · ✦${(it.value || 0).toLocaleString()}</div>
+        <div class="ssb-info" style="gap:8px;">
+          <div class="ssb-thumb zt-grid-item rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''}" data-tier="${rMeta.key}" style="width:42px;height:42px;">${thumbHtml}</div>
+          <div class="ssb-meta" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ${info.html}
           </div>
         </div>
-        <div class="ssb-actions">
-          <button class="btn-outline sm" data-inspect-idx="${selectedStashIdx}">3D 检视</button>
-          ${isLootCollectible ? `<button class="btn-outline sm" data-collect-idx="${selectedStashIdx}" style="border-color:rgba(255,59,78,0.75);color:#ff6b7d;">${uiIcon('ico-vault')} 入藏大红</button>` : ''}
-          ${isGear && it.gearType === 'weapon' ? `<button class="btn-outline sm" data-mod-gun-idx="${selectedStashIdx}">${uiIcon('ico-wrench')} 改配件</button>` : ''}
-          ${isGear && it.gearType === 'attachment' ? `<button class="btn-amber sm" data-mount-idx="${selectedStashIdx}">${uiIcon('ico-wrench')} 装到枪上</button>` : ''}
-          ${isGear && it.gearType !== 'attachment' ? `<button class="btn-amber sm" data-equip-idx="${selectedStashIdx}">${it.gearType === 'ammo' ? '拆入弹药库' : (it.gearType === 'magazine' ? '装上主枪' : '穿戴')}</button>` : ''}
-          ${!isSoloView && GameData.canItemGoInRig && GameData.canItemGoInRig(it) ? `<span style="font-size:12px;color:#00f5ff;align-self:center;padding:2px 7px;border-radius:4px;border:1px dashed rgba(0,245,255,0.45);">${uiIcon('ico-drag')} 按住拖入胸挂</span>` : ''}
-          ${!isSoloView ? `<button class="btn-outline sm" data-pack-idx="${selectedStashIdx}">装入背包</button>` : ''}
-          <button class="btn-outline sm" data-sell-idx="${selectedStashIdx}" ${it.bound ? 'disabled title="旧版赠送配件，不可出售"' : ''} style="border-color:rgba(255,92,114,0.5);color:#ff7b8e;">${isSoloView ? '丢弃' : '出售'}</button>
+        <div class="ssb-actions" style="gap:5px;">
+          <button class="btn-outline sm zt-icon-btn" data-zt-act="inspect" aria-label="3D">${uiIcon('ico-cube3d')}</button>
+          ${canRotate ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="rotate" aria-label="Rotate">${uiIcon('ico-rotate')}</button>` : ''}
+          ${isLootCollectible ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="collect" style="border-color:rgba(255,59,78,0.75);color:#ff6b7d;" aria-label="Vault">${uiIcon('ico-vault')}</button>` : ''}
+          ${isGear && source === 'stash' && it.gearType === 'weapon' ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="mod" aria-label="Mod">${uiIcon('ico-wrench')}</button>` : ''}
+          ${isGear && source === 'stash' && it.gearType === 'attachment' ? `<button class="btn-amber sm zt-icon-btn" data-zt-act="mount" aria-label="Mount">${uiIcon('ico-wrench')}</button>` : ''}
+          ${isGear && source === 'stash' && it.gearType !== 'attachment' ? `<button class="btn-amber sm zt-icon-btn" data-zt-act="equip" aria-label="Equip">${uiIcon('ico-use')}</button>` : ''}
+          ${!isSoloView && source === 'stash' ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="to-bag" aria-label="To Backpack">${uiIcon('ico-bag')}</button>` : ''}
+          ${!isSoloView && source !== 'stash' ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="to-stash" aria-label="To Stash">${uiIcon('ico-stash-in')}</button>` : ''}
+          <button class="btn-outline sm zt-icon-btn" data-zt-act="sell" ${it.bound ? 'disabled' : ''} style="border-color:rgba(255,92,114,0.55);color:#ff7b8e;" aria-label="Recycle">${uiIcon('ico-trash')}</button>
         </div>
       `;
       if (window.GameModels && GameModels.hydrateItemThumbs) {
-        GameModels.hydrateItemThumbs(selBarEl, wrap => {
-          const i = parseInt(wrap.dataset.thumbKey, 10);
-          return Number.isFinite(i) ? activeList[i] : null;
-        });
+        GameModels.hydrateItemThumbs(selBarEl, () => it);
       }
-      selBarEl.querySelectorAll('button[data-mod-gun-idx]').forEach(btn => btn.addEventListener('click', () => {
-        GameAudio.uiClick();
-        openPartsModal(save.stash[+btn.dataset.modGunIdx]);
-      }));
-      selBarEl.querySelectorAll('button[data-mount-idx]').forEach(btn => btn.addEventListener('click', () => {
-        GameAudio.uiClick();
-        openPartGunPicker(save.stash[+btn.dataset.mountIdx]);
-      }));
-      selBarEl.querySelectorAll('button[data-inspect-idx]').forEach(btn => {
+      selBarEl.querySelectorAll('button[data-zt-act]').forEach(btn => {
         btn.addEventListener('click', () => {
-          const idx = parseInt(btn.dataset.inspectIdx, 10);
-          const item = activeList[idx];
-          if (item) openItem3DInspect(item);
-        });
-      });
-      selBarEl.querySelectorAll('button[data-collect-idx]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          if (isSoloView) return;
-          const idx = parseInt(btn.dataset.collectIdx, 10);
-          const item = save.stash[idx];
-          if (!item || resolveItemRarity(item).key !== 'red') {
-            return alert('仅最高级【红·传说大红】珍宝可入藏红色收藏大厅！');
-          }
-          if (!save.lootCollection || typeof save.lootCollection !== 'object') save.lootCollection = {};
-          if (!save.lootCollection[item.id]) {
-            save.lootCollection[item.id] = { count: 1, deposited: 0, firstAt: Date.now(), pinned: false };
-          }
-          save.lootCollection[item.id].deposited = (save.lootCollection[item.id].deposited || 0) + 1;
-          save.stash.splice(idx, 1);
-          GameStorage.save();
-          GameAudio.lootReveal(item.rarity || 'gold');
-          refreshLobby();
-        });
-      });
-      selBarEl.querySelectorAll('button[data-pack-idx]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          if (isSoloView) return;
-          const idx = parseInt(btn.dataset.packIdx, 10);
-          const item = save.stash[idx];
-          if (!item) return;
-          if (!GameStorage.canFitInBackpack(item)) {
-            return alert(`随身背包摆不下（当前 ${usedBagCells}/${maxBagCells} 格，【${item.name}】需 ${item.w || 1}×${item.h || 1} 连续空位）！请先穿戴更大背包或清空背包。`);
-          }
-          save.stash.splice(idx, 1);
-          save.backpackItems.push(item);
-          GameStorage.save();
-          GameAudio.uiClick();
-          refreshLobby();
-        });
-      });
-      selBarEl.querySelectorAll('button[data-equip-idx]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          if (isSoloView) return;
-          const idx = parseInt(btn.dataset.equipIdx, 10);
-          const item = save.stash[idx];
-          if (!item || !item.gearType) return;
-          if (window.__equipPhysicalItemFromStash && window.__equipPhysicalItemFromStash(item.gearType, idx)) {
-            GameStorage.save();
+          const act = btn.dataset.ztAct;
+          if (act === 'inspect') {
+            openItem3DInspect(it);
+          } else if (act === 'rotate') {
+            const nw = Math.max(1, it.h || 1), nh = Math.max(1, it.w || 1);
+            if (source === 'rig') {
+              const probe = { ...it, w: nw, h: nh, rotated: !it.rotated };
+              if (GameStorage.canPlaceInRigAt(probe, it.gx || 0, it.gy || 0, it)) {
+                it.w = nw; it.h = nh; it.rotated = !it.rotated;
+                GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+              } else showUiToast('⊘', 'warn');
+            } else if (source === 'backpack') {
+              const probe = { ...it, w: nw, h: nh, rotated: !it.rotated };
+              if (GameStorage.canPlaceInBackpackAt(probe, it.gx || 0, it.gy || 0, it)) {
+                it.w = nw; it.h = nh; it.rotated = !it.rotated;
+                GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+              } else showUiToast('⊘', 'warn');
+            } else {
+              it.w = nw; it.h = nh; it.rotated = !it.rotated;
+              GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+            }
+          } else if (act === 'mod') {
             GameAudio.uiClick();
+            openPartsModal(save.stash[index]);
+          } else if (act === 'mount') {
+            GameAudio.uiClick();
+            openPartGunPicker(save.stash[index]);
+          } else if (act === 'collect') {
+            if (isSoloView || resolveItemRarity(it).key !== 'red') return;
+            if (!save.lootCollection || typeof save.lootCollection !== 'object') save.lootCollection = {};
+            if (!save.lootCollection[it.id]) save.lootCollection[it.id] = { count: 1, deposited: 0, firstAt: Date.now(), pinned: false };
+            save.lootCollection[it.id].deposited = (save.lootCollection[it.id].deposited || 0) + 1;
+            save.stash.splice(index, 1);
+            GameStorage.save();
+            GameAudio.lootReveal(it.rarity || 'gold');
             refreshLobby();
-          }
-        });
-      });
-      selBarEl.querySelectorAll('button[data-sell-idx]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const idx = parseInt(btn.dataset.sellIdx, 10);
-          if (isSoloView) {
-            save.soloStash.splice(idx, 1);
-            GameStorage.save();
-            GameAudio.uiClick();
-            renderStashTab();
-            return;
-          }
-          const item = save.stash.splice(idx, 1)[0];
-          if (item) {
-            stripPartsBeforeSale(item);
-            pruneOwnedIfGone(save, item);
-            const val = Math.round((item.value || 0) * 0.75);
-            GameStorage.addMail({
-              title: `♻️ 黑市回收回款：${item.name}`,
-              body: `您将【${item.name}】回收至黑市（75% 回收价），货款 ✦${val.toLocaleString()} 星尘币已结算至邮箱！物品已永久回收。`,
-              credits: val,
-              from: '黑市回收商'
-            });
-            GameStorage.save();
-            GameAudio.uiClick();
-            refreshLobby();
+          } else if (act === 'equip') {
+            if (!isSoloView && window.__equipPhysicalItemFromStash && window.__equipPhysicalItemFromStash(it.gearType, index)) {
+              GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+            }
+          } else if (act === 'to-bag') {
+            if (isSoloView) return;
+            const res = GameStorage.autoPlaceItemInBackpack ? GameStorage.autoPlaceItemInBackpack(it) : { ok: false };
+            if (!res.ok) { showUiToast('⊘', 'warn'); return; }
+            save.stash.splice(index, 1);
+            selectedContainerRef = { source: 'backpack', index: save.backpackItems.length - 1 };
+            GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+          } else if (act === 'to-stash') {
+            const removed = source === 'rig'
+              ? GameStorage.removeItemFromRig(it.uid || index)
+              : GameStorage.removeItemFromBackpack(it.uid || index);
+            if (removed) {
+              if (removed.gearType === 'ammo' && removed.gearId && removed.fromStock) {
+                if (!save.ammoStock) save.ammoStock = {};
+                save.ammoStock[removed.gearId] = (save.ammoStock[removed.gearId] || 0) + (removed.ammoCount || 60);
+              } else {
+                GameStorage.addItemToStash(removed);
+              }
+              selectedContainerRef = { source: 'stash', index: Math.max(0, save.stash.length - 1) };
+              GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+            }
+          } else if (act === 'sell') {
+            if (isSoloView && source === 'stash') {
+              save.soloStash.splice(index, 1);
+              GameStorage.save(); GameAudio.uiClick(); renderStashTab();
+              return;
+            }
+            const item = source === 'rig'
+              ? GameStorage.removeItemFromRig(it.uid || index)
+              : (source === 'backpack' ? GameStorage.removeItemFromBackpack(it.uid || index) : save.stash.splice(index, 1)[0]);
+            if (item) {
+              stripPartsBeforeSale(item);
+              pruneOwnedIfGone(save, item);
+              const val = Math.round((item.value || 0) * 0.75);
+              if (source === 'backpack') {
+                save.credits = (save.credits || 0) + Math.max(100, val);
+              } else {
+                GameStorage.addMail({
+                  title: `♻️ 黑市回收回款：${item.name}`,
+                  body: `您将【${item.name}】回收至黑市（75% 回收价），货款 ✦${val.toLocaleString()} 星尘币已结算至邮箱！物品已永久回收。`,
+                  credits: val,
+                  from: '黑市回收商'
+                });
+              }
+              selectedContainerRef = { source: 'stash', index: 0 };
+              GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+            }
           }
         });
       });
@@ -5417,42 +5752,24 @@ window.GameUI = (function () {
     renderStashSelectedBar();
 
     grid.querySelectorAll('.stash-grid-item[data-stash-select-idx]').forEach(card => {
+      const sIdx = parseInt(card.dataset.stashSelectIdx, 10);
+      bindZeroTextTooltip(card, () => activeList[sIdx]);
       card.addEventListener('click', () => {
-        const idx = parseInt(card.dataset.stashSelectIdx, 10);
-        if (isNaN(idx)) return;
-        selectedStashIdx = idx;
-        grid.querySelectorAll('.stash-grid-item').forEach(el => el.classList.remove('selected'));
+        if (isNaN(sIdx)) return;
+        selectedStashIdx = sIdx;
+        selectedContainerRef = { source: 'stash', index: sIdx };
+        document.querySelectorAll('#tab-stash .zt-grid-item.selected').forEach(el => el.classList.remove('selected'));
         card.classList.add('selected');
         GameAudio.uiClick();
         renderStashSelectedBar();
       });
-      const cardItem = activeList[+card.dataset.stashSelectIdx];
+      const cardItem = activeList[sIdx];
       if (!isSoloView && cardItem) {
-        if (GameData.canItemGoInRig && GameData.canItemGoInRig(cardItem)) {
-          card.classList.add('rig-draggable');
-        }
-        // 所有倉庫物品皆可啟動純拖曳偵測：若拖入胸掛，白名單內綠框吸附，非白名單紅框提示原因；單擊絕不放入胸掛
+        if (GameStorage.ensureItemUid) GameStorage.ensureItemUid(cardItem, 'st_');
+        card.classList.add('rig-draggable');
         attachRigPointerDragSource(card, () => {
-          const sIdx = parseInt(card.dataset.stashSelectIdx, 10);
-          return { source: 'stash', index: sIdx, item: GameStorage.get().stash[sIdx] };
-        });
-      }
-      if (!isSoloView && cardItem.gearType === 'attachment') {
-        card.draggable = true;
-        card.addEventListener('dragstart', e => {
-          stashDragPart = cardItem;
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', cardItem.id);
-        });
-        card.addEventListener('dragend', () => { stashDragPart = null; });
-      } else if (!isSoloView && cardItem.gearType === 'weapon') {
-        card.addEventListener('dragover', e => { if (stashDragPart) { e.preventDefault(); card.classList.add('part-drop'); } });
-        card.addEventListener('dragleave', () => card.classList.remove('part-drop'));
-        card.addEventListener('drop', e => {
-          card.classList.remove('part-drop');
-          if (!stashDragPart) return;
-          e.preventDefault();
-          mountPartOn(cardItem, stashDragPart);
+          const curIdx = parseInt(card.dataset.stashSelectIdx, 10);
+          return { source: 'stash', index: curIdx, item: GameStorage.get().stash[curIdx] };
         });
       }
       card.addEventListener('dblclick', () => {
@@ -6499,17 +6816,18 @@ window.GameUI = (function () {
       GameAudio.uiClick();
       openPartsModal(wid);
     });
-    // 倉庫配件拖到身上武器欄＝直接裝上
-    const wCard = document.getElementById('pd-card-weapon');
-    wCard.addEventListener('dragover', e => { if (stashDragPart && GameStorage.get().equippedWeapon) { e.preventDefault(); wCard.classList.add('part-drop'); } });
-    wCard.addEventListener('dragleave', () => wCard.classList.remove('part-drop'));
-    wCard.addEventListener('drop', e => {
-      wCard.classList.remove('part-drop');
-      const wid = GameStorage.get().equippedWeapon;
-      if (!stashDragPart || !wid) return;
-      e.preventDefault();
-      mountPartOn(wid, stashDragPart);
-    });
+    // 大廳胸掛卡亦支援拖出到倉庫卸下
+    const rigCardEl = document.getElementById('pd-card-rig');
+    if (rigCardEl) {
+      attachRigPointerDragSource(rigCardEl, () => {
+        const sNow = GameStorage.get();
+        const cid = sNow.equippedRig;
+        const cObj = cid && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[cid];
+        if (!cObj) return null;
+        const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize('rig', cid) : { w: 3, h: 2 };
+        return { source: 'lobby-equip', slotType: 'rig', item: { id: 'gear_' + cid, gearType: 'rig', gearId: cid, name: cObj.name, w: sz.w, h: sz.h, value: cObj.price || 3000 } };
+      });
+    }
     // 出擊前整理彈藥與背包（只影響斷層突襲）
     const rawStart = GameEngine.start;
     GameEngine.start = function (mode, ...args) {
@@ -6521,111 +6839,479 @@ window.GameUI = (function () {
     };
   }
 
-  // ==================== 戰術胸掛：純拖曳收納交互引擎（滑鼠＋觸控長按 200ms） ====================
+  // ==================== 統一原子跨容器自由空間拖曳引擎（胸掛 ↔ 背包 ↔ 裝備方格 ↔ 倉庫／箱子／地面，滑鼠＋觸控雙適配） ====================
   let rigDragState = null;
+  let _suppressClickUntil = 0;
+  let _raidRerenderDeferred = false;
+  let selectedRaidRef = null;
 
-  function buildRigDragGhost(item) {
+  function ensureRaidGridUids(grid, prefix = 'rd_') {
+    if (!grid || !Array.isArray(grid.items)) return;
+    const seen = new Set();
+    grid.items.forEach(it => {
+      if (!it || typeof it !== 'object') return;
+      if (GameStorage && GameStorage.ensureItemUid) GameStorage.ensureItemUid(it, prefix, seen);
+      else {
+        if (!it.uid || seen.has(it.uid)) it.uid = prefix + Date.now().toString(36).slice(-4) + '_' + Math.random().toString(36).slice(2, 8);
+        seen.add(it.uid);
+      }
+    });
+  }
+
+  function findRaidItemIdx(list, item) {
+    if (!Array.isArray(list) || !item) return -1;
+    let idx = list.indexOf(item);
+    if (idx >= 0) return idx;
+    if (item.uid) idx = list.findIndex(x => x && x.uid === item.uid);
+    return idx;
+  }
+
+  function setRaidDropZoneVisual(armed, hot) {
+    const dz = document.getElementById('inv-drop-zone');
+    if (!dz) return;
+    dz.classList.toggle('drag-armed', !!armed);
+    dz.classList.toggle('drop-hot', !!hot);
+    const txt = dz.querySelector('.inv-drop-zone-txt');
+    if (txt) {
+      txt.textContent = hot
+        ? '放开立即丢弃到地面'
+        : (armed ? '拖曳至此或移出窗口外 · 丢弃到地面' : '拖曳物品或装备至此 · 丢弃到地面');
+    }
+  }
+
+  function cancelActiveSpatialDrag() {
+    const drag = rigDragState;
+    if (!drag) {
+      setRaidDropZoneVisual(false, false);
+      return;
+    }
+    rigDragState = null;
+    if (drag.cleanupListeners) drag.cleanupListeners();
+    if (drag.timer) clearTimeout(drag.timer);
+    if (drag.srcEl) drag.srcEl.classList.remove('rig-dragging-src', 'rig-item-dragging', 'dragging');
+    if (drag.ghost && drag.ghost.parentNode) drag.ghost.parentNode.removeChild(drag.ghost);
+    const fab = document.getElementById('zt-drag-rotate-fab');
+    if (fab) fab.classList.add('hidden');
+    clearRigDropHighlight();
+    setRaidDropZoneVisual(false, false);
+    if (_raidRerenderDeferred) {
+      _raidRerenderDeferred = false;
+      const invOv = document.getElementById('inventory-overlay');
+      if (invOv && !invOv.classList.contains('hidden')) renderRaidGrids();
+    }
+  }
+
+  function buildRigDragGhost(item, wOverride = null, hOverride = null, rotOverride = null) {
     const ghost = document.createElement('div');
     ghost.className = 'rig-drag-ghost rig-art-drag-preview';
-    const imgUrl = window.EquipmentVisuals ? EquipmentVisuals.getItemImage(item) : '';
-    const roundsTxt = item.gearType === 'magazine'
-      ? `${item.rounds ?? item.loadedRounds ?? 0}/${item.maxRounds || '—'}发`
-      : (item.gearType === 'ammo' ? `×${item.ammoCount || 0}` : `${item.w || 1}×${item.h || 1}格`);
-    ghost.innerHTML = `${imgUrl ? `<img src="${imgUrl}" alt="" />` : ''}<span>${item.name || '物品'}</span><small style="color:#a5ff3d;font-size:10px;text-shadow:0 0 6px #a5ff3d;">${roundsTxt}</small>`;
+    const w = Math.max(1, Number(wOverride) || item.w || 1);
+    const h = Math.max(1, Number(hOverride) || item.h || 1);
+    const isRot = rotOverride != null ? !!rotOverride : !!item.rotated;
+    const thumbHtml = buildItemThumbHtml(item, w, h, '');
+    const numTxt = item.gearType === 'magazine'
+      ? `${item.rounds ?? item.loadedRounds ?? 0}/${item.maxRounds || 30}`
+      : (item.gearType === 'ammo' ? `${item.ammoCount || 0}` : `${w}×${h}`);
+    const labelTxt = getCompactCardTag(item) || item.name || '';
+    ghost.innerHTML = `<div class="zt-ghost-thumb ${isRot ? 'is-rotated' : ''}" style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;${isRot ? 'transform:rotate(90deg);' : ''}">${thumbHtml}</div><small style="color:#42ffce;font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:900;">${labelTxt ? labelTxt + ' · ' : ''}${numTxt}</small>`;
     document.body.appendChild(ghost);
+    if (window.GameModels && GameModels.hydrateItemThumbs) {
+      GameModels.hydrateItemThumbs(ghost, () => item);
+    }
     return ghost;
   }
 
+  function rotateActiveSpatialDrag() {
+    const drag = rigDragState;
+    if (!drag || !drag.active || !drag.item) return;
+    if (drag.curW === drag.curH) return;
+    const tmp = drag.curW;
+    drag.curW = drag.curH;
+    drag.curH = tmp;
+    drag.curRotated = !drag.curRotated;
+    if (drag.ghost) {
+      if (drag.ghost.parentNode) drag.ghost.parentNode.removeChild(drag.ghost);
+      drag.ghost = buildRigDragGhost(drag.item, drag.curW, drag.curH, drag.curRotated);
+      const yOff = drag.isTouch ? -40 : 0;
+      drag.ghost.style.left = `${drag.lastX}px`;
+      drag.ghost.style.top = `${drag.lastY + yOff}px`;
+    }
+    if (window.GameAudio && GameAudio.uiClick) GameAudio.uiClick();
+    paintRigDropFeedback(evalRigDropAtPoint(drag.lastX, drag.lastY, drag), drag);
+  }
+
+  function bindGlobalSpatialRotateControls() {
+    if (bindGlobalSpatialRotateControls._bound) return;
+    bindGlobalSpatialRotateControls._bound = true;
+    // 全域捕獲層：拖曳結束後僅吞掉該次放開殘留的單一 click（80ms 內且遇新 pointerdown 立刻解鎖），絕不誤擋玩家下一次正常點擊
+    window.addEventListener('pointerdown', () => { _suppressClickUntil = 0; }, true);
+    window.addEventListener('click', e => {
+      if (performance.now() < _suppressClickUntil) {
+        _suppressClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+    window.addEventListener('keydown', e => {
+      if (!rigDragState || !rigDragState.active) return;
+      if (e.code === 'KeyR' || e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        rotateActiveSpatialDrag();
+      } else if (e.code === 'Escape') {
+        cancelActiveSpatialDrag();
+      }
+    });
+    window.addEventListener('blur', cancelActiveSpatialDrag);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancelActiveSpatialDrag(); });
+    const fab = document.getElementById('zt-drag-rotate-fab');
+    if (fab) {
+      fab.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        rotateActiveSpatialDrag();
+      });
+    }
+  }
+
   function clearRigDropHighlight() {
-    const box = document.getElementById('stash-rig-box');
-    if (box) {
-      box.classList.remove('rig-drag-active');
-      box.querySelectorAll('.rig-cell.rig-drop-valid, .rig-cell.rig-drop-invalid, .rig-cell.rig-art-drop-valid, .rig-cell.rig-art-drop-invalid').forEach(c => {
-        c.classList.remove('rig-drop-valid', 'rig-drop-invalid', 'rig-art-drop-valid', 'rig-art-drop-invalid');
+    ['stash-rig-box', 'stash-backpack-box'].forEach(id => {
+      const box = document.getElementById(id);
+      if (!box) return;
+      box.classList.remove('rig-drag-active', 'stash-drop-target-active');
+      box.querySelectorAll('.rig-drop-valid, .rig-drop-invalid, .rig-art-drop-valid, .rig-art-drop-invalid, .bag-drop-valid, .bag-drop-invalid, .zt-drop-merge').forEach(c => {
+        c.classList.remove('rig-drop-valid', 'rig-drop-invalid', 'rig-art-drop-valid', 'rig-art-drop-invalid', 'bag-drop-valid', 'bag-drop-invalid', 'zt-drop-merge');
       });
       const reasonEl = box.querySelector('#rig-drop-reason');
-      if (reasonEl) { reasonEl.textContent = ''; reasonEl.classList.add('hidden'); }
-    }
+      if (reasonEl) { reasonEl.innerHTML = ''; reasonEl.classList.add('hidden'); }
+    });
     const stashGrid = document.getElementById('stash-items-grid');
-    if (stashGrid) stashGrid.classList.remove('stash-drop-target-active');
-    const bagBox = document.getElementById('stash-backpack-box');
-    if (bagBox) bagBox.classList.remove('stash-drop-target-active');
+    if (stashGrid) {
+      stashGrid.classList.remove('stash-drop-target-active');
+      stashGrid.querySelectorAll('.zt-drop-valid, .zt-drop-invalid, .zt-drop-merge, .part-drop').forEach(c => {
+        c.classList.remove('zt-drop-valid', 'zt-drop-invalid', 'zt-drop-merge', 'part-drop');
+      });
+    }
+    document.querySelectorAll('.zt-equip-slot.zt-drop-hover, .zt-equip-slot.zt-drop-deny, .zt-equip-slot.part-drop, .tactical-eq-tile.drop-target, .tactical-eq-tile.zt-drop-deny, .mini-pd-slot.drop-target').forEach(el => {
+      el.classList.remove('zt-drop-hover', 'zt-drop-deny', 'part-drop', 'drop-target');
+    });
+    document.querySelectorAll('#inventory-overlay .raid-spatial-cell').forEach(c => {
+      c.classList.remove('zt-drop-valid', 'zt-drop-invalid', 'zt-drop-merge');
+    });
+    const dz = document.getElementById('inv-drop-zone');
+    if (dz) dz.classList.remove('drop-hot');
+  }
+
+  function findOverlappingGridItems(list, gx, gy, w, h, ignoreItem, ignoreItem2 = null) {
+    return (list || []).filter(ex => {
+      if (!ex) return false;
+      if (ignoreItem && (ex === ignoreItem || (ignoreItem.uid && ex.uid === ignoreItem.uid))) return false;
+      if (ignoreItem2 && (ex === ignoreItem2 || (ignoreItem2.uid && ex.uid === ignoreItem2.uid))) return false;
+      const exGx = Number.isInteger(ex.gx) ? ex.gx : ex._stashGx;
+      const exGy = Number.isInteger(ex.gy) ? ex.gy : ex._stashGy;
+      if (!Number.isInteger(exGx) || !Number.isInteger(exGy)) return false;
+      const ew = Math.max(1, ex.w || 1), eh = Math.max(1, ex.h || 1);
+      return gx < exGx + ew && gx + w > exGx && gy < exGy + eh && gy + h > exGy;
+    });
+  }
+
+  function resolveCellCoordsFromGrid(gridEl, cellSelector, clientX, clientY, cols, rows) {
+    let gx = -1, gy = -1;
+    if (document.elementsFromPoint) {
+      const hitCell = document.elementsFromPoint(clientX, clientY).find(el => el && el.matches && el.matches(cellSelector));
+      if (hitCell) {
+        gx = parseInt(hitCell.dataset.gx, 10);
+        gy = parseInt(hitCell.dataset.gy, 10);
+      }
+    }
+    if (!Number.isInteger(gx) || gx < 0 || !Number.isInteger(gy) || gy < 0) {
+      const rect = gridEl.getBoundingClientRect();
+      const cellW = rect.width / Math.max(1, cols);
+      const cellH = rect.height / Math.max(1, rows);
+      gx = Math.floor((clientX - rect.left) / Math.max(1, cellW));
+      gy = Math.floor((clientY - rect.top) / Math.max(1, cellH));
+    }
+    return {
+      gx: Math.max(0, Math.min(Math.max(0, cols - 1), gx)),
+      gy: Math.max(0, Math.min(Math.max(0, rows - 1), gy))
+    };
+  }
+
+  function canSwapBackToOrigin(drag, targetItem) {
+    if (!targetItem || !drag || !drag.item) return false;
+    if (targetItem === drag.item || (targetItem.uid && targetItem.uid === drag.item.uid)) return false;
+    const origSrc = drag.source;
+    if (origSrc === 'raid-equip' || origSrc === 'lobby-equip') return false;
+    if (origSrc === 'rig' || origSrc === 'raid-rig') {
+      if (GameData.canItemGoInRig && !GameData.canItemGoInRig(targetItem)) return false;
+    }
+    const tw = Math.max(1, targetItem.w || 1), th = Math.max(1, targetItem.h || 1);
+    const s = GameStorage.get();
+    if (origSrc === 'rig') {
+      const { cols, rows } = GameStorage.rigSize(s);
+      const pockets = GameStorage.rigPockets ? GameStorage.rigPockets(s) : [{ startCol: 0, endCol: cols, cols, rows }];
+      const igx = Number.isInteger(drag.item.gx) ? drag.item.gx : 0;
+      const igy = Number.isInteger(drag.item.gy) ? drag.item.gy : 0;
+      return igx + tw <= cols && igy + th <= rows
+        && (!GameStorage.pocketSpanValid || GameStorage.pocketSpanValid(pockets, igx, igy, tw, th))
+        && findOverlappingGridItems(s.rigItems, igx, igy, tw, th, drag.item, targetItem).length === 0;
+    }
+    if (origSrc === 'backpack') {
+      const { cols, rows } = GameStorage.backpackSize(s);
+      const igx = Number.isInteger(drag.item.gx) ? drag.item.gx : 0;
+      const igy = Number.isInteger(drag.item.gy) ? drag.item.gy : 0;
+      return igx + tw <= cols && igy + th <= rows && findOverlappingGridItems(s.backpackItems, igx, igy, tw, th, drag.item, targetItem).length === 0;
+    }
+    if (origSrc === 'stash') return true;
+    if (origSrc.startsWith('raid-')) {
+      const g = raidGridRef(origSrc.slice(5));
+      if (!g) return false;
+      const igx = Number.isInteger(drag.item.gx) ? drag.item.gx : 0;
+      const igy = Number.isInteger(drag.item.gy) ? drag.item.gy : 0;
+      if (origSrc === 'raid-rig' && g.pockets && g.pockets.length) {
+        let cx = 0;
+        const pSegs = g.pockets.map(p => { const seg = { startCol: cx, endCol: cx + p.cols, rows: p.rows }; cx += p.cols; return seg; });
+        if (!pSegs.some(p => igx >= p.startCol && igx + tw <= p.endCol && igy + th <= p.rows)) return false;
+      }
+      return igx + tw <= g.cols && igy + th <= g.rows && findOverlappingGridItems(g.items, igx, igy, tw, th, drag.item, targetItem).length === 0;
+    }
+    return false;
   }
 
   function evalRigDropAtPoint(clientX, clientY, drag) {
-    const box = document.getElementById('stash-rig-box');
-    const gridEl = box && box.querySelector('.rig-grid');
-    if (!box || !gridEl) return { zone: 'none' };
-    const rect = gridEl.getBoundingClientRect();
-    if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
-      const cols = parseInt(gridEl.dataset.cols, 10) || 0;
-      const rows = parseInt(gridEl.dataset.rows, 10) || 0;
-      if (cols <= 0 || rows <= 0) {
-        return { zone: 'rig', valid: false, reason: '未装备胸挂' };
-      }
-      const item = drag.item;
-      const w = Math.max(1, item.w || 1), h = Math.max(1, item.h || 1);
-      let gx = -1, gy = -1;
-      if (document.elementsFromPoint) {
-        const hitCell = document.elementsFromPoint(clientX, clientY).find(el => el && el.classList && el.classList.contains('rig-cell'));
-        if (hitCell) {
-          gx = parseInt(hitCell.dataset.gx, 10);
-          gy = parseInt(hitCell.dataset.gy, 10);
+    const probeItem = { ...drag.item, w: drag.curW, h: drag.curH, rotated: drag.curRotated };
+    const w = drag.curW, h = drag.curH;
+
+    // A. In-Raid Inventory Overlay Mode
+    const invOv = document.getElementById('inventory-overlay');
+    if (invOv && !invOv.classList.contains('hidden')) {
+      // 1. Dedicated Ground Drop Zone (#inv-drop-zone) — always reachable on every viewport!
+      const dropZone = document.getElementById('inv-drop-zone');
+      if (dropZone) {
+        const dr = dropZone.getBoundingClientRect();
+        if (clientX >= dr.left && clientX <= dr.right && clientY >= dr.top && clientY <= dr.bottom) {
+          return { zone: 'raid-ground', viaZone: true, valid: true };
         }
       }
-      if (!Number.isInteger(gx) || gx < 0 || !Number.isInteger(gy) || gy < 0) {
-        const cellW = rect.width / cols;
-        const cellH = rect.height / rows;
-        gx = Math.floor((clientX - rect.left) / cellW);
-        gy = Math.floor((clientY - rect.top) / cellH);
+      // 2. Outside .inv-window -> Ground Drop
+      const win = invOv.querySelector('.inv-window');
+      if (win) {
+        const wr = win.getBoundingClientRect();
+        if (clientX < wr.left || clientX > wr.right || clientY < wr.top || clientY > wr.bottom) {
+          return { zone: 'raid-ground', viaOutside: true, valid: true };
+        }
       }
-      gx = Math.max(0, Math.min(cols - 1, gx));
-      gy = Math.max(0, Math.min(rows - 1, gy));
-      if (GameData.canItemGoInRig && !GameData.canItemGoInRig(item)) {
-        return { zone: 'rig', gx, gy, w, h, valid: false, reason: '胸挂只收弹匣、弹药和战术消耗品' };
+      // 3. Self Equipment Square Tiles (#inv-self-paperdoll [data-pd-slot])
+      const pdSlots = invOv.querySelectorAll('#inv-self-paperdoll [data-pd-slot]');
+      for (const sl of pdSlots) {
+        const sr = sl.getBoundingClientRect();
+        if (clientX >= sr.left && clientX <= sr.right && clientY >= sr.top && clientY <= sr.bottom) {
+          const st = sl.dataset.pdSlot;
+          if (drag.source === 'raid-equip' && drag.slotType === st) {
+            return { zone: 'none' };
+          }
+          const kind = getGearKind(probeItem);
+          const liveL = (window.GameEngine && GameEngine.getRaidLoadout) ? (GameEngine.getRaidLoadout() || {}) : {};
+          const okDirect = kind === st;
+          const okAttOnGun = st === 'weapon' && kind === 'attachment' && !!liveL.weaponId;
+          const okAmmoOnGun = (st === 'weapon' || st === 'magazine') && kind === 'ammo' && !probeItem._rigPreloaded;
+          return {
+            zone: 'raid-equip',
+            slotEl: sl,
+            slotType: okAttOnGun ? 'attachment' : (okAmmoOnGun ? 'ammo' : st),
+            visualSlot: st,
+            valid: okDirect || okAttOnGun || okAmmoOnGun
+          };
+        }
       }
-      const ignoreItem = drag.source === 'rig' ? item : null;
-      if (gx + w > cols || gy + h > rows) {
-        return { zone: 'rig', gx, gy, w, h, valid: false, reason: '空间不足' };
+      // 4. Raid 2D Spatial Grids: rig, bag, safe, crate
+      const raidTargets = [
+        { type: 'rig', el: document.getElementById('grid-rig') },
+        { type: 'bag', el: document.getElementById('grid-backpack') },
+        { type: 'safe', el: document.getElementById('grid-safe') },
+        { type: 'crate', el: document.getElementById('grid-container') }
+      ];
+      for (const rt of raidTargets) {
+        const gEl = rt.el;
+        const g = raidGridRef(rt.type);
+        if (!gEl || !g || g.cols <= 0 || g.rows <= 0) continue;
+        const gr = gEl.getBoundingClientRect();
+        if (clientX < gr.left || clientX > gr.right || clientY < gr.top || clientY > gr.bottom) continue;
+        const { gx, gy } = resolveCellCoordsFromGrid(gEl, '.raid-spatial-cell', clientX, clientY, g.cols, g.rows);
+        if (rt.type === 'rig' && GameData.canItemGoInRig && !GameData.canItemGoInRig(probeItem)) {
+          return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: false };
+        }
+        // Self-equipped gear can be dragged directly into bag or crate (or rig if magazine)
+        if (drag.source === 'raid-equip') {
+          if (rt.type === 'safe') return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: false };
+          if (gx + w > g.cols || gy + h > g.rows) return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: false };
+          const hitsEq = findOverlappingGridItems(g.items, gx, gy, w, h, null);
+          return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: hitsEq.length === 0, mode: 'unequip-place' };
+        }
+        if (gx + w > g.cols || gy + h > g.rows) {
+          return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: false };
+        }
+        if (rt.type === 'rig' && Array.isArray(g.pockets) && g.pockets.length) {
+          let cx = 0;
+          const pSegs = g.pockets.map(p => { const seg = { startCol: cx, endCol: cx + p.cols, rows: p.rows }; cx += p.cols; return seg; });
+          if (!pSegs.some(p => gx >= p.startCol && gx + w <= p.endCol && gy + h <= p.rows)) {
+            return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: false };
+          }
+        }
+        const ignore = drag.source === ('raid-' + rt.type) ? drag.item : null;
+        const hits = findOverlappingGridItems(g.items, gx, gy, w, h, ignore);
+        if (hits.length === 0) return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: true, mode: 'place' };
+        if (hits.length === 1 && hits[0] !== drag.item && GameStorage.tryMergeStackItems && GameStorage.tryMergeStackItems(hits[0], probeItem, true).ok) {
+          return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: true, mode: 'merge', targetItem: hits[0] };
+        }
+        if (hits.length === 1 && canSwapBackToOrigin(drag, hits[0])) {
+          return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: true, mode: 'swap', targetItem: hits[0] };
+        }
+        return { zone: 'raid-grid', raidType: rt.type, gridEl: gEl, gx, gy, w, h, valid: false };
       }
-      const canPlace = GameStorage.canPlaceInRigAt(item, gx, gy, ignoreItem);
-      if (!canPlace) {
-        return { zone: 'rig', gx, gy, w, h, valid: false, reason: '格子已占用' };
-      }
-      return { zone: 'rig', gx, gy, w, h, valid: true, reason: '' };
+      return { zone: 'none' };
     }
-    if (drag.source === 'rig') {
+
+    // B. Lobby Stash / Loadout Mode (#tab-stash)
+    const s = GameStorage.get();
+
+    // 0. Dragging an equipped slot from Lobby Paperdoll -> Stash or Backpack to unequip
+    if (drag.source === 'lobby-equip') {
       const stashGrid = document.getElementById('stash-items-grid');
       if (stashGrid) {
         const sr = stashGrid.getBoundingClientRect();
         if (clientX >= sr.left && clientX <= sr.right && clientY >= sr.top && clientY <= sr.bottom) {
-          return { zone: 'stash', valid: true, reason: '' };
+          return { zone: 'lobby-unequip', target: 'stash', valid: true };
         }
       }
-      const bagBox = document.getElementById('stash-backpack-box');
-      if (bagBox) {
-        const br = bagBox.getBoundingClientRect();
-        if (clientX >= br.left && clientX <= br.right && clientY >= br.top && clientY <= br.bottom) {
-          const okBag = GameStorage.canFitInBackpack(drag.item);
-          return { zone: 'backpack', valid: okBag, reason: okBag ? '' : '背包空间不足' };
+      return { zone: 'none' };
+    }
+
+    // 1. Tactical Chest Rig (#stash-rig-box)
+    const rigBox = document.getElementById('stash-rig-box');
+    const rigGridEl = rigBox && rigBox.querySelector('.rig-grid');
+    if (rigBox && rigGridEl) {
+      const rr = rigGridEl.getBoundingClientRect();
+      if (clientX >= rr.left && clientX <= rr.right && clientY >= rr.top && clientY <= rr.bottom) {
+        const cols = parseInt(rigGridEl.dataset.cols, 10) || 0;
+        const rows = parseInt(rigGridEl.dataset.rows, 10) || 0;
+        if (cols <= 0 || rows <= 0) return { zone: 'rig', valid: false, reason: '未装备胸挂' };
+        const { gx, gy } = resolveCellCoordsFromGrid(rigGridEl, '.rig-cell', clientX, clientY, cols, rows);
+        if (GameData.canItemGoInRig && !GameData.canItemGoInRig(probeItem)) {
+          return { zone: 'rig', gx, gy, w, h, valid: false, reason: '胸挂只收弹匣、弹药和战术消耗品' };
         }
+        const ignoreItem = drag.source === 'rig' ? drag.item : null;
+        if (gx + w > cols || gy + h > rows) {
+          return { zone: 'rig', gx, gy, w, h, valid: false, reason: '空间不足' };
+        }
+        if (GameStorage.pocketSpanValid && GameStorage.rigPockets && !GameStorage.pocketSpanValid(GameStorage.rigPockets(s), gx, gy, w, h)) {
+          return { zone: 'rig', gx, gy, w, h, valid: false, reason: '跨隔层不可放' };
+        }
+        if (GameStorage.canPlaceInRigAt(probeItem, gx, gy, ignoreItem)) {
+          return { zone: 'rig', gx, gy, w, h, valid: true, mode: 'place', reason: '' };
+        }
+        const hits = findOverlappingGridItems(s.rigItems, gx, gy, w, h, ignoreItem);
+        if (hits.length === 1 && hits[0] !== drag.item && GameStorage.tryMergeStackItems && GameStorage.tryMergeStackItems(hits[0], probeItem, true).ok) {
+          return { zone: 'rig', gx, gy, w, h, valid: true, mode: 'merge', targetItem: hits[0], reason: '' };
+        }
+        if (hits.length === 1 && canSwapBackToOrigin(drag, hits[0])) {
+          return { zone: 'rig', gx, gy, w, h, valid: true, mode: 'swap', targetItem: hits[0], reason: '' };
+        }
+        return { zone: 'rig', gx, gy, w, h, valid: false, reason: '格子已占用' };
       }
     }
+
+    // 2. Tactical Backpack 2D Grid (#stash-backpack-grid)
+    const bagBox = document.getElementById('stash-backpack-box');
+    const bagGridEl = document.getElementById('stash-backpack-grid');
+    if (bagBox && bagGridEl) {
+      const br = bagGridEl.getBoundingClientRect();
+      if (clientX >= br.left && clientX <= br.right && clientY >= br.top && clientY <= br.bottom) {
+        const cols = parseInt(bagGridEl.dataset.cols, 10) || 2;
+        const rows = parseInt(bagGridEl.dataset.rows, 10) || 2;
+        const { gx, gy } = resolveCellCoordsFromGrid(bagGridEl, '.bag-cell', clientX, clientY, cols, rows);
+        const ignoreItem = drag.source === 'backpack' ? drag.item : null;
+        if (gx + w > cols || gy + h > rows) {
+          return { zone: 'backpack', gx, gy, w, h, valid: false, reason: '背包空间不足' };
+        }
+        if (GameStorage.canPlaceInBackpackAt(probeItem, gx, gy, ignoreItem)) {
+          return { zone: 'backpack', gx, gy, w, h, valid: true, mode: 'place', reason: '' };
+        }
+        const hits = findOverlappingGridItems(s.backpackItems, gx, gy, w, h, ignoreItem);
+        if (hits.length === 1 && hits[0] !== drag.item && GameStorage.tryMergeStackItems && GameStorage.tryMergeStackItems(hits[0], probeItem, true).ok) {
+          return { zone: 'backpack', gx, gy, w, h, valid: true, mode: 'merge', targetItem: hits[0], reason: '' };
+        }
+        if (hits.length === 1 && canSwapBackToOrigin(drag, hits[0])) {
+          return { zone: 'backpack', gx, gy, w, h, valid: true, mode: 'swap', targetItem: hits[0], reason: '' };
+        }
+        return { zone: 'backpack', gx, gy, w, h, valid: false, reason: '格子已占用' };
+      }
+    }
+
+    // 3. Equipment Slots ([data-equip-drop]) + Attachment-to-Equipped-Weapon Mounting
+    const equipCards = document.querySelectorAll('#tab-stash [data-equip-drop]');
+    for (const card of equipCards) {
+      const er = card.getBoundingClientRect();
+      if (clientX >= er.left && clientX <= er.right && clientY >= er.top && clientY <= er.bottom) {
+        const slotType = card.dataset.equipDrop;
+        const norm = window.__normalizeStashGearItem ? window.__normalizeStashGearItem({ ...probeItem }) : probeItem;
+        const itemType = norm.gearType || getGearKind(norm);
+        if (slotType === 'weapon' && itemType === 'attachment' && s.equippedWeapon && drag.source === 'stash') {
+          return { zone: 'lobby-mount-part', slotEl: card, target: s.equippedWeapon, valid: true };
+        }
+        return { zone: 'equip', slotEl: card, slotType, valid: itemType === slotType && !!norm.gearId };
+      }
+    }
+
+    // 4. Warehouse 2D Grid (#stash-items-grid) + Attachment-to-Stash-Weapon Mounting
+    const stashGrid = document.getElementById('stash-items-grid');
+    if (stashGrid) {
+      const sr = stashGrid.getBoundingClientRect();
+      if (clientX >= sr.left && clientX <= sr.right && clientY >= sr.top && clientY <= sr.bottom) {
+        if (drag.source === 'stash' && probeItem.gearType === 'attachment' && document.elementsFromPoint) {
+          const hitCard = document.elementsFromPoint(clientX, clientY).find(el => el && el.matches && el.matches('.stash-grid-item[data-stash-select-idx]') && el !== drag.srcEl);
+          if (hitCard) {
+            const wIdx = parseInt(hitCard.dataset.stashSelectIdx, 10);
+            const wIt = s.stash[wIdx];
+            if (wIt && wIt.gearType === 'weapon') {
+              return { zone: 'lobby-mount-part', slotEl: hitCard, target: wIt, valid: true };
+            }
+          }
+        }
+        const cols = parseInt(stashGrid.dataset.cols, 10) || 10;
+        const rows = parseInt(stashGrid.dataset.rows, 10) || 10;
+        const { gx, gy } = resolveCellCoordsFromGrid(stashGrid, '.stash-bg-cell', clientX, clientY, cols, rows);
+        const ignoreItem = drag.source === 'stash' ? drag.item : null;
+        const inBounds = gx + w <= cols && gy + h <= rows;
+        const hits = inBounds ? findOverlappingGridItems(s.stash, gx, gy, w, h, ignoreItem) : [];
+        if (inBounds && hits.length === 0) {
+          return { zone: 'stash', gx, gy, w, h, valid: true, mode: 'place' };
+        }
+        if (inBounds && hits.length === 1 && hits[0] !== drag.item && GameStorage.tryMergeStackItems && GameStorage.tryMergeStackItems(hits[0], probeItem, true).ok) {
+          return { zone: 'stash', gx, gy, w, h, valid: true, mode: 'merge', targetItem: hits[0] };
+        }
+        if (drag.source !== 'stash') {
+          return { zone: 'stash', gx, gy, w, h, valid: true, mode: 'auto' };
+        }
+        return { zone: 'stash', gx, gy, w, h, valid: false };
+      }
+    }
+
     return { zone: 'none' };
   }
 
   function paintRigDropFeedback(res, drag) {
     clearRigDropHighlight();
-    const box = document.getElementById('stash-rig-box');
-    if (box) box.classList.add('rig-drag-active');
+    const isRaidDrag = drag && (drag.source.startsWith('raid-') || drag.source === 'raid-equip');
+    setRaidDropZoneVisual(isRaidDrag, res.zone === 'raid-ground');
+    const rigBox = document.getElementById('stash-rig-box');
+    const bagBox = document.getElementById('stash-backpack-box');
+    if (rigBox && res.zone === 'rig') rigBox.classList.add('rig-drag-active');
+    if (bagBox && res.zone === 'backpack') bagBox.classList.add('rig-drag-active');
     if (drag.ghost) {
       drag.ghost.classList.remove('valid', 'invalid');
-      if (res.zone === 'rig' || res.zone === 'stash' || res.zone === 'backpack') {
-        drag.ghost.classList.add(res.valid ? 'valid' : 'invalid');
-      }
+      if (res.zone !== 'none') drag.ghost.classList.add(res.valid ? 'valid' : 'invalid');
     }
-    if (res.zone === 'rig' && box) {
-      const gridEl = box.querySelector('.rig-grid');
+    if (res.zone === 'rig' && rigBox) {
+      const gridEl = rigBox.querySelector('.rig-grid');
       const cols = parseInt((gridEl && gridEl.dataset.cols) || '0', 10);
       const rows = parseInt((gridEl && gridEl.dataset.rows) || '0', 10);
       if (gridEl && Number.isInteger(res.gx) && Number.isInteger(res.gy)) {
@@ -6636,22 +7322,88 @@ window.GameUI = (function () {
             const cx = res.gx + x, cy = res.gy + y;
             if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
             const cell = gridEl.querySelector(`.rig-cell[data-gx="${cx}"][data-gy="${cy}"]`);
-            if (cell) cell.classList.add(cls, artCls);
+            if (cell) {
+              cell.classList.add(cls, artCls);
+              if (res.mode === 'merge' || res.mode === 'swap') cell.classList.add('zt-drop-merge');
+            }
           }
         }
       }
-      const reasonEl = box.querySelector('#rig-drop-reason');
+      const reasonEl = rigBox.querySelector('#rig-drop-reason');
       if (reasonEl && !res.valid && res.reason) {
-        reasonEl.textContent = `⚠ ${res.reason}`;
+        reasonEl.innerHTML = `${uiIcon('ico-mag')}${uiIcon('ico-ammo')}${uiIcon('ico-med')}<span class="sr-only">${res.reason}</span>`;
         reasonEl.classList.remove('hidden');
       }
-    } else if (res.zone === 'stash') {
+    } else if (res.zone === 'backpack' && bagBox) {
+      const gridEl = document.getElementById('stash-backpack-grid');
+      const cols = parseInt((gridEl && gridEl.dataset.cols) || '2', 10);
+      const rows = parseInt((gridEl && gridEl.dataset.rows) || '2', 10);
+      if (gridEl && Number.isInteger(res.gx) && Number.isInteger(res.gy)) {
+        const cls = res.valid ? 'bag-drop-valid' : 'bag-drop-invalid';
+        for (let y = 0; y < (res.h || 1); y++) {
+          for (let x = 0; x < (res.w || 1); x++) {
+            const cx = res.gx + x, cy = res.gy + y;
+            if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+            const cell = gridEl.querySelector(`.bag-cell[data-gx="${cx}"][data-gy="${cy}"]`);
+            if (cell) {
+              cell.classList.add(cls);
+              if (res.mode === 'merge' || res.mode === 'swap') cell.classList.add('zt-drop-merge');
+            }
+          }
+        }
+      }
+    } else if (res.zone === 'stash' || res.zone === 'lobby-unequip') {
       const stashGrid = document.getElementById('stash-items-grid');
-      if (stashGrid) stashGrid.classList.add('stash-drop-target-active');
-    } else if (res.zone === 'backpack' && res.valid) {
-      const bagBox = document.getElementById('stash-backpack-box');
-      if (bagBox) bagBox.classList.add('stash-drop-target-active');
+      if (stashGrid) {
+        if (res.zone === 'lobby-unequip' || res.mode === 'auto') {
+          stashGrid.classList.add('stash-drop-target-active');
+        } else if (Number.isInteger(res.gx) && Number.isInteger(res.gy)) {
+          const cols = parseInt(stashGrid.dataset.cols || '10', 10);
+          const rows = parseInt(stashGrid.dataset.rows || '10', 10);
+          const cls = res.valid ? 'zt-drop-valid' : 'zt-drop-invalid';
+          for (let y = 0; y < (res.h || 1); y++) {
+            for (let x = 0; x < (res.w || 1); x++) {
+              const cx = res.gx + x, cy = res.gy + y;
+              if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+              const cell = stashGrid.querySelector(`.stash-bg-cell[data-gx="${cx}"][data-gy="${cy}"]`);
+              if (cell) {
+                cell.classList.add(cls);
+                if (res.mode === 'merge') cell.classList.add('zt-drop-merge');
+              }
+            }
+          }
+        }
+      }
+    } else if ((res.zone === 'equip' || res.zone === 'lobby-mount-part') && res.slotEl) {
+      res.slotEl.classList.add(res.valid ? 'zt-drop-hover' : 'zt-drop-deny');
+      if (res.zone === 'lobby-mount-part') res.slotEl.classList.add('part-drop');
+    } else if (res.zone === 'raid-equip' && res.slotEl) {
+      res.slotEl.classList.add(res.valid ? 'drop-target' : 'zt-drop-deny');
+    } else if (res.zone === 'raid-grid' && res.gridEl) {
+      const g = raidGridRef(res.raidType);
+      if (g && Number.isInteger(res.gx) && Number.isInteger(res.gy)) {
+        const cls = res.valid ? 'zt-drop-valid' : 'zt-drop-invalid';
+        for (let y = 0; y < (res.h || 1); y++) {
+          for (let x = 0; x < (res.w || 1); x++) {
+            const cx = res.gx + x, cy = res.gy + y;
+            if (cx < 0 || cy < 0 || cx >= g.cols || cy >= g.rows) continue;
+            const cell = res.gridEl.querySelector(`.raid-spatial-cell[data-gx="${cx}"][data-gy="${cy}"]`);
+            if (cell) {
+              cell.classList.add(cls);
+              if (res.mode === 'merge' || res.mode === 'swap') cell.classList.add('zt-drop-merge');
+            }
+          }
+        }
+      }
     }
+  }
+
+  function removeItemFromLobbySource(s, source, item) {
+    const list = source === 'rig' ? s.rigItems : (source === 'backpack' ? s.backpackItems : (source === 'stash' ? s.stash : null));
+    if (!Array.isArray(list) || !item) return null;
+    const idx = GameStorage.findItemIdxByRefOrUid ? GameStorage.findItemIdxByRefOrUid(list, item) : list.indexOf(item);
+    if (idx < 0) return null;
+    return list.splice(idx, 1)[0];
   }
 
   function finishRigDrag(clientX, clientY) {
@@ -6659,86 +7411,261 @@ window.GameUI = (function () {
     if (!drag) return;
     rigDragState = null;
     if (drag.timer) clearTimeout(drag.timer);
-    if (drag.srcEl) drag.srcEl.classList.remove('rig-dragging-src', 'rig-item-dragging');
+    if (drag.srcEl) drag.srcEl.classList.remove('rig-dragging-src', 'rig-item-dragging', 'dragging');
     if (drag.ghost && drag.ghost.parentNode) drag.ghost.parentNode.removeChild(drag.ghost);
+    const fab = document.getElementById('zt-drag-rotate-fab');
+    if (fab) fab.classList.add('hidden');
     clearRigDropHighlight();
-    if (!drag.active) return;
+    setRaidDropZoneVisual(false, false);
+    const wasActive = !!drag.active;
+    if (wasActive) _suppressClickUntil = performance.now() + 80;
+    if (!wasActive) {
+      if (_raidRerenderDeferred) { _raidRerenderDeferred = false; renderRaidGrids(); }
+      return;
+    }
 
     const res = evalRigDropAtPoint(clientX, clientY, drag);
     const s = GameStorage.get();
-    if (res.zone === 'rig') {
-      if (!res.valid) {
-        showUiToast(res.reason || '无法放入胸挂', 'warn');
+    const movedItem = { ...drag.item, w: drag.curW, h: drag.curH, rotated: drag.curRotated };
+    const origPos = {
+      gx: Number.isInteger(drag.item.gx) ? drag.item.gx : (Number.isInteger(drag.item._stashGx) ? drag.item._stashGx : 0),
+      gy: Number.isInteger(drag.item.gy) ? drag.item.gy : (Number.isInteger(drag.item._stashGy) ? drag.item._stashGy : 0)
+    };
+
+    // ==================== 1. IN-RAID ATOMIC DROPS ====================
+    if (drag.source === 'raid-equip') {
+      if (res.zone === 'raid-ground') {
+        if (window.GameEngine && GameEngine.unequipRaidGear && GameEngine.unequipRaidGear(drag.slotType, true)) {
+          selectedRaidRef = null;
+          if (GameAudio.uiClick) GameAudio.uiClick();
+          renderRaidGrids();
+        }
         return;
       }
-      if (drag.source === 'rig') {
-        const ok = GameStorage.placeItemInRigAt(drag.item, res.gx, res.gy, drag.item);
-        if (ok) { GameStorage.save(); GameAudio.uiClick(); refreshLobby(); }
-      } else if (drag.source === 'stash') {
-        const idx = s.stash.indexOf(drag.item);
-        if (idx >= 0) {
-          const placed = GameStorage.placeItemInRigAt(drag.item, res.gx, res.gy);
-          if (placed) {
-            s.stash.splice(idx, 1);
-            GameStorage.save();
-            GameAudio.uiClick();
-            refreshLobby();
+      if (res.zone === 'raid-grid' && res.valid) {
+        const dstGrid = raidGridRef(res.raidType);
+        if (dstGrid && window.GameEngine && GameEngine.unequipRaidGear) {
+          const ok = GameEngine.unequipRaidGear(drag.slotType, false, {
+            targetGridRef: dstGrid, gx: res.gx, gy: res.gy, w: drag.curW, h: drag.curH, rotated: drag.curRotated
+          });
+          if (ok !== false) {
+            selectedRaidRef = null;
+            if (GameAudio.uiClick) GameAudio.uiClick();
+            renderRaidGrids();
           }
         }
-      } else if (drag.source === 'backpack') {
-        const idx = (s.backpackItems || []).indexOf(drag.item);
-        if (idx >= 0) {
-          const placed = GameStorage.placeItemInRigAt(drag.item, res.gx, res.gy);
-          if (placed) {
-            s.backpackItems.splice(idx, 1);
-            GameStorage.save();
-            GameAudio.uiClick();
-            refreshLobby();
-          }
-        }
-      }
-    } else if (res.zone === 'stash' && drag.source === 'rig') {
-      const removed = GameStorage.removeItemFromRig(drag.item.uid || drag.index);
-      if (removed) {
-        GameStorage.addItemToStash(removed);
-        GameStorage.save();
-        GameAudio.uiClick();
-        refreshLobby();
-      }
-    } else if (res.zone === 'backpack' && drag.source === 'rig') {
-      if (!res.valid) {
-        showUiToast(res.reason || '背包空间不足', 'warn');
         return;
       }
-      const removed = GameStorage.removeItemFromRig(drag.item.uid || drag.index);
-      if (removed) {
-        if (!Array.isArray(s.backpackItems)) s.backpackItems = [];
-        s.backpackItems.push(removed);
-        GameStorage.save();
-        GameAudio.uiClick();
-        refreshLobby();
+      if (_raidRerenderDeferred) { _raidRerenderDeferred = false; renderRaidGrids(); }
+      return;
+    }
+
+    if (drag.source.startsWith('raid-')) {
+      const srcType = drag.source.slice(5);
+      const srcGrid = raidGridRef(srcType);
+      const srcItems = srcGrid ? srcGrid.items : null;
+
+      if (res.zone === 'raid-ground') {
+        if (!srcItems) return;
+        if (srcType === 'crate' && curCrate && curCrate.isDroppedItem) {
+          showDropBanner('📦 该物品已经在地面上');
+          return;
+        }
+        const idx = findRaidItemIdx(srcItems, drag.item);
+        if (idx < 0) { renderRaidGrids(); return; } // 嚴防來源不存在卻複製丟地
+        const [removed] = srcItems.splice(idx, 1);
+        const dropObj = { ...removed, w: drag.curW, h: drag.curH, rotated: drag.curRotated };
+        if (window.GameEngine && GameEngine.dropItemToWorld) GameEngine.dropItemToWorld(dropObj);
+        selectedRaidRef = null;
+        if (srcType === 'crate' && curCrate && curCrate.isDroppedItem && curCrate.items.length === 0) {
+          curCrate = null;
+          if (window.GameEngine && GameEngine.cleanupEmptyDroppedCrates) GameEngine.cleanupEmptyDroppedCrates();
+        }
+        showDropBanner(`🗑️ 已将【${dropObj.name || '物品'}】丢弃到地面`);
+        renderRaidGrids();
+        return;
       }
-    } else {
-      showUiToast('已放回原位');
+
+      if (res.zone === 'raid-equip') {
+        if (!res.valid || !srcItems) {
+          if (_raidRerenderDeferred) { _raidRerenderDeferred = false; renderRaidGrids(); }
+          return;
+        }
+        const idx = findRaidItemIdx(srcItems, drag.item);
+        if (idx < 0) { renderRaidGrids(); return; }
+        const realItem = srcItems[idx];
+        const gearId = String(realItem.attId || realItem.gearId || realItem.unlockWeaponId || realItem.id || '').replace(/^gear_/, '').replace(/^att_/, '');
+        if (!gearId || !window.GameEngine || !GameEngine.equipRaidGear) return;
+        const extra = {
+          forceEquip: true,
+          skinId: realItem.skinId,
+          mods: realItem.mods,
+          name: realItem.name,
+          carried: !!realItem.carried,
+          modCarried: realItem.modCarried,
+          attSlot: realItem.attSlot || (GameData.findAttachmentSlot ? GameData.findAttachmentSlot(gearId) : ''),
+          rounds: realItem.rounds,
+          ammoCount: realItem.ammoCount ?? realItem.ammoAmt,
+          ammoAmt: realItem.ammoAmt ?? realItem.ammoCount,
+          _rigPreloaded: !!realItem._rigPreloaded
+        };
+        const [removed] = srcItems.splice(idx, 1);
+        const ok = GameEngine.equipRaidGear(res.slotType, gearId, extra);
+        if (!ok) {
+          srcItems.splice(idx, 0, removed);
+        } else {
+          selectedRaidRef = null;
+          if (srcType === 'crate' && curCrate && curCrate.isDroppedItem && curCrate.items.length === 0) {
+            curCrate = null;
+            if (GameEngine.cleanupEmptyDroppedCrates) GameEngine.cleanupEmptyDroppedCrates();
+          }
+          if (GameAudio.lootReveal) GameAudio.lootReveal('gold');
+          else if (GameAudio.uiClick) GameAudio.uiClick();
+        }
+        renderRaidGrids();
+        return;
+      }
+
+      if (res.zone === 'raid-grid') {
+        if (!res.valid || !srcGrid) {
+          if (_raidRerenderDeferred) { _raidRerenderDeferred = false; renderRaidGrids(); }
+          return;
+        }
+        const dstGrid = raidGridRef(res.raidType);
+        if (!dstGrid) return;
+
+        // 同格原位未旋轉 → no-op
+        if (srcGrid === dstGrid && res.mode === 'place' && res.gx === origPos.gx && res.gy === origPos.gy && drag.curW === drag.item.w && drag.curH === drag.item.h && !!drag.curRotated === !!drag.item.rotated) {
+          if (_raidRerenderDeferred) { _raidRerenderDeferred = false; renderRaidGrids(); }
+          return;
+        }
+
+        if (res.mode === 'merge' && res.targetItem) {
+          const sIdx = findRaidItemIdx(srcGrid.items, drag.item);
+          const tIdx = findRaidItemIdx(dstGrid.items, res.targetItem);
+          if (sIdx < 0 || tIdx < 0) { renderRaidGrids(); return; }
+          const realSrc = srcGrid.items[sIdx];
+          const realDst = dstGrid.items[tIdx];
+          if (realSrc === realDst || (realSrc.uid && realSrc.uid === realDst.uid)) { renderRaidGrids(); return; }
+          const mr = GameStorage.tryMergeStackItems(realDst, realSrc, false);
+          if (mr && mr.ok && mr.consumedAll) {
+            const curS = findRaidItemIdx(srcGrid.items, realSrc);
+            if (curS >= 0) srcGrid.items.splice(curS, 1);
+          }
+        } else if (res.mode === 'swap' && res.targetItem) {
+          const sIdx = findRaidItemIdx(srcGrid.items, drag.item);
+          const tIdx = findRaidItemIdx(dstGrid.items, res.targetItem);
+          if (sIdx < 0 || tIdx < 0) { renderRaidGrids(); return; }
+          const realSrc = srcGrid.items[sIdx];
+          const realDst = dstGrid.items[tIdx];
+          if (realSrc === realDst || (realSrc.uid && realSrc.uid === realDst.uid)) { renderRaidGrids(); return; }
+          // 二次確認交換後無與第三方重疊，保證嚴格守恆
+          const dstConflict = findOverlappingGridItems(dstGrid.items, res.gx, res.gy, drag.curW, drag.curH, realSrc, realDst);
+          const srcConflict = findOverlappingGridItems(srcGrid.items, origPos.gx, origPos.gy, Math.max(1, realDst.w || 1), Math.max(1, realDst.h || 1), realSrc, realDst);
+          if (dstConflict.length || srcConflict.length) { renderRaidGrids(); return; }
+          srcGrid.items.splice(sIdx, 1);
+          const tIdx2 = findRaidItemIdx(dstGrid.items, realDst);
+          if (tIdx2 < 0) { srcGrid.items.splice(sIdx, 0, realSrc); renderRaidGrids(); return; }
+          dstGrid.items.splice(tIdx2, 1);
+          srcGrid.items.push({ ...realDst, gx: origPos.gx, gy: origPos.gy, searched: true });
+          dstGrid.items.push({ ...realSrc, w: drag.curW, h: drag.curH, rotated: drag.curRotated, gx: res.gx, gy: res.gy, searched: true });
+        } else {
+          const sIdx = findRaidItemIdx(srcGrid.items, drag.item);
+          if (sIdx < 0) { renderRaidGrids(); return; }
+          const realSrc = srcGrid.items[sIdx];
+          const conflict = findOverlappingGridItems(dstGrid.items, res.gx, res.gy, drag.curW, drag.curH, srcGrid === dstGrid ? realSrc : null);
+          if (conflict.length) { renderRaidGrids(); return; }
+          srcGrid.items.splice(sIdx, 1);
+          dstGrid.items.push({ ...realSrc, w: drag.curW, h: drag.curH, rotated: drag.curRotated, gx: res.gx, gy: res.gy, searched: true });
+        }
+        if (srcType === 'crate' && curCrate && curCrate.isDroppedItem && curCrate.items.length === 0) {
+          curCrate = null;
+          if (window.GameEngine && GameEngine.cleanupEmptyDroppedCrates) GameEngine.cleanupEmptyDroppedCrates();
+        }
+        if (GameAudio.uiClick) GameAudio.uiClick();
+        renderRaidGrids();
+        return;
+      }
+
+      if (_raidRerenderDeferred) { _raidRerenderDeferred = false; renderRaidGrids(); }
+      return;
+    }
+
+    // ==================== 2. LOBBY ATOMIC DROPS ====================
+    if (res.zone === 'lobby-unequip' && drag.source === 'lobby-equip') {
+      if (GameStorage.unequipToStash(drag.slotType)) {
+        GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+      }
+      return;
+    }
+    if (res.zone === 'lobby-mount-part' && res.valid && res.target) {
+      mountPartOn(res.target, drag.item);
+      return;
+    }
+    if ((res.zone === 'rig' || res.zone === 'backpack' || res.zone === 'stash') && res.valid) {
+      if (GameStorage.atomicMoveLobbyItem) {
+        const mv = GameStorage.atomicMoveLobbyItem({
+          source: drag.source,
+          item: drag.item,
+          targetZone: res.zone,
+          gx: res.gx,
+          gy: res.gy,
+          w: drag.curW,
+          h: drag.curH,
+          rotated: drag.curRotated,
+          mode: res.mode || 'place',
+          targetItem: res.targetItem || null
+        });
+        if (mv && mv.ok && !mv.noop) {
+          GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+        }
+      }
+      return;
+    }
+    if (res.zone === 'equip' && res.valid) {
+      if (drag.source === 'stash') {
+        const sIdx = GameStorage.findItemIdxByRefOrUid ? GameStorage.findItemIdxByRefOrUid(s.stash, drag.item) : s.stash.indexOf(drag.item);
+        if (sIdx >= 0 && window.__equipPhysicalItemFromStash && window.__equipPhysicalItemFromStash(res.slotType, sIdx)) {
+          GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+        }
+      } else {
+        const removed = removeItemFromLobbySource(s, drag.source, drag.item);
+        if (removed) {
+          const norm = window.__normalizeStashGearItem ? window.__normalizeStashGearItem(removed) : removed;
+          if (norm.gearId && norm.gearType === res.slotType) {
+            GameStorage.wearGear(res.slotType, norm);
+            GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+          } else {
+            // 異常不合規時退回倉庫，絕不丟失
+            GameStorage.addItemToStash(removed);
+            GameStorage.save(); refreshLobby();
+          }
+        }
+      }
     }
   }
 
   function attachRigPointerDragSource(el, getPayload) {
     if (!el || el.dataset.rigDragBound === '1') return;
     el.dataset.rigDragBound = '1';
-    el.addEventListener('dragstart', ev => {
-      const p = getPayload();
-      if (!el.draggable || !p || !p.item || p.item.gearType !== 'attachment') {
-        ev.preventDefault();
-      }
-    });
+    bindGlobalSpatialRotateControls();
+    el.draggable = false;
+    el.addEventListener('dragstart', ev => { ev.preventDefault(); });
     el.addEventListener('pointerdown', e => {
-      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
-      if (e.target && e.target.closest && e.target.closest('button, select, input')) return;
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') {
+        if (e.button === 2 && rigDragState && rigDragState.active) {
+          e.preventDefault();
+          rotateActiveSpatialDrag();
+        }
+        return;
+      }
+      if (e.target && e.target.closest && e.target.closest('button, select, input, option')) return;
+      // 若已有未清理拖曳殘留，立刻先終止再起新拖曳
+      if (rigDragState) cancelActiveSpatialDrag();
       const payload = getPayload();
       if (!payload || !payload.item) return;
       const isTouch = e.pointerType === 'touch';
-      if (!isTouch && !el.draggable) e.preventDefault();
+      if (!isTouch) e.preventDefault();
       const drag = {
         ...payload,
         srcEl: el,
@@ -6746,25 +7673,38 @@ window.GameUI = (function () {
         isTouch,
         startX: e.clientX,
         startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        curW: Math.max(1, payload.item.w || 1),
+        curH: Math.max(1, payload.item.h || 1),
+        curRotated: !!payload.item.rotated,
         active: false,
         ghost: null,
-        timer: null
+        timer: null,
+        cleanupListeners: null
       };
       rigDragState = drag;
 
       const activate = (cx, cy) => {
         if (rigDragState !== drag || drag.active) return;
+        hideZeroTextTooltip();
         drag.active = true;
+        drag.lastX = cx;
+        drag.lastY = cy;
         el.classList.add(drag.source === 'rig' ? 'rig-item-dragging' : 'rig-dragging-src');
-        drag.ghost = buildRigDragGhost(drag.item);
+        drag.ghost = buildRigDragGhost(drag.item, drag.curW, drag.curH, drag.curRotated);
         const yOff = drag.isTouch ? -40 : 0;
         drag.ghost.style.left = `${cx}px`;
         drag.ghost.style.top = `${cy + yOff}px`;
+        if (drag.curW !== drag.curH) {
+          const fab = document.getElementById('zt-drag-rotate-fab');
+          if (fab) fab.classList.remove('hidden');
+        }
         paintRigDropFeedback(evalRigDropAtPoint(cx, cy, drag), drag);
       };
 
       if (isTouch) {
-        drag.timer = setTimeout(() => activate(drag.startX, drag.startY), 200);
+        drag.timer = setTimeout(() => activate(drag.startX, drag.startY), 190);
       }
 
       const onMove = ev => {
@@ -6780,10 +7720,12 @@ window.GameUI = (function () {
             }
             return;
           }
-          if (Math.hypot(dx, dy) >= 6) activate(ev.clientX, ev.clientY);
+          if (Math.hypot(dx, dy) >= 5) activate(ev.clientX, ev.clientY);
           else return;
         }
         ev.preventDefault();
+        drag.lastX = ev.clientX;
+        drag.lastY = ev.clientY;
         const yOff = drag.isTouch ? -40 : 0;
         if (drag.ghost) {
           drag.ghost.style.left = `${ev.clientX}px`;
@@ -6797,6 +7739,7 @@ window.GameUI = (function () {
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onCancel);
       };
+      drag.cleanupListeners = cleanupListeners;
       const onUp = ev => {
         if (ev.pointerId !== drag.pointerId) return;
         cleanupListeners();
@@ -6804,14 +7747,7 @@ window.GameUI = (function () {
       };
       const onCancel = ev => {
         if (ev.pointerId !== drag.pointerId) return;
-        cleanupListeners();
-        if (rigDragState === drag) {
-          if (drag.timer) clearTimeout(drag.timer);
-          if (drag.srcEl) drag.srcEl.classList.remove('rig-dragging-src', 'rig-item-dragging');
-          if (drag.ghost && drag.ghost.parentNode) drag.ghost.parentNode.removeChild(drag.ghost);
-          clearRigDropHighlight();
-          rigDragState = null;
-        }
+        cancelActiveSpatialDrag();
       };
 
       window.addEventListener('pointermove', onMove, { passive: false });
@@ -6820,98 +7756,108 @@ window.GameUI = (function () {
     });
   }
 
-  const RIG_ONBOARD_STEPS = [
-    '1/3 胸挂备弹换弹直取',
-    '2/3 长按拖入胸挂',
-    '3/3 绿框可放 · 红框不可'
-  ];
-  let rigOnboardStep = 0;
-
   function renderRigBox() {
     const box = document.getElementById('stash-rig-box');
     if (!box) return;
     const s = GameStorage.get();
+    if (GameStorage.settleRig) GameStorage.settleRig(s);
     const curRig = (s.equippedRig && GameData.TACTICAL_RIGS) ? GameData.TACTICAL_RIGS[s.equippedRig] : null;
     const p = GameStorage.getRaidAmmoPlan();
     const rigItems = Array.isArray(s.rigItems) ? s.rigItems : [];
     const magCount = rigItems.filter(it => it && it.gearType === 'magazine').length;
     const rigRounds = (p.rigMagRounds || 0) + (p.rigLooseAmmo || 0);
-    const onboardHtml = !s.rigOnboardDone ? `
-      <div class="rig-onboard-banner">
-        <span>${uiIcon('ico-rig')} ${RIG_ONBOARD_STEPS[rigOnboardStep] || RIG_ONBOARD_STEPS[0]}</span>
-        <span style="display:flex;gap:4px;">
-          <button type="button" class="btn-outline sm" data-rig-ob="next" style="padding:2px 8px;font-size:11.5px;">${rigOnboardStep < 2 ? '下一步' : '知道了'}</button>
-          <button type="button" class="btn-outline sm" data-rig-ob="skip" style="padding:2px 7px;font-size:11.5px;opacity:0.8;">跳过</button>
-        </span>
-      </div>` : '';
+    const ver = GameData.APP_BUILD || 284;
 
     if (!curRig) {
       box.innerHTML = `
-        ${onboardHtml}
-        <div class="rig-head"><span class="rig-head-title">${uiIcon('ico-rig')} 胸挂 · 未装备</span><b>0/0</b></div>
-        <div class="rig-empty-hint" data-rig-empty-click="1">点击上方 +买 装备胸挂</div>
-        <div id="rig-drop-reason" class="rig-drop-reason hidden"></div>
-        <div class="rig-foot"><span>携弹 <b>${p.carry}</b>（枪${p.loaded}＋挂${rigRounds}）</span></div>`;
+        <div class="zt-container-head">
+          <span class="zt-head-icon-wrap">
+            <img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=${ver}" alt="" />
+            <b class="zt-cap-num">0/0</b>
+          </span>
+          <span class="zt-head-actions">
+            <button type="button" class="btn-amber zt-icon-btn" data-quick-buy="rig" aria-label="购买胸挂">${uiIcon('ico-plus')}</button>
+            <b class="zt-dim-badge">0×0</b>
+          </span>
+        </div>
+        <div class="rig-grid rig-pockets-deck rig-art-grid" data-cols="0" data-rows="0" style="min-height:48px;align-items:center;justify-content:center;opacity:0.55;">
+          ${uiIcon('ico-rig')}
+        </div>
+        <div id="rig-drop-reason" class="rig-drop-reason hidden"></div>`;
     } else {
       const cols = curRig.cols;
       const rows = curRig.rows;
       const totalCells = cols * rows;
       const usedCells = rigItems.reduce((sum, it) => sum + Math.max(1, (it.w || 1) * (it.h || 1)), 0);
-      box.innerHTML = `
-        ${onboardHtml}
-        <div class="rig-head">
-          <span class="rig-head-title">${uiIcon('ico-rig')} 胸挂 ${usedCells}/${totalCells} · 匣${magCount} · 弹${rigRounds}</span>
-          <b>${cols}×${rows}</b>
-        </div>
-        <div class="rig-grid rig-art-grid" data-cols="${cols}" data-rows="${rows}" style="grid-template-columns:repeat(${cols},minmax(0,1fr));">
-          ${Array.from({ length: totalCells }, (_, i) => {
-            const gx = i % cols, gy = Math.floor(i / cols);
-            return `<i class="rig-cell rig-art-slot" data-gx="${gx}" data-gy="${gy}" style="grid-column:${gx + 1};grid-row:${gy + 1};"></i>`;
-          }).join('')}
-          ${rigItems.map((it, idx) => {
+      const pockets = GameStorage.rigPockets ? GameStorage.rigPockets(s) : [{ index: 0, startCol: 0, endCol: cols, cols, rows }];
+      const vp = (window.getGameViewportSize && window.getGameViewportSize()) || { width: window.innerWidth, height: window.innerHeight };
+      const rCellPx = vp.width <= 640 ? 34 : 38;
+
+      const pocketsHtml = pockets.map(pk => {
+        let pkCells = '';
+        for (let r = 0; r < pk.rows; r++) {
+          for (let c = 0; c < pk.cols; c++) {
+            const gx = pk.startCol + c, gy = r;
+            pkCells += `<i class="rig-cell rig-art-slot" data-gx="${gx}" data-gy="${gy}" data-pocket="${pk.index}" style="grid-column:${c + 1};grid-row:${r + 1};"></i>`;
+          }
+        }
+        const pkItems = rigItems.map((it, idx) => ({ it, idx }))
+          .filter(({ it }) => it && (it.gx || 0) >= pk.startCol && (it.gx || 0) < pk.endCol)
+          .map(({ it, idx }) => {
             const rMeta = resolveItemRarity(it);
-            const isMag = it.gearType === 'magazine';
-            const rounds = isMag ? Math.max(0, Number(it.rounds ?? it.loadedRounds ?? 0)) : (it.gearType === 'ammo' ? (it.ammoCount || 0) : 0);
-            const badgeHtml = isMag
-              ? `<span class="rig-item-rounds ${rounds > 0 ? '' : 'empty'}">${rounds > 0 ? `${rounds}发` : '空匣'}</span>`
-              : (it.gearType === 'ammo' ? `<span class="rig-item-rounds">×${rounds}</span>` : '');
-            return `<div class="rig-item ${it.gearType || ''}" data-rig-idx="${idx}" data-rig-uid="${it.uid || ''}" style="grid-column:${(it.gx || 0) + 1}/span ${it.w || 1};grid-row:${(it.gy || 0) + 1}/span ${it.h || 1};border-color:${rMeta.color};" title="${it.name}${isMag ? `（${rounds}发，拖出可回仓库）` : '（拖出可回仓库）'}">
-              <span class="rig-item-name">${isMag ? (it.name || '弹匣').replace(/^Lv\d+\s*/, '') : (it.name || '物资')}</span>
-              ${badgeHtml}
+            const localX = (it.gx || 0) - pk.startCol;
+            const w = Math.max(1, it.w || 1), h = Math.max(1, it.h || 1);
+            const isSel = selectedContainerRef.source === 'rig' && selectedContainerRef.index === idx;
+            return `<div class="rig-item zt-grid-item ${it.gearType || ''} rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''} ${isSel ? 'selected' : ''}" data-tier="${rMeta.key}" data-rig-idx="${idx}" data-rig-uid="${it.uid || ''}" style="grid-column:${localX + 1}/span ${w};grid-row:${(it.gy || 0) + 1}/span ${h};">
+              ${buildZeroTextCardInner(it, w, h, 'rig_' + idx)}
             </div>`;
-          }).join('')}
+          }).join('');
+        return `<div class="rig-pocket-group" data-pocket-idx="${pk.index}" style="grid-template-columns:repeat(${pk.cols},${rCellPx}px);grid-template-rows:repeat(${pk.rows},${rCellPx}px);">${pkCells}${pkItems}</div>`;
+      }).join('');
+
+      box.innerHTML = `
+        <div class="zt-container-head">
+          <span class="zt-head-icon-wrap">
+            <img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=${ver}" alt="" />
+            <b class="zt-cap-num">${usedCells}/${totalCells}</b>
+          </span>
+          <span class="zt-head-actions">
+            <span class="zt-num-chip">${uiIcon('ico-mag')}<b>${magCount}</b></span>
+            <span class="zt-num-chip">${uiIcon('ico-ammo')}<b>${rigRounds}</b></span>
+            <b class="zt-dim-badge">${cols}×${rows}</b>
+          </span>
         </div>
-        ${!rigItems.length ? `<div class="rig-empty-hint" data-rig-empty-click="1">拖入弹匣 / 弹药</div>` : ''}
-        <div id="rig-drop-reason" class="rig-drop-reason hidden"></div>
-        <div class="rig-foot" title="拖出胸挂即可退回仓库">
-          <span>携弹 <b>${p.carry}</b>（枪${p.loaded}＋挂${rigRounds}）</span>
-          <span>拖出退仓</span>
-        </div>`;
+        <div class="rig-grid rig-pockets-deck rig-art-grid" data-cols="${cols}" data-rows="${rows}">
+          ${pocketsHtml}
+        </div>
+        <div id="rig-drop-reason" class="rig-drop-reason hidden"></div>`;
+
+      if (window.GameModels && GameModels.hydrateItemThumbs) {
+        GameModels.hydrateItemThumbs(box, wrap => {
+          const k = String(wrap.dataset.thumbKey || '');
+          const i = k.startsWith('rig_') ? parseInt(k.slice(4), 10) : parseInt(k, 10);
+          return Number.isFinite(i) ? rigItems[i] : null;
+        });
+      }
 
       box.querySelectorAll('.rig-item[data-rig-idx]').forEach(el => {
         const idx = parseInt(el.dataset.rigIdx, 10);
+        bindZeroTextTooltip(el, () => (GameStorage.get().rigItems || [])[idx]);
         attachRigPointerDragSource(el, () => ({ source: 'rig', index: idx, item: GameStorage.get().rigItems[idx] }));
+        el.addEventListener('click', () => {
+          selectedContainerRef = { source: 'rig', index: idx };
+          document.querySelectorAll('#tab-stash .zt-grid-item.selected').forEach(n => n.classList.remove('selected'));
+          el.classList.add('selected');
+          GameAudio.uiClick();
+          const bar = document.getElementById('stash-selected-bar');
+          if (bar) renderStashTab();
+        });
+        el.addEventListener('dblclick', () => {
+          const it = (GameStorage.get().rigItems || [])[idx];
+          if (it) openItem3DInspect(it);
+        });
       });
     }
-
-    const emptyHint = box.querySelector('[data-rig-empty-click]');
-    if (emptyHint) {
-      emptyHint.addEventListener('click', () => {
-        showUiToast('按住并拖动，才能放入胸挂');
-      });
-    }
-    box.querySelectorAll('button[data-rig-ob]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const act = btn.dataset.rigOb;
-        if (act === 'skip' || rigOnboardStep >= 2) {
-          GameStorage.get().rigOnboardDone = true;
-          GameStorage.save();
-        } else {
-          rigOnboardStep += 1;
-        }
-        renderRigBox();
-      });
-    });
   }
 
   const GUNSMITH_PRESET_MAX = 12;
@@ -7607,18 +8553,18 @@ window.GameUI = (function () {
       canvas.addEventListener('webglcontextlost', e => e.preventDefault());
       skinRenderer.setPixelRatio(dev.isLowEnd ? 1.0 : (dev.isMobile ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 2)));
       skinRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-      skinRenderer.toneMappingExposure = 1.05;
+      skinRenderer.toneMappingExposure = 1.04;
       skinScene = new THREE.Scene();
       if (!dev.isLowEnd && GameModels.createStudioEnvMap) skinScene.environment = GameModels.createStudioEnvMap(skinRenderer);
       skinCamera = new THREE.PerspectiveCamera(45, 1, 0.1, 50);
       skinCamera.position.set(0, 0.25, 1.35);
 
-      const hemi = new THREE.HemisphereLight(0xf4f8ff, 0x263244, 1.05);
-      const key = new THREE.DirectionalLight(0xffffff, 1.35);
+      const hemi = new THREE.HemisphereLight(0xeef5ff, 0x1a2436, 0.78);
+      const key = new THREE.DirectionalLight(0xfff8f0, 1.48);
       key.position.set(2.6, 3.8, 3.6);
-      const rim = new THREE.DirectionalLight(0x9ad8f0, 0.75);
-      rim.position.set(-3.2, 1.4, -2.6);
-      const fill = new THREE.DirectionalLight(0xffe4c4, 0.38);
+      const rim = new THREE.DirectionalLight(0x7fd8ff, 0.96);
+      rim.position.set(-3.2, 1.6, -2.6);
+      const fill = new THREE.DirectionalLight(0xffdcb8, 0.40);
       fill.position.set(1.2, -2.0, 2.2);
       skinScene.add(hemi, key, rim, fill);
 
@@ -9104,11 +10050,12 @@ window.GameUI = (function () {
     const prog = save.missions.progress || {};
     const claimed = save.missions.claimed || [];
 
-    // 分類篩選導覽列（全部／主線／每日／每週／懸賞委託）
+    // 分類篩選導覽列（全部／主线／每日／每周／悬赏委托，統一使用戰術 SVG 圖示零 Emoji）
+    const mCatIcon = id => uiIcon(id === 'main' ? 'ico-target' : id === 'daily' ? 'ico-bolt' : id === 'weekly' ? 'ico-radar' : id === 'bounty' ? 'ico-vault' : 'ico-list');
     const filterEl = document.getElementById('missions-filter');
     if (filterEl) {
       filterEl.innerHTML = (GameData.MISSION_CATEGORIES || []).map(c =>
-        `<button class="mission-filter-btn ${c.id === _missionsActiveCat ? 'active' : ''}" data-mcat="${c.id}" type="button">${c.icon} ${c.name}</button>`
+        `<button class="mission-filter-btn ${c.id === _missionsActiveCat ? 'active' : ''}" data-mcat="${c.id}" type="button">${mCatIcon(c.id)} ${c.name}</button>`
       ).join('');
       filterEl.querySelectorAll('button[data-mcat]').forEach(b => {
         b.addEventListener('click', () => {
@@ -9127,15 +10074,15 @@ window.GameUI = (function () {
       _missionsActiveCat === 'all' || (m.category || 'npc') === _missionsActiveCat
     );
     listEl.innerHTML = visible.map(m => {
-      const npc = (GameData.NPCS && GameData.NPCS[m.npcId]) || { icon: '📋', name: '战术指挥部', role: '任务', color: '#2cf4ff', quote: '' };
-      const cat = (GameData.MISSION_CATEGORIES || []).find(c => c.id === (m.category || 'npc')) || { name: '委托', icon: '📋' };
+      const npc = (GameData.NPCS && GameData.NPCS[m.npcId]) || { icon: '', name: '战术指挥部', role: '任务', color: '#2cf4ff', quote: '' };
+      const cat = (GameData.MISSION_CATEGORIES || []).find(c => c.id === (m.category || 'npc')) || { id: 'all', name: '委托' };
       const cur = Math.min(m.target, prog[m.stat] || 0);
       const pct = Math.min(100, Math.round((cur / m.target) * 100));
       const isDone = cur >= m.target;
       const isClaimed = claimed.includes(m.id);
       const starN = m.stars || 1;
       const stars = '★'.repeat(starN) + '☆'.repeat(Math.max(0, 5 - starN));
-      const ava = npc.avatar ? `<img src="${npc.avatar}" alt="${npc.name}">` : `<span>${npc.icon}</span>`;
+      const ava = npc.avatar ? `<img src="${npc.avatar}" alt="${npc.name}">` : `<span>${uiIcon('ico-solo')}</span>`;
       const rwChips = [];
       if (m.reward.ticket && GameData.GEAR_TICKETS && GameData.GEAR_TICKETS[m.reward.ticket.tier]) {
         rwChips.push(`<span class="rw-chip">${GameData.GEAR_TICKETS[m.reward.ticket.tier].name}×${m.reward.ticket.amt}</span>`);
@@ -9151,7 +10098,7 @@ window.GameUI = (function () {
               <div style="font-size:12px;font-weight:800;color:${npc.color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${npc.name}</div>
               <div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${npc.role}</div>
             </div>
-            <span class="mission-cat-tag">${cat.icon} ${cat.name}</span>
+            <span class="mission-cat-tag">${mCatIcon(cat.id)} ${cat.name}</span>
           </div>
           <div class="mission-quote">${npc.quote || ''}</div>
           <div style="font-weight:800;font-size:13.5px;">${m.title} <span class="mission-stars">${stars}</span></div>
@@ -11346,35 +12293,53 @@ window.GameUI = (function () {
   }
 
   // ==================== TARKOV 2D GRID INVENTORY ====================
-  function findFreeSlot(grid, w, h) {
+  function findFreeSlot(grid, w, h, item = null) {
+    if (!grid || grid.cols <= 0 || grid.rows <= 0) return null;
+    const isRig = Array.isArray(grid.pockets) && grid.pockets.length > 0;
+    if (isRig && item && GameData.canItemGoInRig && !GameData.canItemGoInRig(item)) return null;
+    let pSegs = null;
+    if (isRig) {
+      let cx = 0;
+      pSegs = grid.pockets.map(p => {
+        const seg = { startCol: cx, endCol: cx + p.cols, rows: p.rows };
+        cx += p.cols;
+        return seg;
+      });
+    }
     const occ = Array.from({ length: grid.rows }, () => Array(grid.cols).fill(false));
-    grid.items.forEach(it => {
-      for (let dy = 0; dy < it.h; dy++) {
-        for (let dx = 0; dx < it.w; dx++) {
-          if (it.gy + dy < grid.rows && it.gx + dx < grid.cols) {
-            occ[it.gy + dy][it.gx + dx] = true;
+    (grid.items || []).forEach(it => {
+      if (!it) return;
+      const iw = Math.max(1, it.w || 1), ih = Math.max(1, it.h || 1);
+      for (let dy = 0; dy < ih; dy++) {
+        for (let dx = 0; dx < iw; dx++) {
+          if ((it.gy || 0) + dy < grid.rows && (it.gx || 0) + dx < grid.cols) {
+            occ[(it.gy || 0) + dy][(it.gx || 0) + dx] = true;
           }
         }
       }
     });
-    for (let r = 0; r <= grid.rows - h; r++) {
-      for (let c = 0; c <= grid.cols - w; c++) {
-        let ok = true;
-        for (let dy = 0; dy < h; dy++) {
-          for (let dx = 0; dx < w; dx++) {
-            if (occ[r + dy][c + dx]) ok = false;
+    const bw = Math.max(1, w || 1), bh = Math.max(1, h || 1);
+    const dims = bw !== bh ? [[bw, bh, false], [bh, bw, true]] : [[bw, bh, false]];
+    for (const [tw, th, flipped] of dims) {
+      for (let r = 0; r <= grid.rows - th; r++) {
+        for (let c = 0; c <= grid.cols - tw; c++) {
+          if (pSegs && !pSegs.some(p => c >= p.startCol && c + tw <= p.endCol && r + th <= p.rows)) continue;
+          let ok = true;
+          for (let dy = 0; dy < th && ok; dy++) {
+            for (let dx = 0; dx < tw; dx++) {
+              if (occ[r + dy][c + dx]) { ok = false; break; }
+            }
           }
+          if (ok) return { gx: c, gy: r, w: tw, h: th, rotated: item ? (flipped ? !item.rotated : !!item.rotated) : flipped };
         }
-        if (ok) return { gx: c, gy: r };
       }
     }
     return null;
   }
 
-  // ============ 戰利品／裝備拖曳與子彈彈匣占格（WorkBuddy） ============
-  const RAID_GEAR_SLOTS = ['helmet', 'armor', 'weapon', 'backpack', 'magazine', 'knife'];
-  const RAID_SLOT_FIELD = { helmet: 'helmetId', armor: 'armorId', weapon: 'weaponId', backpack: 'backpackId' };
-  let dragPayload = null;
+  // ============ 戰利品／裝備方格化與統一 Pointer 拖曳（單一狀態機，零複製零丟不掉） ============
+  const RAID_GEAR_SLOTS = ['helmet', 'armor', 'rig', 'weapon', 'backpack', 'magazine', 'knife'];
+  const RAID_SLOT_FIELD = { helmet: 'helmetId', armor: 'armorId', rig: 'rigId', weapon: 'weaponId', backpack: 'backpackId' };
   let dropBannerTimer = null;
 
   function getGearKind(it) {
@@ -11384,6 +12349,7 @@ window.GameUI = (function () {
     const id = String(it.gearId || it.unlockWeaponId || it.unlockArmorId || it.id || '').replace(/^gear_/, '');
     if (GameData.HELMETS && GameData.HELMETS[id]) return 'helmet';
     if (GameData.ARMORS && GameData.ARMORS[id]) return 'armor';
+    if (GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[id]) return 'rig';
     if (GameData.BACKPACKS && GameData.BACKPACKS[id]) return 'backpack';
     if (GameData.MAGAZINES && GameData.MAGAZINES[id]) return 'magazine';
     if (it.gearType === 'attachment' || it.attSlot || (id && typeof GameData.findAttachmentSlot === 'function' && GameData.findAttachmentSlot(id))) return 'attachment';
@@ -11408,6 +12374,7 @@ window.GameUI = (function () {
   }
 
   function raidGridRef(type) {
+    if (type === 'rig') return curRigGrid;
     if (type === 'bag') return curBag;
     if (type === 'safe') return curSafe;
     if (type === 'crate' && curCrate) return curCrate;
@@ -11423,18 +12390,18 @@ window.GameUI = (function () {
     return !!findFreeSlot(g, Math.max(1, item.w || 1), Math.max(1, item.h || 1));
   }
 
-  // 引擎約定：unequipRaidGear(slotType, dropToGround=false) 回傳 true/false，內部處理入包或丟地並提示（由主總管對接 Claude 線）
   function unequipRaidSlotToBag(slotType, dropToGround = false) {
     if (window.GameEngine && typeof GameEngine.unequipRaidGear === 'function') {
       const ok = GameEngine.unequipRaidGear(slotType, dropToGround);
-      if (ok !== false) renderRaidGrids();
+      if (ok !== false) {
+        selectedRaidRef = null;
+        renderRaidGrids();
+      }
       return ok;
     }
-    showDropBanner('⚠️ 卸下裝備需引擎介面 unequipRaidGear（待引擎線對接），目前未掛載');
     return false;
   }
 
-  // 換裝前預判：背包是否裝得下即將被換下的舊裝備
   function previewEquipOverflow(slotType) {
     if (!window.GameEngine || !GameEngine.getRaidLoadout || !curBag) return false;
     const field = RAID_SLOT_FIELD[slotType];
@@ -11446,60 +12413,27 @@ window.GameUI = (function () {
     return !findFreeSlot(curBag, Math.max(1, sz.w || 1), Math.max(1, sz.h || 1));
   }
 
-  function handleGridDrop(targetType, e) {
-    const p = dragPayload;
-    if (!p) return;
-    if (p.kind === 'equip') {
-      if (p.fromSelf) unequipRaidSlotToBag(p.slotType, false);
-      return;
-    }
-    if (p.kind !== 'item') return;
-    const { source, idx, item } = p;
-    const srcItems = raidGridItems(source);
-    if (idx < 0 || idx >= srcItems.length) return;
-    const grid = raidGridRef(targetType);
-    if (!grid) return;
-    const slot = findFreeSlot(grid, Math.max(1, item.w || 1), Math.max(1, item.h || 1));
-    if (!slot) {
-      showDropBanner(`🎒 ${targetType === 'safe' ? '安全箱' : targetType === 'crate' ? '物資箱' : '背包'}已滿，【${item.name}】無法放入，已保留原位`);
-      return;
-    }
-    srcItems.splice(idx, 1);
-    grid.items.push({ ...item, gx: slot.gx, gy: slot.gy, searched: true });
-    if (window.GameAudio && GameAudio.uiClick) GameAudio.uiClick();
-    renderRaidGrids();
-  }
-
-  function bindRaidDragOut() {
-    if (bindRaidDragOut._done) return;
-    bindRaidDragOut._done = true;
-    document.addEventListener('dragover', e => {
-      if (!dragPayload) return;
-      const win = document.querySelector('.inv-window');
-      if (win && win.contains(e.target)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-    });
-    document.addEventListener('drop', e => {
-      if (!dragPayload) return;
-      const win = document.querySelector('.inv-window');
-      if (win && win.contains(e.target)) return;
-      e.preventDefault();
-      const p = dragPayload;
-      if (p.kind === 'item') {
-        const items = raidGridItems(p.source);
-        const realIdx = items.findIndex(x => x === p.item);
-        if (realIdx >= 0) items.splice(realIdx, 1);
-        if (window.GameEngine && GameEngine.dropItemToWorld) GameEngine.dropItemToWorld(p.item);
-        showDropBanner(`🗑️ 已把【${p.item.name}】丟到地面（可重新撿取）`);
-        renderRaidGrids();
-      } else if (p.kind === 'equip' && p.fromSelf) {
-        unequipRaidSlotToBag(p.slotType, true);
-        showDropBanner('🗑️ 已把身上的裝備脫下並丟到地面');
-      }
-      dragPayload = null;
-      if (win) win.classList.remove('drop-armed');
-    });
+  // 構建單個方格裝備槽 HTML（塔科夫／三角洲／暗區風格：頂部類型標頭＋等級角標＋視覺縮圖＋底部屬性與耐久條）
+  function buildTacticalEquipTileHtml({ slotType, label, iconId, cfg, fakeItem, lvText, footText, barPct, tierColor, cmpHtml = '', isSelected = false, isBotLoot = false, thumbKey = '' }) {
+    const equipped = !!cfg;
+    const cls = `tactical-eq-tile ${equipped ? (isBotLoot ? 'equipped lootable' : 'equipped') : 'missing'} ${isSelected ? 'selected' : ''}`;
+    const artHtml = equipped && fakeItem
+      ? buildItemThumbHtml(fakeItem, 2, 2, thumbKey)
+      : uiIcon(iconId, 'tactical-eq-empty-ico');
+    const styleVar = equipped && tierColor ? `style="--tile-tier:${tierColor};"` : '';
+    return `
+      <div class="${cls}" data-pd-slot="${slotType}" data-pd-id="${cfg ? cfg.id : ''}" ${styleVar}>
+        <div class="tactical-eq-head">
+          <span class="tactical-eq-type">${uiIcon(iconId)}<span>${label}</span></span>
+          ${cmpHtml || `<span class="tactical-eq-lv">${lvText}</span>`}
+        </div>
+        <div class="tactical-eq-art">${artHtml}</div>
+        <div class="tactical-eq-foot">
+          <span class="tactical-eq-name">${equipped ? (cfg.name || '').slice(0, 7) : '未装备'}</span>
+          <span>${footText}</span>
+        </div>
+        ${equipped && barPct > 0 ? `<div class="tactical-eq-bar"><i style="width:${Math.max(0, Math.min(100, barPct))}%"></i></div>` : ''}
+      </div>`;
   }
 
   function renderMiniPaperDoll(containerEl, loadout, isBotLoot = false) {
@@ -11512,12 +12446,32 @@ window.GameUI = (function () {
     containerEl.classList.remove('hidden');
     const h = loadout.helmetId ? GameData.HELMETS[loadout.helmetId] : null;
     const a = loadout.armorId ? GameData.ARMORS[loadout.armorId] : null;
+    const r = (loadout.rigId && GameData.TACTICAL_RIGS) ? GameData.TACTICAL_RIGS[loadout.rigId] : null;
     const w = loadout.weaponId ? GameData.WEAPONS[loadout.weaponId] : null;
     const b = loadout.backpackId ? GameData.BACKPACKS[loadout.backpackId] : null;
+    const m = (loadout.magId && GameData.MAGAZINES) ? GameData.MAGAZINES[loadout.magId] : null;
 
-    const cls = x => (x ? 'equipped' : 'missing');
-    const slotCls = (x) => `mini-pd-slot ${x ? (isBotLoot ? 'lootable' : '') : 'missing'}`;
-    const tip = x => (isBotLoot && x ? ' · 点击智能换装' : '');
+    const thumbItemMap = {};
+    const makePreviewObj = (type, cfg) => {
+      if (!cfg) return null;
+      const sz = GameStorage.getItemGridSize ? GameStorage.getItemGridSize(type, cfg.id) : { w: 2, h: 2 };
+      const obj = {
+        id: 'gear_' + cfg.id,
+        gearType: type,
+        gearId: cfg.id,
+        name: cfg.name,
+        w: sz.w,
+        h: sz.h,
+        lv: cfg.lv,
+        value: cfg.price || 3000
+      };
+      if (type === 'weapon') {
+        obj.skinId = loadout.weaponSkinId || 'default';
+        obj.mods = loadout.weaponMods || {};
+      }
+      return obj;
+    };
+
     const selfL = isBotLoot && window.GameEngine && GameEngine.getRaidLoadout ? (GameEngine.getRaidLoadout() || {}) : {};
     const slotScore = (st, id) => {
       if (!id) return -1;
@@ -11532,168 +12486,281 @@ window.GameUI = (function () {
       const myId = st === 'helmet' ? selfL.helmetId : (st === 'armor' ? selfL.armorId : (st === 'backpack' ? selfL.backpackId : selfL.weaponId));
       const mySc = slotScore(st, myId);
       const hisSc = slotScore(st, hisObj.id);
-      if (!myId || hisSc > mySc) return `<span style="color:#18ffa8;font-weight:800;margin-left:4px;">↑ 更优换上</span>`;
-      return `<span style="color:#ffd038;font-weight:800;margin-left:4px;">↓ 较差入包</span>`;
+      if (!myId || hisSc > mySc) return `<span class="tactical-eq-cmp" style="color:#18ffa8;">↑ 换上</span>`;
+      return `<span class="tactical-eq-cmp" style="color:#ffd038;">↓ 入包</span>`;
     };
 
-    containerEl.innerHTML = `
-      <div class="mini-pd-stage">
-        <svg class="paperdoll-svg" viewBox="0 0 420 210" preserveAspectRatio="xMidYMid meet">
-          <polyline class="pd-line ${cls(h)}" points="210,36 164,26 138,26" />
-          <circle class="pd-dot ${cls(h)}" cx="210" cy="36" r="3.5" />
-          <polyline class="pd-line ${cls(a)}" points="196,94 162,158 138,158" />
-          <circle class="pd-dot ${cls(a)}" cx="196" cy="94" r="3.5" />
-          <polyline class="pd-line ${cls(w)}" points="236,112 260,34 282,34" />
-          <circle class="pd-dot ${cls(w)}" cx="236" cy="112" r="3.5" />
-          <polyline class="pd-line ${cls(b)}" points="224,84 260,158 282,158" />
-          <circle class="pd-dot ${cls(b)}" cx="224" cy="84" r="3.5" />
+    const hItem = makePreviewObj('helmet', h);
+    const aItem = makePreviewObj('armor', a);
+    const rItem = makePreviewObj('rig', r);
+    const wItem = makePreviewObj('weapon', w);
+    const bItem = makePreviewObj('backpack', b);
+    const mItem = makePreviewObj('magazine', m);
+    const prefix = isBotLoot ? 'bot_' : 'self_';
+    if (hItem) thumbItemMap[prefix + 'helmet'] = hItem;
+    if (aItem) thumbItemMap[prefix + 'armor'] = aItem;
+    if (rItem) thumbItemMap[prefix + 'rig'] = rItem;
+    if (wItem) thumbItemMap[prefix + 'weapon'] = wItem;
+    if (bItem) thumbItemMap[prefix + 'backpack'] = bItem;
+    if (mItem) thumbItemMap[prefix + 'magazine'] = mItem;
 
-          <g class="pd-body">
-            <path d="M196,128 L190,196 L202,196 L207,144 L213,144 L218,196 L230,196 L224,128 Z" fill="rgba(160,210,255,0.22)" stroke="rgba(160,225,255,0.5)" stroke-width="1.3" />
-            <rect class="pd-zone ${cls(b)}" x="219" y="64" width="16" height="44" rx="5" />
-            <path class="pd-zone ${cls(a)}" d="M190,64 L230,64 L226,126 L194,126 Z" />
-            <circle class="pd-zone ${cls(h)}" cx="210" cy="38" r="17" />
-            <rect x="200" y="32" width="20" height="6" rx="3" fill="rgba(44,244,255,0.75)" />
-            <path class="pd-zone ${cls(w)}" d="M226,104 L256,104 L256,112 L238,112 L236,121 L230,121 L232,112 L226,112 Z" />
-          </g>
-        </svg>
+    const tierCol = (it, cfg) => cfg ? resolveItemRarity(it || { gearId: cfg.id, lv: cfg.lv, value: cfg.price }).color : '';
+    const isSel = st => !isBotLoot && selectedRaidRef && selectedRaidRef.source === 'raid-equip' && selectedRaidRef.slotType === st;
 
-        <div class="${slotCls(h)} mini-pd-tl" data-pd-slot="helmet" data-pd-id="${h ? h.id : ''}">
-          <div class="mini-pd-label">⛑️ 头盔${tip(h)}${cmpTag('helmet', h)}</div>
-          <div class="mini-pd-name">${h ? h.name : '未配备'}</div>
-        </div>
-        <div class="${slotCls(a)} mini-pd-bl" data-pd-slot="armor" data-pd-id="${a ? a.id : ''}">
-          <div class="mini-pd-label">🛡️ 护甲${tip(a)}${cmpTag('armor', a)}</div>
-          <div class="mini-pd-name">${a ? a.name : '未配备'}</div>
-        </div>
-        <div class="${slotCls(w)} mini-pd-tr" data-pd-slot="weapon" data-pd-id="${w ? w.id : ''}">
-          <div class="mini-pd-label">🔫 主武器${tip(w)}${cmpTag('weapon', w)}</div>
-          <div class="mini-pd-name">${w ? w.name : '未配备'}</div>
-        </div>
-        <div class="${slotCls(b)} mini-pd-br" data-pd-slot="backpack" data-pd-id="${b ? b.id : ''}">
-          <div class="mini-pd-label">🎒 背包${tip(b)}${cmpTag('backpack', b)}</div>
-          <div class="mini-pd-name">${b ? b.name : '仅2×2口袋'}</div>
-        </div>
-      </div>
-      ${!isBotLoot ? (() => {
-        const live = (window.GameEngine && GameEngine.getRaidLoadout) ? (GameEngine.getRaidLoadout() || loadout) : loadout;
-        const magId = live.magId || '';
-        const magCfg = magId && GameData.MAGAZINES ? GameData.MAGAZINES[magId] : null;
-        let mods = live.weaponMods || {};
-        if (live.weaponId && mods[live.weaponId] && !mods.optic && !mods.muzzle) mods = mods[live.weaponId] || {};
-        const modBits = (GameData.MOD_SLOTS || []).filter(s => mods[s] && mods[s] !== 'none').map(s => {
-          const a = typeof GameData.getAttachment === 'function' ? GameData.getAttachment(s, mods[s]) : null;
-          return a ? a.name : mods[s];
-        });
-        return `<div class="mini-pd-gear-strip">
-          <button type="button" class="mini-pd-mag ${magCfg ? '' : 'empty'}" data-pd-mag="1">📦 弹匣：${magCfg ? escHtml(magCfg.name) : '标准弹匣'}${magCfg ? ' ✕ 点击卸下' : ''}</button>
-          <div class="mini-pd-mods">🔧 已装配件：${modBits.length ? escHtml(modBits.join(' · ')) : '原厂配置'}</div>
+    if (isBotLoot) {
+      containerEl.innerHTML = `
+        <div class="bot-loot-grid">
+          ${buildTacticalEquipTileHtml({ slotType: 'helmet', label: '头盔', iconId: 'ico-helmet', cfg: h, fakeItem: hItem, lvText: h ? 'L' + h.lv : '—', footText: h ? '+' + h.shield : '—', barPct: h ? 100 : 0, tierColor: tierCol(hItem, h), cmpHtml: cmpTag('helmet', h), isBotLoot: true, thumbKey: prefix + 'helmet' })}
+          ${buildTacticalEquipTileHtml({ slotType: 'armor', label: '装甲', iconId: 'ico-armor', cfg: a, fakeItem: aItem, lvText: a ? 'L' + a.lv : '—', footText: a ? '+' + a.shield : '—', barPct: a ? 100 : 0, tierColor: tierCol(aItem, a), cmpHtml: cmpTag('armor', a), isBotLoot: true, thumbKey: prefix + 'armor' })}
+          ${buildTacticalEquipTileHtml({ slotType: 'weapon', label: '主武', iconId: 'ico-gun', cfg: w, fakeItem: wItem, lvText: w ? String(w.id).toUpperCase() : '—', footText: w ? `${w.damage}/${w.rpm}` : '—', barPct: w ? 100 : 0, tierColor: tierCol(wItem, w), cmpHtml: cmpTag('weapon', w), isBotLoot: true, thumbKey: prefix + 'weapon' })}
+          ${buildTacticalEquipTileHtml({ slotType: 'backpack', label: '背包', iconId: 'ico-bag', cfg: b, fakeItem: bItem, lvText: b ? `${b.cols}×${b.rows}` : '—', footText: b ? `${b.cols * b.rows}格` : '—', barPct: b ? 100 : 0, tierColor: tierCol(bItem, b), cmpHtml: cmpTag('backpack', b), isBotLoot: true, thumbKey: prefix + 'backpack' })}
         </div>`;
-      })() : ''}
-    `;
+    } else {
+      const opId = loadout.operatorId || GameStorage.get().equippedOperator || 'phantom';
+      const opObj = (GameData.OPERATORS && GameData.OPERATORS[opId]) || { name: '行者' };
+      const hp = Math.max(0, Number(loadout.hp) || 100);
+      const maxHp = Math.max(1, Number(loadout.maxHp) || 100);
+      const arm = Math.max(0, Number(loadout.armor) || 0);
+      const maxArm = Math.max(1, Number(loadout.maxArmor) || 50);
+      const hpPct = Math.round((hp / maxHp) * 100);
+      const armPct = Math.round((arm / maxArm) * 100);
+      let mods = loadout.weaponMods || {};
+      if (loadout.weaponId && mods[loadout.weaponId] && !mods.optic && !mods.muzzle) mods = mods[loadout.weaponId] || {};
+      const modCount = (GameData.MOD_SLOTS || []).filter(s => mods[s] && mods[s] !== 'none').length;
 
-    containerEl.querySelectorAll('.mini-pd-slot').forEach(slotEl => {
+      containerEl.innerHTML = `
+        <div class="raid-tactical-rig-panel">
+          <div class="raid-eq-col">
+            ${buildTacticalEquipTileHtml({ slotType: 'helmet', label: '头盔', iconId: 'ico-helmet', cfg: h, fakeItem: hItem, lvText: h ? 'L' + h.lv : '—', footText: h ? `+${h.shield}` : '0', barPct: h ? Math.min(100, armPct || 100) : 0, tierColor: tierCol(hItem, h), isSelected: isSel('helmet'), thumbKey: prefix + 'helmet' })}
+            ${buildTacticalEquipTileHtml({ slotType: 'armor', label: '装甲', iconId: 'ico-armor', cfg: a, fakeItem: aItem, lvText: a ? 'L' + a.lv : '—', footText: a ? `+${a.shield}` : '0', barPct: a ? Math.min(100, armPct || 100) : 0, tierColor: tierCol(aItem, a), isSelected: isSel('armor'), thumbKey: prefix + 'armor' })}
+            ${buildTacticalEquipTileHtml({ slotType: 'rig', label: '胸挂', iconId: 'ico-rig', cfg: r, fakeItem: rItem, lvText: r ? `${r.cols}×${r.rows}` : '—', footText: r ? `${r.cols * r.rows}格` : '0格', barPct: r ? 100 : 0, tierColor: tierCol(rItem, r), isSelected: isSel('rig'), thumbKey: prefix + 'rig' })}
+          </div>
+          <div class="raid-hero-viewport" id="inv-self-hero-stage" title="按住拖动 360° 旋转 · 双击复位">
+            <div class="raid-hero-top-hud">
+              <div class="raid-hero-name-row">
+                <span>${opObj.name}</span>
+                <span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:#2cf4ff;">HP ${hp} · SH ${arm}</span>
+              </div>
+              <div class="raid-hero-bars">
+                <span class="raid-hero-bar hp"><i style="width:${hpPct}%"></i></span>
+                <span class="raid-hero-bar sh"><i style="width:${armPct}%"></i></span>
+              </div>
+            </div>
+            <div id="inv-self-hero-3d" class="raid-hero-3d-host"></div>
+            <div class="raid-hero-drag-hint">↔ 拖动 360° 旋转检视</div>
+          </div>
+          <div class="raid-eq-col">
+            ${buildTacticalEquipTileHtml({ slotType: 'weapon', label: '主武', iconId: 'ico-gun', cfg: w, fakeItem: wItem, lvText: w ? String(w.id).toUpperCase() : '—', footText: w ? `🔧${modCount}` : '—', barPct: w ? 100 : 0, tierColor: tierCol(wItem, w), isSelected: isSel('weapon'), thumbKey: prefix + 'weapon' })}
+            ${buildTacticalEquipTileHtml({ slotType: 'backpack', label: '背包', iconId: 'ico-bag', cfg: b, fakeItem: bItem, lvText: b ? `${b.cols}×${b.rows}` : '2×2', footText: b ? `${b.cols * b.rows}格` : '4格', barPct: b ? 100 : 0, tierColor: tierCol(bItem, b), isSelected: isSel('backpack'), thumbKey: prefix + 'backpack' })}
+            ${buildTacticalEquipTileHtml({ slotType: 'magazine', label: '弹匣', iconId: 'ico-mag', cfg: m, fakeItem: mItem, lvText: m ? 'L' + (m.lv || 1) : '—', footText: m ? `×${Number(m.magMult || 1).toFixed(1)}` : '—', barPct: m ? 100 : 0, tierColor: tierCol(mItem, m), isSelected: isSel('magazine'), thumbKey: prefix + 'magazine' })}
+          </div>
+        </div>`;
+
+      // 立即掛載玩家本人的實時 3D 模型（含實時穿戴裝備，0 額外 WebGL 上下文，支援 360° 拖動旋轉）
+      const heroHost = containerEl.querySelector('#inv-self-hero-3d');
+      if (heroHost) mountRaidHero3D(heroHost, loadout);
+    }
+
+    if (window.GameModels && GameModels.hydrateItemThumbs) {
+      GameModels.hydrateItemThumbs(containerEl, wrap => thumbItemMap[wrap.dataset.thumbKey] || null);
+    }
+
+    containerEl.querySelectorAll('.tactical-eq-tile[data-pd-slot]').forEach(slotEl => {
       const st = slotEl.dataset.pdSlot;
       const id = slotEl.dataset.pdId;
       if (!st) return;
+      const previewObj = thumbItemMap[prefix + st];
 
-      // 自己身上的裝備：可拖出脫下入包 / 拖出視窗丟地 / 點擊亦可脫下
-      if (!isBotLoot && id) {
-        slotEl.classList.add('equip-draggable');
-        slotEl.title = '拖到背包可脫下 · 拖出視窗直接丟地 · 點擊亦可脫下';
-        slotEl.draggable = true;
-        slotEl.addEventListener('dragstart', e => {
-          dragPayload = { kind: 'equip', slotType: st, itemId: id, fromSelf: true };
-          e.dataTransfer.effectAllowed = 'move';
-          try { e.dataTransfer.setData('text/plain', `raid-equip:${st}`); } catch { }
-          const win = document.querySelector('.inv-window');
-          if (win) win.classList.add('drop-armed');
-        });
-        slotEl.addEventListener('dragend', () => {
-          dragPayload = null;
-          const win = document.querySelector('.inv-window');
-          if (win) win.classList.remove('drop-armed');
-        });
-      }
-
-      // 裝備槽作為放置目標：接受對應類型的裝備物品拖入穿戴
-      slotEl.addEventListener('dragover', e => {
-        if (!dragPayload || dragPayload.kind !== 'item' || !dragPayload.item) return;
-        if (getGearKind(dragPayload.item) !== st) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.dataTransfer.dropEffect = 'move';
-        slotEl.classList.add('drop-target');
-      });
-      slotEl.addEventListener('dragleave', () => slotEl.classList.remove('drop-target'));
-      slotEl.addEventListener('drop', e => {
-        e.preventDefault();
-        e.stopPropagation();
-        slotEl.classList.remove('drop-target');
-        const p = dragPayload;
-        if (!p || p.kind !== 'item' || !p.item) return;
-        const it = p.item;
-        if (getGearKind(it) !== st) return;
-        const gearId = String(it.gearId || it.unlockWeaponId || it.id || '').replace(/^gear_/, '');
-        if (!gearId || !window.GameEngine || !GameEngine.equipRaidGear) return;
-        const extra = { skinId: it.skinId, mods: it.mods, name: it.name, carried: !!it.carried, modCarried: it.modCarried };
-        const willOverflow = previewEquipOverflow(st);
-        const srcItems = raidGridItems(p.source);
-        const realIdx = srcItems.indexOf(it);
-        if (realIdx >= 0) srcItems.splice(realIdx, 1);
-        if (GameEngine.equipRaidGear(st, gearId, extra)) {
-          if (willOverflow) showDropBanner('⚠️ 背包已滿，替換下來的舊裝備已被丟到地面！');
-          else showDropBanner(`✅ 已把【${it.name}】穿戴到身上`);
-          GameAudio.lootReveal('gold');
-          renderRaidGrids();
-        } else {
-          if (realIdx >= 0) srcItems.splice(realIdx, 0, it);
-          showDropBanner(`⚠️ 無法穿戴【${it.name}】，物品已保留`);
-        }
-      });
-
-      if (isBotLoot) {
+      if (!isBotLoot && id && previewObj) {
+        // 統一 Pointer Drag：拖到背包/箱子精準卸下，拖到丟棄區/視窗外直接丟到地面
+        attachRigPointerDragSource(slotEl, () => ({
+          source: 'raid-equip',
+          slotType: st,
+          item: { ...previewObj }
+        }));
         slotEl.addEventListener('click', () => {
-          if (!id || !window.GameEngine || !GameEngine.equipRaidGear) return;
+          selectedRaidRef = { source: 'raid-equip', slotType: st, item: previewObj };
+          document.querySelectorAll('#inventory-overlay .tactical-eq-tile.selected, #inventory-overlay .zt-grid-item.selected').forEach(n => n.classList.remove('selected'));
+          slotEl.classList.add('selected');
+          renderRaidItemDetail(selectedRaidRef);
+        });
+        slotEl.addEventListener('dblclick', () => {
+          unequipRaidSlotToBag(st, false);
+        });
+      } else if (isBotLoot && id) {
+        slotEl.addEventListener('click', () => {
+          if (slotEl.dataset.looted === '1') return;
+          if (!window.GameEngine || !GameEngine.equipRaidGear) return;
+          slotEl.dataset.looted = '1';
           const willOverflow = previewEquipOverflow(st);
-          if (GameEngine.equipRaidGear(st, id)) {
+          if (GameEngine.equipRaidGear(st, id, { forceEquip: false })) {
             if (st === 'helmet') loadout.helmetId = '';
             else if (st === 'armor') loadout.armorId = '';
             else if (st === 'weapon') loadout.weaponId = '';
             else if (st === 'backpack') loadout.backpackId = '';
-            if (willOverflow) showDropBanner('⚠️ 背包已滿，替換下來的舊裝備已被丟到地面！');
+            if (willOverflow) showDropBanner('⚠️ 背包已满，替换下来的旧装备已被丢到地面！');
             GameAudio.lootReveal('gold');
             renderRaidGrids();
+          } else {
+            slotEl.dataset.looted = '';
           }
-        });
-      } else {
-        slotEl.addEventListener('click', () => {
-          if (id) unequipRaidSlotToBag(st, false);
         });
       }
     });
-
-    if (!isBotLoot) {
-      const magBtn = containerEl.querySelector('[data-pd-mag]');
-      if (magBtn) magBtn.addEventListener('click', e => {
-        e.preventDefault();
-        const live = (window.GameEngine && GameEngine.getRaidLoadout) ? GameEngine.getRaidLoadout() : null;
-        if (live && live.magId) unequipRaidSlotToBag('magazine', false);
-        else showToast('目前未裝備戰術彈匣');
-      });
-    }
   }
 
-  function openRaidInventory(bag, safe, crate) {
+  function renderRaidItemDetail(ref) {
+    const det = document.getElementById('inv-item-detail');
+    if (!det) return;
+    if (!ref || !ref.item) {
+      det.innerHTML = `<span style="opacity:0.65;">点击物品查看属性 · 拖入右侧红色丢弃区或点击按钮丢弃</span>`;
+      return;
+    }
+    const it = ref.item;
+    const info = buildZeroTextTooltipHtml(it);
+    const titleHtml = `<b style="color:${(info && info.color) || '#e6fcff'};">${escHtml(it.name || getCompactCardTag(it))}</b>`;
+    const statHtml = info ? info.html : '';
+
+    if (ref.source === 'raid-equip') {
+      det.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${titleHtml}${statHtml}</div>
+        <div class="inv-detail-actions">
+          <button type="button" class="inv-act-btn" data-raid-act="unequip-bag">卸下入包</button>
+          <button type="button" class="inv-act-btn danger" data-raid-act="unequip-drop">丢弃至地面</button>
+        </div>`;
+      const b1 = det.querySelector('[data-raid-act="unequip-bag"]');
+      const b2 = det.querySelector('[data-raid-act="unequip-drop"]');
+      if (b1) b1.addEventListener('click', () => unequipRaidSlotToBag(ref.slotType, false));
+      if (b2) b2.addEventListener('click', () => unequipRaidSlotToBag(ref.slotType, true));
+      return;
+    }
+
+    const src = ref.source;
+    const g = raidGridRef(src);
+    const idx = g ? findRaidItemIdx(g.items, it) : -1;
+    if (!g || idx < 0) {
+      det.innerHTML = '';
+      return;
+    }
+    const kind = getGearKind(it);
+    const isEquipable = (RAID_GEAR_SLOTS.includes(kind) && kind !== 'knife') || kind === 'attachment' || (kind === 'ammo' && !it._rigPreloaded);
+    const isUsable = it.usable === 'heal' || it.usable === 'shield';
+    const canRot = (it.w || 1) !== (it.h || 1) && src !== 'crate';
+    const isOwned = src === 'bag' || src === 'rig' || src === 'safe';
+
+    det.innerHTML = `
+      <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">${titleHtml}${statHtml}</div>
+      <div class="inv-detail-actions">
+        ${isEquipable ? `<button type="button" class="inv-act-btn" data-raid-act="equip">${kind === 'ammo' ? '装填备弹' : '穿戴/装配'}</button>` : ''}
+        ${isUsable && isOwned ? `<button type="button" class="inv-act-btn" data-raid-act="use">使用</button>` : ''}
+        ${canRot ? `<button type="button" class="inv-act-btn" data-raid-act="rotate">旋转</button>` : ''}
+        ${(src === 'bag' || src === 'rig') ? `<button type="button" class="inv-act-btn" data-raid-act="to-safe">存安全箱</button>` : ''}
+        ${src === 'safe' ? `<button type="button" class="inv-act-btn" data-raid-act="to-bag">移入背包</button>` : ''}
+        ${src === 'crate' ? `<button type="button" class="inv-act-btn" data-raid-act="loot">拾取</button>` : ''}
+        ${isOwned ? `<button type="button" class="inv-act-btn danger" data-raid-act="drop">丢弃至地面</button>` : ''}
+      </div>`;
+
+    det.querySelectorAll('[data-raid-act]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.raidAct;
+        const curG = raidGridRef(src);
+        const curIdx = curG ? findRaidItemIdx(curG.items, it) : -1;
+        if (!curG || curIdx < 0) { selectedRaidRef = null; renderRaidGrids(); return; }
+        const curIt = curG.items[curIdx];
+        if (act === 'drop') {
+          curG.items.splice(curIdx, 1);
+          if (window.GameEngine && GameEngine.dropItemToWorld) GameEngine.dropItemToWorld(curIt);
+          selectedRaidRef = null;
+          showDropBanner(`🗑️ 已将【${curIt.name || '物品'}】丢弃到地面`);
+          renderRaidGrids();
+        } else if (act === 'use') {
+          curG.items.splice(curIdx, 1);
+          if (curIt.usable === 'heal') GameEngine.healDirect(50);
+          else if (curIt.usable === 'shield') GameEngine.shieldDirect(50);
+          selectedRaidRef = null;
+          renderRaidGrids();
+        } else if (act === 'equip') {
+          if (kind === 'attachment' || kind === 'magazine' || kind === 'ammo') {
+            if (quickUseRaidItem(src, curIdx)) selectedRaidRef = null;
+          } else if (window.GameEngine && GameEngine.equipRaidGear) {
+            const gearId = String(curIt.gearId || curIt.unlockWeaponId || curIt.id || '').replace(/^gear_/, '');
+            const extra = { forceEquip: true, skinId: curIt.skinId, mods: curIt.mods, name: curIt.name, carried: !!curIt.carried, modCarried: curIt.modCarried };
+            curG.items.splice(curIdx, 1);
+            if (!GameEngine.equipRaidGear(kind, gearId, extra)) {
+              curG.items.splice(curIdx, 0, curIt);
+            } else {
+              selectedRaidRef = null;
+              if (GameAudio.lootReveal) GameAudio.lootReveal('gold');
+            }
+            renderRaidGrids();
+          }
+        } else if (act === 'rotate') {
+          const nw = Math.max(1, curIt.h || 1), nh = Math.max(1, curIt.w || 1);
+          const gx = curIt.gx || 0, gy = curIt.gy || 0;
+          let ok = gx + nw <= curG.cols && gy + nh <= curG.rows && findOverlappingGridItems(curG.items, gx, gy, nw, nh, curIt).length === 0;
+          if (ok && src === 'rig' && Array.isArray(curG.pockets) && curG.pockets.length) {
+            let cx = 0;
+            const pSegs = curG.pockets.map(p => { const seg = { startCol: cx, endCol: cx + p.cols, rows: p.rows }; cx += p.cols; return seg; });
+            ok = pSegs.some(p => gx >= p.startCol && gx + nw <= p.endCol && gy + nh <= p.rows);
+          }
+          if (ok) {
+            curIt.w = nw; curIt.h = nh; curIt.rotated = !curIt.rotated;
+            if (GameAudio.uiClick) GameAudio.uiClick();
+            renderRaidGrids();
+          } else {
+            showDropBanner('⚠️ 周围空间不足，无法原地旋转（拖曳时按 R 可自由旋转放置）');
+          }
+        } else if (act === 'to-safe') {
+          const slot = findFreeSlot(curSafe, curIt.w, curIt.h, curIt);
+          if (slot) {
+            curG.items.splice(curIdx, 1);
+            const moved = { ...curIt, gx: slot.gx, gy: slot.gy, w: slot.w || curIt.w, h: slot.h || curIt.h, rotated: slot.rotated ?? !!curIt.rotated };
+            curSafe.items.push(moved);
+            selectedRaidRef = { source: 'safe', item: moved };
+            if (GameAudio.uiClick) GameAudio.uiClick();
+            renderRaidGrids();
+          } else showDropBanner('🔒 安全箱空间不足');
+        } else if (act === 'to-bag') {
+          const slot = findFreeSlot(curBag, curIt.w, curIt.h, curIt);
+          if (slot) {
+            curG.items.splice(curIdx, 1);
+            const moved = { ...curIt, gx: slot.gx, gy: slot.gy, w: slot.w || curIt.w, h: slot.h || curIt.h, rotated: slot.rotated ?? !!curIt.rotated };
+            curBag.items.push(moved);
+            selectedRaidRef = { source: 'bag', item: moved };
+            if (GameAudio.uiClick) GameAudio.uiClick();
+            renderRaidGrids();
+          } else showDropBanner('🎒 背包空间不足');
+        } else if (act === 'loot') {
+          handleItemClick('crate', curIdx);
+        }
+      });
+    });
+  }
+
+  function openRaidInventory(bag, safe, crate, rig = null) {
+    cancelActiveSpatialDrag();
     curBag = bag;
     curSafe = safe;
     curCrate = crate;
+    curRigGrid = rig || (window.GameEngine && GameEngine.getRaidRigGrid ? GameEngine.getRaidRigGrid() : null);
+    selectedRaidRef = null;
+
+    ensureRaidGridUids(curBag, 'rbag_');
+    ensureRaidGridUids(curSafe, 'rsaf_');
+    ensureRaidGridUids(curRigGrid, 'rrig_');
+    if (curCrate) ensureRaidGridUids(curCrate, 'rcrt_');
 
     document.getElementById('inventory-overlay').classList.remove('hidden');
-    document.getElementById('inv-bag-size').textContent = `${bag.cols}×${bag.rows}`;
-    document.getElementById('inv-container-title').textContent =
-      crate ? `📦 ${crate.name}` : '📦 未打开物资箱（靠近宝箱按 E）';
-    document.getElementById('btn-loot-all').classList.toggle('hidden', !crate);
+    const bagSz = document.getElementById('inv-bag-size');
+    if (bagSz) bagSz.textContent = `${bag.cols}×${bag.rows}`;
+    const cTitle = document.getElementById('inv-container-title');
+    if (cTitle) {
+      const label = crate ? (crate.isDroppedItem ? '地面物品' : (crate.botLoadout ? '阵亡装备箱' : '物资箱')) : '周边容器';
+      cTitle.innerHTML = `${uiIcon('ico-crate')} <span class="zt-sec-label">${label}</span> <b class="zt-cap-num">${crate ? (crate.items || []).length : 0}</b>`;
+    }
+    const lootAllBtn = document.getElementById('btn-loot-all');
+    if (lootAllBtn) lootAllBtn.classList.toggle('hidden', !crate);
+    renderRaidItemDetail(null);
 
     renderRaidGrids();
     startSearchTimer();
@@ -11728,126 +12795,114 @@ window.GameUI = (function () {
   }
 
   function renderGridElement(el, grid, sourceType) {
-    const CELL = window.innerWidth <= 900 ? 46 : 58, GAP = 3, PAD = 4;
-    el.style.gridTemplateColumns = `repeat(${grid.cols}, ${CELL}px)`;
-    el.style.gridTemplateRows = `repeat(${grid.rows}, ${CELL}px)`;
-    el.innerHTML = '';
+    if (!el || !grid) return;
+    ensureRaidGridUids(grid, 'r' + sourceType.slice(0, 2) + '_');
+    const CELL = window.innerWidth <= 900 ? 34 : 38, GAP = 2, PAD = 4;
 
-    for (let i = 0; i < grid.cols * grid.rows; i++) {
-      const cell = document.createElement('div');
-      cell.className = 'grid-cell';
-      el.appendChild(cell);
+    // Multi-pouch rendering for In-Raid Chest Rig
+    if (sourceType === 'rig' && Array.isArray(grid.pockets) && grid.pockets.length) {
+      el.style.display = 'flex';
+      el.style.flexWrap = 'wrap';
+      el.style.gap = '6px';
+      el.style.gridTemplateColumns = '';
+      el.style.gridTemplateRows = '';
+      let curX = 0;
+      const pSegs = grid.pockets.map((p, idx) => {
+        const seg = { index: idx, startCol: curX, endCol: curX + p.cols, cols: p.cols, rows: p.rows };
+        curX += p.cols;
+        return seg;
+      });
+      el.innerHTML = pSegs.map(pk => {
+        let cells = '';
+        for (let r = 0; r < pk.rows; r++) {
+          for (let c = 0; c < pk.cols; c++) {
+            cells += `<i class="raid-spatial-cell rig-art-slot" data-gx="${pk.startCol + c}" data-gy="${r}" style="grid-column:${c + 1};grid-row:${r + 1};"></i>`;
+          }
+        }
+        const items = (grid.items || []).map((it, idx) => ({ it, idx }))
+          .filter(({ it }) => it && (it.gx || 0) >= pk.startCol && (it.gx || 0) < pk.endCol)
+          .map(({ it, idx }) => {
+            const rMeta = resolveItemRarity(it);
+            const kind = getGearKind(it);
+            const canQuick = kind === 'attachment' || kind === 'magazine' || (kind === 'ammo' && !it._rigPreloaded);
+            const lx = (it.gx || 0) - pk.startCol;
+            const w = Math.max(1, it.w || 1), h = Math.max(1, it.h || 1);
+            const isSel = selectedRaidRef && selectedRaidRef.source === sourceType && selectedRaidRef.item && (selectedRaidRef.item === it || (it.uid && selectedRaidRef.item.uid === it.uid));
+            return `<div class="grid-item zt-grid-item rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''} ${isSel ? 'selected' : ''}" data-tier="${rMeta.key}" data-raid-idx="${idx}" style="position:relative;left:auto;top:auto;width:auto;height:auto;grid-column:${lx + 1}/span ${w};grid-row:${(it.gy || 0) + 1}/span ${h};">
+              ${buildZeroTextCardInner(it, w, h, String(idx))}
+              ${canQuick ? `<button type="button" class="gi-quick-use" data-quick-use="1" aria-label="Use" style="position:absolute;top:2px;right:2px;z-index:6;">${uiIcon('ico-bolt')}</button>` : ''}
+            </div>`;
+          }).join('');
+        return `<div class="rig-pocket-group" style="grid-template-columns:repeat(${pk.cols},${CELL}px);grid-template-rows:repeat(${pk.rows},${CELL}px);">${cells}${items}</div>`;
+      }).join('');
+    } else {
+      el.style.display = 'grid';
+      el.style.gridTemplateColumns = `repeat(${grid.cols}, ${CELL}px)`;
+      el.style.gridTemplateRows = `repeat(${grid.rows}, ${CELL}px)`;
+      el.style.gap = `${GAP}px`;
+      el.style.padding = `${PAD}px`;
+      el.innerHTML = '';
+
+      for (let i = 0; i < grid.cols * grid.rows; i++) {
+        const gx = i % grid.cols, gy = Math.floor(i / grid.cols);
+        const cell = document.createElement('div');
+        cell.className = 'grid-cell raid-spatial-cell';
+        cell.dataset.gx = String(gx);
+        cell.dataset.gy = String(gy);
+        el.appendChild(cell);
+      }
+
+      (grid.items || []).forEach((it, idx) => {
+        const div = document.createElement('div');
+        const left = PAD + (it.gx || 0) * (CELL + GAP);
+        const top = PAD + (it.gy || 0) * (CELL + GAP);
+        const width = (it.w || 1) * CELL + ((it.w || 1) - 1) * GAP;
+        const height = (it.h || 1) * CELL + ((it.h || 1) - 1) * GAP;
+
+        div.style.left = left + 'px';
+        div.style.top = top + 'px';
+        div.style.width = width + 'px';
+        div.style.height = height + 'px';
+        div.dataset.raidIdx = String(idx);
+
+        if (sourceType === 'crate' && !it.searched) {
+          div.className = 'grid-item searching';
+          div.innerHTML = `${uiIcon('ico-radar')}`;
+        } else {
+          const rMeta = resolveItemRarity(it);
+          const kind = getGearKind(it);
+          const isSel = selectedRaidRef && selectedRaidRef.source === sourceType && selectedRaidRef.item && (selectedRaidRef.item === it || (it.uid && selectedRaidRef.item.uid === it.uid));
+          div.className = `grid-item zt-grid-item rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''} ${isSel ? 'selected' : ''}`;
+          div.dataset.tier = rMeta.key;
+          div.innerHTML = `
+            ${buildZeroTextCardInner(it, it.w || 1, it.h || 1, String(idx))}
+            ${(kind === 'attachment' || kind === 'magazine' || (kind === 'ammo' && !it._rigPreloaded)) ? `<button type="button" class="gi-quick-use" data-quick-use="1" aria-label="Use" style="position:absolute;top:2px;right:2px;z-index:6;">${uiIcon('ico-bolt')}</button>` : ''}
+          `;
+        }
+        el.appendChild(div);
+      });
     }
 
-    grid.items.forEach((it, idx) => {
-      const div = document.createElement('div');
-      const left = PAD + it.gx * (CELL + GAP);
-      const top = PAD + it.gy * (CELL + GAP);
-      const width = it.w * CELL + (it.w - 1) * GAP;
-      const height = it.h * CELL + (it.h - 1) * GAP;
-
-      div.style.left = left + 'px';
-      div.style.top = top + 'px';
-      div.style.width = width + 'px';
-      div.style.height = height + 'px';
-
-      if (sourceType === 'crate' && !it.searched) {
-        div.className = 'grid-item searching';
-        div.innerHTML = `<span>🔍 解密中</span>`;
-      } else {
-        const rMeta = resolveItemRarity(it);
-        const kind = getGearKind(it);
-        div.className = `grid-item rarity-${rMeta.key}`;
-        const thumbHtml = buildItemThumbHtml(it, it.w || 1, it.h || 1, String(idx));
-        const cells = (it.w || 1) * (it.h || 1);
-        let ammoInfoHtml = '';
-        if (kind === 'ammo') {
-          const cnt = Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0);
-          ammoInfoHtml = `<div class="gi-ammo-info ammo-kind">🔥 ${cnt} 发 · ${cells}格</div>`;
-        } else if (kind === 'magazine') {
-          const magId = String(it.gearId || it.id || '').replace(/^gear_/, '');
-          const cfg = (GameData.MAGAZINES || {})[magId];
-          const rounds = Number(it.rounds != null ? it.rounds : it.ammoCount);
-          const extra = Number.isFinite(rounds) ? ` · 余 ${rounds} 发` : '';
-          ammoInfoHtml = `<div class="gi-ammo-info mag-kind">📦 ${cfg ? String(cfg.name).replace(/^Lv\d+\s*/, '') : '弹匣'}${extra} · ${cells}格</div>`;
-        }
-        div.innerHTML = `
-          ${thumbHtml}
-          <div style="position:relative;z-index:2;width:100%;display:flex;justify-content:space-between;align-items:center;gap:2px;padding:0 2px;">
-            ${rarityTagHtml(rMeta, true)}
-            <span class="gi-name" style="margin:0;text-align:left;color:${rMeta.color};flex:1;min-width:0;">${it.name}</span>
-            ${(kind === 'attachment' || kind === 'magazine' || kind === 'ammo') ? `<button type="button" class="gi-quick-use" data-quick-use="1" aria-label="快速裝配">⚡</button>` : ''}
-            ${(it.w > 1 || it.h > 1) ? `<span class="sgi-size">${cells}格</span>` : ''}
-          </div>
-          ${ammoInfoHtml}
-          <div class="gi-val" style="position:relative;z-index:2;margin-top:auto;">✦${(it.value / 1000).toFixed(1)}k</div>
-        `;
-
-        div.draggable = true;
-        div.title = '拖曳整理 / 拖到身上穿戴 / 拖出视窗丢地面 · 右键装备或丢弃';
-
-        div.addEventListener('dragstart', e => {
-          dragPayload = { kind: 'item', source: sourceType, idx, item: it };
-          e.dataTransfer.effectAllowed = 'move';
-          try { e.dataTransfer.setData('text/plain', `raid:${sourceType}:${idx}`); } catch { }
-          div.classList.add('dragging');
-          const win = document.querySelector('.inv-window');
-          if (win) win.classList.add('drop-armed');
-        });
-        div.addEventListener('dragend', () => {
-          div.classList.remove('dragging');
-          dragPayload = null;
-          const win = document.querySelector('.inv-window');
-          if (win) win.classList.remove('drop-armed');
-          el.querySelectorAll('.drop-hover, .drop-blocked').forEach(x => x.classList.remove('drop-hover', 'drop-blocked'));
-        });
-
-        div.addEventListener('mouseenter', () => {
-          const rInfo = GameData.RARITIES[it.rarity] || { name: rMeta.label, color: rMeta.color };
-          let stat = `<b style="color:${rInfo.color}">[${rInfo.name}] ${it.name}</b> · 占格 ${it.w}×${it.h} · 估值 <b style="color:var(--amber)">¥${it.value.toLocaleString()}</b>`;
-          if (kind === 'ammo') stat += ` · 🔥 子弹 <b style="color:#ffb347">${Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0)} 发</b>（单格上限 ${GameData.getAmmoStackMax(it.gearId)} 发，占 ${cells} 格）`;
-          if (kind === 'magazine') stat += ` · 📦 弹匣（占 ${cells} 格）${Number.isFinite(Number(it.rounds)) ? ` · 余弹 ${it.rounds} 发` : ''}`;
-          if (RAID_GEAR_SLOTS.includes(kind)) stat += ' · 可拖到身上穿戴 / 右键装备';
-          if (it.usable) stat += ' · (在背包右键可直接使用)';
-          document.getElementById('inv-item-detail').innerHTML = stat;
-        });
-
-        const quickBtn = div.querySelector('.gi-quick-use');
-        if (quickBtn) quickBtn.addEventListener('click', e => {
-          e.preventDefault();
-          e.stopPropagation();
-          quickUseRaidItem(sourceType, idx);
-        });
-        div.addEventListener('click', () => handleItemClick(sourceType, idx));
-        div.addEventListener('contextmenu', e => {
-          e.preventDefault();
-          handleItemRightClick(sourceType, idx);
-        });
-      }
-      el.appendChild(div);
+    el.querySelectorAll('.grid-item[data-raid-idx]').forEach(div => {
+      const idx = parseInt(div.dataset.raidIdx, 10);
+      const it = grid.items[idx];
+      if (!it || (sourceType === 'crate' && !it.searched)) return;
+      bindZeroTextTooltip(div, () => grid.items[idx]);
+      attachRigPointerDragSource(div, () => ({ source: 'raid-' + sourceType, index: idx, item: grid.items[idx] }));
+      const quickBtn = div.querySelector('.gi-quick-use');
+      if (quickBtn) quickBtn.addEventListener('click', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        quickUseRaidItem(sourceType, idx);
+      });
+      div.addEventListener('click', () => handleItemClick(sourceType, idx));
+      div.addEventListener('dblclick', () => handleItemDblClick(sourceType, idx));
+      div.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        handleItemRightClick(sourceType, idx, e);
+      });
     });
 
-    if (!el._raidDropBound) {
-      el._raidDropBound = true;
-      el.addEventListener('dragover', e => {
-        if (!dragPayload || dragPayload.kind !== 'item') return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.dataTransfer.dropEffect = 'move';
-        const tgt = e.target.closest ? e.target.closest('.grid-item') : null;
-        el.querySelectorAll('.drop-hover, .drop-blocked').forEach(x => x.classList.remove('drop-hover', 'drop-blocked'));
-        if (tgt) tgt.classList.add(raidGridCanAccept(sourceType, dragPayload.item) ? 'drop-hover' : 'drop-blocked');
-      });
-      el.addEventListener('dragleave', e => {
-        if (!el.contains(e.relatedTarget)) el.querySelectorAll('.drop-hover, .drop-blocked').forEach(x => x.classList.remove('drop-hover', 'drop-blocked'));
-      });
-      el.addEventListener('drop', e => {
-        if (!dragPayload || dragPayload.kind !== 'item') return;
-        e.preventDefault();
-        e.stopPropagation();
-        handleGridDrop(sourceType, e);
-      });
-    }
     if (window.GameModels && GameModels.hydrateItemThumbs) {
       GameModels.hydrateItemThumbs(el, wrap => {
         const i = parseInt(wrap.dataset.thumbKey, 10);
@@ -11856,48 +12911,99 @@ window.GameUI = (function () {
     }
   }
 
+  function tryAutoLootIntoPlayerGrids(it) {
+    if (!it) return false;
+    const isRigEligible = !!(curRigGrid && curRigGrid.cols > 0 && GameData.canItemGoInRig && GameData.canItemGoInRig(it));
+    // 1. 同類散彈優先自動堆疊合併（避免佔用新格子，不合併入入場已預載之 _rigPreloaded 堆疊）
+    if (getGearKind(it) === 'ammo' && GameStorage.tryMergeStackItems) {
+      const mergePools = isRigEligible ? [curRigGrid, curBag] : [curBag];
+      for (const g of mergePools) {
+        if (!g || !Array.isArray(g.items)) continue;
+        for (const target of g.items) {
+          if (!target || target._rigPreloaded) continue;
+          const mr = GameStorage.tryMergeStackItems(target, it, false);
+          if (mr && mr.ok && mr.consumedAll) return true;
+        }
+      }
+    }
+    // 2. 彈匣／彈藥／戰術補給優先進戰術胸掛（嚴守隔層邊界），一般戰利品優先進背包，滿格時自動回退胸掛／安全箱
+    const order = isRigEligible ? [curRigGrid, curBag, curSafe] : [curBag, curSafe];
+    for (const g of order) {
+      if (!g || g.cols <= 0 || g.rows <= 0) continue;
+      const slot = findFreeSlot(g, it.w || 1, it.h || 1, it);
+      if (slot) {
+        g.items.push({
+          ...it,
+          gx: slot.gx,
+          gy: slot.gy,
+          w: slot.w || Math.max(1, it.w || 1),
+          h: slot.h || Math.max(1, it.h || 1),
+          rotated: slot.rotated !== undefined ? slot.rotated : !!it.rotated,
+          searched: true
+        });
+        return true;
+      }
+    }
+    return false;
+  }
+
   function handleItemClick(source, idx) {
     const grid = raidGridRef(source);
     if (!grid) return;
     const it = grid.items[idx];
     if (!it) return;
     if (source === 'crate' && !it.searched) return;
-    // 背包／安全箱內的配件、彈匣、散彈：單擊（手機點按）即裝；箱子內仍維持單擊拾取，可拖曳或 ⚡ 鈕直裝
-    const quickKind = getGearKind(it);
-    if (source !== 'crate' && (quickKind === 'attachment' || quickKind === 'ammo' || quickKind === 'magazine') && quickUseRaidItem(source, idx)) return;
-    let placed = false;
+    // 箱子內點擊＝快速拾取；自身背包／胸掛／安全箱點擊＝選中並展開底部「丟棄／穿戴／存安全箱／旋轉」操作列
     if (source === 'crate') {
-      let slot = findFreeSlot(curBag, it.w, it.h);
-      if (slot) {
+      if (tryAutoLootIntoPlayerGrids(it)) {
         curCrate.items.splice(idx, 1);
-        curBag.items.push({ ...it, gx: slot.gx, gy: slot.gy });
-        placed = true;
-      } else {
-        slot = findFreeSlot(curSafe, it.w, it.h);
-        if (slot) {
-          curCrate.items.splice(idx, 1);
-          curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy });
-          placed = true;
+        if (curCrate.isDroppedItem && curCrate.items.length === 0) {
+          curCrate = null;
+          if (window.GameEngine && GameEngine.cleanupEmptyDroppedCrates) GameEngine.cleanupEmptyDroppedCrates();
         }
+        GameAudio.uiClick();
+        renderRaidGrids();
+      } else {
+        showDropBanner(`🎒 胸挂、背包与安全箱都已满，【${it.name}】无法拾取！请先清理空间，或直接拖到身上穿戴。`);
       }
-    } else if (source === 'bag') {
-      const slot = findFreeSlot(curSafe, it.w, it.h);
+      return;
+    }
+    selectedRaidRef = { source, item: it };
+    document.querySelectorAll('#inventory-overlay .tactical-eq-tile.selected, #inventory-overlay .zt-grid-item.selected').forEach(n => n.classList.remove('selected'));
+    const containerId = source === 'rig' ? 'grid-rig' : (source === 'safe' ? 'grid-safe' : 'grid-backpack');
+    const cardEl = document.querySelector(`#${containerId} .grid-item[data-raid-idx="${idx}"]`);
+    if (cardEl) cardEl.classList.add('selected');
+    GameAudio.uiClick();
+    renderRaidItemDetail(selectedRaidRef);
+  }
+
+  function handleItemDblClick(source, idx) {
+    const grid = raidGridRef(source);
+    if (!grid) return;
+    const it = grid.items[idx];
+    if (!it || source === 'crate') return;
+    const quickKind = getGearKind(it);
+    if (quickKind === 'attachment' || quickKind === 'ammo' || quickKind === 'magazine') {
+      if (quickUseRaidItem(source, idx)) { selectedRaidRef = null; return; }
+    }
+    if (source === 'bag' || source === 'rig') {
+      const slot = findFreeSlot(curSafe, it.w, it.h, it);
       if (slot) {
-        curBag.items.splice(idx, 1);
-        curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy });
-        placed = true;
+        grid.items.splice(idx, 1);
+        curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy, w: slot.w || it.w, h: slot.h || it.h, rotated: slot.rotated ?? !!it.rotated });
+        GameAudio.uiClick();
+        renderRaidGrids();
       }
     } else if (source === 'safe') {
-      const slot = findFreeSlot(curBag, it.w, it.h);
-      if (slot) {
+      const rigSlot = (curRigGrid && curRigGrid.cols > 0 && GameData.canItemGoInRig && GameData.canItemGoInRig(it)) ? findFreeSlot(curRigGrid, it.w, it.h, it) : null;
+      const dst = rigSlot ? { g: curRigGrid, s: rigSlot } : { g: curBag, s: findFreeSlot(curBag, it.w, it.h, it) };
+      if (dst.s) {
         curSafe.items.splice(idx, 1);
-        curBag.items.push({ ...it, gx: slot.gx, gy: slot.gy });
-        placed = true;
+        dst.g.items.push({ ...it, gx: dst.s.gx, gy: dst.s.gy, w: dst.s.w || it.w, h: dst.s.h || it.h, rotated: dst.s.rotated ?? !!it.rotated });
+        GameAudio.uiClick();
+        renderRaidGrids();
       }
     }
-    if (placed) GameAudio.uiClick();
-    else if (source === 'crate') showDropBanner(`🎒 背包與安全箱都已滿，【${it.name}】無法拾取！請先清理空間，或直接拖到身上穿戴。`);
-    renderRaidGrids();
   }
 
   // 配件／彈匣／散裝子彈「點選即裝」：桌機右鍵、手機單擊、⚡ 快捷鈕共用同一入口
@@ -11916,13 +13022,13 @@ window.GameUI = (function () {
       grid.items.splice(idx, 1);
       if (GameEngine.equipRaidGear('attachment', gearId, { attSlot: slot, name: it.name, carried: !!it.carried }) !== false) {
         const slotName = (GameData.MOD_SLOT_NAMES || {})[slot] || '配件';
-        showDropBanner(`✅ 已把【${it.name}】裝上主武器「${slotName}」槽`);
+        showDropBanner(`✅ 已把【${it.name}】装上主武器「${slotName}」槽`);
         if (GameAudio.lootReveal) GameAudio.lootReveal(it.rarity || 'gold');
         renderRaidGrids();
         return true;
       }
       grid.items.splice(idx, 0, it);
-      showDropBanner(`⚠️ 無法裝配【${it.name}】，物品已保留`);
+      showDropBanner(`⚠️ 无法装配【${it.name}】，物品已保留`);
       return false;
     }
 
@@ -11931,59 +13037,74 @@ window.GameUI = (function () {
       if (!magId || !(GameData.MAGAZINES || {})[magId]) return false;
       grid.items.splice(idx, 1);
       if (GameEngine.equipRaidGear('magazine', magId, { name: it.name, rounds: it.rounds, ammoCount: it.rounds, carried: !!it.carried }) !== false) {
-        showDropBanner(`✅ 已裝上【${it.name}】`);
+        showDropBanner(`✅ 已装上【${it.name}】`);
         if (GameAudio.uiClick) GameAudio.uiClick();
         renderRaidGrids();
         return true;
       }
       grid.items.splice(idx, 0, it);
-      showDropBanner(`⚠️ 無法裝上【${it.name}】，物品已保留`);
+      showDropBanner(`⚠️ 无法装上【${it.name}】，物品已保留`);
       return false;
     }
 
     if (kind === 'ammo') {
+      if (it._rigPreloaded) {
+        showDropBanner('⚡ 该胸挂弹药已计入当前备弹池，按 R 即可直接换弹');
+        return false;
+      }
       const ammoId = String(it.gearId || it.id || '').replace(/^gear_/, '');
       const cnt = Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0);
       if (!ammoId || cnt <= 0) return false;
       grid.items.splice(idx, 1);
-      if (GameEngine.equipRaidGear('ammo', ammoId, { ammoCount: cnt, ammoAmt: cnt, name: it.name, carried: !!it.carried }) !== false) {
-        showDropBanner(`🔥 已把【${it.name}】${cnt} 發併入備彈`);
+      if (GameEngine.equipRaidGear('ammo', ammoId, { ammoCount: cnt, ammoAmt: cnt, name: it.name, carried: !!it.carried, _rigPreloaded: !!it._rigPreloaded }) !== false) {
+        showDropBanner(`🔥 已把【${it.name}】${cnt} 发并入备弹`);
         if (GameAudio.uiClick) GameAudio.uiClick();
         renderRaidGrids();
         return true;
       }
       grid.items.splice(idx, 0, it);
-      showDropBanner('⚠️ 無法併入備彈，物品已保留');
+      showDropBanner('⚠️ 无法并入备弹，物品已保留');
       return false;
     }
     return false;
   }
 
-  function handleItemRightClick(source, idx) {
+  function handleItemRightClick(source, idx, ev = null) {
     const grid = raidGridRef(source);
     if (!grid) return;
     const it = grid.items[idx];
     if (!it) return;
 
-    // 配件／彈匣／子彈：右鍵即裝；即使失敗也保留物品，不誤觸後續「丟地面」流程（手機改點 ⚡ 鈕）
+    // Shift + 右鍵＝無條件直接丟棄到地面（含安全箱／子彈／裝備，100% 必能丟掉）
+    if (ev && ev.shiftKey && source !== 'crate') {
+      grid.items.splice(idx, 1);
+      if (window.GameEngine && GameEngine.dropItemToWorld) GameEngine.dropItemToWorld(it);
+      selectedRaidRef = null;
+      showDropBanner(`🗑️ 已将【${it.name}】丢弃到地面`);
+      renderRaidGrids();
+      return;
+    }
+
+    // 配件／彈匣／子彈：右鍵即裝；若已預載或裝不下則提示
     const quickKind = getGearKind(it);
     if (quickKind === 'attachment' || quickKind === 'ammo' || quickKind === 'magazine') {
       quickUseRaidItem(source, idx);
       return;
     }
 
-    // 裝備類物品：右鍵直接穿戴（箱子/背包/安全箱皆可），替換下來的舊裝備交給引擎入包或丟地
+    // 裝備類物品：右鍵直接強制穿戴（尊重玩家選擇，不因分數低而拒穿）
     const kind = getGearKind(it);
     if (RAID_GEAR_SLOTS.includes(kind) && kind !== 'knife' && window.GameEngine && GameEngine.equipRaidGear) {
       const gearId = String(it.gearId || it.unlockWeaponId || it.id || '').replace(/^gear_/, '');
       if (gearId) {
         const willOverflow = previewEquipOverflow(kind);
-        const extra = { skinId: it.skinId, mods: it.mods, name: it.name, carried: !!it.carried, modCarried: it.modCarried };
+        const extra = { forceEquip: true, skinId: it.skinId, mods: it.mods, name: it.name, carried: !!it.carried, modCarried: it.modCarried };
         grid.items.splice(idx, 1);
         if (GameEngine.equipRaidGear(kind, gearId, extra)) {
-          if (willOverflow) showDropBanner('⚠️ 背包已滿，替換下來的舊裝備已被丟到地面！');
+          if (willOverflow) showDropBanner('⚠️ 背包已满，替换下来的旧装备已被丢到地面！');
           else showDropBanner(`✅ 已穿戴【${it.name}】`);
           GameAudio.lootReveal('gold');
+          selectedRaidRef = null;
           renderRaidGrids();
           return;
         }
@@ -11991,30 +13112,28 @@ window.GameUI = (function () {
       }
     }
 
-    if (source !== 'bag') return;
+    if (source !== 'bag' && source !== 'rig' && source !== 'safe') return;
     if (it.usable === 'heal') {
-      curBag.items.splice(idx, 1);
+      grid.items.splice(idx, 1);
       GameEngine.healDirect(50);
+      selectedRaidRef = null;
       renderRaidGrids();
       return;
     }
     if (it.usable === 'shield') {
-      curBag.items.splice(idx, 1);
+      grid.items.splice(idx, 1);
       GameEngine.shieldDirect(50);
+      selectedRaidRef = null;
       renderRaidGrids();
       return;
     }
-    // Drop item onto the real 3D ground (showing its actual 3D model!)
-    curBag.items.splice(idx, 1);
-    if (curCrate) {
-      const crateGrid = { cols: curCrate.cols || 4, rows: curCrate.rows || 4, items: curCrate.items };
-      const slot = findFreeSlot(crateGrid, it.w, it.h);
-      if (slot) curCrate.items.push({ ...it, gx: slot.gx, gy: slot.gy, searched: true });
-      else if (window.GameEngine && GameEngine.dropItemToWorld) GameEngine.dropItemToWorld(it);
-    } else if (window.GameEngine && GameEngine.dropItemToWorld) {
+    // 直接丟棄到真實 3D 地面（絕不被箱子吞回或卡住丟不掉）
+    grid.items.splice(idx, 1);
+    if (window.GameEngine && GameEngine.dropItemToWorld) {
       GameEngine.dropItemToWorld(it);
     }
-    showDropBanner(`🗑️ 已把【${it.name}】丟到地面`);
+    selectedRaidRef = null;
+    showDropBanner(`🗑️ 已将【${it.name}】丢弃到地面`);
     GameAudio.uiClick();
     renderRaidGrids();
   }
@@ -12025,51 +13144,91 @@ window.GameUI = (function () {
     for (let i = curCrate.items.length - 1; i >= 0; i--) {
       const it = curCrate.items[i];
       if (!it.searched) continue;
-      let slot = findFreeSlot(curBag, it.w, it.h);
-      if (slot) {
+      if (tryAutoLootIntoPlayerGrids(it)) {
         curCrate.items.splice(i, 1);
-        curBag.items.push({ ...it, gx: slot.gx, gy: slot.gy });
       } else {
-        slot = findFreeSlot(curSafe, it.w, it.h);
-        if (slot) {
-          curCrate.items.splice(i, 1);
-          curSafe.items.push({ ...it, gx: slot.gx, gy: slot.gy });
-        } else {
-          leftBehind++;
-        }
+        leftBehind++;
       }
     }
+    if (curCrate.isDroppedItem && curCrate.items.length === 0) {
+      curCrate = null;
+      if (window.GameEngine && GameEngine.cleanupEmptyDroppedCrates) GameEngine.cleanupEmptyDroppedCrates();
+    }
     GameAudio.uiClick();
-    if (leftBehind > 0) showDropBanner(`⚠️ 背包與安全箱已滿，尚有 ${leftBehind} 件物品留在箱内！拖到身上可穿戴或先清理空間。`);
+    if (leftBehind > 0) showDropBanner(`⚠️ 胸挂、背包与安全箱已满，尚有 ${leftBehind} 件物品留在箱内！拖到身上可穿戴或先清理空间。`);
     renderRaidGrids();
   }
 
   function renderRaidGrids() {
-    bindRaidDragOut();
+    // 拖曳進行中暫緩重建 DOM，避免搜尋計時器打斷拖曳或產生幽靈物件
+    if (rigDragState && rigDragState.active) {
+      _raidRerenderDeferred = true;
+      return;
+    }
+    _raidRerenderDeferred = false;
+
     if (window.GameEngine && GameEngine.getRaidLoadout) {
       renderMiniPaperDoll(document.getElementById('inv-self-paperdoll'), GameEngine.getRaidLoadout(), false);
     }
     renderMiniPaperDoll(document.getElementById('inv-bot-paperdoll'), (curCrate && curCrate.botLoadout) ? curCrate.botLoadout : null, true);
 
+    curRigGrid = curRigGrid || (window.GameEngine && GameEngine.getRaidRigGrid ? GameEngine.getRaidRigGrid() : null);
+    const rigEl = document.getElementById('grid-rig');
+    const rigCapEl = document.getElementById('inv-rig-cap');
+    const rigSzEl = document.getElementById('inv-rig-size');
+    if (rigEl) {
+      if (curRigGrid && curRigGrid.cols > 0 && curRigGrid.rows > 0) {
+        const usedR = (curRigGrid.items || []).reduce((s, it) => s + Math.max(1, (it.w || 1) * (it.h || 1)), 0);
+        if (rigCapEl) rigCapEl.textContent = `${usedR}/${curRigGrid.cols * curRigGrid.rows}`;
+        if (rigSzEl) rigSzEl.textContent = `${curRigGrid.cols}×${curRigGrid.rows}`;
+        renderGridElement(rigEl, curRigGrid, 'rig');
+      } else {
+        if (rigCapEl) rigCapEl.textContent = '0/0';
+        if (rigSzEl) rigSzEl.textContent = '0×0';
+        rigEl.innerHTML = `<div style="opacity:0.45;padding:10px;font-size:11px;">${uiIcon('ico-rig')} 未装备胸挂</div>`;
+      }
+    }
+
+    const usedB = (curBag.items || []).reduce((s, it) => s + Math.max(1, (it.w || 1) * (it.h || 1)), 0);
+    const bagCapEl = document.getElementById('inv-bag-cap');
+    const bagSzEl = document.getElementById('inv-bag-size');
+    if (bagCapEl) bagCapEl.textContent = `${usedB}/${curBag.cols * curBag.rows}`;
+    if (bagSzEl) bagSzEl.textContent = `${curBag.cols}×${curBag.rows}`;
     renderGridElement(document.getElementById('grid-backpack'), curBag, 'bag');
+
+    const usedS = (curSafe.items || []).reduce((s, it) => s + Math.max(1, (it.w || 1) * (it.h || 1)), 0);
+    const safeCapEl = document.getElementById('inv-safe-cap');
+    const safeSzEl = document.getElementById('inv-safe-size');
+    if (safeCapEl) safeCapEl.textContent = `${usedS}/${curSafe.cols * curSafe.rows}`;
+    if (safeSzEl) safeSzEl.textContent = `${curSafe.cols}×${curSafe.rows}`;
     renderGridElement(document.getElementById('grid-safe'), curSafe, 'safe');
 
     const crateEl = document.getElementById('grid-container');
+    const cTitle = document.getElementById('inv-container-title');
+    if (cTitle) {
+      const label = curCrate ? (curCrate.isDroppedItem ? '地面物品' : (curCrate.botLoadout ? '阵亡装备箱' : '物资箱')) : '周边容器';
+      cTitle.innerHTML = `${uiIcon('ico-crate')} <span class="zt-sec-label">${label}</span> <b class="zt-cap-num">${curCrate ? (curCrate.items || []).length : 0}</b>`;
+    }
+    const lootAllBtn = document.getElementById('btn-loot-all');
+    if (lootAllBtn) lootAllBtn.classList.toggle('hidden', !curCrate || !(curCrate.items && curCrate.items.length));
     if (curCrate) {
       renderGridElement(crateEl, { cols: curCrate.cols || 4, rows: curCrate.rows || 4, items: curCrate.items }, 'crate');
-    } else {
-      crateEl.innerHTML = `<div style="color:var(--muted);padding:18px;font-size:12px;">当前未打开物资箱。</div>`;
+    } else if (crateEl) {
+      crateEl.innerHTML = `<div style="opacity:0.4;padding:14px;font-size:11.5px;">${uiIcon('ico-crate')} 暂无打开容器</div>`;
     }
 
+    renderRaidItemDetail(selectedRaidRef);
+
     let total = 0;
-    curBag.items.forEach(i => total += i.value);
-    curSafe.items.forEach(i => total += i.value);
-    document.getElementById('inv-bag-value').textContent = '✦' + total.toLocaleString();
+    if (curRigGrid && curRigGrid.items) curRigGrid.items.forEach(i => total += (i.value || 0));
+    curBag.items.forEach(i => total += (i.value || 0));
+    curSafe.items.forEach(i => total += (i.value || 0));
+    document.getElementById('inv-bag-value').textContent = total.toLocaleString();
     const wValEl = document.getElementById('inv-weight-val');
     if (wValEl && window.GameEngine && GameEngine.getWeightInfo) {
       const wi = GameEngine.getWeightInfo();
       const spdPct = Math.round(wi.speedMult * 100);
-      wValEl.textContent = `${wi.weight} / ${wi.maxWeight} kg (移速 ${spdPct}%)`;
+      wValEl.textContent = `${wi.weight}/${wi.maxWeight}kg · ${spdPct}%`;
       wValEl.style.color = wi.state === 'heavy' ? '#ff4d66' : (wi.state === 'medium' ? '#ffc42e' : '#18ffa8');
     }
   }
@@ -12176,7 +13335,9 @@ window.GameUI = (function () {
   }
 
   function closeRaidInventoryUI() {
+    cancelActiveSpatialDrag();
     stopSearchTimer();
+    selectedRaidRef = null;
     curCrate = null;
   }
 

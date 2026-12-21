@@ -29,6 +29,52 @@ window.GameMap = (function () {
     return _surfaceBumpTex;
   }
 
+  let _archNormalTex = null;
+  function getArchNormalTexture() {
+    if (_archNormalTex) return _archNormalTex;
+    if (window.SZ_DEVICE?.isLowEnd) return null;
+    const size = 128;
+    const heights = new Float32Array(size * size);
+    const normals = new Uint8Array(size * size * 4);
+    let seed = 9187;
+    const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed & 0xffff) / 65535 - 0.5; };
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const bx = Math.min(x % 64, 64 - (x % 64));
+        const by = Math.min(y % 64, 64 - (y % 64));
+        const edge = Math.min(bx, by);
+        const seam = edge <= 1 ? 1 : 0;
+        const chamfer = (edge > 1 && edge <= 3) ? 1 : 0;
+        const rib = (y % 16 === 0) ? 0.12 : 0;
+        heights[y * size + x] = 0.55 + rand() * 0.14 - seam * 0.48 + chamfer * 0.10 - rib;
+      }
+    }
+    for (let y = 0; y < size; y++) {
+      const ym = (y + size - 1) % size, yp = (y + 1) % size;
+      for (let x = 0; x < size; x++) {
+        const xm = (x + size - 1) % size, xp = (x + 1) % size;
+        const dx = (heights[y * size + xp] - heights[y * size + xm]) * 2.4;
+        const dy = (heights[yp * size + x] - heights[ym * size + x]) * 2.4;
+        const inv = 127.5 / Math.hypot(dx, dy, 1);
+        const k = (y * size + x) * 4;
+        normals[k] = Math.round(127.5 - dx * inv);
+        normals[k + 1] = Math.round(127.5 - dy * inv);
+        normals[k + 2] = Math.round(127.5 + inv);
+        normals[k + 3] = 255;
+      }
+    }
+    const tex = new THREE.DataTexture(normals, size, size, THREE.RGBAFormat);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    tex.userData = { sharedTex: true };
+    _archNormalTex = tex;
+    return tex;
+  }
+
   function createAtmosphericSkyDome(th, sunDirNorm, radius) {
     const horizonCol = new THREE.Color(th.sky).lerp(new THREE.Color(th.hemiTop), 0.34);
     const topCol = new THREE.Color(th.sky).multiplyScalar(0.55);
@@ -337,6 +383,48 @@ window.GameMap = (function () {
     return tex;
   }
 
+  // 室內建築天花板與樓板紋理：井字格吸音板、結構嵌縫、通風微柵與接縫鉚釘（明度高於柏油地面，室內抬頭清晰辨識）。
+  function createCeilingTexture(baseHex, trimHex, maxAniso = 4) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // 四格井字結構凹框與微斜角高光
+    for (let gx = 0; gx < 2; gx++) {
+      for (let gy = 0; gy < 2; gy++) {
+        const ox = gx * 128, oy = gy * 128;
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(ox + 8, oy + 8, 112, 112);
+        ctx.strokeStyle = 'rgba(0,0,0,0.34)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(ox + 4, oy + 4, 120, 120);
+        ctx.strokeStyle = 'rgba(205,228,255,0.14)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(ox + 10, oy + 10, 108, 108);
+        // 格內冷氣／通風百葉細條
+        ctx.fillStyle = 'rgba(5,10,20,0.22)';
+        for (let k = 0; k < 4; k++) ctx.fillRect(ox + 22, oy + 24 + k * 9, 44, 3);
+      }
+    }
+    // 中心十字管線槽與細微科技導光線
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(0, 125, 256, 6);
+    ctx.fillRect(125, 0, 6, 256);
+    ctx.fillStyle = trimHex;
+    ctx.globalAlpha = 0.24;
+    ctx.fillRect(0, 127, 256, 2);
+    ctx.fillRect(127, 0, 2, 256);
+    ctx.globalAlpha = 1;
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = maxAniso;
+    return tex;
+  }
+
   // 武器箱／軍火箱專用戰利品表。優先讀取 data.js 對外介面（Claude 預留的 WEAPON_BOX_LOOT_TABLE），
   // 若尚未寫入則用內建後備表，確保舊存檔與並行開發期間都不會出現空箱或報錯。
   const WEAPON_BOX_FALLBACK = {
@@ -595,9 +683,25 @@ window.GameMap = (function () {
       pipe([x,base+height,z],[x,base+height+9,z],.13,4);
       box(x,base+height+9,z,.38,.64,.38,7);
     }
-    function station(x,z,w,d,h) {
+    function station(x,z,w,d,h,opts) {
       const high=Math.abs(x)>150||Math.abs(z)>150;
       const orientation=(x+z)>0?1:-1;
+      // 多層可進入建築：屋頂留作實戰天台，不疊無碰撞假高塔；霓虹招牌改掛於女兒牆頂緣與四角立管，避開四向門洞與陽台。
+      if (opts && opts.multiStory) {
+        const paraTop = h + (opts.roofParapet || 1.15);
+        for (const s of [-1, 1]) {
+          const face = z + s * (d * 0.5 + 0.24);
+          sign(x, paraTop + 0.85, face + s * 0.08, Math.min(w * 0.34, 7.6), 1.18, s === orientation ? 0 : 2, s === 1 ? 0 : Math.PI);
+          if (!compact) {
+            for (const f of [-1, 1]) {
+              const px = x + f * (w * 0.5 - 0.52);
+              pipe([px, 0, face], [px, h + 0.1, face], 0.18, 4, true);
+              box(px, 0.55, face, 0.42, 0.18, 0.42, 5);
+            }
+          }
+        }
+        return false;
+      }
       const hasTower=high||w>=16;
       if(hasTower) tower(x,z,w*.68,d*.62,h+.71,high?27:25+Math.abs(x+z)%24);
       for(const s of [-1,1]) {
@@ -805,7 +909,7 @@ window.GameMap = (function () {
       vec2 room = floor(vUv)*vec2(4.,1.) + vec2(floor((bay.x*256.-26.)/51.),0.);
       float light = fract(dot(room,vec2(.371,.643))+.17*room.x*room.y);
       diffuseColor.rgb *= mix(1., .57+.59*light, pane);
-      roughnessFactor = mix(.72,.29,pane);
+      roughnessFactor = mix(.76,.20,pane);
     `).replace('#include <emissivemap_fragment>', `
       totalEmissiveRadiance *= diffuseColor.rgb * (.12+pane*(.6+light*1.35));
     `);
@@ -884,8 +988,10 @@ window.GameMap = (function () {
         ctx.fillRect(b.minX-pad,b.minZ-pad,w+2*pad,d+2*pad);
       }
     }
-    // 固定箱子與牆腳共用同一張遮蔽圖，保留箱體下方的深色核心。
-    for(const {x,z} of crates){
+    // 固定箱子與牆腳共用同一張遮蔽圖，保留箱體下方的深色核心（高樓層箱子不把陰影烘在一樓地面）。
+    for(const cr of crates){
+      if ((cr.y || 0) > 0.5) continue;
+      const {x, z} = cr;
       ctx.fillStyle='rgba(0,0,0,.22)';
       ctx.fillRect(x-1.06,z-.89,2.12,1.78);
       ctx.fillStyle='rgba(0,0,0,.58)';
@@ -900,7 +1006,8 @@ window.GameMap = (function () {
   function wetPavement(material, th, atlas, compact, colliders, halfX, halfZ, crates) {
     const occlusion=groundOcclusion(colliders,halfX,halfZ,compact,crates);
     material.addEventListener('dispose',()=>occlusion.dispose());
-    material.customProgramCacheKey=()=>compact?'districtWetLow':'districtWet';
+    const useSrgbWet = !!(typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT);
+    material.customProgramCacheKey=()=> (compact?'districtWetLow':'districtWet') + (useSrgbWet ? '_srgb' : '');
     material.onBeforeCompile=shader=>{
       shadePavement(shader);
       shader.uniforms.districtAtlas={value:atlas};
@@ -909,8 +1016,11 @@ window.GameMap = (function () {
       shader.uniforms.signSize={value:new THREE.Vector2(w,h)};
       shader.uniforms.contactMap={value:occlusion};
       shader.uniforms.worldSize={value:new THREE.Vector2(halfX*2,halfZ*2)};
-      shader.uniforms.neonA={value:new THREE.Color(th.accentA)};
-      shader.uniforms.neonB={value:new THREE.Color(th.accentB)};
+      const neonA = new THREE.Color(th.accentA);
+      const neonB = new THREE.Color(th.accentB);
+      if (useSrgbWet) { neonA.convertSRGBToLinear(); neonB.convertSRGBToLinear(); }
+      shader.uniforms.neonA={value:neonA};
+      shader.uniforms.neonB={value:neonB};
       shader.vertexShader='varying vec3 floorWorld;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\n floorWorld=(modelMatrix*vec4(position,1.)).xyz;');
       shader.fragmentShader=`
@@ -928,7 +1038,9 @@ window.GameMap = (function () {
           float mask=(1.-smoothstep(.39,.57,max(abs(q.x),abs(q.y))))*step(.001,dz*ray.z);
           vec2 uv=clamp(q,vec2(-.47),vec2(.47))*vec2(.48,.23)+vec2(.25,.874);
           if(hit.x*side<0.) uv.x+=.5;
-          return texture2D(districtAtlas,uv).rgb*mask;
+          vec3 rawCol = texture2D(districtAtlas,uv).rgb;
+          ${useSrgbWet ? 'rawCol = pow(max(rawCol, vec3(0.0)), vec3(2.2));' : ''}
+          return rawCol*mask;
         }
       `+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
         #include <emissivemap_fragment>
@@ -1139,14 +1251,14 @@ window.GameMap = (function () {
     const dir = new THREE.DirectionalLight(isRangeLight ? 0xfff5e8 : 0xf4f9ff, baseSunIntensity);
     dir.position.set(45, 78, 35);
     dir.shadow.mapSize.set(1024, 1024);
-    dir.shadow.camera.left = -42;
-    dir.shadow.camera.right = 42;
-    dir.shadow.camera.top = 42;
-    dir.shadow.camera.bottom = -42;
+    dir.shadow.camera.left = -52;
+    dir.shadow.camera.right = 52;
+    dir.shadow.camera.top = 52;
+    dir.shadow.camera.bottom = -52;
     dir.shadow.camera.near = 5;
-    dir.shadow.camera.far = 170;
-    dir.shadow.bias = -0.0005;
-    dir.shadow.normalBias = 0.04;
+    dir.shadow.camera.far = 185;
+    dir.shadow.bias = -0.00018;
+    dir.shadow.normalBias = 0.028;
     mapGroup.add(dir);
     mapGroup.add(dir.target);
     const fillDir = new THREE.DirectionalLight(0x6eb8f0, baseFillIntensity);
@@ -1427,14 +1539,29 @@ window.GameMap = (function () {
     // B 棟底色提亮，與 A 棟的深色石材拉開層次。
     const glassBase = district ? '#' + new THREE.Color(th.wallBase).lerp(new THREE.Color(th.hemiTop), .24).getHexString() : '#233652';
     const facadeTexB = createFacadeTexture(glassBase, district ? '#'+th.accentB.toString(16).padStart(6,'0') : '#44e5ff', '#ffc838', maxAniso);
-    const matWall = new THREE.MeshStandardMaterial({ map: createWallTexture(th.wallBase, th.wallStripe, maxAniso, district), bumpMap: surfBump, bumpScale: 0.025, roughness: 0.62, metalness: 0.16, envMapIntensity: 0.55 });
-    const matFacadeA = new THREE.MeshStandardMaterial({ map: facadeTexA, emissive: new THREE.Color(th.accentA), emissiveMap: facadeTexA, emissiveIntensity: 0.28, roughness: 0.54, metalness: 0.18, envMapIntensity: 0.60 });
-    const matFacadeB = new THREE.MeshStandardMaterial({ map: facadeTexB, emissive: new THREE.Color(0x2cf4ff), emissiveMap: facadeTexB, emissiveIntensity: 0.26, roughness: 0.54, metalness: 0.18, envMapIntensity: 0.60 });
-    const matRoof = new THREE.MeshStandardMaterial({ color: 0x263854, bumpMap: surfBump, bumpScale: 0.020, roughness: 0.60, metalness: 0.18, envMapIntensity: 0.55 });
-    const matSubA = new THREE.MeshStandardMaterial({ map: createWallTexture('#183a36', '#00ff9d', maxAniso), bumpMap: surfBump, bumpScale: 0.024, roughness: 0.60, metalness: 0.16, envMapIntensity: 0.55 });
-    const matSubB = new THREE.MeshStandardMaterial({ map: createWallTexture('#3a1e2e', '#ff2a75', maxAniso), bumpMap: surfBump, bumpScale: 0.024, roughness: 0.60, metalness: 0.18, envMapIntensity: 0.55 });
-    const matVault = new THREE.MeshStandardMaterial({ map: createWallTexture('#382f1e', '#ffb800', maxAniso), bumpMap: surfBump, bumpScale: 0.024, roughness: 0.52, metalness: 0.22, envMapIntensity: 0.62 });
-    const matCover = new THREE.MeshStandardMaterial({ color: 0x30425e, bumpMap: surfBump, bumpScale: 0.022, roughness: 0.58, metalness: 0.18, envMapIntensity: 0.55 });
+    const archNormal = getArchNormalTexture();
+    const archMapOpt = archNormal ? { normalMap: archNormal, normalScale: new THREE.Vector2(0.72, 0.72) } : { bumpMap: surfBump, bumpScale: 0.025 };
+    const matWall = new THREE.MeshStandardMaterial({ map: createWallTexture(th.wallBase, th.wallStripe, maxAniso, district), ...archMapOpt, roughness: 0.68, metalness: 0.14, envMapIntensity: 0.82 });
+    const matFacadeA = new THREE.MeshStandardMaterial({ map: facadeTexA, ...(archNormal ? { normalMap: archNormal, normalScale: new THREE.Vector2(0.45, 0.45) } : {}), emissive: new THREE.Color(th.accentA), emissiveMap: facadeTexA, emissiveIntensity: 0.28, roughness: 0.56, metalness: 0.20, envMapIntensity: 0.96 });
+    const matFacadeB = new THREE.MeshStandardMaterial({ map: facadeTexB, ...(archNormal ? { normalMap: archNormal, normalScale: new THREE.Vector2(0.45, 0.45) } : {}), emissive: new THREE.Color(0x2cf4ff), emissiveMap: facadeTexB, emissiveIntensity: 0.26, roughness: 0.54, metalness: 0.22, envMapIntensity: 1.02 });
+    const matRoof = new THREE.MeshStandardMaterial({ color: 0x263854, ...archMapOpt, roughness: 0.64, metalness: 0.16, envMapIntensity: 0.78 });
+    const ceilBaseHex = '#' + new THREE.Color(th.wallBase).lerp(new THREE.Color(0xc8dcf0), 0.34).getHexString();
+    const ceilEmissive = new THREE.Color(th.hemiTop).lerp(new THREE.Color(0x2d4360), 0.55);
+    const matCeiling = new THREE.MeshStandardMaterial({
+      map: createCeilingTexture(ceilBaseHex, th.wallStripe, maxAniso),
+      emissive: ceilEmissive,
+      emissiveIntensity: 0.24,
+      bumpMap: surfBump,
+      bumpScale: 0.016,
+      roughness: 0.66,
+      metalness: 0.12,
+      envMapIntensity: 0.64
+    });
+    const matCeilingLight = new THREE.MeshBasicMaterial({ color: 0xe6f6ff });
+    const matSubA = new THREE.MeshStandardMaterial({ map: createWallTexture('#183a36', '#00ff9d', maxAniso), ...archMapOpt, roughness: 0.64, metalness: 0.14, envMapIntensity: 0.80 });
+    const matSubB = new THREE.MeshStandardMaterial({ map: createWallTexture('#3a1e2e', '#ff2a75', maxAniso), ...archMapOpt, roughness: 0.64, metalness: 0.16, envMapIntensity: 0.80 });
+    const matVault = new THREE.MeshStandardMaterial({ map: createWallTexture('#382f1e', '#ffb800', maxAniso), ...archMapOpt, roughness: 0.50, metalness: 0.26, envMapIntensity: 0.94 });
+    const matCover = new THREE.MeshStandardMaterial({ color: 0x30425e, ...archMapOpt, roughness: 0.62, metalness: 0.16, envMapIntensity: 0.84 });
     if(district) {
       matRoof.color.setHex(0x161427);
       matCover.map=matWall.map;
@@ -1620,19 +1747,23 @@ window.GameMap = (function () {
       const geo = bevel ? createChamferBoxGeometry(w, h, d, Math.min(0.07, minDim * 0.12)) : new THREE.BoxGeometry(w, h, d);
       if (bevel) {
         applyWorldBoxUV(geo, w, h, d, 2.6);
-      } else if (material && (material.map || material === matRoof)) {
-        applyWorldBoxUV(geo, w, h, d, material===matCover?2.6:6, material===matFacadeA || material===matFacadeB);
+      } else if (material && (material.map || material === matRoof || material === matCeiling)) {
+        const tile = material === matCeiling ? 3.8 : (material === matCover ? 2.6 : 6);
+        applyWorldBoxUV(geo, w, h, d, tile, material === matFacadeA || material === matFacadeB);
       }
       geo.translate(x, y, z);
-      const casts = !!(solid && h >= 0.8 && h <= 24);
-      // 門楣、屋頂與天橋可擋住射線和投擲物，但不封住下方的通道。
-      const overhead = !solid && material === matRoof && y - h / 2 > 2;
-      queueStructure(geo, material, x, z, solid || overhead, casts);
+      const isSolid = solid === true;
+      const isUpper = solid === 'upper';
+      // 門楣、高層樓板、屋頂、陽台、欄杆與天橋歸入 overheadColliders：
+      // 玩家可踩踏站立／受天花板淨空約束／擋子彈與鏡頭，同時不阻塞一樓地面 Bot 路徑與小地圖輪廓。
+      const overhead = isUpper || (!isSolid && material === matRoof && y - h / 2 > 2);
+      const casts = isSolid ? (h >= 0.8 && h <= 24) : (isUpper && h >= 0.22 && h <= 16);
+      queueStructure(geo, material, x, z, isSolid || overhead, casts);
       if (overhead) {
         overheadColliders.push({ minX: x-w/2, maxX: x+w/2, minZ: z-d/2, maxZ: z+d/2,
           minY: y-h/2, maxY: y+h/2, overhead: true });
       }
-      if (solid) {
+      if (isSolid) {
         if (mode === 'extraction' && h >= 1 && !material.transparent && material.depthWrite) {
           // 僅使用確實有幾何的實心牆內部，不能拿碰撞代理、圓柱或互動物件當遮擋體。
           opaqueWalls.push(new THREE.Box3(
@@ -1740,53 +1871,536 @@ window.GameMap = (function () {
     });
 
     // ==================== SCI-FI ARCHITECTURAL BUILDING & CITY DISTRICT BUILDERS ====================
-    // Enterable Multi-Room Sci-Fi House / Research / Command Building (zero corner Z-fighting + crisp world-scaled facade UVs!)
-    function addSciFiHouse(cx, cz, w, d, h, wallMat, trimMat, hasPartition = true) {
-      const hasTower = city && city.station(cx,cz,w,d,h);
-      const wallT = 1.0;
-      const doorW = 4.0;
-      const sideW = Math.max(2.2, (w - doorW) / 2);
-      // Inset East/West walls cleanly between North/South walls so corners NEVER overlap/Z-fight!
-      const innerD = Math.max(doorW + 3.0, d - wallT * 2 - 0.04);
-      const sideD = Math.max(1.5, (innerD - doorW) / 2);
+    // 程序化立面細節：角柱、豎管、層間腰線、壁柱、屋簷、招牌與屋角警示燈。
+    // 一律 solid=false 並沿用既有材質，幾何全數併入靜態合批；按門洞／陽台淨空自動分段，絕不橫切四向出入口。
+    function addBuildingDetail(cx, cz, w, d, h, trimMat, opts = null) {
+      const cfg = (typeof opts === 'number') ? { doorW: opts } : (opts || {});
+      const doorW = cfg.doorW || 0;
+      const doorH = cfg.doorH || 3.0;
+      const floors = cfg.floors || 1;
+      const floorH = cfg.floorH || 0;
+      const roofParapet = cfg.roofParapet || 0;
+      const balcWNS = cfg.balcWNS || 0;
+      const balcWEW = cfg.balcWEW || 0;
+      const fx = w / 2, fz = d / 2;
 
-      // North & South full-width facade walls with illuminated doorway headers
-      addBox(cx - (doorW + sideW) / 2, h / 2, cz - d / 2 + wallT / 2, sideW, h, wallT, wallMat);
-      addBox(cx + (doorW + sideW) / 2, h / 2, cz - d / 2 + wallT / 2, sideW, h, wallT, wallMat);
-      addBox(cx, h - 0.55, cz - d / 2 + wallT / 2, doorW - 0.04, 1.1, wallT + 0.14, matRoof, false);
-      addBox(cx, h - 1.16, cz - d / 2 + wallT / 2, doorW - 0.04, 0.12, wallT + 0.22, trimMat, false);
-
-      addBox(cx - (doorW + sideW) / 2, h / 2, cz + d / 2 - wallT / 2, sideW, h, wallT, wallMat);
-      addBox(cx + (doorW + sideW) / 2, h / 2, cz + d / 2 - wallT / 2, sideW, h, wallT, wallMat);
-      addBox(cx, h - 0.55, cz + d / 2 - wallT / 2, doorW - 0.04, 1.1, wallT + 0.14, matRoof, false);
-      addBox(cx, h - 1.16, cz + d / 2 - wallT / 2, doorW - 0.04, 0.12, wallT + 0.22, trimMat, false);
-
-      // East & West inset facade walls with doorways
-      addBox(cx - w / 2 + wallT / 2, h / 2, cz - (doorW + sideD) / 2, wallT, h, sideD, wallMat);
-      addBox(cx - w / 2 + wallT / 2, h / 2, cz + (doorW + sideD) / 2, wallT, h, sideD, wallMat);
-      addBox(cx - w / 2 + wallT / 2, h - 0.55, cz, wallT + 0.14, 1.1, doorW - 0.04, matRoof, false);
-
-      addBox(cx + w / 2 - wallT / 2, h / 2, cz - (doorW + sideD) / 2, wallT, h, sideD, wallMat);
-      addBox(cx + w / 2 - wallT / 2, h / 2, cz + (doorW + sideD) / 2, wallT, h, sideD, wallMat);
-      addBox(cx + w / 2 - wallT / 2, h - 0.55, cz, wallT + 0.14, 1.1, doorW - 0.04, matRoof, false);
-
-      // Multi-room interior tactical cover (leaves ALL 4 doorways, center crates & indoor terminals 100% unobstructed!)
-      if (hasPartition && w >= 14) {
-        addBox(cx - w * 0.24, 0.95, cz - d * 0.20, 2.8, 1.9, 1.0, matCover);
-        addBox(cx + w * 0.24, 0.95, cz + d * 0.20, 2.8, 1.9, 1.0, matCover);
-      } else {
-        addBox(cx - 3.4, 0.85, cz - 2.4, 1.6, 1.7, 1.0, matCover);
-        addBox(cx + 3.4, 0.85, cz + 2.4, 1.6, 1.7, 1.0, matCover);
+      // 四角結構柱 + 立面豎管 + 屋角警示燈（置於女兒牆頂緣之上，避免被屋頂版遮住）。
+      const beaconY = roofParapet > 0 ? (h + roofParapet + 0.24) : (h + 1.08);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        addBox(cx + sx * fx, h / 2, cz + sz * fz, 0.64, h, 0.64, matCover, false);
+        addBox(cx + sx * (fx - 0.28), h * 0.48, cz + sz * (fz + 0.1), 0.16, h * 0.90, 0.16, matCover, false);
+        addBox(cx + sx * (fx + 0.28), beaconY, cz + sz * (fz + 0.28), 0.40, 0.28, 0.40, trimMat, false);
       }
 
-      // Stepped Sci-Fi Rooftop Overhang (stacked cleanly above y = h with zero coplanar overlap!)
-      addBox(cx, h + 0.36, cz, w + 1.2, 0.7, d + 1.2, matRoof, false);
-      addBox(cx, h + 0.80, cz - d / 2 - 0.52, w + 1.25, 0.16, 0.20, trimMat, false);
-      addBox(cx, h + 0.80, cz + d / 2 + 0.52, w + 1.25, 0.16, 0.20, trimMat, false);
-      if (hasTower) return; // 高樓已自帶機房與天線。
-      addBox(cx - w * 0.22, h + 1.56, cz - d * 0.15, w * 0.34, 1.65, d * 0.32, matWall, false);
-      addBox(cx + w * 0.25, h + 2.85, cz + d * 0.18, 0.35, 4.2, 0.35, matCover, false);
-      addBox(cx + w * 0.25, h + 5.18, cz + d * 0.18, 0.7, 0.42, 0.7, trimMat, false);
+      // 分段腰線輔助：在門洞淨空或高層陽台範圍內自動截斷收邊，塔樓維持連續環繞。
+      function addSegmentedBand(x, y, z, width, height, depth, mat, clearSpan) {
+        if (!clearSpan || clearSpan <= 0) {
+          addBox(x, y, z, width, height, depth, mat, false);
+          return;
+        }
+        const alongX = width > depth;
+        const totalSpan = alongX ? width : depth;
+        const segLen = (totalSpan - clearSpan) / 2;
+        if (segLen <= 0.35) return;
+        for (const side of [-1, 1]) {
+          const offset = side * (clearSpan + segLen) / 2;
+          if (alongX) addBox(x + offset, y, z, segLen, height, depth, mat, false);
+          else addBox(x, y, z + offset, width, height, segLen, mat, false);
+        }
+      }
+
+      // 層間腰線：多層住宅精準對齊每一層真實樓板標高（避開門洞與外挑陽台）；單層建築／塔樓採 0.34h/0.68h 並於門洞截斷。
+      const bandYs = (floors >= 2 && floorH > 0)
+        ? Array.from({ length: floors - 1 }, (_, i) => (i + 1) * floorH - 0.08)
+        : [h * 0.34, h * 0.68];
+      for (const y of bandYs) {
+        const blocksDoor = doorW > 0 && (y - 0.16 < doorH);
+        const clearNS = blocksDoor ? (doorW + 0.24) : (balcWNS > 0 ? balcWNS + 0.2 : 0);
+        const clearEW = blocksDoor ? (doorW + 0.24) : (balcWEW > 0 ? balcWEW + 0.2 : 0);
+        for (const sz of [-1, 1]) {
+          addSegmentedBand(cx, y, cz + sz * (fz + 0.08), w + 0.3, 0.26, 0.18, matRoof, clearNS);
+          addSegmentedBand(cx, y + 0.15, cz + sz * (fz + 0.18), w + 0.3, 0.06, 0.06, trimMat, clearNS);
+        }
+        for (const sx of [-1, 1]) {
+          addSegmentedBand(cx + sx * (fx + 0.08), y, cz, 0.18, 0.26, d + 0.3, matRoof, clearEW);
+          addSegmentedBand(cx + sx * (fx + 0.18), y + 0.15, cz, 0.06, 0.06, d + 0.3, trimMat, clearEW);
+        }
+      }
+
+      // 牆面分隔壁柱：置於實體門垛兩側（避開中央門洞與外牆開窗洞口）。
+      const pilasterX = doorW > 0 ? (doorW / 2 + 0.32) : w * 0.26;
+      const pilasterZ = doorW > 0 ? (doorW / 2 + 0.32) : d * 0.26;
+      for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
+        if (pilasterX < fx - 0.6) {
+          addBox(cx + sx * pilasterX, h * 0.5, cz + sz * (fz + 0.09), 0.24, h - 0.16, 0.18, matCover, false);
+        }
+      }
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        if (pilasterZ < fz - 0.6) {
+          addBox(cx + sx * (fx + 0.09), h * 0.5, cz + sz * pilasterZ, 0.18, h - 0.16, 0.24, matCover, false);
+        }
+      }
+
+      // 屋簷：多層建築貼齊天台頂板外緣，塔樓維持原有高位挑檐。
+      const eaveY = roofParapet > 0 ? (h - 0.04) : (h + 0.78);
+      for (const sz of [-1, 1]) {
+        addBox(cx, eaveY, cz + sz * (fz + 0.42), w + 1.1, 0.22, 0.46, matRoof, false);
+        addBox(cx, eaveY + 0.14, cz + sz * (fz + 0.64), w + 1.1, 0.06, 0.08, trimMat, false);
+      }
+      for (const sx of [-1, 1]) {
+        addBox(cx + sx * (fx + 0.42), eaveY, cz, 0.46, 0.22, d + 1.1, matRoof, false);
+        addBox(cx + sx * (fx + 0.64), eaveY + 0.14, cz, 0.08, 0.06, d + 1.1, trimMat, false);
+      }
+
+      // 招牌：南向懸挑牌體與發光面板（若城區套件已掛載高空霓虹招牌則不重複堆疊；單層高於門楣，徹底杜絕遮擋門洞）。
+      if (!cfg.skipSign) {
+        const sw = Math.min(w * 0.42, 8.2);
+        const signY = roofParapet > 0 ? (h + roofParapet + 0.72) : (doorW > 0 ? Math.max(h - 0.48, doorH + 0.68) : (h - 0.85));
+        addBox(cx, signY, cz + fz + 0.34, sw, 1.05, 0.18, matCover, false);
+        addBox(cx, signY, cz + fz + 0.45, sw - 0.55, 0.66, 0.06, trimMat, false);
+      }
+    }
+
+    // 紀錄多層建築高樓層物資箱生成點（撤離／大逃殺模式自動在 2F~4F／天台投放高價值物資箱）
+    const upperCrateDefs = [];
+
+    // 室內井字天花板＋結構樑＋嵌燈輔助（用於多層樓各層與貨櫃港醫療站／軍械庫）
+    function addCeilingDetailBand(minX, maxX, minZ, maxZ, ceilUnderY, trimMat) {
+      const spanX = maxX - minX;
+      const spanZ = maxZ - minZ;
+      if (spanX < 2.4 || spanZ < 2.4) return;
+      const midX = (minX + maxX) / 2;
+      const midZ = (minZ + maxZ) / 2;
+      // 橫向結構樑（間距 ~4.8m）
+      const ribCountX = Math.max(1, Math.min(4, Math.floor(spanX / 5.2)));
+      for (let i = 1; i <= ribCountX; i++) {
+        const rx = minX + (spanX * i) / (ribCountX + 1);
+        addBox(rx, ceilUnderY - 0.075, midZ, 0.24, 0.15, spanZ - 0.25, matCover, false);
+      }
+      // 縱向結構樑與內嵌 LED 導光燈帶
+      const ribCountZ = Math.max(1, Math.min(3, Math.floor(spanZ / 5.4)));
+      for (let j = 1; j <= ribCountZ; j++) {
+        const rz = minZ + (spanZ * j) / (ribCountZ + 1);
+        addBox(midX, ceilUnderY - 0.065, rz, spanX - 0.25, 0.13, 0.22, matCover, false);
+      }
+      // 吸頂矩形燈盤（上方深色燈槽底座＋下方外露高亮 LED 柔光燈板，確保室內抬頭清晰可見照明燈帶）
+      const stripCols = Math.max(1, Math.min(3, Math.floor(spanX / 6.2)));
+      const stripRows = Math.max(1, Math.min(2, Math.floor(spanZ / 6.2)));
+      for (let ix = 0; ix < stripCols; ix++) {
+        const lx = minX + (spanX * (ix + 0.5)) / stripCols;
+        const lLen = Math.min(3.6, (spanX / stripCols) * 0.56);
+        for (let iz = 0; iz < stripRows; iz++) {
+          const lz = minZ + (spanZ * (iz + 0.5)) / stripRows;
+          addBox(lx, ceilUnderY - 0.03, lz, lLen + 0.22, 0.06, 0.44, matCover, false);
+          addBox(lx, ceilUnderY - 0.075, lz, lLen, 0.04, 0.30, matCeilingLight, false);
+        }
+      }
+      // 房間邊緣細條霓虹反光槽
+      addBox(midX, ceilUnderY - 0.03, minZ + 0.22, spanX - 0.8, 0.04, 0.06, trimMat, false);
+      addBox(midX, ceilUnderY - 0.03, maxZ - 0.22, spanX - 0.8, 0.04, 0.06, trimMat, false);
+    }
+
+    // 3~4 層大型可進入戰術複合樓（真實天花板、實心樓板、雙向折返樓梯、開窗火線、外挑戰術陽台與可登頂天台）
+    function addSciFiHouse(cx, cz, w, d, h, wallMat, trimMat, hasPartition = true, opts = null) {
+      const cfg = opts || {};
+      const stepRise = 0.16;       // 低於 engine.js STEP_HEIGHT(0.18m)，步行／奔跑全自動平滑上下樓
+      const stepsPerFlight = 11;   // 半層 11 階 = 1.76m，一整層 22 階 = 3.52m
+      const halfFloorH = stepRise * stepsPerFlight; // 1.76m
+      const floorH = halfFloorH * 2;                // 3.52m（扣除 0.26m 樓板後室內淨高 3.26m，第三人稱不頂頭）
+      const slabT = 0.26;
+      const wallT = 0.85;
+      const doorW = 4.0;
+      const doorClearH = 2.90;
+      const parapetH = 1.15;
+
+      const floors = cfg.floors || (w >= 30 || h >= 7.0 ? 4 : (w >= 20 ? 3 : 2));
+      const totalH = floors * floorH;
+      const inHX = w / 2 - wallT;
+      const inHZ = d / 2 - wallT;
+      const hasEWBalcony = d >= 24;
+      const balcW = 5.4;
+      const balcD = 1.85;
+
+      // 樓梯井佈局：
+      // - 中型 3 層樓（22×18m）：西北角寬體折返樓梯井（100% 避開四向 4m 門洞、中庭物資箱與西南終端）
+      // - 大型 4 層複合樓（32×26m~36×28m）：西北 + 東南雙對角折返樓梯井（對標塔科夫／三角洲雙路線攻防）
+      const dualStairs = (w >= 30 && d >= 24);
+      const flightW = w >= 30 ? 2.80 : 2.65;
+      const dividerW = 0.22;
+      const landingD = w >= 30 ? 2.60 : 2.30;
+      const stepD = w >= 30 ? 0.62 : 0.52; // >= 0.52m（遠大於 WALK_RADIUS 0.78 - probe 0.36 = 0.42m，零卡階）
+      const flightLen = stepsPerFlight * stepD;
+      const stSpanX = landingD + flightLen;
+      const stSpanZ = flightW * 2 + dividerW;
+
+      const nwStair = {
+        minX: -inHX, maxX: -inHX + stSpanX,
+        minZ: -inHZ, maxZ: -inHZ + stSpanZ,
+        dir: 1 // 上半段朝 +X 出梯，轉角平台在西側 (-inHX)
+      };
+      const seStair = dualStairs ? {
+        minX: inHX - stSpanX, maxX: inHX,
+        minZ: inHZ - stSpanZ, maxZ: inHZ,
+        dir: -1 // 180° 鏡像：上半段朝 -X 出梯，轉角平台在東側 (+inHX)
+      } : null;
+
+      // 輔助：沿 X 軸或 Z 軸建立帶開窗與門洞的單層外牆
+      function addExteriorWallSegment(axis, fixedCoord, spanStart, spanEnd, y0, isGround, allowWindow) {
+        const len = spanEnd - spanStart;
+        if (len <= 0.2) return;
+        const solidMode = isGround ? true : 'upper';
+        const mid = (spanStart + spanEnd) / 2;
+        const placeWallBox = (uCenter, yCenter, uLen, boxH, thick, mat, sMode) => {
+          if (axis === 'x') addBox(cx + uCenter, yCenter, cz + fixedCoord, uLen, boxH, thick, mat, sMode);
+          else addBox(cx + fixedCoord, yCenter, cz + uCenter, thick, boxH, uLen, mat, sMode);
+        };
+
+        // 寬度足夠時開設實體戰術射擊窗（1.05m 胸牆掩體 + 1.75m 開放射擊口 + 0.72m 上眉牆）
+        const minWinSpan = isGround ? 6.8 : 4.2;
+        if (allowWindow && len >= minWinSpan) {
+          const sillH = 1.05;
+          const headH = 0.72;
+          const winOpenH = floorH - sillH - headH; // 1.75m
+          const winW = Math.min(4.2, Math.max(2.6, len - 2.6));
+          const pierW = (len - winW) / 2;
+          // 兩側實心結構壁垛
+          placeWallBox(spanStart + pierW / 2, y0 + floorH / 2, pierW, floorH, wallT, wallMat, solidMode);
+          placeWallBox(spanEnd - pierW / 2, y0 + floorH / 2, pierW, floorH, wallT, wallMat, solidMode);
+          // 窗下腰牆（提供站姿對槍與蹲伏全掩護）
+          placeWallBox(mid, y0 + sillH / 2, winW + 0.04, sillH, wallT, wallMat, solidMode);
+          // 窗台金屬壓頂線
+          placeWallBox(mid, y0 + sillH + 0.04, winW + 0.08, 0.08, wallT + 0.14, matCover, false);
+          // 窗上過樑
+          placeWallBox(mid, y0 + floorH - headH / 2, winW + 0.04, headH, wallT, wallMat, 'upper');
+          // 細窄視覺窗欞與外遮陽簷（solid=false，不擋子彈與手雷）
+          placeWallBox(mid, y0 + sillH + winOpenH / 2, 0.12, winOpenH, 0.14, matCover, false);
+          const outSign = fixedCoord >= 0 ? 1 : -1;
+          const hoodCoord = fixedCoord + outSign * (wallT / 2 + 0.18);
+          if (axis === 'x') addBox(cx + mid, y0 + floorH - headH + 0.06, cz + hoodCoord, winW + 0.3, 0.12, 0.36, matRoof, false);
+          else addBox(cx + hoodCoord, y0 + floorH - headH + 0.06, cz + mid, 0.36, 0.12, winW + 0.3, matRoof, false);
+        } else {
+          placeWallBox(mid, y0 + floorH / 2, len, floorH, wallT, wallMat, solidMode);
+        }
+      }
+
+      // 輔助：外挑戰術陽台（可走出去架槍／偵察／翻越轉點，附實體胸高護欄與霓虹緣線）
+      function addBalcony(axis, wallSign, y0) {
+        const bSlabT = 0.22;
+        const railH = 1.05;
+        const outBase = (axis === 'x' ? d / 2 : w / 2) + balcD / 2;
+        const outEdge = (axis === 'x' ? d / 2 : w / 2) + balcD - 0.10;
+        const bx = axis === 'x' ? cx : cx + wallSign * outBase;
+        const bz = axis === 'x' ? cz + wallSign * outBase : cz;
+        const bw = axis === 'x' ? balcW : balcD;
+        const bd = axis === 'x' ? balcD : balcW;
+        // 陽台底板（可踩踏 + 底部可視為下層遮雨挑簷）
+        addBox(bx, y0 - bSlabT / 2, bz, bw, bSlabT, bd, matRoof, 'upper');
+        // 外緣半實心護牆（0.48m 踢腳實體防腳滑 + 頂部扶手橫桿 + 霓虹燈條，開闊視野方便向下壓槍）
+        if (axis === 'x') {
+          const rz = cz + wallSign * outEdge;
+          addBox(cx, y0 + 0.24, rz, balcW, 0.48, 0.18, matCover, 'upper');
+          addBox(cx, y0 + railH - 0.05, rz, balcW, 0.10, 0.16, matCover, 'upper');
+          addBox(cx, y0 + railH + 0.03, rz, balcW, 0.05, 0.07, trimMat, false);
+          // 兩側端頭護欄與立柱
+          for (const side of [-1, 1]) {
+            const sx = cx + side * (balcW / 2 - 0.09);
+            addBox(sx, y0 + 0.24, bz, 0.18, 0.48, balcD, matCover, 'upper');
+            addBox(sx, y0 + railH - 0.05, bz, 0.16, 0.10, balcD, matCover, 'upper');
+            addBox(sx, y0 + railH / 2, rz, 0.14, railH, 0.14, matCover, false);
+            addBox(cx + side * (balcW * 0.22), y0 + railH / 2, rz, 0.10, railH, 0.10, matCover, false);
+          }
+        } else {
+          const rx = cx + wallSign * outEdge;
+          addBox(rx, y0 + 0.24, cz, 0.18, 0.48, balcW, matCover, 'upper');
+          addBox(rx, y0 + railH - 0.05, cz, 0.16, 0.10, balcW, matCover, 'upper');
+          addBox(rx, y0 + railH + 0.03, cz, 0.07, 0.05, balcW, trimMat, false);
+          for (const side of [-1, 1]) {
+            const sz = cz + side * (balcW / 2 - 0.09);
+            addBox(bx, y0 + 0.24, sz, balcD, 0.48, 0.18, matCover, 'upper');
+            addBox(bx, y0 + railH - 0.05, sz, balcD, 0.10, 0.16, matCover, 'upper');
+            addBox(rx, y0 + railH / 2, sz, 0.14, railH, 0.14, matCover, false);
+            addBox(rx, y0 + railH / 2, cz + side * (balcW * 0.22), 0.10, railH, 0.10, matCover, false);
+          }
+        }
+      }
+
+      // 輔助：建立多層折返樓梯井（每層 2×11 階 + 中間轉角平台 + 層間護欄 + 天台梯屋出口）
+      function buildStairwell(st) {
+        const dir = st.dir; // +1=NW (Flight1往-X、Flight2往+X出梯); -1=SE (Flight1往+X、Flight2往-X出梯)
+        const landMinX = dir === 1 ? st.minX : (st.maxX - landingD);
+        const landMaxX = dir === 1 ? (st.minX + landingD) : st.maxX;
+        const runEdgeX = dir === 1 ? landMaxX : landMinX; // 樓梯接轉角平台側
+        const hallEdgeX = dir === 1 ? st.maxX : st.minX;  // 樓梯接大廳樓板側
+        const f2CenterZ = dir === 1 ? (st.minZ + flightW / 2) : (st.maxZ - flightW / 2);
+        const f1CenterZ = dir === 1 ? (st.maxZ - flightW / 2) : (st.minZ + flightW / 2);
+        const divZ = (st.minZ + st.maxZ) / 2;
+        const innerGuardZ = dir === 1 ? (st.maxZ + 0.09) : (st.minZ - 0.09);
+
+        for (let f = 0; f < floors; f++) {
+          const baseY = f * floorH;
+          const midY = baseY + halfFloorH;
+          const nextY = (f + 1) * floorH;
+          const isGroundFlight = (f === 0);
+
+          // 1) 下半段樓梯 Flight 1（baseY -> midY，從 hallEdgeX 往 runEdgeX 攀升）
+          for (let i = 0; i < stepsPerFlight; i++) {
+            const topY = baseY + (i + 1) * stepRise;
+            const sx = hallEdgeX - dir * ((i + 0.5) * stepD);
+            const hStep = isGroundFlight ? topY : 0.26;
+            const cyStep = isGroundFlight ? (topY / 2) : (topY - hStep / 2);
+            addBox(cx + sx, cyStep, cz + f1CenterZ, stepD + 0.02, hStep, flightW, matRoof, isGroundFlight ? true : 'upper');
+            if (i === 0 || i === 5 || i === stepsPerFlight - 1) {
+              addBox(cx + sx + dir * (stepD * 0.42), topY + 0.014, cz + f1CenterZ, 0.08, 0.028, flightW - 0.24, trimMat, false);
+            }
+          }
+
+          // 2) 中間轉角大平台（y = midY，寬度達 5.5~5.8m，180° 轉向極為順暢）
+          const landCenterX = (landMinX + landMaxX) / 2;
+          const landCenterZ = (st.minZ + st.maxZ) / 2;
+          const landH = isGroundFlight ? midY : 0.26;
+          const landCy = isGroundFlight ? (midY / 2) : (midY - landH / 2);
+          addBox(cx + landCenterX, landCy, cz + landCenterZ, landingD, landH, stSpanZ, matCeiling, isGroundFlight ? true : 'upper');
+          addBox(cx + runEdgeX - dir * 0.08, midY + 0.015, cz + landCenterZ, 0.12, 0.03, stSpanZ - 0.2, trimMat, false);
+
+          // 3) 上半段樓梯 Flight 2（midY -> nextY，從 runEdgeX 往 hallEdgeX 攀升並平接上層樓板）
+          for (let i = 0; i < stepsPerFlight; i++) {
+            const topY = midY + (i + 1) * stepRise;
+            const sx = runEdgeX + dir * ((i + 0.5) * stepD);
+            // 一樓 Flight 2 前 4 階下方封實為結構基座，防止玩家鑽入低矮斜底卡頭；高階下方留足 >2.1m 淨空
+            const solidPlinth = isGroundFlight && i < 4;
+            const hStep = solidPlinth ? topY : 0.26;
+            const cyStep = solidPlinth ? (topY / 2) : (topY - hStep / 2);
+            addBox(cx + sx, cyStep, cz + f2CenterZ, stepD + 0.02, hStep, flightW, matRoof, solidPlinth ? true : 'upper');
+            if (i === 0 || i === 5 || i === stepsPerFlight - 1) {
+              addBox(cx + sx - dir * (stepD * 0.42), topY + 0.014, cz + f2CenterZ, 0.08, 0.028, flightW - 0.24, trimMat, false);
+            }
+          }
+
+          // 4) 雙梯道中央分隔欄牆（僅跨樓梯段，不侵入轉角平台）
+          const runMidX = (runEdgeX + hallEdgeX) / 2;
+          const divTopY = nextY + 0.15;
+          const divBaseY = baseY;
+          addBox(cx + runMidX, (divBaseY + divTopY) / 2, cz + divZ, flightLen, divTopY - divBaseY, dividerW, matCover, isGroundFlight ? true : 'upper');
+          addBox(cx + runMidX, divTopY + 0.04, cz + divZ, flightLen, 0.06, dividerW + 0.04, trimMat, false);
+
+          // 5) 上層樓板梯井口安全護欄（防止在高樓層戰鬥時誤踩掉進梯井）
+          if (f < floors - 1) {
+            const guardMidX = (st.minX + st.maxX) / 2;
+            const guardLen = st.maxX - st.minX;
+            addBox(cx + guardMidX, nextY + 0.52, cz + innerGuardZ, guardLen, 1.04, 0.18, matCover, 'upper');
+            addBox(cx + guardMidX, nextY + 1.06, cz + innerGuardZ, guardLen, 0.06, 0.20, trimMat, false);
+          }
+        }
+
+        // 6) 天台樓梯間出入口梯屋（Penthouse Bulkhead：防雨封頂＋寬敞 2.65~2.80m 天台大門＋內部梯井防墜欄）
+        const phH = 3.20;
+        const phWallT = 0.42;
+        const phMidX = (st.minX + st.maxX) / 2;
+        const phMidZ = (st.minZ + st.maxZ) / 2;
+        const phW = st.maxX - st.minX;
+        const phD = st.maxZ - st.minZ;
+        // 梯屋頂蓋（含室內照明燈帶）
+        addBox(cx + phMidX, totalH + phH + 0.14, cz + phMidZ, phW + 0.5, 0.28, phD + 0.5, matRoof, 'upper');
+        addBox(cx + phMidX, totalH + phH - 0.03, cz + phMidZ, phW * 0.65, 0.06, 0.34, matCeilingLight, false);
+        addBox(cx + phMidX, totalH + phH + 0.32, cz + phMidZ, phW + 0.56, 0.08, phD + 0.56, trimMat, false);
+        // 梯屋背牆（轉角平台外側，採室內裝甲牆材 matWall，避免外牆假窗貼圖出現在室內）
+        const backX = dir === 1 ? (st.minX + phWallT / 2) : (st.maxX - phWallT / 2);
+        addBox(cx + backX, totalH + phH / 2, cz + phMidZ, phWallT, phH, phD, matWall, 'upper');
+        // 梯屋南北雙側牆
+        addBox(cx + phMidX, totalH + phH / 2, cz + st.minZ + phWallT / 2, phW, phH, phWallT, matWall, 'upper');
+        addBox(cx + phMidX, totalH + phH / 2, cz + st.maxZ - phWallT / 2, phW, phH, phWallT, matWall, 'upper');
+        // 梯屋出口側：封閉 Flight1 下行側半幅牆，敞開 Flight2 出口大門（寬度 = flightW）
+        addBox(cx + hallEdgeX - dir * (phWallT / 2), totalH + phH / 2, cz + f1CenterZ, phWallT, phH, flightW + dividerW, matWall, 'upper');
+        addBox(cx + hallEdgeX - dir * (phWallT / 2), totalH + phH - 0.22, cz + f2CenterZ, phWallT + 0.1, 0.44, flightW + 0.1, matRoof, 'upper');
+        addBox(cx + hallEdgeX, totalH + phH - 0.46, cz + f2CenterZ, 0.16, 0.08, flightW, trimMat, false);
+      }
+
+      // A. 建立所有樓層外牆、開窗與外挑陽台
+      const innerSpanZ = Math.max(doorW + 3.0, d - wallT * 2 - 0.04);
+      const halfSpanX = w / 2;
+      const halfSpanZ = innerSpanZ / 2;
+      for (let f = 0; f < floors; f++) {
+        const y0 = f * floorH;
+        const isGround = (f === 0);
+        const headH = floorH - doorClearH; // 0.62m
+
+        // 南／北向正面外牆（含中央 4.0m 門洞／陽台門 + 兩側開窗牆段）
+        for (const sz of [-1, 1]) {
+          const zWall = sz * (d / 2 - wallT / 2);
+          addExteriorWallSegment('x', zWall, -halfSpanX, -doorW / 2, y0, isGround, true);
+          addExteriorWallSegment('x', zWall, doorW / 2, halfSpanX, y0, isGround, true);
+          // 中央 4.0m 門楣（一樓大門 / 高層陽台門）
+          addBox(cx, y0 + floorH - headH / 2, cz + zWall, doorW + 0.04, headH, wallT + 0.12, matRoof, 'upper');
+          addBox(cx, y0 + doorClearH + 0.05, cz + zWall + sz * (wallT / 2 + 0.08), doorW, 0.09, 0.10, trimMat, false);
+          if (!isGround) addBalcony('x', sz, y0);
+        }
+
+        // 東／西向側立面外牆（避開四角重疊，零 Z-fighting）
+        for (const sx of [-1, 1]) {
+          const xWall = sx * (w / 2 - wallT / 2);
+          addExteriorWallSegment('z', xWall, -halfSpanZ, -doorW / 2, y0, isGround, true);
+          addExteriorWallSegment('z', xWall, doorW / 2, halfSpanZ, y0, isGround, true);
+          if (isGround || hasEWBalcony) {
+            addBox(cx + xWall, y0 + floorH - headH / 2, cz, wallT + 0.12, headH, doorW + 0.04, matRoof, 'upper');
+            addBox(cx + xWall + sx * (wallT / 2 + 0.08), y0 + doorClearH + 0.05, cz, 0.10, 0.09, doorW, trimMat, false);
+            if (!isGround && hasEWBalcony) addBalcony('z', sx, y0);
+          } else {
+            // 中型建築高層東西中跨設 4m 全景戰術射擊窗（1.05m 胸牆 + 1.85m 開放視窗）
+            addBox(cx + xWall, y0 + 0.525, cz, wallT, 1.05, doorW + 0.04, wallMat, 'upper');
+            addBox(cx + xWall, y0 + 1.09, cz, wallT + 0.14, 0.08, doorW + 0.08, matCover, false);
+            addBox(cx + xWall, y0 + floorH - headH / 2, cz, wallT + 0.12, headH, doorW + 0.04, matRoof, 'upper');
+            addBox(cx + xWall, y0 + 1.98, cz, 0.14, 1.80, 0.12, matCover, false);
+          }
+        }
+      }
+
+      // B. 建立各層實心樓板與井字天花板（含頂層天台地板 + 天花板下飾面，按樓梯井精準挖空零重疊）
+      const slabRects = dualStairs
+        ? [
+          [nwStair.maxX, seStair.minX, -inHZ, inHZ],
+          [-inHX, nwStair.maxX, nwStair.maxZ, inHZ],
+          [seStair.minX, inHX, -inHZ, seStair.minZ]
+        ]
+        : [
+          [nwStair.maxX, inHX, -inHZ, inHZ],
+          [-inHX, nwStair.maxX, nwStair.maxZ, inHZ]
+        ];
+
+      for (let f = 1; f <= floors; f++) {
+        const slabTopY = f * floorH;
+        const isRoof = (f === floors);
+        for (const [x0, x1, z0, z1] of slabRects) {
+          const rw = x1 - x0;
+          const rd = z1 - z0;
+          if (rw <= 0.2 || rd <= 0.2) continue;
+          const rx = cx + (x0 + x1) / 2;
+          const rz = cz + (z0 + z1) / 2;
+          if (isRoof) {
+            // 頂樓天台：上層深色戰術屋面實心板（承重防彈）+ 下層室內明快井字天花板飾面，零共面閃爍
+            addBox(rx, slabTopY - 0.12, rz, rw, 0.24, rd, matRoof, 'upper');
+            addBox(rx, slabTopY - 0.27, rz, rw - 0.04, 0.06, rd - 0.04, matCeiling, false);
+            addCeilingDetailBand(cx + x0, cx + x1, cz + z0, cz + z1, slabTopY - 0.30, trimMat);
+          } else {
+            addBox(rx, slabTopY - slabT / 2, rz, rw, slabT, rd, matCeiling, 'upper');
+            addCeilingDetailBand(cx + x0, cx + x1, cz + z0, cz + z1, slabTopY - slabT, trimMat);
+          }
+        }
+      }
+
+      // C. 建立樓梯井（1 座或 2 座對角折返梯 + 天台梯屋）
+      buildStairwell(nwStair);
+      if (seStair) buildStairwell(seStair);
+
+      // D. 各層室內結構柱與多房間戰術隔間／掩體（徹底避開四向門洞軸線、樓梯口、1F 終端與物資箱）
+      if (hasPartition) {
+        // 一樓戰術掩體（偏離門洞中軸與東北／西南終端位置）
+        if (w >= 30) {
+          addBox(cx - 5.2, 0.95, cz + 4.8, 3.0, 1.9, 0.9, matCover, true);
+          addBox(cx + 5.2, 0.95, cz - 4.8, 3.0, 1.9, 0.9, matCover, true);
+        } else {
+          addBox(cx + 4.6, 0.95, cz - 3.6, 2.6, 1.9, 0.85, matCover, true);
+          addBox(cx + 4.6, 0.95, cz + 3.6, 2.6, 1.9, 0.85, matCover, true);
+        }
+
+        // 2F ~ 頂層：真實分房隔牆（預留 3.0m 寬敞室內通道門）＋胸高戰術桌台掩體
+        for (let f = 1; f < floors; f++) {
+          const y0 = f * floorH;
+          const roomWallH = floorH - slabT - 0.02;
+          // 室內結構柱（承接天花板樑，營造厚重建築感）
+          const colX = Math.min(inHX - 3.4, Math.max(3.6, w * 0.22));
+          const colZ = Math.min(inHZ - 2.6, Math.max(3.2, d * 0.20));
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+            const px = sx * colX, pz = sz * colZ;
+            const inNW = px >= nwStair.minX - 0.8 && px <= nwStair.maxX + 0.8 && pz >= nwStair.minZ - 0.8 && pz <= nwStair.maxZ + 0.8;
+            const inSE = seStair && px >= seStair.minX - 0.8 && px <= seStair.maxX + 0.8 && pz >= seStair.minZ - 0.8 && pz <= seStair.maxZ + 0.8;
+            if (!inNW && !inSE) {
+              addBox(cx + px, y0 + roomWallH / 2, cz + pz, 0.56, roomWallH, 0.56, matCover, 'upper');
+            }
+          }
+          // 高樓層分房短隔牆與低矮掩體（採室內裝甲牆材 matWall，偏離南北／東西陽台主通道，讓動線與對槍兼得）
+          if (w >= 30) {
+            const sideSign = (f % 2 === 1) ? 1 : -1;
+            addBox(cx + sideSign * 4.6, y0 + roomWallH / 2, cz - sideSign * 6.8, 0.42, roomWallH, 5.0, matWall, 'upper');
+            addBox(cx - sideSign * 4.6, y0 + roomWallH / 2, cz + sideSign * 6.8, 0.42, roomWallH, 5.0, matWall, 'upper');
+            addBox(cx - sideSign * 3.8, y0 + 0.65, cz + sideSign * 3.2, 2.8, 1.3, 0.85, matCover, 'upper');
+            addBox(cx + sideSign * 8.4, y0 + 0.65, cz - sideSign * 2.8, 0.9, 1.3, 3.0, matCover, 'upper');
+          } else {
+            const sideSign = (f % 2 === 1) ? 1 : -1;
+            addBox(cx + 4.2, y0 + roomWallH / 2, cz + sideSign * 4.4, 0.38, roomWallH, 4.2, matWall, 'upper');
+            addBox(cx + 3.8, y0 + 0.62, cz - sideSign * 3.2, 2.6, 1.24, 0.85, matCover, 'upper');
+          }
+        }
+      }
+
+      // E. 頂樓天台實戰護牆（女兒牆 + 霓虹壓頂 + 實心空調機組與通訊掩體，避開 Z=±42 高架軌道淨空）
+      const paraT = 0.52;
+      addBox(cx, totalH + parapetH / 2, cz - d / 2 + paraT / 2, w, parapetH, paraT, matRoof, 'upper');
+      addBox(cx, totalH + parapetH / 2, cz + d / 2 - paraT / 2, w, parapetH, paraT, matRoof, 'upper');
+      addBox(cx - w / 2 + paraT / 2, totalH + parapetH / 2, cz, paraT, parapetH, d - paraT * 2 - 0.04, matRoof, 'upper');
+      addBox(cx + w / 2 - paraT / 2, totalH + parapetH / 2, cz, paraT, parapetH, d - paraT * 2 - 0.04, matRoof, 'upper');
+      // 霓虹屋頂緣線
+      addBox(cx, totalH + parapetH + 0.05, cz - d / 2 + paraT / 2, w + 0.08, 0.10, paraT + 0.08, trimMat, false);
+      addBox(cx, totalH + parapetH + 0.05, cz + d / 2 - paraT / 2, w + 0.08, 0.10, paraT + 0.08, trimMat, false);
+      addBox(cx - w / 2 + paraT / 2, totalH + parapetH + 0.05, cz, paraT + 0.08, 0.10, d - paraT * 2, trimMat, false);
+      addBox(cx + w / 2 - paraT / 2, totalH + parapetH + 0.05, cz, paraT + 0.08, 0.10, d - paraT * 2, trimMat, false);
+
+      // 天台戰術機電掩體（空調機組＋通訊機箱；避開高架鐵道 Z=±42 走廊）
+      const nearRail = Math.abs(Math.abs(cz) - 42) < 6 && Math.abs(cx) < 72;
+      const hvacX = cx + (dualStairs ? -inHX * 0.42 : inHX * 0.42);
+      const hvacZ = cz + (nearRail ? (inHZ - 2.6) : (dualStairs ? inHZ * 0.35 : inHZ * 0.32));
+      addBox(hvacX, totalH + 0.80, hvacZ, 3.6, 1.6, 2.2, matCover, 'upper');
+      addBox(hvacX, totalH + 1.66, hvacZ, 3.4, 0.12, 2.0, matRoof, false);
+      if (!nearRail) {
+        const antX = cx + (dualStairs ? inHX * 0.46 : inHX * 0.48);
+        const antZ = cz - inHZ * 0.44;
+        addBox(antX, totalH + 0.72, antZ, 2.2, 1.44, 1.5, matWall, 'upper');
+        addBox(antX, totalH + 3.4, antZ, 0.28, 4.0, 0.28, matCover, false);
+        addBox(antX, totalH + 5.55, antZ, 0.62, 0.34, 0.62, trimMat, false);
+      }
+
+      // F. 外立面建築細部與城區招牌（與真實樓板標高對齊、門洞／陽台零遮擋）
+      if (city) city.station(cx, cz, w, d, totalH, { multiStory: true, roofParapet: parapetH });
+      addBuildingDetail(cx, cz, w, d, totalH, trimMat, {
+        doorW,
+        doorH: doorClearH,
+        floors,
+        floorH,
+        roofParapet: parapetH,
+        balcWNS: balcW,
+        balcWEW: hasEWBalcony ? balcW : 0,
+        skipSign: !!city
+      });
+
+      // G. 登記高樓層與天台戰利品箱投放點（確保坐落於實體樓板上且遠離梯井與隔牆）
+      const bLabel = cfg.label || '战术大楼';
+      const baseTier = cfg.tier != null ? cfg.tier : (floors >= 4 ? 2 : 1);
+      upperCrateDefs.push({
+        x: cx + (w >= 30 ? 7.8 : 5.6),
+        y: floorH,
+        z: cz - (d >= 24 ? 5.6 : 4.2),
+        tier: Math.max(1, baseTier),
+        kind: (floors >= 4) ? 'weapon' : 'supply',
+        name: `${bLabel} 2F · 战术补给箱`
+      });
+      if (floors >= 3) {
+        upperCrateDefs.push({
+          x: cx + (w >= 30 ? -7.2 : 5.2),
+          y: (floors - 1) * floorH,
+          z: cz + (d >= 24 ? 5.8 : 4.2),
+          tier: Math.min(3, baseTier + 1),
+          name: `${bLabel} ${floors}F · 机密保险柜`
+        });
+      }
+      if (floors >= 4) {
+        upperCrateDefs.push({
+          x: cx + 2.4,
+          y: totalH,
+          z: cz - (inHZ - 2.6),
+          tier: Math.min(3, baseTier + 1),
+          kind: 'weapon',
+          name: `${bLabel} 天台 · 狙击军火箱`
+        });
+      }
     }
 
     // Towering Stepped Cyberpunk Skyscraper (clean non-overlapping stacked tiers!)
@@ -1800,6 +2414,8 @@ window.GameMap = (function () {
       if(city) city.box(cx,h1+hTrim+h2/2,cz,w*.76,h2,d*.76,12);
       else addBox(cx, h1 + hTrim + h2 / 2, cz, w * 0.76, h2, d * 0.76, matRoof, false);
       addBox(cx, h + 0.20, cz, w * 0.78, 0.32, d * 0.78, trimMat, false);
+      // 塔樓主體階段的立面細節（高樓上半段已有 city.tower 自帶機房與天線）。
+      addBuildingDetail(cx, cz, w, d, h1, trimMat);
       if(city) return;
       addBox(cx - w * 0.22, h + 3.38, cz, 0.45, 6.0, 0.45, matCover, false);
       addBox(cx + w * 0.22, h + 2.38, cz, 0.35, 4.0, 0.35, trimMat, false);
@@ -1886,7 +2502,7 @@ window.GameMap = (function () {
       const [westTerrace, eastTerrace] = terraceNames[mapId] || terraceNames.cargo_bay;
       addFlankTerrace(-1, westTerrace, matNeonA);
       addFlankTerrace(1, eastTerrace, matNeonB);
-      // 1. 4 Outer-District Multi-Room Sci-Fi Complexes (24x20 enterable futuristic houses + Interactive Indoor Terminals!)
+      // 1. 4 Outer-District Multi-Room Sci-Fi Complexes (32x26m 4-story enterable complexes + Dual Stairs + Indoor Terminals!)
       const outerTermTypes = [
         { type: 'radar', name: '📡 西北科研楼 · 全图雷达终端', color: 0x2cf4ff },
         { type: 'vault', name: '🔐 东北数据中心 · 加密金库终端', color: 0xffd038 },
@@ -1895,9 +2511,10 @@ window.GameMap = (function () {
       ];
       [[-108, -104], [108, -104], [-108, 104], [108, 104]].forEach(([ox, oz], idx) => {
         if (!isInsidePlayable(ox, oz, 22)) return;
-        addSciFiHouse(ox, oz, 24, 20, 6.2, idx % 2 === 0 ? matFacadeA : matFacadeB, idx % 2 === 0 ? matNeonA : matNeonB, true);
         const tt = outerTermTypes[idx];
-        addLandmark(tt.name.split(' · ')[0], ox, oz, 15, 13, tt.color);
+        const bName = tt.name.split(' · ')[0];
+        addSciFiHouse(ox, oz, 32, 26, 14.08, idx % 2 === 0 ? matFacadeA : matFacadeB, idx % 2 === 0 ? matNeonA : matNeonB, true, { floors: 4, label: bName, tier: 2 });
+        addLandmark(bName, ox, oz, 18, 15, tt.color);
         const tGrp = new THREE.Group();
         const tColM = new THREE.MeshBasicMaterial({ color: tt.color });
         const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.5, 0.7), matCover);
@@ -1914,17 +2531,18 @@ window.GameMap = (function () {
         colliders.push({ minX: ox + 4.5 - 0.6, maxX: ox + 4.5 + 0.6, minZ: oz - 3.5 - 0.4, maxZ: oz - 3.5 + 0.4, maxY: 1.6 });
         terminals.push({ id: `term_out_${idx}`, type: tt.type, name: tt.name, label: tt.name, x: ox + 4.5, z: oz - 3.5, used: false, screen: scr, beacon, mesh: tGrp });
       });
-      // 2. 4 Mid-Ring Enterable Sci-Fi Tactical Houses (16x14 two-room CQB structures + Interactive Terminals!)
+      // 2. 4 Mid-Ring Enterable 3-Story Tactical Buildings (22x18m, cleanly clears overhead monorail at y=13.25m!)
       const midTermTypes = [
-        { type: 'heal',  name: '⚡ 西北战术屋 · 应急治疗终端', color: 0x18ffa8 },
-        { type: 'radar', name: '📡 东北战术屋 · 脉冲侦测终端', color: 0x2cf4ff },
-        { type: 'radar', name: '📡 西南战术屋 · 脉冲侦测终端', color: 0x2cf4ff },
-        { type: 'vault', name: '🔐 东南战术屋 · 加密数据终端', color: 0xffd038 }
+        { type: 'heal',  name: '⚡ 西北战术楼 · 应急治疗终端', color: 0x18ffa8 },
+        { type: 'radar', name: '📡 东北战术楼 · 脉冲侦测终端', color: 0x2cf4ff },
+        { type: 'radar', name: '📡 西南战术楼 · 脉冲侦测终端', color: 0x2cf4ff },
+        { type: 'vault', name: '🔐 东南战术楼 · 加密数据终端', color: 0xffd038 }
       ];
       [[-58, -42], [58, -42], [-58, 42], [58, 42]].forEach(([mx, mz], idx) => {
-        addSciFiHouse(mx, mz, 16, 14, 5.2, idx % 2 === 0 ? matFacadeB : matFacadeA, idx % 2 === 0 ? matNeonB : matNeonA, true);
         const tt = midTermTypes[idx];
-        addLandmark(tt.name.split(' · ')[0], mx, mz, 11, 10, tt.color);
+        const bName = tt.name.split(' · ')[0];
+        addSciFiHouse(mx, mz, 22, 18, 10.56, idx % 2 === 0 ? matFacadeB : matFacadeA, idx % 2 === 0 ? matNeonB : matNeonA, true, { floors: 3, label: bName, tier: 1 });
+        addLandmark(bName, mx, mz, 13, 11, tt.color);
         const tGrp = new THREE.Group();
         const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.45, 0.65), matCover);
         baseMesh.position.set(0, 0.72, 0);
@@ -1940,10 +2558,10 @@ window.GameMap = (function () {
         colliders.push({ minX: mx - 3.5 - 0.55, maxX: mx - 3.5 + 0.55, minZ: mz + 2.5 - 0.38, maxZ: mz + 2.5 + 0.38, maxY: 1.55 });
         terminals.push({ id: `term_mid_${idx}`, type: tt.type, name: tt.name, label: tt.name, x: mx - 3.5, z: mz + 2.5, used: false, screen: scr, beacon, mesh: tGrp });
       });
-      // 3. 4 Outer-Avenue Guardhouses / Relay Stations
-      [[0, -112, '北翼中继站'], [0, 112, '南翼中继站'], [-112, 0, '西翼警卫站'], [112, 0, '东翼警卫站']].forEach(([gx, gz, name]) => {
-        addSciFiHouse(gx, gz, 14, 12, 4.8, matFacadeA, matNeonA, false);
-        addLandmark(name, gx, gz, 10, 9, th.accentA);
+      // 3. 4 Outer-Avenue 3-Story Guardhouses / Relay Stations (22x18m, clears ±14 streetlamps!)
+      [[0, -112, '北翼中继楼'], [0, 112, '南翼中继楼'], [-112, 0, '西翼警卫楼'], [112, 0, '东翼警卫楼']].forEach(([gx, gz, name]) => {
+        addSciFiHouse(gx, gz, 22, 18, 10.56, matFacadeA, matNeonA, true, { floors: 3, label: name, tier: 1 });
+        addLandmark(name, gx, gz, 13, 11, th.accentA);
       });
       // 4. 8 Towering Cyberpunk Skyscrapers Framing the Inner Core (guarded against L/T/Cross cutouts!)
       [
@@ -2523,15 +3141,26 @@ window.GameMap = (function () {
       addBox(-6, 1.1, 0, 1.2, 2.2, 7, matCover);
       addBox(6, 1.1, 0, 1.2, 2.2, 7, matCover);
 
-      // Med Bay & Armory
+      // Med Bay & Armory (補齊實心屋頂＋室內井字天花板＋嵌燈與屋頂女兒牆，徹底告別無頂空殼)
       addBox(-34, 3, -32, 20, 6, 1.4, matSubA);
       addBox(-44, 3, -22, 1.4, 6, 20, matSubA);
       addBox(-24, 3, -27, 1.4, 6, 9, matSubA);
       addBox(-39, 3, -12, 10, 6, 1.4, matSubA);
+      addBox(-34, 6.18, -22, 21.4, 0.36, 21.4, matRoof, 'upper');
+      addBox(-34, 5.96, -22, 19.6, 0.08, 19.6, matCeiling, false);
+      addCeilingDetailBand(-43.2, -24.8, -31.2, -12.8, 5.92, matNeonA);
+      addBox(-34, 6.50, -32.4, 21.4, 0.28, 0.42, matNeonA, false);
+      addBox(-34, 6.50, -11.6, 21.4, 0.28, 0.42, matNeonA, false);
+
       addBox(34, 3, -32, 20, 6, 1.4, matSubB);
       addBox(44, 3, -22, 1.4, 6, 20, matSubB);
       addBox(24, 3, -27, 1.4, 6, 9, matSubB);
       addBox(39, 3, -12, 10, 6, 1.4, matSubB);
+      addBox(34, 6.18, -22, 21.4, 0.36, 21.4, matRoof, 'upper');
+      addBox(34, 5.96, -22, 19.6, 0.08, 19.6, matCeiling, false);
+      addCeilingDetailBand(24.8, 43.2, -31.2, -12.8, 5.92, matNeonB);
+      addBox(34, 6.50, -32.4, 21.4, 0.28, 0.42, matNeonB, false);
+      addBox(34, 6.50, -11.6, 21.4, 0.28, 0.42, matNeonB, false);
 
       // Shipping Containers
       [
@@ -2587,38 +3216,39 @@ window.GameMap = (function () {
         const useAlt = (idx % 2 === 1);
         const fMat = useAlt ? matFacadeB : matFacadeA;
         const nMat = useAlt ? matNeonB : matNeonA;
-        // Main enterable landmark building for the district
-        addSciFiHouse(d.x, d.z, 28, 22, 6.8 + (idx % 3) * 1.4, fMat, nMat, true);
-        // Landmark pylon & flanking cover bunkers (skip any wing touching a cliff edge)
-        if (isInsidePlayable(d.x - 24, d.z - 16, 5)) addCylinderPillar(d.x - 24, d.z - 16, 2.6, 16, matWall, true);
-        if (isInsidePlayable(d.x + 24, d.z - 14, 7)) {
-          addBox(d.x + 24, 1.4, d.z - 14, 10, 2.8, 2.0, matCover);
-          addBox(d.x + 24, 2.9, d.z - 14, 10, 0.14, 2.0, nMat, false);
+        // Main enterable 3~4 story landmark complex for the district (34x26m, dual stairs, real ceilings & balconies!)
+        const poiFloors = (idx % 2 === 0) ? 4 : 3;
+        const dTier = Math.min(3, d.tier + effTierBoost);
+        addSciFiHouse(d.x, d.z, 34, 26, poiFloors * 3.52, fMat, nMat, true, { floors: poiFloors, label: d.name, tier: dTier });
+        // Landmark pylon & flanking cover bunkers (skip any wing touching a cliff edge; clear of enlarged 34x26 footprint)
+        if (isInsidePlayable(d.x - 26, d.z - 18, 5)) addCylinderPillar(d.x - 26, d.z - 18, 2.6, 16, matWall, true);
+        if (isInsidePlayable(d.x + 26, d.z - 15, 7)) {
+          addBox(d.x + 26, 1.4, d.z - 15, 10, 2.8, 2.0, matCover);
+          addBox(d.x + 26, 2.9, d.z - 15, 10, 0.14, 2.0, nMat, false);
         }
-        if (isInsidePlayable(d.x - 22, d.z + 18, 7)) {
-          addBox(d.x - 22, 1.4, d.z + 18, 9, 2.8, 2.0, matCover);
+        if (isInsidePlayable(d.x - 25, d.z + 19, 7)) {
+          addBox(d.x - 25, 1.4, d.z + 19, 9, 2.8, 2.0, matCover);
         }
         // Tactical POI Landmarks: stacked supply containers + chevron barricade + subtle tier-2 sky beacon
-        if (isInsidePlayable(d.x + 19, d.z + 16, 7)) {
-          addBox(d.x + 19, 1.5, d.z + 16, 6.2, 3.0, 2.8, useAlt ? matSubA : matSubB);
-          addBox(d.x + 19, 4.4, d.z + 16, 5.4, 2.8, 2.6, matVault);
-          addBox(d.x + 19, 5.88, d.z + 16, 5.6, 0.14, 2.7, nMat, false);
+        if (isInsidePlayable(d.x + 23, d.z + 18, 7)) {
+          addBox(d.x + 23, 1.5, d.z + 18, 6.2, 3.0, 2.8, useAlt ? matSubA : matSubB);
+          addBox(d.x + 23, 4.4, d.z + 18, 5.4, 2.8, 2.6, matVault);
+          addBox(d.x + 23, 5.88, d.z + 18, 5.6, 0.14, 2.7, nMat, false);
         }
         if (d.tier >= 2) {
           const poiBeam = new THREE.Mesh(
             extractPoiBeamGeo,
             new THREE.MeshBasicMaterial({ color: d.color || th.accentB, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide })
           );
-          poiBeam.position.set(d.x, 18, d.z - 15);
+          poiBeam.position.set(d.x, 22, d.z - 18.5);
           mapGroup.add(poiBeam);
         }
-        addBox(d.x, 12.5, d.z - 15, 2.2, 10, 2.2, nMat, false);
+        addBox(d.x, 14.5, d.z - 18.5, 2.2, 10, 2.2, nMat, false);
 
         // 2 High-Value District Loot Crates (inside + exterior cover)
-        const dTier = Math.min(3, d.tier + effTierBoost);
         crateDefs.push(
           { x: d.x - 3.5, z: d.z, tier: dTier, name: `${d.name} · 核心保险箱` },
-          { x: d.x + (isInsidePlayable(d.x + 18, d.z + 12, 4) ? 18 : 6), z: d.z + 10, tier: Math.max(0, dTier - 1), name: `${d.name} · 战术补给箱` }
+          { x: d.x + (isInsidePlayable(d.x + 22, d.z + 10, 4) ? 22 : 9), z: d.z + 10, tier: Math.max(0, dTier - 1), name: `${d.name} · 战术补给箱` }
         );
 
         // Terminal inside alternating districts
@@ -2697,23 +3327,24 @@ window.GameMap = (function () {
         const useAlt = (idx % 2 === 1);
         const fMat = useAlt ? matFacadeB : matFacadeA;
         const nMat = useAlt ? matNeonB : matNeonA;
-        addSciFiHouse(d.x, d.z, 30, 24, 7.2 + (idx % 3) * 1.4, fMat, nMat, true);
-        addBox(d.x + 25, 1.4, d.z - 14, 10, 2.8, 2.0, matCover);
-        addBox(d.x - 24, 1.4, d.z + 16, 9, 2.8, 2.0, matCover);
-        addBox(d.x + 20, 1.5, d.z + 18, 6.2, 3.0, 2.8, useAlt ? matSubA : matSubB);
-        addBox(d.x + 20, 4.4, d.z + 18, 5.4, 2.8, 2.6, matVault);
+        const brFloors = (idx % 2 === 0) ? 4 : 3;
+        addSciFiHouse(d.x, d.z, 36, 28, brFloors * 3.52, fMat, nMat, true, { floors: brFloors, label: d.name, tier: d.tier });
+        addBox(d.x + 28, 1.4, d.z - 16, 10, 2.8, 2.0, matCover);
+        addBox(d.x - 27, 1.4, d.z + 18, 9, 2.8, 2.0, matCover);
+        addBox(d.x + 24, 1.5, d.z + 20, 6.2, 3.0, 2.8, useAlt ? matSubA : matSubB);
+        addBox(d.x + 24, 4.4, d.z + 20, 5.4, 2.8, 2.6, matVault);
         if (d.tier >= 2 && brPoiBeamGeo) {
           const poiBeam = new THREE.Mesh(
             brPoiBeamGeo,
             new THREE.MeshBasicMaterial({ color: d.color || th.accentB, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide })
           );
-          poiBeam.position.set(d.x, 24, d.z - 16);
+          poiBeam.position.set(d.x, 26, d.z - 19.5);
           mapGroup.add(poiBeam);
         }
-        addBox(d.x, 12.5, d.z - 16, 2.2, 10, 2.2, nMat, false);
+        addBox(d.x, 14.5, d.z - 19.5, 2.2, 10, 2.2, nMat, false);
         brExtraCrates.push(
           { x: d.x - 3.5, z: d.z, tier: d.tier, name: `${d.name} · 核心战利箱` },
-          { x: d.x + 17, z: d.z + 10, tier: Math.max(1, d.tier - 1), name: `${d.name} · 战术补给箱` }
+          { x: d.x + 23, z: d.z + 10, tier: Math.max(1, d.tier - 1), name: `${d.name} · 战术补给箱` }
         );
       });
 
@@ -2779,10 +3410,11 @@ window.GameMap = (function () {
         { x: -40, z: 40,  tier: 1, name: '🔫 西南军械补给箱', kind: 'weapon' },
         { x: 40,  z: 40,  tier: 1, name: '🔫 东南军械补给箱', kind: 'weapon' }
       ];
-      crateDefs.concat(outerCrates).forEach((def, idx) => {
+      crateDefs.concat(outerCrates, upperCrateDefs).forEach((def, idx) => {
         const effTier = Math.min(3, def.tier + effTierBoost);
         const mesh = GameModels.createCrateModel(effTier, def.name);
-        mesh.position.set(def.x, 0, def.z);
+        const cy = def.y || 0;
+        mesh.position.set(def.x, cy, def.z);
         mesh.userData.kind = def.kind || 'supply';
         mapGroup.add(mesh);
         crates.push({
@@ -2791,6 +3423,7 @@ window.GameMap = (function () {
           tier: effTier,
           kind: def.kind || 'supply',
           x: def.x,
+          y: cy,
           z: def.z,
           mesh,
           items: generateCrateItems(effTier, [], effTierBoost, def.kind),
@@ -3054,10 +3687,11 @@ window.GameMap = (function () {
         { x: 38,  z: -38, tier: 2, name: '🛡️ 内环东北重甲箱' },
         { x: -38, z: 40.5, tier: 1, name: '🧰 内环西南战术箱' },
         { x: 38,  z: 40.5, tier: 1, name: '🧰 内环东南战术箱' }
-      ].concat(brExtraCrates);
+      ].concat(brExtraCrates, upperCrateDefs);
       brCrateDefs.forEach((def, idx) => {
         const mesh = GameModels.createCrateModel(def.tier, def.name);
-        mesh.position.set(def.x, 0, def.z);
+        const cy = def.y || 0;
+        mesh.position.set(def.x, cy, def.z);
         mesh.userData.kind = def.kind || 'supply';
         mapGroup.add(mesh);
         crates.push({
@@ -3068,6 +3702,7 @@ window.GameMap = (function () {
           cols: 4,
           rows: 4,
           x: def.x,
+          y: cy,
           z: def.z,
           mesh,
           items: generateCrateItems(def.tier, [], 1, def.kind),

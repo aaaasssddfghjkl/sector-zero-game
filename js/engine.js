@@ -331,7 +331,8 @@ window.GameEngine = (function () {
   let openedCrateIds = new Set();
   let bossKilledInRaid = false;
 
-  // In-raid inventory grids (Backpack + 2x2 Safe Container)
+  // In-raid inventory grids (Chest Rig + Backpack + 2x2 Safe Container)
+  let rigGrid = { cols: 0, rows: 0, rigId: '', pockets: [], items: [] };
   let bagGrid = { cols: 4, rows: 4, items: [] };
   let safeGrid = { cols: 2, rows: 2, items: [] };
   // 本局帳目：entry＝入場帶走的槍與彈藥；boundOut＝舊版綁定配件是否已從槍上拆下；gunsWithAmmo＝不再附送彈匣的槍；
@@ -3043,28 +3044,73 @@ window.GameEngine = (function () {
       activeContract = null;
     }
 
-    // Inventory grids (No backpack = 2x2 small pocket only! Pre-load persistent save.backpackItems in ALL Extraction modes!)
+    // Inventory grids (Chest Rig + Backpack; preserve exact 2D coordinates arranged in lobby!)
+    const rCfg = (mode === 'extraction' && save.equippedRig && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[save.equippedRig]) || null;
+    player.rigCfg = rCfg;
+    rigGrid = {
+      cols: rCfg ? rCfg.cols : 0,
+      rows: rCfg ? rCfg.rows : 0,
+      rigId: rCfg ? rCfg.id : '',
+      pockets: rCfg && Array.isArray(rCfg.pockets) ? rCfg.pockets : [],
+      items: []
+    };
+    if (mode === 'extraction' && rCfg && Array.isArray(save.rigItems) && save.rigItems.length) {
+      if (GameStorage && GameStorage.settleRig) GameStorage.settleRig(save);
+      save.rigItems.forEach(it => {
+        if (!it) return;
+        const mAid = it.ammoId || it.loadedAmmoId || '';
+        const preloadedMag = it.gearType === 'magazine' && (!ammoCfg || !mAid || mAid === ammoCfg.id) && (Number(it.rounds ?? it.loadedRounds ?? 0) || 0) > 0;
+        const preloadedAmmo = it.gearType === 'ammo' && ammoCfg && it.gearId === ammoCfg.id && (Number(it.ammoCount ?? it.ammoAmt ?? 0) || 0) > 0;
+        rigGrid.items.push({
+          ...it,
+          gx: Number.isInteger(it.gx) ? it.gx : 0,
+          gy: Number.isInteger(it.gy) ? it.gy : 0,
+          w: Math.max(1, it.w || 1),
+          h: Math.max(1, it.h || 1),
+          rotated: !!it.rotated,
+          searched: true,
+          carried: true,
+          _rigPreloaded: !!(preloadedMag || preloadedAmmo)
+        });
+      });
+    }
     bagGrid = { cols: bCfg ? bCfg.cols : 2, rows: bCfg ? bCfg.rows : 2, items: [] };
     if (mode === 'extraction' && Array.isArray(save.backpackItems) && save.backpackItems.length) {
+      if (GameStorage && GameStorage.settleBackpack) GameStorage.settleBackpack(save);
       const occ = Array.from({ length: bagGrid.rows }, () => Array(bagGrid.cols).fill(false));
+      const canOcc = (gx, gy, w, h) => {
+        if (!Number.isInteger(gx) || !Number.isInteger(gy) || gx < 0 || gy < 0 || gx + w > bagGrid.cols || gy + h > bagGrid.rows) return false;
+        for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) if (occ[gy + dy][gx + dx]) return false;
+        return true;
+      };
+      const markOcc = (gx, gy, w, h) => {
+        for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) occ[gy + dy][gx + dx] = true;
+      };
       const fitBag = (w, h) => {
         for (let r = 0; r <= bagGrid.rows - h; r++) {
           for (let c = 0; c <= bagGrid.cols - w; c++) {
-            let ok = true;
-            for (let dy = 0; dy < h && ok; dy++) for (let dx = 0; dx < w; dx++) if (occ[r + dy][c + dx]) ok = false;
-            if (ok) {
-              for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) occ[r + dy][c + dx] = true;
+            if (canOcc(c, r, w, h)) {
+              markOcc(c, r, w, h);
               return { gx: c, gy: r, w, h };
             }
           }
         }
         return null;
       };
+      const pendingFit = [];
       save.backpackItems.forEach(it => {
         const iw = Math.min(bagGrid.cols, Math.max(1, it.w || 1));
         const ih = Math.min(bagGrid.rows, Math.max(1, it.h || 1));
+        if (canOcc(it.gx, it.gy, iw, ih)) {
+          markOcc(it.gx, it.gy, iw, ih);
+          bagGrid.items.push({ ...it, gx: it.gx, gy: it.gy, w: iw, h: ih, rotated: !!it.rotated, searched: true, carried: true });
+        } else {
+          pendingFit.push({ it, iw, ih });
+        }
+      });
+      pendingFit.forEach(({ it, iw, ih }) => {
         const pos = fitBag(iw, ih) || (iw !== ih ? fitBag(ih, iw) : null);
-        if (pos) bagGrid.items.push({ ...it, gx: pos.gx, gy: pos.gy, w: pos.w, h: pos.h, searched: true, carried: true });
+        if (pos) bagGrid.items.push({ ...it, gx: pos.gx, gy: pos.gy, w: pos.w, h: pos.h, rotated: pos.w !== iw ? !it.rotated : !!it.rotated, searched: true, carried: true });
       });
       // 身上一發都沒有時，把背包裡的子彈上膛；其餘留在格子裡，換彈不足時才取用
       if (wCfg && player.mag + player.reserve <= 0 && topUpReserve(wCfg.magSize + wCfg.reserve)) {
@@ -5928,52 +5974,75 @@ window.GameEngine = (function () {
   }
 
   function tryPlaceInGrid(grid, item) {
-    const w = item.w || 1, h = item.h || 1;
-    for (let y = 0; y <= grid.rows - h; y++) {
-      for (let x = 0; x <= grid.cols - w; x++) {
-        if (grid.items.some(other => x < other.gx + other.w && x + w > other.gx &&
-            y < other.gy + other.h && y + h > other.gy)) continue;
-        grid.items.push({ ...item, w, h, gx: x, gy: y, searched: true });
-        return true;
+    if (!grid || grid.cols <= 0 || grid.rows <= 0 || !item) return false;
+    const isRig = Array.isArray(grid.pockets) && grid.pockets.length > 0;
+    if (isRig && GameData.canItemGoInRig && !GameData.canItemGoInRig(item)) return false;
+    let pSegs = null;
+    if (isRig) {
+      let cx = 0;
+      pSegs = grid.pockets.map(p => {
+        const seg = { startCol: cx, endCol: cx + p.cols, rows: p.rows };
+        cx += p.cols;
+        return seg;
+      });
+    }
+    const baseW = Math.max(1, item.w || 1), baseH = Math.max(1, item.h || 1);
+    const dims = baseW !== baseH ? [[baseW, baseH, !!item.rotated], [baseH, baseW, !item.rotated]] : [[baseW, baseH, !!item.rotated]];
+    for (const [w, h, rot] of dims) {
+      for (let y = 0; y <= grid.rows - h; y++) {
+        for (let x = 0; x <= grid.cols - w; x++) {
+          if (pSegs && !pSegs.some(p => x >= p.startCol && x + w <= p.endCol && y + h <= p.rows)) continue;
+          if (grid.items.some(other => x < other.gx + (other.w || 1) && x + w > other.gx &&
+              y < other.gy + (other.h || 1) && y + h > other.gy)) continue;
+          grid.items.push({ ...item, w, h, rotated: rot, gx: x, gy: y, searched: true });
+          return true;
+        }
       }
     }
     return false;
   }
 
-  // ---------- 局內彈藥：每一發只存在於 槍內(mag)／彈掛(reserve)／背包格 其中一處 ----------
+  // ---------- 局內彈藥：每一發只存在於 槍內(mag)／彈掛(reserve)／胸掛新撿格／背包格 其中一處 ----------
   function stackRounds(it) {
     const am = GameData.AMMO_TIERS[it.gearId || it.ammoId];
     return Math.max(0, Math.floor(Number(it.ammoCount || it.ammoAmt) || (am ? am.packSize : 0)));
   }
 
-  // 從背包格取出子彈並扣減堆疊，取完即釋放格子；保險匣內的不動用。回傳實際取出發數
+  // 優先從戰術胸掛（非入場已併入備彈池之新撿散彈）再從背包格取出子彈並扣減堆疊；保險匣內的不動用
   function consumeAmmoFromGrid(ammoId, count) {
     let left = count;
-    for (let i = bagGrid.items.length - 1; i >= 0 && left > 0; i--) {
-      const it = bagGrid.items[i];
-      if (it.gearType !== 'ammo' || (it.gearId || it.ammoId) !== ammoId) continue;
-      const have = stackRounds(it);
-      const take = Math.min(left, have);
-      left -= take;
-      if (it.carried) raidLedger.carriedRounds = (raidLedger.carriedRounds || 0) + take;
-      if (take === have) bagGrid.items.splice(i, 1);
-      else {
-        it.gearId = ammoId;
-        delete it.ammoAmt;
-        GameData.setAmmoCount(it, have - take);
+    const pools = [rigGrid && Array.isArray(rigGrid.items) ? rigGrid.items : null, bagGrid.items].filter(Boolean);
+    for (const items of pools) {
+      for (let i = items.length - 1; i >= 0 && left > 0; i--) {
+        const it = items[i];
+        if (!it || it._rigPreloaded || it.gearType !== 'ammo' || (it.gearId || it.ammoId) !== ammoId) continue;
+        const have = stackRounds(it);
+        const take = Math.min(left, have);
+        left -= take;
+        if (it.carried) raidLedger.carriedRounds = (raidLedger.carriedRounds || 0) + take;
+        if (take === have) items.splice(i, 1);
+        else {
+          it.gearId = ammoId;
+          delete it.ammoAmt;
+          GameData.setAmmoCount(it, have - take);
+        }
       }
     }
     return count - left;
   }
 
-  // 彈掛不足 need 發時由背包同階子彈補上；全身打空則改用背包裡最低階的子彈（不動貴彈）
+  // 彈掛不足 need 發時由胸掛／背包同階子彈補上；全身打空則改用最低階子彈（不動貴彈）
   function topUpReserve(need) {
     if (player.reserve >= need || raidLedger.infAmmo) return 0;
     raidLedger.carriedRounds = Math.min(raidLedger.carriedRounds || 0, Math.max(0, player.mag + player.reserve));
-    const inBag = bagGrid.items.filter(it => it.gearType === 'ammo').map(it => GameData.AMMO_TIERS[it.gearId || it.ammoId]).filter(Boolean);
-    if (!inBag.length) return 0;
-    if (player.mag + player.reserve <= 0 && !inBag.includes(player.ammoCfg)) {
-      player.ammoCfg = inBag.reduce((a, b) => (b.lv < a.lv ? b : a));
+    const rigAmmo = (rigGrid && Array.isArray(rigGrid.items))
+      ? rigGrid.items.filter(it => it && !it._rigPreloaded && it.gearType === 'ammo')
+      : [];
+    const inGrids = rigAmmo.concat(bagGrid.items.filter(it => it && it.gearType === 'ammo'))
+      .map(it => GameData.AMMO_TIERS[it.gearId || it.ammoId]).filter(Boolean);
+    if (!inGrids.length) return 0;
+    if (player.mag + player.reserve <= 0 && !inGrids.includes(player.ammoCfg)) {
+      player.ammoCfg = inGrids.reduce((a, b) => (b.lv < a.lv ? b : a));
       raidLedger.carriedRounds = 0;
     }
     const got = player.ammoCfg ? consumeAmmoFromGrid(player.ammoCfg.id, need - player.reserve) : 0;
@@ -6087,25 +6156,25 @@ window.GameEngine = (function () {
   }
 
   function makeRaidGearItem(type, id, { skinId, mods } = {}) {
-    const table = { helmet: GameData.HELMETS, armor: GameData.ARMORS, backpack: GameData.BACKPACKS, weapon: GameData.WEAPONS, magazine: GameData.MAGAZINES }[type];
+    const table = { helmet: GameData.HELMETS, armor: GameData.ARMORS, backpack: GameData.BACKPACKS, rig: GameData.TACTICAL_RIGS, weapon: GameData.WEAPONS, magazine: GameData.MAGAZINES }[type];
     const cfg = table && table[id];
     if (!cfg) return null;
     const meta = {
       helmet: ['hlm_', '⛑️', 2500, 4000], armor: ['arm_', '🛡️', 3500, 6000], backpack: ['bag_', '🎒', 2000, 3500],
-      weapon: ['wpn_', '🔫', 4500, 8000], magazine: ['mag_', '📦', 0, 3500]
+      rig: ['rig_', '🦺', 2200, 4000], weapon: ['wpn_', '🔫', 4500, 8000], magazine: ['mag_', '📦', 0, 3500]
     }[type];
     const price = cfg.price || meta[3];
     const byLv = ['common', 'uncommon', 'rare', 'epic', 'gold', 'red'][Math.min(5, cfg.lv || 1)];
     const sz = type === 'magazine' ? cfg : GameStorage.getItemGridSize(type, id);
     const item = {
-      id: 'gear_' + id, uid: meta[0] + Math.random().toString(36).slice(2, 9), name: cfg.name, icon: meta[1], w: sz.w, h: sz.h,
-      value: Math.max(meta[2], Math.round(price * 0.7)), rarity: byLv, gearType: type, gearId: id
+      id: 'gear_' + id, uid: meta[0] + Date.now().toString(36).slice(-4) + '_' + Math.random().toString(36).slice(2, 8), name: cfg.name, icon: meta[1], w: sz.w, h: sz.h,
+      value: Math.max(meta[2], Math.round(price * 0.7)), rarity: cfg.rarity || byLv, gearType: type, gearId: id
     };
     if (type === 'magazine') item.rarity = cfg.rarity;
-    if (type === 'backpack') item.rarity = cfg.cols * cfg.rows >= 25 ? 'gold' : (cfg.cols * cfg.rows >= 16 ? 'purple' : 'rare');
+    if (type === 'backpack') item.rarity = cfg.cols * cfg.rows >= 25 ? 'gold' : (cfg.cols * cfg.rows >= 16 ? 'epic' : 'rare');
     if (type === 'armor') item.unlockArmorId = id;
     if (type === 'weapon') {
-      item.rarity = price >= 20000 ? 'gold' : (price >= 10000 ? 'purple' : 'rare');
+      item.rarity = price >= 20000 ? 'gold' : (price >= 10000 ? 'epic' : 'rare');
       item.unlockWeaponId = id;
       item.skinId = skinId || 'default';
       item.mods = { ...GameData.emptyMods(), ...(mods || {}) };
@@ -6178,6 +6247,7 @@ window.GameEngine = (function () {
 
   // 同階併入彈掛；不同階則整組換彈（原子彈退回背包或丟地），絕不混算成另一階
   function loadRaidAmmo(id, extra) {
+    if (extra && extra._rigPreloaded) return showToast('⚡ 该胸挂弹药已计入当前备弹池，按 R 即可直接换弹'), false;
     const am = GameData.AMMO_TIERS[id];
     const count = am ? Math.max(0, Math.floor(Number(extra && (extra.ammoCount || extra.ammoAmt)) || 0)) : 0;
     if (!count) return false;
@@ -6208,14 +6278,34 @@ window.GameEngine = (function () {
     return true;
   }
 
-  // 丟棄到地面時從格子移除，避免物品同時存在於背包與地面（重疊破版）。
-  function removeItemFromGrids(uid) {
-    if (!uid) return false;
-    for (const grid of [bagGrid, safeGrid]) {
-      const i = grid.items.findIndex(it => it.uid === uid);
-      if (i >= 0) { grid.items.splice(i, 1); return true; }
+  // 丟棄到地面時從格子移除（同時支援 uid 與物件參考），避免物品同時存在於背包與地面（重疊／複製）。
+  function removeItemFromGrids(uidOrItem) {
+    if (!uidOrItem) return false;
+    const targetRef = typeof uidOrItem === 'object' ? uidOrItem : null;
+    const uid = targetRef ? targetRef.uid : uidOrItem;
+    let removed = false;
+    for (const grid of [rigGrid, bagGrid, safeGrid]) {
+      if (!grid || !Array.isArray(grid.items)) continue;
+      const i = grid.items.findIndex(it => (targetRef && it === targetRef) || (uid && it && it.uid === uid));
+      if (i >= 0) { grid.items.splice(i, 1); removed = true; }
     }
-    return false;
+    return removed;
+  }
+
+  // 清除已被撿空的地面掉落物 3D 模型，避免原地殘留幽靈「(已空)」物件
+  function cleanupEmptyDroppedCrates() {
+    if (!mapData || !Array.isArray(mapData.crates)) return;
+    for (let i = mapData.crates.length - 1; i >= 0; i--) {
+      const c = mapData.crates[i];
+      if (!c || !c.isDroppedItem) continue;
+      if (Array.isArray(c.items) && c.items.length > 0) continue;
+      if (c.mesh && scene) {
+        scene.remove(c.mesh);
+        try { disposeTransientObject(c.mesh); } catch (_) {}
+      }
+      if (nearbyCrate === c) nearbyCrate = null;
+      mapData.crates.splice(i, 1);
+    }
   }
 
   function operateBuildingTerminal(term) {
@@ -6234,7 +6324,7 @@ window.GameEngine = (function () {
       showToast('⚡ 充能完成 · 生命与护甲已恢复至 100%', true);
     } else if (term.type === 'vault') {
       const loot = GameData.pickRandomLoot(0.82);
-      const dest = tryPlaceInGrid(bagGrid, loot) ? '背包' : tryPlaceInGrid(safeGrid, loot) ? '保险匣' : '';
+      const dest = tryPlaceInGrid(bagGrid, loot) ? '背包' : (tryPlaceInGrid(rigGrid, loot) ? '胸挂' : (tryPlaceInGrid(safeGrid, loot) ? '保险匣' : ''));
       if (dest) {
         showToast(`🔐 ${loot.name} 已放入${dest}`, true);
       } else {
@@ -7921,10 +8011,14 @@ window.GameEngine = (function () {
       openedCrateIds.add(crate.id);
       updateContractProgress();
     }
+    // Build 286：觸發箱子掀蓋動畫＋內艙光效（models.js 提供 openCrate）
+    if (crate && crate.mesh && crate.mesh.userData && typeof crate.mesh.userData.openCrate === 'function') {
+      try { crate.mesh.userData.openCrate(); } catch (_) {}
+    }
     resetGameplayInput();
     clearEspOverlay();
     exitLock();
-    if (window.GameUI) GameUI.openRaidInventory(bagGrid, safeGrid, crate);
+    if (window.GameUI) GameUI.openRaidInventory(bagGrid, safeGrid, crate, rigGrid);
     if (mode === 'extraction' && crate && !tutorialActive) {
       const s = GameStorage.get();
       if (!s.raidHintsSeen || typeof s.raidHintsSeen !== 'object') s.raidHintsSeen = {};
@@ -7937,9 +8031,10 @@ window.GameEngine = (function () {
   }
 
   function closeInventory() {
-    const hadLoot = (bagGrid.items && bagGrid.items.length > 0) || (safeGrid.items && safeGrid.items.length > 0);
+    const hadLoot = (rigGrid && rigGrid.items && rigGrid.items.length > 0) || (bagGrid.items && bagGrid.items.length > 0) || (safeGrid.items && safeGrid.items.length > 0);
     invOpen = false;
     activeCrate = null;
+    cleanupEmptyDroppedCrates();
     if (window.GameUI && GameUI.closeRaidInventoryUI) GameUI.closeRaidInventoryUI();
     document.getElementById('inventory-overlay').classList.add('hidden');
     if (running && !paused && !mapOpen && !chatOpen && !cursorFree) requestLock();
@@ -7956,8 +8051,9 @@ window.GameEngine = (function () {
 
   function getTotalRaidValue() {
     let sum = 0;
-    bagGrid.items.forEach(i => sum += i.value);
-    safeGrid.items.forEach(i => sum += i.value);
+    if (rigGrid && Array.isArray(rigGrid.items)) rigGrid.items.forEach(i => sum += (i.value || 0));
+    bagGrid.items.forEach(i => sum += (i.value || 0));
+    safeGrid.items.forEach(i => sum += (i.value || 0));
     return sum;
   }
 
@@ -7970,10 +8066,16 @@ window.GameEngine = (function () {
     }
     if (player.helmetCfg) w += 0.8 + player.helmetCfg.lv * 0.35;
     if (player.armorCfg) w += 2.0 + player.armorCfg.lv * 1.3;
+    if (player.rigCfg) w += 0.4 + (player.rigCfg.lv || 1) * 0.25;
     if (player.backpackCfg) w += 0.9 + (player.backpackCfg.lv || 1) * 0.55;
     w += (player.medkits || 0) * 0.4 + (player.shields || 0) * 0.4;
 
     const rarityWeight = { common: 0.4, uncommon: 0.7, rare: 1.1, epic: 1.6, gold: 2.4, red: 3.4 };
+    if (rigGrid && Array.isArray(rigGrid.items)) {
+      rigGrid.items.forEach(it => {
+        w += (it.w || 1) * (it.h || 1) * 0.85 + (rarityWeight[it.rarity] || 0.4) * 0.75;
+      });
+    }
     bagGrid.items.forEach(it => {
       w += (it.w || 1) * (it.h || 1) * 1.15 + (rarityWeight[it.rarity] || 0.5);
     });
@@ -8123,9 +8225,10 @@ window.GameEngine = (function () {
     const cSave = GameStorage.get();
     if (!cSave.career) cSave.career = { kills: 0, deaths: 0, raids: 0, extractions: 0, bestLootValue: 0 };
     cSave.career.raids = (cSave.career.raids || 0) + 1;
+    const rigLoot = (rigGrid && Array.isArray(rigGrid.items)) ? rigGrid.items : [];
     if (success) {
       cSave.career.extractions = (cSave.career.extractions || 0) + 1;
-      const haul = bagGrid.items.concat(safeGrid.items).reduce((s, it) => s + (it.value || 0), 0);
+      const haul = rigLoot.concat(bagGrid.items, safeGrid.items).reduce((s, it) => s + (it.value || 0), 0);
       if (haul > (cSave.career.bestLootValue || 0)) cSave.career.bestLootValue = haul;
     }
     endMatchInput();
@@ -8145,7 +8248,7 @@ window.GameEngine = (function () {
     flushCombatSave();
 
     const save = GameStorage.get();
-    const keptItems = success ? bagGrid.items.concat(safeGrid.items) : safeGrid.items.slice();
+    const keptItems = success ? rigLoot.concat(bagGrid.items, safeGrid.items) : safeGrid.items.slice();
     const newlyUnlocked = [];
     if (success) {
       // Keep any gear equipped during raid (including stripped from bots!)
@@ -8153,10 +8256,21 @@ window.GameEngine = (function () {
       if (player.helmetCfg && !save.ownedHelmets.includes(player.helmetCfg.id)) save.ownedHelmets.push(player.helmetCfg.id);
       if (player.armorCfg && !save.ownedArmors.includes(player.armorCfg.id)) save.ownedArmors.push(player.armorCfg.id);
       if (player.backpackCfg && !save.ownedBackpacks.includes(player.backpackCfg.id)) save.ownedBackpacks.push(player.backpackCfg.id);
+      if (player.rigCfg && !(save.ownedRigs || []).includes(player.rigCfg.id)) {
+        if (!Array.isArray(save.ownedRigs)) save.ownedRigs = [];
+        save.ownedRigs.push(player.rigCfg.id);
+      }
       save.equippedWeapon = player.weaponId || '';
       save.equippedHelmet = player.helmetCfg ? player.helmetCfg.id : '';
       save.equippedArmor = player.armorCfg ? player.armorCfg.id : '';
       save.equippedBackpack = player.backpackCfg ? player.backpackCfg.id : '';
+      save.equippedRig = player.rigCfg ? player.rigCfg.id : '';
+      if (isMultiplayer) {
+        save.rigItems = rigLoot.map(({ carried, modCarried, searched, _rigPreloaded, ...it }) => ({ ...it, firVerified: true, exchangeBought: false }));
+      } else {
+        // 單人模式嚴格隔離：僅入場自帶（carried=true）歸還正式胸掛，局內新搜刮物品一律走下方分流進 soloStash！
+        save.rigItems = rigLoot.filter(it => it && it.carried).map(({ carried, modCarried, searched, _rigPreloaded, ...it }) => ({ ...it }));
+      }
     } else {
       // HARDCORE EXTRACTION LOSS: Equipped gun, attachments, ammo, helmet, armor, backpack are ALL LOST on death!
       if (save.equippedWeapon) {
@@ -8232,12 +8346,16 @@ window.GameEngine = (function () {
       // 單人模式：自己帶進場的物品歸還原處，只有局內搜到的才進單人隔離倉
       if (success) save.backpackItems = [];
       keptItems.forEach(src => {
-        const { carried, modCarried, ...it } = src;
+        const { carried, modCarried, searched, _rigPreloaded, ...it } = src;
         if (carried && !isMultiplayer) {
+          if (rigLoot.includes(src)) return;
           (bagGrid.items.includes(src) ? save.backpackItems : save.stash).push(it);
           return;
         }
-        const verifiedItem = { ...it, firVerified: true, exchangeBought: false };
+        const cleanIt = { ...it };
+        delete cleanIt.gx;
+        delete cleanIt.gy;
+        const verifiedItem = { ...cleanIt, firVerified: true, exchangeBought: false };
         if (verifiedItem.id && GameStorage.recordLootDiscovery) GameStorage.recordLootDiscovery(verifiedItem.id, true);
         if (isMultiplayer) {
           save.stash.push(verifiedItem);
@@ -8779,10 +8897,10 @@ window.GameEngine = (function () {
   }
 
   const VISUAL_PRESETS = {
-    // 降低環境填充光、提高主光與對比，讓建築立面／地板立體感更強，曝光略降避免高光過曝。
-    delta: { exposure: 1.02, sunColor: 0xfff5e8, sunMult: 1.18, fillColor: 0x6ec2ff, fillMult: 0.62, hemiMult: 0.88, horizonTint: 0x6fa8d8, sunGlow: 0xffe2b0 },
-    dmz:   { exposure: 1.04, sunColor: 0xffdfb0, sunMult: 1.30, fillColor: 0x89a8c4, fillMult: 0.50, hemiMult: 0.84, horizonTint: 0xc99c6b, sunGlow: 0xffc878 },
-    cyber: { exposure: 0.98, sunColor: 0xdff2ff, sunMult: 1.02, fillColor: 0x38bdf8, fillMult: 0.70, hemiMult: 0.82, horizonTint: 0x2b6cb0, sunGlow: 0x7dd3fc }
+    // 壓低過平環境光、提高平行主光與冷暖邊光對比，搭配新版真 HDR PMREM IBL 與 ACES Filmic 色調映射強化立體感與材質分層。
+    delta: { exposure: 1.03, sunColor: 0xfff4e6, sunMult: 1.24, fillColor: 0x62beff, fillMult: 0.58, hemiMult: 0.78, horizonTint: 0x6fa8d8, sunGlow: 0xffe2b0 },
+    dmz:   { exposure: 1.05, sunColor: 0xffddb0, sunMult: 1.34, fillColor: 0x82a4c2, fillMult: 0.48, hemiMult: 0.76, horizonTint: 0xc99c6b, sunGlow: 0xffc878 },
+    cyber: { exposure: 1.00, sunColor: 0xdcf0ff, sunMult: 1.08, fillColor: 0x38bdf8, fillMult: 0.68, hemiMult: 0.74, horizonTint: 0x2b6cb0, sunGlow: 0x7dd3fc }
   };
 
   function applyVisualPipelinePreset() {
@@ -11421,8 +11539,9 @@ window.GameEngine = (function () {
           cr.mesh.position.y += cr.tossVel.y * dt;
           cr.mesh.position.z += cr.tossVel.z * dt;
           bounceOffCover(cr.mesh.position, cr.tossVel, 0.13, 0.34, 0.55);
-          if (cr.mesh.position.y <= 0) {
-            cr.mesh.position.y = 0;
+          const floorY = Number.isFinite(cr.dropFloorY) ? cr.dropFloorY : 0;
+          if (cr.mesh.position.y <= floorY) {
+            cr.mesh.position.y = floorY;
             if (Math.abs(cr.tossVel.y) > 1.35) {
               cr.tossVel.y = -cr.tossVel.y * 0.34;
               cr.tossVel.x *= 0.55;
@@ -12932,12 +13051,27 @@ window.GameEngine = (function () {
     isMobileMode: () => mobileMode,
     setMobileMode,
     getWeightInfo,
+    getRaidRigGrid: () => rigGrid,
+    cleanupEmptyDroppedCrates,
     getRaidLoadout() {
+      const save = (window.GameStorage && GameStorage.get) ? GameStorage.get() : {};
+      const opId = (player.operator && player.operator.id) || save.equippedOperator || 'phantom';
+      const opSkin = (save.operatorSkinsByWalker && save.operatorSkinsByWalker[opId]) || save.equippedOperatorSkin || 'op_default';
       return {
+        operatorId: opId,
+        operatorSkinId: opSkin,
+        hp: Math.round(player.hp || 0),
+        maxHp: Math.round(player.maxHp || 100),
+        armor: Math.round(player.armor || 0),
+        maxArmor: Math.round(player.maxArmor || 0),
+        headDr: player.headDr || 0,
+        dr: player.dr || 0,
         helmetId: player.helmetCfg ? player.helmetCfg.id : '',
         armorId: player.armorCfg ? player.armorCfg.id : '',
         weaponId: player.weaponId || '',
+        weaponSkinId: player.activeSkinId || 'default',
         backpackId: player.backpackCfg ? player.backpackCfg.id : '',
+        rigId: player.rigCfg ? player.rigCfg.id : '',
         magId: player.magId,
         weaponMods: { ...player.weaponMods },
         ammoId: player.ammoCfg ? player.ammoCfg.id : '',
@@ -12945,7 +13079,7 @@ window.GameEngine = (function () {
         modCarried: { ...(raidLedger.modCarried || {}) }
       };
     },
-    // slotType：helmet／armor／backpack／weapon／magazine／attachment（extra.attSlot）／ammo（extra.ammoCount）
+    // slotType：helmet／armor／backpack／rig／weapon／magazine／attachment（extra.attSlot）／ammo（extra.ammoCount）
     equipRaidGear(slotType, itemId, extra = null) {
       if (!itemId) return false;
       if (slotType === 'attachment') return equipRaidAttachment(itemId, extra);
@@ -12959,6 +13093,10 @@ window.GameEngine = (function () {
           const b = GameData.BACKPACKS[id];
           return (b.cols * b.rows) * 100000 + (b.price || 0);
         }
+        if (type === 'rig' && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[id]) {
+          const r = GameData.TACTICAL_RIGS[id];
+          return (r.cols * r.rows) * 100000 + (r.price || 0);
+        }
         if (type === 'weapon' && GameData.WEAPONS[id]) {
           const w = GameData.WEAPONS[id];
           return (w.price || 0) + (w.damage || 0) * (w.rpm || 600) * 0.1;
@@ -12968,14 +13106,17 @@ window.GameEngine = (function () {
       const curId = slotType === 'helmet' ? (player.helmetCfg && player.helmetCfg.id)
         : (slotType === 'armor' ? (player.armorCfg && player.armorCfg.id)
         : (slotType === 'backpack' ? (player.backpackCfg && player.backpackCfg.id)
-        : (slotType === 'weapon' ? player.weaponId : '')));
+        : (slotType === 'rig' ? (player.rigCfg && player.rigCfg.id)
+        : (slotType === 'weapon' ? player.weaponId : ''))));
       const myScore = getGearScore(slotType, curId);
       const hisScore = getGearScore(slotType, itemId);
       if (hisScore < 0) return false;
       const incomingCarried = !!(extra && extra.carried);
+      const forceEquip = !!(extra && extra.forceEquip);
 
-      // His gear is worse or equal -> put his gear directly into my backpack (or drop on ground if full!)
-      if (curId && hisScore <= myScore) {
+      // Bot loot smart-click only: worse/equal gear goes into backpack instead of replacing better worn gear.
+      // Manual drag onto self slot (forceEquip=true) ALWAYS respects the player's explicit choice!
+      if (!forceEquip && curId && hisScore <= myScore) {
         const hisItem = makeRaidGearItem(slotType, itemId, extra || {});
         if (!hisItem) return false;
         if (incomingCarried) hisItem.carried = true;   // 自帶裝備退回背包時保留標記，單人撤離不誤送隔離倉
@@ -12987,7 +13128,7 @@ window.GameEngine = (function () {
         return true;
       }
 
-      // His gear is better (or I had none) -> equip his gear & move my old gear into backpack (or drop on ground if full!)
+      // Equip incoming gear & safely stow old gear into backpack (or drop on ground if full!)
       if (!raidLedger.slotCarried) raidLedger.slotCarried = {};
       const oldCarried = !!raidLedger.slotCarried[slotType];
       const oldItem = curId ? makeRaidGearItem(slotType, curId, { skinId: player.activeSkinId, mods: player.weaponMods }) : null;
@@ -13004,8 +13145,8 @@ window.GameEngine = (function () {
         const dest = stowGear(oldItem, false, oldCarried);
         rebuildPlayer3pMesh();
         showToast(dest === 'dropped'
-          ? `⛑️ 已换上更优 ${h.name}（原 ${oldItem.name} 背包已满，已丢地上）`
-          : (oldItem ? `⛑️ 已换上更优 ${h.name}（原 ${oldItem.name} 已放入背包）` : `⛑️ 已穿戴：${h.name}`));
+          ? `⛑️ 已换上 ${h.name}（原 ${oldItem.name} 背包已满，已丢地上）`
+          : (oldItem ? `⛑️ 已换上 ${h.name}（原 ${oldItem.name} 已放入背包）` : `⛑️ 已穿戴：${h.name}`));
         return true;
       }
       if (slotType === 'armor' && GameData.ARMORS[itemId]) {
@@ -13019,8 +13160,35 @@ window.GameEngine = (function () {
         const dest = stowGear(oldItem, false, oldCarried);
         rebuildPlayer3pMesh();
         showToast(dest === 'dropped'
-          ? `🛡️ 已换上更优 ${a.name}（原 ${oldItem.name} 背包已满，已丢地上）`
-          : (oldItem ? `🛡️ 已换上更优 ${a.name}（原 ${oldItem.name} 已放入背包）` : `🛡️ 已穿戴：${a.name}`));
+          ? `🛡️ 已换上 ${a.name}（原 ${oldItem.name} 背包已满，已丢地上）`
+          : (oldItem ? `🛡️ 已换上 ${a.name}（原 ${oldItem.name} 已放入背包）` : `🛡️ 已穿戴：${a.name}`));
+        return true;
+      }
+      if (slotType === 'rig' && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[itemId]) {
+        const rg = GameData.TACTICAL_RIGS[itemId];
+        const prevItems = (rigGrid && Array.isArray(rigGrid.items)) ? rigGrid.items.slice() : [];
+        player.rigCfg = rg;
+        rigGrid.cols = rg.cols;
+        rigGrid.rows = rg.rows;
+        rigGrid.rigId = rg.id;
+        rigGrid.pockets = Array.isArray(rg.pockets) ? rg.pockets.slice() : [{ cols: rg.cols, rows: rg.rows }];
+        rigGrid.items = [];
+        let spilled = 0;
+        prevItems.forEach(it => {
+          if (!tryPlaceInGrid(rigGrid, it)) {
+            if (!tryPlaceInGrid(bagGrid, it)) {
+              this.dropItemToWorld(it);
+              spilled++;
+            }
+          }
+        });
+        raidLedger.slotCarried.rig = incomingCarried;
+        const dest = stowGear(oldItem, false, oldCarried);
+        showToast(spilled > 0
+          ? `🦺 已换上 ${rg.name}（${spilled} 件溢出物品已转至地面）`
+          : (dest === 'dropped'
+            ? `🦺 已换上 ${rg.name}（原 ${oldItem.name} 背包已满，已丢地上）`
+            : (oldItem ? `🦺 已换上 ${rg.name}（原 ${oldItem.name} 已放入背包）` : `🦺 已穿戴：${rg.name}`)));
         return true;
       }
       if (slotType === 'weapon' && GameData.WEAPONS[itemId]) {
@@ -13058,27 +13226,39 @@ window.GameEngine = (function () {
         updateHudStatic();
         rebuildPlayer3pMesh();
         showToast(dest === 'dropped'
-          ? `🔫 已换上更优 ${wCfg.name}（原 ${oldItem.name} 背包已满，已丢地上）`
-          : (oldItem ? `🔫 已换上更优 ${wCfg.name}（原 ${oldItem.name} 已放入背包）` : `🔫 已拾取武器：${wCfg.name}`));
+          ? `🔫 已换上 ${wCfg.name}（原 ${oldItem.name} 背包已满，已丢地上）`
+          : (oldItem ? `🔫 已换上 ${wCfg.name}（原 ${oldItem.name} 已放入背包）` : `🔫 已拾取武器：${wCfg.name}`));
         return true;
       }
       if (slotType === 'backpack' && GameData.BACKPACKS[itemId]) {
         const b = GameData.BACKPACKS[itemId];
+        const prevItems = bagGrid.items.slice();
         player.backpackCfg = b;
         bagGrid.cols = b.cols;
         bagGrid.rows = b.rows;
-        document.getElementById('inv-bag-size').textContent = `${b.cols}×${b.rows}`;
+        bagGrid.items = [];
+        let spilled = 0;
+        prevItems.forEach(it => {
+          if (!tryPlaceInGrid(bagGrid, it)) {
+            this.dropItemToWorld(it);
+            spilled++;
+          }
+        });
+        const szEl = document.getElementById('inv-bag-size');
+        if (szEl) szEl.textContent = `${b.cols}×${b.rows}`;
         raidLedger.slotCarried.backpack = incomingCarried;
         const dest = stowGear(oldItem, false, oldCarried);
         rebuildPlayer3pMesh();
-        showToast(dest === 'dropped'
-          ? `🎒 已换装更大 ${b.name}（原 ${oldItem.name} 背包已满，已丢地上）`
-          : (oldItem ? `🎒 已换装更大 ${b.name}（原 ${oldItem.name} 已放入背包）` : `🎒 已换装背包：${b.name}`));
+        showToast(spilled > 0
+          ? `🎒 已换装 ${b.name}（新背包较小，${spilled} 件物品已落到地面）`
+          : (dest === 'dropped'
+            ? `🎒 已换装 ${b.name}（原 ${oldItem.name} 背包已满，已丢地上）`
+            : (oldItem ? `🎒 已换装 ${b.name}（原 ${oldItem.name} 已放入背包）` : `🎒 已换装背包：${b.name}`)));
         return true;
       }
       return false;
     },
-    // 配件以 slotType='attachment' + extra.attSlot（或 'attachment:muzzle'）指定槽位
+    // 配件以 slotType='attachment' + extra.attSlot（或 'attachment:muzzle'）指定槽位；extra 可選傳 { targetGrid, gx, gy, w, h, rotated }
     unequipRaidGear(slotType, dropToGround = false, extra = null) {
       if (String(slotType).startsWith('attachment')) {
         const slot = (extra && extra.attSlot) || slotType.split(':')[1];
@@ -13094,7 +13274,8 @@ window.GameEngine = (function () {
       const curId = slotType === 'helmet' ? (player.helmetCfg && player.helmetCfg.id)
         : (slotType === 'armor' ? (player.armorCfg && player.armorCfg.id)
         : (slotType === 'backpack' ? (player.backpackCfg && player.backpackCfg.id)
-        : (slotType === 'weapon' ? player.weaponId : '')));
+        : (slotType === 'rig' ? (player.rigCfg && player.rigCfg.id)
+        : (slotType === 'weapon' ? player.weaponId : ''))));
       if (!curId) return false;
       if (!raidLedger.slotCarried) raidLedger.slotCarried = {};
       const wasCarried = !!raidLedger.slotCarried[slotType];
@@ -13117,6 +13298,20 @@ window.GameEngine = (function () {
         player.maxArmor = Math.max(0, player.maxArmor - oldShield);
         player.armor = Math.min(player.armor, player.maxArmor);
         raidLedger.slotCarried.armor = false;
+      } else if (slotType === 'rig') {
+        const prevRigItems = (rigGrid && Array.isArray(rigGrid.items)) ? rigGrid.items.slice() : [];
+        if (!dropToGround && prevRigItems.length > 0) {
+          // 試排：看背包能否全部容納胸掛內物品；若容不下則不硬脫避免吞物
+          const testBag = { cols: bagGrid.cols, rows: bagGrid.rows, items: bagGrid.items.map(x => ({ ...x })) };
+          const allFit = prevRigItems.every(it => tryPlaceInGrid(testBag, it));
+          if (!allFit) return showToast('⚠️ 胸挂内仍有物品且背包空间不足，请先清空胸挂再卸下'), false;
+          prevRigItems.forEach(it => tryPlaceInGrid(bagGrid, it));
+        } else if (dropToGround && prevRigItems.length > 0) {
+          prevRigItems.forEach(it => this.dropItemToWorld(it));
+        }
+        player.rigCfg = null;
+        raidLedger.slotCarried.rig = false;
+        rigGrid.cols = 0; rigGrid.rows = 0; rigGrid.rigId = ''; rigGrid.pockets = []; rigGrid.items = [];
       } else if (slotType === 'weapon') {
         cancelReload();
         player.weaponId = '';
@@ -13134,10 +13329,13 @@ window.GameEngine = (function () {
         if (s2) s2.classList.add('active');
         updateHudStatic();
       } else if (slotType === 'backpack') {
-        // 無背包只剩 2×2 口袋（與入場一致）；內容物放不下就不給脫，避免物品卡在看不見的格子
+        // 無背包只剩 2×2 口袋（與入場一致）；內容物放不下就不給脫（除非直接拖到地面丟棄且確認不吞物）
         const bySize = bagGrid.items.slice().sort((a, b) => b.w * b.h - a.w * a.h);
         const pocket = GameData.packGrid(bySize, 2, 2);
-        if (pocket.overflow.length) return showToast('⚠️ 背包内还有物品，口袋只有 2×2，请先清空再卸下'), false;
+        if (pocket.overflow.length) {
+          if (!dropToGround) return showToast('⚠️ 背包内还有物品，口袋只有 2×2，请先清空再卸下'), false;
+          pocket.overflow.forEach(ov => this.dropItemToWorld(ov));
+        }
         player.backpackCfg = null;
         raidLedger.slotCarried.backpack = false;
         bagGrid.cols = 2;
@@ -13149,43 +13347,79 @@ window.GameEngine = (function () {
         return false;
       }
 
-      if (dropToGround || !tryPlaceInGrid(bagGrid, item)) {
-        this.dropItemToWorld(item);
-        showToast(dropToGround
-          ? `📦 已將 ${item.name} 丟棄到地面`
-          : `📦 背包已滿，卸下的 ${item.name} 已自動丟棄到地面`);
-      } else {
-        showToast(`🎒 已卸下 ${item.name} 並放入背包`);
+      // 若玩家直接將裝備拖放到指定格位（背包／箱子），優先精準放入該座標
+      let placedExact = false;
+      if (!dropToGround && extra && extra.targetGridRef && Number.isInteger(extra.gx) && Number.isInteger(extra.gy)) {
+        const tg = extra.targetGridRef;
+        const tw = Math.max(1, Number(extra.w) || item.w || 1);
+        const th = Math.max(1, Number(extra.h) || item.h || 1);
+        const inBounds = extra.gx >= 0 && extra.gy >= 0 && extra.gx + tw <= tg.cols && extra.gy + th <= tg.rows;
+        const overlaps = inBounds && (tg.items || []).some(ex => ex && extra.gx < (ex.gx || 0) + (ex.w || 1) && extra.gx + tw > (ex.gx || 0) && extra.gy < (ex.gy || 0) + (ex.h || 1) && extra.gy + th > (ex.gy || 0));
+        if (inBounds && !overlaps) {
+          tg.items.push({ ...item, gx: extra.gx, gy: extra.gy, w: tw, h: th, rotated: !!extra.rotated, searched: true });
+          placedExact = true;
+          showToast(`🎒 已卸下 ${item.name}`);
+        }
+      }
+      if (!placedExact) {
+        if (dropToGround || !tryPlaceInGrid(bagGrid, item)) {
+          this.dropItemToWorld(item);
+          showToast(dropToGround
+            ? `🗑️ 已将 ${item.name} 丢弃到地面`
+            : `📦 背包已满，卸下的 ${item.name} 已自动丢弃到地面`);
+        } else {
+          showToast(`🎒 已卸下 ${item.name} 并放入背包`);
+        }
       }
       rebuildPlayer3pMesh();
       return true;
     },
     dropItemToWorld(item) {
       if (!scene || !mapData || !item) return;
-      removeItemFromGrids(item.uid);
+      removeItemFromGrids(item);
+      const dropCopy = {
+        ...item,
+        uid: item.uid || ('drp_' + Date.now().toString(36).slice(-4) + '_' + Math.random().toString(36).slice(2, 8)),
+        gx: 0,
+        gy: 0,
+        searched: true
+      };
+      if (dropCopy._rigPreloaded) {
+        const preCnt = Math.max(0, Math.floor(Number(dropCopy.gearType === 'magazine' ? (dropCopy.rounds ?? dropCopy.loadedRounds) : (dropCopy.ammoCount ?? dropCopy.ammoAmt)) || 0));
+        if (preCnt > 0 && !raidLedger.infAmmo) {
+          const deduct = Math.min(player.reserve, preCnt);
+          player.reserve -= deduct;
+          raidLedger.rigEntryRounds = Math.max(0, (raidLedger.rigEntryRounds || 0) - deduct);
+          raidLedger.carriedRounds = Math.min(raidLedger.carriedRounds || 0, Math.max(0, player.mag + player.reserve));
+          updateHudStatic();
+        }
+        delete dropCopy._rigPreloaded;
+      }
       const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-      const mesh = GameModels.createDroppedItemModel(item);
+      const mesh = GameModels.createDroppedItemModel(dropCopy);
+      const dropFloorY = Math.max(0, (player.pos ? player.pos.y : 1.7) - 1.7);
       mesh.position.copy(player.pos);
-      mesh.position.y -= 0.45;
+      mesh.position.y = Math.max(dropFloorY + 0.35, player.pos.y - 0.45);
       const startX = mesh.position.x, startZ = mesh.position.z;
       scene.add(mesh);
       const dropCrate = {
         id: 'drop_' + Math.random().toString(36).slice(2, 8),
-        name: `地面物品：${item.name}`,
+        name: `地面物品：${dropCopy.name}`,
         tier: 1,
         cols: 4,
         rows: 4,
         x: startX,
         z: startZ,
+        dropFloorY,
         mesh,
         isDroppedItem: true,
         tossVel: { x: forward.x * 4.6, y: 2.8, z: forward.z * 4.6 },
-        items: [{ ...item, gx: 0, gy: 0, searched: true }],
+        items: [dropCopy],
         openedOnce: true
       };
       mapData.crates.push(dropCrate);
       if (GameAudio.uiClick) GameAudio.uiClick();
-      showToast(`📦 已将「${item.name}」3D 模型丢出到地面（可按 E 重新拾取）`);
+      showToast(`🗑️ 已将「${item.name}」丢到地面（按 E 可重新拾取）`);
     },
     healDirect(amount) {
       player.hp = Math.min(player.maxHp, player.hp + amount);

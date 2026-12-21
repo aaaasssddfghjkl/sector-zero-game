@@ -82,7 +82,11 @@ window.GameGLB = (function () {
   // 須插在 void main() 前才讀得到燈光 uniform。
   const ANIME_CEL_GLSL = `
     vec3 szAnimeCel(vec3 base, float metal, float rough, vec3 lit, vec3 dDiff, vec3 dSpec, vec3 iSpec, vec3 emis, vec3 N, vec3 V, float floorV, float rimK, float warmK) {
-      const vec3 SZ_LUMA = vec3(0.299, 0.587, 0.114);
+      #ifdef SZ_LINEAR_PBR
+        const vec3 SZ_LUMA = vec3(0.2126, 0.7152, 0.0722);
+      #else
+        const vec3 SZ_LUMA = vec3(0.299, 0.587, 0.114);
+      #endif
       vec3 amb = ambientLightColor;
       #if NUM_HEMI_LIGHTS > 0
         for (int i = 0; i < NUM_HEMI_LIGHTS; i++) amb += 0.5 * (hemisphereLights[i].skyColor + hemisphereLights[i].groundColor);
@@ -94,16 +98,29 @@ window.GameGLB = (function () {
       float ambL = dot(amb, SZ_LUMA);
       float dirL = dot(dirSum, SZ_LUMA);
       float bl = dot(base, SZ_LUMA) * (1.0 - metal);
-      float nl = (bl > 0.02 && dirL > 0.02) ? clamp(dot(dDiff, SZ_LUMA) / (bl * dirL), 0.0, 1.5) : 0.6;
+      float nl = (bl > 0.01 && dirL > 0.02) ? clamp(dot(dDiff, SZ_LUMA) / (bl * dirL), 0.0, 1.5) : 0.6;
       float mid = smoothstep(0.36 - 0.08 * warmK, 0.40 + 0.04 * warmK, nl);
       float hi = smoothstep(0.82, 0.86, nl);
-      float band = mix(floorV, mix(max(0.74, floorV), 1.0, hi), mid);
-      vec3 tint = mix(mix(vec3(0.80, 0.86, 1.04), vec3(1.00, 0.86, 0.80), warmK), vec3(1.0), mid);
-      float E = clamp(ambL + 0.55 * dirL, 0.35, 1.15);
+      #ifdef SZ_LINEAR_PBR
+        float fl = pow(max(floorV, 0.01), 2.2);
+        float mb = pow(max(0.74, floorV), 2.2);
+        float band = mix(fl, mix(mb, 1.0, hi), mid);
+        vec3 tintS = mix(mix(vec3(0.80, 0.86, 1.04), vec3(1.00, 0.86, 0.80), warmK), vec3(1.0), mid);
+        vec3 tint = pow(max(tintS, vec3(0.0)), vec3(2.2));
+        float E = clamp(ambL + 0.55 * dirL, 0.22, 1.15);
+      #else
+        float band = mix(floorV, mix(max(0.74, floorV), 1.0, hi), mid);
+        vec3 tint = mix(mix(vec3(0.80, 0.86, 1.04), vec3(1.00, 0.86, 0.80), warmK), vec3(1.0), mid);
+        float E = clamp(ambL + 0.55 * dirL, 0.35, 1.15);
+      #endif
       vec3 col = base * band * tint * E;
       col = mix(col, lit - emis, 0.25 * metal);
       float nv = saturate(dot(N, V));
-      col *= mix(mix(0.82, 0.95, warmK), 1.0, smoothstep(0.16, 0.34, nv));
+      #ifdef SZ_LINEAR_PBR
+        col *= mix(mix(0.65, 0.89, warmK), 1.0, smoothstep(0.16, 0.34, nv));
+      #else
+        col *= mix(mix(0.82, 0.95, warmK), 1.0, smoothstep(0.16, 0.34, nv));
+      #endif
       float sp = dot(dSpec, SZ_LUMA) / max(dirL, 0.05);
       vec3 specTint = mix(vec3(1.0), base, metal);
       // 硬切高光只給硬甲（低粗糙度），布料／髮絲（粗糙）不出亮斑，避免法線細節變成閃粉雜點。
@@ -112,7 +129,11 @@ window.GameGLB = (function () {
       col += iSpec * 0.6;
       float fres = 1.0 - nv;
       float rimMask = smoothstep(0.62, 0.70, fres) * smoothstep(0.05, 0.35, dot(N, normalize(vec3(0.7071, 0.18, -0.7071))));
-      col += mix(base, vec3(1.0), 0.4) * rimMask * rimK * E;
+      #ifdef SZ_LINEAR_PBR
+        col += mix(base, vec3(1.0), 0.35) * rimMask * (rimK * 0.45) * E;
+      #else
+        col += mix(base, vec3(1.0), 0.4) * rimMask * rimK * E;
+      #endif
       return col + emis;
     }
   `;
@@ -126,12 +147,15 @@ window.GameGLB = (function () {
     if (/^Mat_/i.test(name)) return 'outfit';
     return null;
   }
-  // Build 278 UE5 次世代硬表面雙區 PBR（精密拉絲金屬 vs 軍規消光陽極塗層）：
-  // 有 metallicRoughness 貼圖者由 ORM 貼圖主導並補強環境反射強度；臉／膚／髮與布料維持賽璐璐設定。
-  const HARD_PBR = { metal: [0.82, 0.94, 0.20, 0.38], paint: [0.08, 0.16, 0.52, 0.72] };
+  // Build 278→288 引擎導向硬表面分區 PBR（真拉絲金屬 / 陽極鋁 / 軍規消光裝甲 / 戰術聚合物 / 光學鏡片）：
+  // 涵蓋武器 Mat_Wep_*、角色硬甲 Mat_* 與五階戰術甲盔 TAC_*，讓有 ORM/Normal 貼圖者吃滿 HDR IBL 反射對比。
+  const HARD_PBR = { metal: [0.84, 0.96, 0.18, 0.36], paint: [0.06, 0.16, 0.46, 0.68], polymer: [0.03, 0.10, 0.64, 0.84], optical: [0.10, 0.18, 0.12, 0.22] };
   function hardSurfaceZoneOf(name) {
-    if (/Mat_Wep_(Glow|Pulse|Signal|Body|Prism)/i.test(name)) return null;
-    if (/Mat_Wep_(Steel|Accent|Metal|Barrel|Bolt|Chrome)/i.test(name)) return 'metal';
+    if (/Mat_Wep_(Glow|Pulse|Signal|Prism)|TAC_Trace/i.test(name)) return null;
+    if (/Mat_Wep_(Steel|Accent|Metal|Barrel|Bolt|Chrome)|^TAC_(Steel|Edge)$/i.test(name)) return 'metal';
+    if (/Mat_Wep_Dark|^TAC_(Fiber|Carbon)$/i.test(name)) return 'polymer';
+    if (/^TAC_Inlay$/i.test(name)) return 'optical';
+    if (/Mat_Wep_Body|^TAC_(Shell|Ceramic)$/i.test(name)) return 'paint';
     if (/Mat_Wep_/i.test(name)) return 'paint';
     if (/^Mat_(Armor|Edge|Gold|Metal|Steel|Plate)$/i.test(name)) return 'metal';
     return null;
@@ -139,7 +163,19 @@ window.GameGLB = (function () {
   function applyHardSurfacePBR(mat) {
     const mName = mat.name || '';
     if (/^Mat_Wep_/i.test(mName)) {
-      mat.envMapIntensity = /Glow|Pulse|Signal/i.test(mName) ? 1.0 : (/Steel|Body|Accent/i.test(mName) ? 1.42 : 1.08);
+      if (/Glow|Pulse|Signal/i.test(mName)) mat.envMapIntensity = 1.0;
+      else if (/Dark/i.test(mName)) mat.envMapIntensity = 0.68;
+      else if (/Wood/i.test(mName)) mat.envMapIntensity = 0.92;
+      else mat.envMapIntensity = 1.52;
+    } else if (/^TAC_/i.test(mName)) {
+      if (/Trace/i.test(mName)) mat.envMapIntensity = 1.0;
+      else if (/Steel|Edge/i.test(mName)) mat.envMapIntensity = 1.50;
+      else if (/Inlay/i.test(mName)) mat.envMapIntensity = 1.62;
+      else if (/Fiber|Carbon/i.test(mName)) mat.envMapIntensity = 0.72;
+      else mat.envMapIntensity = 1.02;
+    }
+    if (mat.aoMap && (/^(Mat_Wep_|TAC_)/i.test(mName))) {
+      mat.aoMapIntensity = Math.max(mat.aoMapIntensity || 0.85, 0.92);
     }
     const zone = hardSurfaceZoneOf(mName);
     if (!zone || mat.metalnessMap || mat.roughnessMap) return mat;
@@ -236,7 +272,11 @@ window.GameGLB = (function () {
   // 亮度以環境＋主光總量夾在 0.35~1.15，與場景燈光強度無關（大廳／展示間／戰場同一觀感）；不含高光 → 零塑膠反光。
   const TOON_CEL_GLSL = `
     vec3 szToonCel(vec3 base, vec3 dDiff, vec3 N, vec3 V, float floorV, float rimK, float warmK) {
-      const vec3 SZ_LU = vec3(0.299, 0.587, 0.114);
+      #ifdef SZ_LINEAR_PBR
+        const vec3 SZ_LU = vec3(0.2126, 0.7152, 0.0722);
+      #else
+        const vec3 SZ_LU = vec3(0.299, 0.587, 0.114);
+      #endif
       vec3 amb = ambientLightColor;
       #if NUM_HEMI_LIGHTS > 0
         for (int i = 0; i < NUM_HEMI_LIGHTS; i++) amb += 0.5 * (hemisphereLights[i].skyColor + hemisphereLights[i].groundColor);
@@ -247,19 +287,31 @@ window.GameGLB = (function () {
       #endif
       float ambL = dot(amb, SZ_LU);
       float dirL = dot(dirSum, SZ_LU);
-      float bl = max(dot(base, SZ_LU), 0.01);
+      float bl = max(dot(base, SZ_LU), 0.005);
       float g = dirL > 0.02 ? clamp(dot(dDiff, SZ_LU) / (bl * dirL), 0.0, 1.0) : 0.7;
       #ifdef USE_GRADIENTMAP
         float shade = texture2D(gradientMap, vec2(g, 0.5)).r;
       #else
         float shade = g < 0.5 ? 0.35 : 1.0;
       #endif
-      vec3 tint = mix(mix(vec3(0.80, 0.86, 1.04), vec3(1.00, 0.88, 0.86), warmK), vec3(1.0), shade);
-      float E = clamp(ambL + 0.55 * dirL, 0.35, 1.15);
-      vec3 col = base * mix(floorV, 1.0, shade) * tint * E;
+      #ifdef SZ_LINEAR_PBR
+        vec3 tintS = mix(mix(vec3(0.80, 0.86, 1.04), vec3(1.00, 0.88, 0.86), warmK), vec3(1.0), shade);
+        vec3 tint = pow(max(tintS, vec3(0.0)), vec3(2.2));
+        float E = clamp(ambL + 0.55 * dirL, 0.22, 1.15);
+        float toneFactor = pow(mix(floorV, 1.0, shade), 2.2);
+        vec3 col = base * toneFactor * tint * E;
+      #else
+        vec3 tint = mix(mix(vec3(0.80, 0.86, 1.04), vec3(1.00, 0.88, 0.86), warmK), vec3(1.0), shade);
+        float E = clamp(ambL + 0.55 * dirL, 0.35, 1.15);
+        vec3 col = base * mix(floorV, 1.0, shade) * tint * E;
+      #endif
       float nv = clamp(dot(N, V), 0.0, 1.0);
       float rimMask = smoothstep(0.62, 0.70, 1.0 - nv) * smoothstep(0.05, 0.35, dot(N, normalize(vec3(0.7071, 0.18, -0.7071))));
-      return col + mix(base, vec3(1.0), 0.4) * rimMask * rimK * E;
+      #ifdef SZ_LINEAR_PBR
+        return col + mix(base, vec3(1.0), 0.35) * rimMask * (rimK * 0.45) * E;
+      #else
+        return col + mix(base, vec3(1.0), 0.4) * rimMask * rimK * E;
+      #endif
     }
   `;
   function toonCompile(shader) {
@@ -300,6 +352,8 @@ window.GameGLB = (function () {
     });
     delete defs.SZ_TOON_FLAT;
     if (t.flat > 0) defs.SZ_TOON_FLAT = t.flat.toFixed(3);
+    if (typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT) defs.SZ_LINEAR_PBR = '';
+    else delete defs.SZ_LINEAR_PBR;
     mat.defines = defs;
     mat.onBeforeCompile = toonCompile;
     mat.needsUpdate = true;
@@ -322,6 +376,8 @@ window.GameGLB = (function () {
     if (cfg.flat > 0) defs.SZ_ANIME_FLAT = cfg.flat.toFixed(3);
     delete defs.SZ_GLOW_CORE;
     if (cfg.core > 0) defs.SZ_GLOW_CORE = cfg.core.toFixed(3);
+    if (typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT) defs.SZ_LINEAR_PBR = '';
+    else delete defs.SZ_LINEAR_PBR;
     mat.defines = defs;
     mat.onBeforeCompile = cfg.core > 0 ? glowCoreCompile : animeLookCompile;
     mat.needsUpdate = true;
@@ -394,14 +450,17 @@ window.GameGLB = (function () {
     const colorTextures = new Set();
     (json.materials || []).forEach(m => [m.pbrMetallicRoughness?.baseColorTexture, m.emissiveTexture]
       .forEach(t => t && colorTextures.add(t.index)));
+    const useSrgbOutput = !!(typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT);
+    const colorEncoding = useSrgbOutput ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    const toSRGB = useSrgbOutput ? c => Math.max(0, Math.min(1, c)) : c => Math.pow(Math.max(0, Math.min(1, c)), 1 / 2.2);
     const textures = (json.textures || []).map((tex, texIdx) => {
       try {
         const imgDef = json.images && json.images[tex.source];
         if (!imgDef || imgDef.bufferView == null) return null;
         const bv = json.bufferViews[imgDef.bufferView];
         const bytes = new Uint8Array(buffer, binStart + (bv.byteOffset || 0), bv.byteLength);
-        // 色彩與資料貼圖的編碼不同，用途列入鍵值。解碼失敗者移出快取，之後可重試。
-        const key = textureKey(bytes, (colorTextures.has(texIdx) ? 'color' : 'data') + (isMobTex ? 4 : 8));
+        // 色彩與資料貼圖的編碼不同，用途與輸出色彩空間列入鍵值。解碼失敗者移出快取，之後可重試。
+        const key = textureKey(bytes, (colorTextures.has(texIdx) ? (useSrgbOutput ? 'colorS' : 'colorL') : 'data') + (isMobTex ? 4 : 8));
         if (sharedTextures.has(key)) return sharedTextures.get(key);
         const blob = new Blob([bytes], { type: imgDef.mimeType || 'image/png' });
         const url = URL.createObjectURL(blob);
@@ -422,9 +481,6 @@ window.GameGLB = (function () {
       } catch { return null; }
     });
 
-    const useSrgbOutput = !!(typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT);
-    const colorEncoding = useSrgbOutput ? THREE.sRGBEncoding : THREE.LinearEncoding;
-    const toSRGB = useSrgbOutput ? c => Math.max(0, Math.min(1, c)) : c => Math.pow(Math.max(0, Math.min(1, c)), 1 / 2.2);
     const texSource = ti => (json.textures[ti] ? json.textures[ti].source : -1);
     const materials = (json.materials || []).map(m => {
       const pbr = m.pbrMetallicRoughness || {};
@@ -513,7 +569,12 @@ window.GameGLB = (function () {
         if (topts.aoMap) topts.aoMapIntensity = Math.min(topts.aoMapIntensity, toonLook === 'face' ? 0.35 : 0.6);
         const toon = new THREE.MeshToonMaterial(topts);
         toon.name = m.name || '';
-        if (toonLook === 'face' && toon.color) toon.color.multiply(new THREE.Color(0xfff0e4));
+        if (toonLook === 'face' && toon.color) {
+          const warmTint = new THREE.Color(0xfff0e4);
+          if (useSrgbOutput) warmTint.convertSRGBToLinear();
+          toon.color.multiply(warmTint);
+        }
+        toon.userData.__szColorSpaceManaged = true;
         toon.userData.szToon = toonLook;
         // 相容舊判斷（models.js 以 szAnime 判定「不疊暖棕自發光」等）；Toon 不走 Standard 賽璐璐 shader。
         toon.userData.szAnime = { floor: t.floor, rim: t.rim, pop: 0, flat: t.flat, warm: t.warm, toon: 1 };
@@ -522,6 +583,7 @@ window.GameGLB = (function () {
       }
       const matObj = new THREE.MeshStandardMaterial(opts);
       matObj.name = m.name || '';
+      matObj.userData.__szColorSpaceManaged = true;
       const look = animeLookOf(matObj.name, !!matObj.emissiveMap);
       if (/^Mat_Hair_?Band/i.test(matObj.name)) {
         // 天使環高光帶：維持 Standard 髮檔，補微亮自發光讓頭頂一圈在暗部也看得到。
@@ -540,7 +602,11 @@ window.GameGLB = (function () {
         // 臉部法線與 AO 只會在動漫臉上壓出髒斑，大幅減弱。
         if (matObj.normalMap) matObj.normalScale.multiplyScalar(0.4);
         if (matObj.aoMap) matObj.aoMapIntensity = Math.min(matObj.aoMapIntensity, 0.35);
-        if (matObj.color) matObj.color.multiply(new THREE.Color(0xfff0e4));
+        if (matObj.color) {
+          const warmTint = new THREE.Color(0xfff0e4);
+          if (useSrgbOutput) warmTint.convertSRGBToLinear();
+          matObj.color.multiply(warmTint);
+        }
       } else if (look === 'hair') {
         // 髮絲保留法線層次（天使環），粗糙度維持不出硬切高光，避免髮絲閃粉。
         matObj.metalness = 0.0;
@@ -607,6 +673,24 @@ window.GameGLB = (function () {
             const uv2 = readAccessor(prim.attributes.TEXCOORD_1);
             geo.setAttribute('uv2', new THREE.BufferAttribute(uv2.arr, uv2.itemSize));
           }
+          if (prim.attributes.TANGENT != null) {
+            const tan = readAccessor(prim.attributes.TANGENT);
+            geo.setAttribute('tangent', new THREE.BufferAttribute(tan.arr, tan.itemSize));
+          }
+          if (prim.attributes.COLOR_0 != null) {
+            const cAcc = json.accessors[prim.attributes.COLOR_0];
+            const col = readAccessor(prim.attributes.COLOR_0);
+            const vCnt = cAcc ? cAcc.count : Math.floor(col.arr.length / col.itemSize);
+            const scale = cAcc && cAcc.componentType === 5121 ? (1 / 255) : (cAcc && cAcc.componentType === 5123 ? (1 / 65535) : 1);
+            const rgb = new Float32Array(vCnt * 3);
+            const stride = col.itemSize;
+            for (let vi = 0; vi < vCnt; vi++) {
+              rgb[vi * 3] = col.arr[vi * stride] * scale;
+              rgb[vi * 3 + 1] = col.arr[vi * stride + 1] * scale;
+              rgb[vi * 3 + 2] = col.arr[vi * stride + 2] * scale;
+            }
+            geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+          }
           if (prim.indices != null) {
             const ind = readAccessor(prim.indices);
             geo.setIndex(new THREE.BufferAttribute(ind.arr, 1));
@@ -627,6 +711,31 @@ window.GameGLB = (function () {
 
     const sceneDef = (json.scenes && json.scenes[json.scene || 0]) || { nodes: json.nodes.map((_, i) => i) };
     (sceneDef.nodes || []).forEach(nIdx => root.add(buildNode(nIdx)));
+
+    // 啟用頂點色 AO/Edge Wear（僅對非動漫 Toon、非發光的硬表面網格啟用；同材質若有未帶頂點色之子網格則補全白防黑）
+    const matMeshes = new Map();
+    root.traverse(o => {
+      if (!o.isMesh || !o.material) return;
+      let list = matMeshes.get(o.material);
+      if (!list) { list = []; matMeshes.set(o.material, list); }
+      list.push(o);
+    });
+    matMeshes.forEach((meshes, mat) => {
+      if (mat.userData && (mat.userData.szToon || mat.userData.szAnime)) return;
+      if (/Glow|Pulse|Signal|Trace|Prism|Core/i.test(mat.name || '')) return;
+      const anyColor = meshes.some(m => !!(m.geometry && m.geometry.attributes && m.geometry.attributes.color));
+      if (!anyColor) return;
+      meshes.forEach(m => {
+        if (!m.geometry.attributes.color && m.geometry.attributes.position) {
+          const cnt = m.geometry.attributes.position.count;
+          const white = new Float32Array(cnt * 3);
+          white.fill(1.0);
+          m.geometry.setAttribute('color', new THREE.BufferAttribute(white, 3));
+        }
+      });
+      mat.vertexColors = true;
+      mat.needsUpdate = true;
+    });
 
     // Parse glTF 2.0 keyframe animations into root.userData.animClips for 60fps skeletal/node playback
     const animClips = {};
@@ -922,5 +1031,11 @@ window.GameGLB = (function () {
     });
   }
 
-  return { importFile, deleteRaw, hasCustom, hasRaw, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureWeaponLoaded, ensurePartLoaded, ensureKnifeLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook };
+  function clearCache() {
+    for (const k of Object.keys(memCache)) delete memCache[k];
+    pendingModels.clear();
+    sharedTextures.clear();
+  }
+
+  return { importFile, deleteRaw, hasCustom, hasRaw, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureWeaponLoaded, ensurePartLoaded, ensureKnifeLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook, parseGLB, clearCache };
 })();

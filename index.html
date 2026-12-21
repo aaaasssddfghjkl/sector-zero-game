@@ -6,18 +6,18 @@
   <meta name="theme-color" content="#00f0ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="manifest.json?v=283" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=283" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=283" />
+  <link rel="manifest" href="manifest.json?v=288" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=288" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=288" />
   <title>星蚀回响：断层协议 | 3D 科幻断层夺宝 FPS</title>
-  <link rel="stylesheet" href="css/ui_tokens.css?v=283" />
-  <link rel="stylesheet" href="css/style.css?v=283" />
-  <link rel="stylesheet" href="css/tactical_v212.css?v=283" />
-  <link rel="stylesheet" href="css/stitch_tabs_v213.css?v=283" />
-  <link rel="stylesheet" href="css/cyberpunk_v226.css?v=283" />
-  <link rel="stylesheet" href="css/mobile_buttons.css?v=283" />
-  <link rel="stylesheet" href="assets/戰術胸掛美術/胸掛格網與拖曳.css?v=283" />
-  <script src="js/three.min.js?v=283"></script>
+  <link rel="stylesheet" href="css/ui_tokens.css?v=288" />
+  <link rel="stylesheet" href="css/style.css?v=288" />
+  <link rel="stylesheet" href="css/tactical_v212.css?v=288" />
+  <link rel="stylesheet" href="css/stitch_tabs_v213.css?v=288" />
+  <link rel="stylesheet" href="css/cyberpunk_v226.css?v=288" />
+  <link rel="stylesheet" href="css/mobile_buttons.css?v=288" />
+  <link rel="stylesheet" href="assets/戰術胸掛美術/胸掛格網與拖曳.css?v=288" />
+  <script src="js/three.min.js?v=288"></script>
 </head>
 <body>
   <!-- Minimalist Cinematic Opening Splash (Auto-dismisses cleanly & click-to-skip) -->
@@ -78,6 +78,24 @@
     <symbol id="ico-wrench" viewBox="0 0 16 16"><path d="M13.7 4.7a3.6 3.6 0 0 1-4.7 3.4L4.2 13a1.3 1.3 0 0 1-1.9-1.9l4.9-4.8a3.6 3.6 0 0 1 3.4-4.7L8.9 3.3l1.8 1.8 1.7-1.7c.7.4 1.1.8 1.3 1.3Z"/></symbol>
     <symbol id="ico-vault" viewBox="0 0 16 16"><path d="M8 1.5 2 5v8.5h12V5L8 1.5Zm0 3.2 2.8 3.3L8 11.3 5.2 8 8 4.7Z"/></symbol>
     <symbol id="ico-drag" viewBox="0 0 16 16"><path d="M8 1.5 5.8 3.8h1.5v3.5H3.8V5.8L1.5 8l2.3 2.2V8.7h3.5v3.5H5.8L8 14.5l2.2-2.3H8.7V8.7h3.5v1.5L14.5 8l-2.3-2.2v1.5H8.7V3.8h1.5L8 1.5Z"/></symbol>
+    <symbol id="ico-rotate" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6M4 14h9v7H4ZM17 19l3-3v-3"/></symbol>
+    <symbol id="ico-trash" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 3h8v7h4l-8 8-8-8h4ZM3 18v3h18v-3"/></symbol>
+    <symbol id="ico-use" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v8m-4-4h8M5 13h14l-2 8H7l-2-8Z"/></symbol>
+    <symbol id="ico-swap" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 8h17l-5-5M21 16H4l5 5"/></symbol>
+    <symbol id="ico-stack" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M2 7 12 2l10 5-10 5-10-5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="ico-cube3d" viewBox="0 0 16 16"><path d="M8 1.2 1.8 4.6v6.8L8 14.8l6.2-3.4V4.6L8 1.2Zm0 1.6 4.4 2.4L8 7.6 3.6 5.2 8 2.8ZM3.2 6.5l4.1 2.2v4.3l-4.1-2.2V6.5Zm9.6 0v4.3l-4.1 2.2V8.7l4.1-2.2Z"/></symbol>
+    <symbol id="ico-ammo" viewBox="0 0 16 16"><path d="M4.5 14V7.2L6 4.2V2l1 1.8v-.3L6 2c.5-.8 1.5-.8 2 0v5.2V14H4.5Zm4.5 0V7.2L10.5 4.2c.5-1.2 1.5-1.2 2 0L14 7.2V14H9Z"/></symbol>
+    <symbol id="ico-mag" viewBox="0 0 16 16"><path d="M4.2 2h6.6l1 11.5-7.2 1L3.4 4.2 4.2 2Zm1.4 2.2.4 7.8 4-.5-.5-7.3H5.6Z"/></symbol>
+    <symbol id="ico-med" viewBox="0 0 16 16"><path d="M6.2 2h3.6v4.2H14v3.6H9.8V14H6.2V9.8H2V6.2h4.2V2Z"/></symbol>
+    <symbol id="ico-lock" viewBox="0 0 16 16"><path d="M5 6V4.5a3 3 0 0 1 6 0V6h1.5A1.5 1.5 0 0 1 14 7.5v5A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5v-5A1.5 1.5 0 0 1 3.5 6H5Zm1.5 0h3V4.5a1.5 1.5 0 0 0-3 0V6Zm1.5 3a1.2 1.2 0 0 0-.6 2.2v1.3h1.2v-1.3A1.2 1.2 0 0 0 8 9Z"/></symbol>
+    <symbol id="ico-stash-in" viewBox="0 0 16 16"><path d="M7.2 1.8h1.6v6.3l2.2-2.2 1.1 1.1-4.1 4.1-4.1-4.1L5 5.9l2.2 2.2V1.8ZM2 11.5h1.6v1.7h8.8v-1.7H14v2A1.2 1.2 0 0 1 12.8 14.7H3.2A1.2 1.2 0 0 1 2 13.5v-2Z"/></symbol>
+    <symbol id="ico-plus" viewBox="0 0 16 16"><path d="M7.1 2.2h1.8v4.9h4.9v1.8H8.9v4.9H7.1V8.9H2.2V7.1h4.9V2.2Z"/></symbol>
+    <symbol id="ico-gun" viewBox="0 0 16 16"><path d="M1 5.6h11.6L14.2 7l-1.6 1.8H9.2l-1 4.2H5.9l.8-4.2H3.6L2.1 11H1V5.6Z"/></symbol>
+    <symbol id="ico-armor" viewBox="0 0 16 16"><path d="M3 2l2.5 1.2L8 2l2.5 1.2L13 2v4.6c0 3.7-2.2 6.8-5 7.5-2.8-.7-5-3.8-5-7.5V2Z"/></symbol>
+    <symbol id="ico-solo" viewBox="0 0 16 16"><path d="M8 7.6a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Zm-4.8 6c0-2.4 2.1-4.2 4.8-4.2s4.8 1.8 4.8 4.2H3.2Z"/></symbol>
+    <symbol id="ico-grid" viewBox="0 0 16 16"><path d="M2 2h5v5H2V2Zm7 0h5v5H9V2ZM2 9h5v5H2V9Zm7 0h5v5H9V9Z"/></symbol>
+    <symbol id="ico-crate" viewBox="0 0 16 16"><path d="M2 4.2 8 1.5l6 2.7v7.6L8 14.5l-6-2.7V4.2Zm6-.9L4 5l4 1.8L12 5 8 3.3ZM3.4 6.3v4.5l3.9 1.8V8.1L3.4 6.3Zm9.2 0-3.9 1.8v4.5l3.9-1.8V6.3Z"/></symbol>
+    <symbol id="ico-close" viewBox="0 0 16 16"><path d="M3.6 2.5 8 6.9l4.4-4.4 1.1 1.1L9.1 8l4.4 4.4-1.1 1.1L8 9.1l-4.4 4.4-1.1-1.1L6.9 8 2.5 3.6l1.1-1.1Z"/></symbol>
   </svg>
 
   <!-- 3D Main Viewport -->
@@ -166,7 +184,7 @@
       <!-- TAB: SOLO PRACTICE (Secondary) -->
       <section id="tab-deploy" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_intro_hero.jpg?v=283')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_intro_hero.jpg?v=288')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -185,7 +203,7 @@
         <div class="deploy-grid">
           <div class="mode-cards">
             <div class="mode-card selected" data-mode="extraction">
-              <div class="ee-mc-art" style="background-image:url('icons/art_extraction.jpg?v=283')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_extraction.jpg?v=288')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag hot">搜打撤离</div>
@@ -195,7 +213,7 @@
             </div>
 
             <div class="mode-card" data-mode="arena">
-              <div class="ee-mc-art" style="background-image:url('icons/art_arena.jpg?v=283')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_arena.jpg?v=288')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag">超频演武</div>
@@ -205,7 +223,7 @@
             </div>
 
             <div class="mode-card" data-mode="duel">
-              <div class="ee-mc-art" style="background-image:url('icons/art_duel.jpg?v=283')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_duel.jpg?v=288')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag hot">武器进化</div>
@@ -215,7 +233,7 @@
             </div>
 
             <div class="mode-card" data-mode="bomb">
-              <div class="ee-mc-art" style="background-image:url('icons/art_bomb.jpg?v=283')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_bomb.jpg?v=288')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag hot">加速引爆</div>
@@ -259,8 +277,8 @@
       <section id="tab-multi" class="tab-panel active">
         <div class="aaa-lobby-stage">
           <div class="lobby-dynamic-bg" aria-hidden="true">
-            <div id="ldb-art-a" class="ldb-art-layer ldb-art-a is-visible" style="background-image:url('icons/art_intro_hero.jpg?v=283')"></div>
-            <div id="ldb-art-b" class="ldb-art-layer ldb-art-b" style="background-image:url('icons/art_extraction.jpg?v=283')"></div>
+            <div id="ldb-art-a" class="ldb-art-layer ldb-art-a is-visible" style="background-image:url('icons/art_intro_hero.jpg?v=288')"></div>
+            <div id="ldb-art-b" class="ldb-art-layer ldb-art-b" style="background-image:url('icons/art_extraction.jpg?v=288')"></div>
             <canvas id="ldb-live-canvas" class="ldb-live-canvas"></canvas>
             <div class="ldb-light-sweep"></div>
             <div class="ldb-vignette"></div>
@@ -268,7 +286,7 @@
           <!-- LEFT RAIL: Image-Led Minimalist Cards -->
           <aside class="aaa-left-rail">
             <div class="aaa-rail-card aaa-bp-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
-              <div class="aaa-card-art" style="background-image:url('icons/art_battlepass.jpg?v=283')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_battlepass.jpg?v=288')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">S1 赛季手册</div>
@@ -277,7 +295,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-event-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
-              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=283')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=288')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">限时特惠</div>
@@ -286,7 +304,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-price-card ee-art-card" data-ext-only="1" data-jump-tab="exchange">
-              <div class="aaa-card-art" style="background-image:url('icons/art_market.jpg?v=283')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_market.jpg?v=288')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">24小时行情</div>
@@ -295,7 +313,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-mission-card ee-art-card" data-ext-only="1" data-jump-tab="missions">
-              <div class="aaa-card-art" style="background-image:url('icons/art_missions.jpg?v=283')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_missions.jpg?v=288')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">每日悬赏</div>
@@ -304,7 +322,7 @@
               </div>
             </div>
             <div id="lobby-cod-loadout-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="cod-loadout">
-              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=283')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=288')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div id="lobby-cod-loadout-tag" class="aaa-card-tag">配装方案 · 01</div>
@@ -313,7 +331,7 @@
               </div>
             </div>
             <div id="lobby-cod-range-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="deploy">
-              <div class="aaa-card-art" style="background-image:url('icons/art_intro_hero.jpg?v=283')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_intro_hero.jpg?v=288')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">模拟靶场</div>
@@ -383,7 +401,7 @@
           <!-- BOTTOM-RIGHT AAA DEPLOY CORNER (Delta Force × Arena Breakout × CODM Fusion) -->
           <div id="lobby-deploy-corner" class="lobby-deploy-corner">
             <div id="lobby-qd-card" class="lobby-qd-card" role="button" tabindex="0" title="点击打开战前整备与地图配置">
-              <img id="lobby-qd-img" class="lobby-qd-img" src="icons/art_extraction.jpg?v=283" alt="当前模式" />
+              <img id="lobby-qd-img" class="lobby-qd-img" src="icons/art_extraction.jpg?v=288" alt="当前模式" />
               <div class="lobby-qd-scrim"></div>
               <div class="lobby-qd-body">
                 <div class="lobby-qd-top">
@@ -412,7 +430,7 @@
       <!-- TAB: COD-STYLE MODE LOADOUT & BACKPACKS (Bomb / Arena / Duel) -->
       <section id="tab-cod-loadout" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div id="cod-hero-art" class="ee-tab-hero-art" style="background-image:url('icons/art_bomb.jpg?v=283')"></div>
+          <div id="cod-hero-art" class="ee-tab-hero-art" style="background-image:url('icons/art_bomb.jpg?v=288')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -433,7 +451,7 @@
       <!-- TAB: STASH & LOADOUT (Tactical Paper-Doll + Leader Lines) -->
       <section id="tab-stash" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_extraction.jpg?v=283')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_extraction.jpg?v=288')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -496,96 +514,103 @@
                 </g>
               </svg>
 
-              <!-- 4 Corner Interactive Equipment Cards (with direct Quick-Buy buttons!) -->
-              <div class="pd-slot pd-tl" id="pd-card-helmet">
-                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M8 2C4.7 2 2 4.6 2 7.8V11h2.2V8.8h7.6V11H14V7.8C14 4.6 11.3 2 8 2zm-3 8.5v2h6v-2H5z"/></svg> 头盔</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="helmet" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-helmet" class="pd-badge">未配</span></span></div>
-                <select id="select-helmet" class="cyber-select"></select>
-                <div id="helmet-stats-box" class="pd-mini-stat">无防护</div>
+              <!-- 4 Corner Interactive Equipment Square Cards (Tactical Grid Tile + Visual Art) -->
+              <div class="pd-slot pd-tl zt-equip-slot tactical-lobby-tile" id="pd-card-helmet" data-equip-drop="helmet" data-lobby-equip="helmet">
+                <div class="slot-title"><span class="pd-slot-lbl" aria-label="头盔"><svg class="pd-slot-ico" viewBox="0 0 16 16"><use href="#ico-helmet"/></svg><b class="pd-slot-tag">头盔</b></span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber zt-icon-btn" data-quick-buy="helmet" aria-label="购买头盔"><svg class="ui-ico"><use href="#ico-plus"/></svg></button><span id="pd-badge-helmet" class="pd-badge">—</span></span></div>
+                <div class="pd-slot-body-row"><div id="pd-thumb-helmet" class="pd-slot-thumb"></div><div class="pd-slot-ctrl-col"><select id="select-helmet" class="cyber-select zt-compact-select" aria-label="选择头盔"></select><div id="helmet-stats-box" class="pd-mini-stat zt-stat-row">0</div></div></div>
               </div>
 
-              <div class="pd-slot pd-bl" id="pd-card-armor">
-                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M3 2l2.5 1.2L8 2l2.5 1.2L13 2v4.5c0 3.7-2.2 6.8-5 7.5-2.8-.7-5-3.8-5-7.5V2z"/></svg> 护甲</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="armor" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-armor" class="pd-badge">未配</span></span></div>
-                <select id="select-armor" class="cyber-select"></select>
-                <div id="armor-stats-box" class="pd-mini-stat">无护甲</div>
+              <div class="pd-slot pd-bl zt-equip-slot tactical-lobby-tile" id="pd-card-armor" data-equip-drop="armor" data-lobby-equip="armor">
+                <div class="slot-title"><span class="pd-slot-lbl" aria-label="装甲"><svg class="pd-slot-ico" viewBox="0 0 16 16"><use href="#ico-armor"/></svg><b class="pd-slot-tag">装甲</b></span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber zt-icon-btn" data-quick-buy="armor" aria-label="购买护甲"><svg class="ui-ico"><use href="#ico-plus"/></svg></button><span id="pd-badge-armor" class="pd-badge">—</span></span></div>
+                <div class="pd-slot-body-row"><div id="pd-thumb-armor" class="pd-slot-thumb"></div><div class="pd-slot-ctrl-col"><select id="select-armor" class="cyber-select zt-compact-select" aria-label="选择护甲"></select><div id="armor-stats-box" class="pd-mini-stat zt-stat-row">0</div></div></div>
               </div>
 
-              <div class="pd-slot pd-tr" id="pd-card-weapon">
-                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M1 6h11.5l1.5 1.5L12.5 9H9l-1 4H5.8l.8-4H3.5L2 11H1V6z"/></svg> 主武</span> <span style="display:flex;gap:4px;align-items:center;"><button id="btn-mod-equipped" class="btn-outline" style="padding:1px 6px;font-size:10px;" title="直接改装身上的枪">改</button><button class="btn-amber" data-quick-buy="weapon" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-weapon" class="pd-badge">未配</span></span></div>
-                <select id="select-weapon" class="cyber-select"></select>
-                <div id="weapon-stats-box" class="pd-mini-stat">仅近战</div>
+              <div class="pd-slot pd-tr zt-equip-slot tactical-lobby-tile" id="pd-card-weapon" data-equip-drop="weapon" data-lobby-equip="weapon">
+                <div class="slot-title"><span class="pd-slot-lbl" aria-label="主武器"><svg class="pd-slot-ico" viewBox="0 0 16 16"><use href="#ico-gun"/></svg><b class="pd-slot-tag">主武</b></span> <span style="display:flex;gap:4px;align-items:center;"><button id="btn-mod-equipped" class="btn-outline zt-icon-btn" aria-label="改装主武器"><svg class="ui-ico"><use href="#ico-wrench"/></svg></button><button class="btn-amber zt-icon-btn" data-quick-buy="weapon" aria-label="购买主武器"><svg class="ui-ico"><use href="#ico-plus"/></svg></button><span id="pd-badge-weapon" class="pd-badge">—</span></span></div>
+                <div class="pd-slot-body-row"><div id="pd-thumb-weapon" class="pd-slot-thumb"></div><div class="pd-slot-ctrl-col"><select id="select-weapon" class="cyber-select zt-compact-select" aria-label="选择主武器"></select><div id="weapon-stats-box" class="pd-mini-stat zt-stat-row">0</div></div></div>
               </div>
 
-              <div class="pd-slot pd-br" id="pd-card-bag">
-                <div class="slot-title"><span class="pd-slot-lbl"><svg class="pd-slot-ico" viewBox="0 0 16 16"><path fill="currentColor" d="M5.5 2h5A1.5 1.5 0 0112 3.5V4h1a1.5 1.5 0 011.5 1.5v7A1.5 1.5 0 0113 14H3a1.5 1.5 0 01-1.5-1.5v-7A1.5 1.5 0 013 4h1v-.5A1.5 1.5 0 015.5 2zm1 1.5V4h3v-.5h-3zM4.5 7v2h7V7h-7z"/></svg> 背包</span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber" data-quick-buy="backpack" style="padding:1px 6px;font-size:10px;">+买</button><span id="pd-badge-bag" class="pd-badge">未配</span></span></div>
-                <select id="select-backpack" class="cyber-select"></select>
-                <div id="bag-stats-box" class="pd-mini-stat">2×2 口袋</div>
+              <div class="pd-slot pd-br zt-equip-slot tactical-lobby-tile" id="pd-card-bag" data-equip-drop="backpack" data-lobby-equip="backpack">
+                <div class="slot-title"><span class="pd-slot-lbl" aria-label="背包"><svg class="pd-slot-ico" viewBox="0 0 16 16"><use href="#ico-bag"/></svg><b class="pd-slot-tag">背包</b></span> <span style="display:flex;gap:4px;align-items:center;"><button class="btn-amber zt-icon-btn" data-quick-buy="backpack" aria-label="购买背包"><svg class="ui-ico"><use href="#ico-plus"/></svg></button><span id="pd-badge-bag" class="pd-badge">2×2</span></span></div>
+                <div class="pd-slot-body-row"><div id="pd-thumb-bag" class="pd-slot-thumb"></div><div class="pd-slot-ctrl-col"><select id="select-backpack" class="cyber-select zt-compact-select" aria-label="选择背包"></select><div id="bag-stats-box" class="pd-mini-stat zt-stat-row">4</div></div></div>
               </div>
             </div>
 
-            <div class="equip-slot-card" style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
-              <div id="stash-readiness-box" style="padding:7px 9px;border-radius:6px;background:rgba(12,24,42,0.92);border:1px solid rgba(255,208,56,0.38);font-size:12px;"></div>
-              <div id="stash-safebox-row" style="display:flex;flex-direction:column;gap:6px;padding:7px 9px;border-radius:6px;background:rgba(16,32,54,0.88);border:1px solid rgba(255,208,56,0.32);font-size:12px;"></div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="font-size:12.5px;font-weight:700;white-space:nowrap;">弹匣</span>
-                <select id="select-mag" class="cyber-select" style="flex:1;min-width:130px;"></select>
-                <button id="btn-buy-mag" data-quick-buy="magazine" class="btn-amber sm" style="padding:5px 9px;font-size:12px;white-space:nowrap;" title="购买备匣并可选装填子弹入胸挂"><svg class="ui-ico" aria-hidden="true"><use href="#ico-cart"/></svg> 备匣</button>
+            <div class="equip-slot-card zt-loadout-dock" style="margin-top:8px;display:flex;flex-direction:column;gap:7px;">
+              <div id="stash-readiness-box" class="zt-readiness-strip"></div>
+              <div id="stash-safebox-row" class="zt-safebox-strip"></div>
+              <div class="zt-inline-gear-row">
+                <span class="zt-gear-ico" aria-label="弹匣"><svg class="ui-ico"><use href="#ico-mag"/></svg></span>
+                <select id="select-mag" class="cyber-select zt-compact-select" style="flex:1;min-width:110px;" aria-label="选择弹匣"></select>
+                <button id="btn-buy-mag" data-quick-buy="magazine" class="btn-amber sm zt-icon-pill" aria-label="购买备匣"><svg class="ui-ico" aria-hidden="true"><use href="#ico-cart"/></svg><svg class="ui-ico" aria-hidden="true"><use href="#ico-plus"/></svg></button>
               </div>
-              <div id="mag-stats-box" style="font-size:12px;color:var(--cyan);"></div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="font-size:12.5px;font-weight:700;white-space:nowrap;">弹药</span>
-                <select id="select-ammo" class="cyber-select" style="flex:1;min-width:130px;"></select>
-                <button id="btn-stash-buy-ammo" data-quick-buy="ammo" class="btn-amber sm" style="padding:5px 9px;font-size:12px;white-space:nowrap;">+弹</button>
+              <div id="mag-stats-box" class="zt-stat-row" style="font-size:11.5px;color:var(--cyan);"></div>
+              <div class="zt-inline-gear-row">
+                <span class="zt-gear-ico" aria-label="弹药"><svg class="ui-ico"><use href="#ico-ammo"/></svg></span>
+                <select id="select-ammo" class="cyber-select zt-compact-select" style="flex:1;min-width:110px;" aria-label="选择弹药"></select>
+                <button id="btn-stash-buy-ammo" data-quick-buy="ammo" class="btn-amber sm zt-icon-pill" aria-label="购买弹药"><svg class="ui-ico" aria-hidden="true"><use href="#ico-ammo"/></svg><svg class="ui-ico" aria-hidden="true"><use href="#ico-plus"/></svg></button>
               </div>
-              <div id="pd-card-rig" class="rig-slot-card">
+              <div id="pd-card-rig" class="rig-slot-card zt-equip-slot" data-equip-drop="rig" data-lobby-equip="rig">
                 <div class="rig-slot-top">
-                  <span class="rig-slot-title"><svg class="ui-ico" aria-hidden="true"><use href="#ico-rig"/></svg> 胸挂</span>
+                  <span class="rig-slot-title" aria-label="战术胸挂"><svg class="ui-ico" aria-hidden="true"><use href="#ico-rig"/></svg> <b class="pd-slot-tag">胸挂</b></span>
                   <span style="display:flex;gap:5px;align-items:center;">
-                    <button id="btn-buy-rig" class="btn-amber" data-quick-buy="rig" style="padding:2px 8px;font-size:11.5px;">+买</button>
-                    <span id="pd-badge-rig" class="pd-badge">未配</span>
+                    <button id="btn-buy-rig" class="btn-amber zt-icon-btn" data-quick-buy="rig" aria-label="购买胸挂"><svg class="ui-ico"><use href="#ico-plus"/></svg></button>
+                    <span id="pd-badge-rig" class="pd-badge">—</span>
                   </span>
                 </div>
                 <div class="rig-slot-select-row">
-                  <img id="rig-slot-thumb" class="rig-slot-thumb hidden" alt="战术胸挂" />
-                  <select id="select-rig" class="cyber-select" style="flex:1;min-width:0;"></select>
+                  <img id="rig-slot-thumb" class="rig-slot-thumb hidden" alt="" />
+                  <select id="select-rig" class="cyber-select zt-compact-select" style="flex:1;min-width:0;" aria-label="选择胸挂"></select>
                 </div>
-                <div id="rig-stats-box" class="pd-mini-stat">未装备</div>
+                <div id="rig-stats-box" class="pd-mini-stat zt-stat-row">0</div>
               </div>
-              <div id="stash-rig-box" class="rig-box rig-cyber-box"></div>
-              <div class="supply-row" style="align-items:center;flex-wrap:wrap;gap:6px;">
-                <span>愈合：<b id="stash-medkits">0</b></span>
-                <span>护盾：<b id="stash-shields">0</b></span>
-                <button data-quick-buy="supply" class="btn-outline sm" style="padding:3px 9px;font-size:11.5px;margin-left:auto;">+ 补给</button>
+              <div class="supply-row zt-supply-strip" style="align-items:center;flex-wrap:wrap;gap:8px;">
+                <span class="zt-num-chip" aria-label="医疗"><svg class="ui-ico" style="color:#ff5c7c;"><use href="#ico-med"/></svg><b id="stash-medkits">0</b></span>
+                <span class="zt-num-chip" aria-label="护盾"><svg class="ui-ico" style="color:#2cf4ff;"><use href="#ico-shield"/></svg><b id="stash-shields">0</b></span>
+                <button data-quick-buy="supply" class="btn-outline sm zt-icon-pill" style="margin-left:auto;" aria-label="补充消耗品"><svg class="ui-ico"><use href="#ico-med"/></svg><svg class="ui-ico"><use href="#ico-plus"/></svg></button>
               </div>
             </div>
           </div>
 
-          <div class="warehouse-column">
-            <div class="panel-header-row" style="flex-wrap:wrap;gap:6px;">
-              <h3>仓库</h3>
-              <div id="stash-scope-tabs" style="display:flex;gap:6px;">
-                <button class="subtab-btn active" data-stash-scope="multi" style="padding:4px 10px;font-size:12px;">多人</button>
-                <button class="subtab-btn" data-stash-scope="solo" style="padding:4px 10px;font-size:12px;">单人</button>
+          <div class="warehouse-column zt-warehouse-col">
+            <!-- Simultaneous Expanded Dual-Container Spatial Grid Deck: Chest Rig (Pockets) + Backpack (2D Grid) -->
+            <div id="tactical-containers-deck" class="tactical-containers-deck">
+              <div id="stash-rig-box" class="rig-box rig-cyber-box zt-container-panel"></div>
+              <div id="stash-backpack-box" class="bag-cyber-box zt-container-panel">
+                <div class="zt-container-head">
+                  <span class="zt-head-icon-wrap">
+                    <img class="zt-svg-mark" src="icons/戰術物資/背包.svg?v=288" alt="" />
+                    <b id="stash-backpack-cap" class="zt-cap-num">0/4</b>
+                  </span>
+                  <span class="zt-head-actions">
+                    <b id="stash-backpack-dims" class="zt-dim-badge">2×2</b>
+                    <button id="btn-bag-to-stash-all" class="btn-outline sm zt-icon-btn" aria-label="全部移入仓库"><svg class="ui-ico"><use href="#ico-stash-in"/></svg></button>
+                  </span>
+                </div>
+                <div id="stash-backpack-ammo-bar" class="zt-ammo-quick-strip"></div>
+                <div id="stash-backpack-grid" class="bag-spatial-grid rig-art-grid"></div>
+                <div id="stash-backpack-list" class="hidden"></div>
               </div>
-              <button id="btn-sell-all" class="btn-amber">回收</button>
             </div>
-            <!-- Persistent Tactical Backpack Box (Items stay in backpack after extraction; transfer freely with warehouse!) -->
-            <div id="stash-backpack-box" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:rgba(12,22,38,0.88);border:1px solid rgba(44,244,255,0.35);">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
-                <span style="font-size:12.5px;font-weight:800;color:var(--cyan);"><svg class="ui-ico" aria-hidden="true"><use href="#ico-bag"/></svg> 背包 <small id="stash-backpack-cap" style="color:#ffd038;font-weight:700;">(0/4)</small></span>
-                <button id="btn-bag-to-stash-all" class="btn-outline sm" style="padding:3px 9px;font-size:11.5px;">全入仓</button>
+
+            <div class="panel-header-row zt-vault-toolbar" style="flex-wrap:wrap;gap:6px;">
+              <h3 class="zt-vault-heading"><svg class="ui-ico"><use href="#ico-vault"/></svg> <span id="stash-vault-cap-num">0</span></h3>
+              <div id="stash-scope-tabs" style="display:flex;gap:5px;">
+                <button class="subtab-btn active zt-icon-tab" data-stash-scope="multi" aria-label="多人仓库"><svg class="ui-ico"><use href="#ico-squad"/></svg></button>
+                <button class="subtab-btn zt-icon-tab" data-stash-scope="solo" aria-label="单人仓库"><svg class="ui-ico"><use href="#ico-solo"/></svg></button>
               </div>
-              <div id="stash-backpack-list" style="display:flex;flex-wrap:wrap;gap:6px;min-height:28px;"></div>
+              <div id="stash-rarity-legend" class="stash-rarity-legend zt-rarity-pips" aria-label="稀有度色阶">
+                <span class="rarity-tag r-red zt-pip" aria-label="6"></span>
+                <span class="rarity-tag r-gold zt-pip" aria-label="5"></span>
+                <span class="rarity-tag r-epic zt-pip" aria-label="4"></span>
+                <span class="rarity-tag r-rare zt-pip" aria-label="3"></span>
+                <span class="rarity-tag r-uncommon zt-pip" aria-label="2"></span>
+                <span class="rarity-tag r-common zt-pip" aria-label="1"></span>
+              </div>
+              <button id="btn-sell-all" class="btn-amber zt-icon-pill" style="margin-left:auto;" aria-label="一键回收"><svg class="ui-ico"><use href="#ico-trash"/></svg></button>
             </div>
-            <div id="stash-rarity-legend" class="stash-rarity-legend" title="品阶：红传说 / 金史诗 / 紫稀有 / 蓝精良 / 绿优良 / 白普通">
-              <span class="rarity-tag r-red" title="红 · 传说(最高)">红</span>
-              <span class="rarity-tag r-gold" title="金 · 史诗">金</span>
-              <span class="rarity-tag r-epic" title="紫 · 稀有">紫</span>
-              <span class="rarity-tag r-rare" title="蓝 · 精良">蓝</span>
-              <span class="rarity-tag r-uncommon" title="绿 · 优良">绿</span>
-              <span class="rarity-tag r-common" title="白 · 普通">白</span>
-            </div>
-            <div id="stash-selected-bar" class="stash-selected-bar"></div>
-            <div id="stash-items-grid" class="stash-items-grid"></div>
+            <div id="stash-selected-bar" class="stash-selected-bar zt-action-bar"></div>
+            <div id="stash-items-grid" class="stash-items-grid zt-spatial-vault"></div>
           </div>
         </div>
       </section>
@@ -594,7 +619,7 @@
       <section id="tab-collection" class="tab-panel">
         <div class="collection-shell">
           <div class="collection-header-banner ee-tab-hero ee-tab-hero-collection">
-            <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=283')"></div>
+            <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=288')"></div>
             <div class="ee-tab-hero-scrim"></div>
             <div class="ee-tab-hero-inner ee-tab-hero-col-inner">
               <div class="collection-title-block">
@@ -648,7 +673,7 @@
       <!-- TAB: GLOBAL LEADERBOARD & INDEPENDENT MODE RANKS -->
       <section id="tab-leaderboard" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim" style="max-width:980px;margin:0 auto 10px;">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_arena.jpg?v=283')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_arena.jpg?v=288')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -683,7 +708,7 @@
       <!-- TAB: BLACK MARKET (SELL-ONLY RECYCLE COUNTER) -->
       <section id="tab-market" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=283')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=288')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -709,7 +734,7 @@
       <!-- TAB: REAL-TIME EXCHANGE / K-LINE / FUTURES / AUCTION HOUSE -->
       <section id="tab-exchange" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=283')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=288')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -913,7 +938,7 @@
       <!-- TAB: NPC MISSIONS, BATTLE PASS TASKS & CYBERPUNK STATIC MEGAPHONE -->
       <section id="tab-missions" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_missions.jpg?v=283')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_missions.jpg?v=288')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -947,7 +972,7 @@
       <!-- TAB: GUNSMITH & 5-TIER SKINS WORKSHOP -->
       <section id="tab-skins" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim sf-skins-hero">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_skins_promo.jpg?v=283')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_skins_promo.jpg?v=288')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -1016,7 +1041,7 @@
       <!-- TAB: EVENT REWARDS, REDEEM CODE & SEASON BATTLE PASS (100% Store-Compliant, No Unofficial IAP!) -->
       <section id="tab-topup" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=283')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=288')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
@@ -1097,7 +1122,7 @@
         <div class="deploy-prep-content">
           <div class="aaa-right-rail">
             <div id="zone-visual-hero" class="zone-visual-hero" data-zone="extraction">
-              <img id="zone-visual-img" class="zone-visual-img" src="icons/art_extraction.jpg?v=283" alt="Mode Artwork" />
+              <img id="zone-visual-img" class="zone-visual-img" src="icons/art_extraction.jpg?v=288" alt="Mode Artwork" />
               <div class="zone-visual-scrim"></div>
               <div class="zone-visual-overlay">
                 <span id="zone-visual-tag" class="zone-visual-tag">RIFT EXTRACTION</span>
@@ -1829,60 +1854,70 @@
       </div>
     </div>
 
-    <!-- ==================== TARKOV-STYLE GRID INVENTORY / LOOTING ==================== -->
+    <!-- ==================== TARKOV-STYLE GRID INVENTORY / LOOTING (Square Gear Tiles + Live 3D Operator) ==================== -->
     <div id="inventory-overlay" class="modal-overlay hidden">
-      <div class="inv-window">
-        <div class="inv-header">
-          <div>
-            <h2>战术背包与物资检索</h2>
-            <span class="inv-sub">拖曳装备到身上穿戴 · 拖出视窗丢弃 · 子弹弹匣占格 · 安全箱阵亡不掉落</span>
+      <div class="inv-window zt-inv-window">
+        <div class="inv-header zt-inv-header">
+          <div class="zt-inv-brand">
+            <img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=288" alt="" />
+            <img class="zt-svg-mark" src="icons/戰術物資/背包.svg?v=288" alt="" />
+            <span class="inv-brand-title">战术背包</span>
+            <span class="inv-brand-hint">拖曳装备/整理 · R 旋转 · 拖入丢弃区丢地</span>
           </div>
-          <div class="inv-header-right">
-            <span class="inv-total-val" style="margin-right:10px;">负重：<b id="inv-weight-val">0.0 / 34 kg</b></span>
-            <span class="inv-total-val">背包总值：<b id="inv-bag-value">✦0</b></span>
-            <button id="btn-close-inv" class="btn-outline">关闭 [Tab / Esc]</button>
+          <div class="inv-header-right zt-inv-telemetry">
+            <span class="inv-total-val zt-num-chip"><svg class="ui-ico"><use href="#ico-weight"/></svg><b id="inv-weight-val">0.0/34</b></span>
+            <span class="inv-total-val zt-num-chip">✦<b id="inv-bag-value">0</b></span>
+            <button id="btn-close-inv" class="btn-outline zt-icon-btn" aria-label="关闭"><svg class="ui-ico"><use href="#ico-close"/></svg></button>
           </div>
         </div>
 
-        <div class="inv-body">
-          <!-- Left: Self Paper-Doll Equipment + Backpack & Safe Container -->
+        <div class="inv-body zt-inv-body">
+          <!-- Left: Live 3D Self Operator + 6 Square Gear Tiles + Simultaneous Chest Rig + Backpack + Safe Container -->
           <div class="inv-col">
-            <div class="inv-section">
-              <div class="inv-sec-title">
-                <span>🎖️ 我的当前装备（阵亡将掉落）</span>
-                <span class="inv-tip">红线 = 缺少防护</span>
-              </div>
+            <div class="inv-section zt-inv-sec inv-paperdoll-sec">
               <div id="inv-self-paperdoll" class="mini-paperdoll-wrap"></div>
             </div>
 
-            <div class="inv-section">
-              <div class="inv-sec-title">
-                <span>🎒 战术背包 (<span id="inv-bag-size">2×2</span>)</span>
-                <span class="inv-tip">左键移入安全箱 · 右键丢弃</span>
+            <div class="zt-raid-dual-grids">
+              <div class="inv-section zt-inv-sec" id="inv-rig-sec">
+                <div class="inv-sec-title zt-sec-head">
+                  <span class="zt-head-icon-wrap"><img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=288" alt="" /><span class="zt-sec-label">胸挂</span><b id="inv-rig-cap" class="zt-cap-num">0/0</b></span>
+                  <b id="inv-rig-size" class="zt-dim-badge">0×0</b>
+                </div>
+                <div id="grid-rig" class="item-grid zt-raid-rig-grid"></div>
               </div>
-              <div id="grid-backpack" class="item-grid"></div>
+
+              <div class="inv-section zt-inv-sec">
+                <div class="inv-sec-title zt-sec-head">
+                  <span class="zt-head-icon-wrap"><img class="zt-svg-mark" src="icons/戰術物資/背包.svg?v=288" alt="" /><span class="zt-sec-label">背包</span><b id="inv-bag-cap" class="zt-cap-num">0/4</b></span>
+                  <b id="inv-bag-size" class="zt-dim-badge">2×2</b>
+                </div>
+                <div id="grid-backpack" class="item-grid zt-raid-bag-grid"></div>
+              </div>
             </div>
 
-            <div class="inv-section safe-sec">
-              <div class="inv-sec-title">
-                <span>🔒 量子安全箱 (2×2 · 阵亡保留)</span>
-                <span class="inv-tip">点击移回背包</span>
+            <div class="inv-section safe-sec zt-inv-sec">
+              <div class="inv-sec-title zt-sec-head">
+                <span class="zt-head-icon-wrap"><svg class="ui-ico" style="color:#ffd038;width:18px;height:18px;"><use href="#ico-lock"/></svg><span class="zt-sec-label" style="color:#ffd038;">安全箱</span><b id="inv-safe-cap" class="zt-cap-num">0/4</b></span>
+                <b id="inv-safe-size" class="zt-dim-badge">2×2</b>
               </div>
               <div id="grid-safe" class="item-grid"></div>
             </div>
           </div>
 
-          <!-- Right: Opened Container / Enemy Bot Paper-Doll Loot -->
+          <!-- Right: Opened Container / Enemy Gear + Selected Item Actions + Dedicated Ground Drop Zone -->
           <div class="inv-col container-col">
-            <div class="inv-section full-h">
-              <div class="inv-sec-title">
-                <span id="inv-container-title">📦 未打开物资箱</span>
-                <button id="btn-loot-all" class="btn-amber sm hidden">⚡ 一键全部拾取</button>
+            <div class="inv-section full-h zt-inv-sec">
+              <div class="inv-sec-title zt-sec-head">
+                <span id="inv-container-title" class="zt-head-icon-wrap"><svg class="ui-ico" style="width:18px;height:18px;"><use href="#ico-crate"/></svg><span class="zt-sec-label">容器</span></span>
+                <button id="btn-loot-all" class="btn-amber sm zt-icon-pill hidden" aria-label="全部拾取"><svg class="ui-ico"><use href="#ico-bolt"/></svg><span>全拾</span></button>
               </div>
               <div id="inv-bot-paperdoll" class="mini-paperdoll-wrap hidden"></div>
               <div id="grid-container" class="item-grid"></div>
-              <div id="inv-item-detail" class="inv-item-detail">
-                悬停查看详情 · 点击收入背包 · 右键装备/饮用 · 拖曳整理 · 拖出视窗丢弃。子弹弹匣均占格，安全箱阵亡不掉落！
+              <div id="inv-item-detail" class="inv-item-detail zt-detail-strip"></div>
+              <div id="inv-drop-zone" class="inv-drop-zone" data-raid-dropzone="1">
+                <svg class="ui-ico" aria-hidden="true"><use href="#ico-trash"/></svg>
+                <span class="inv-drop-zone-txt">拖曳物品或装备至此 · 丢弃到地面</span>
               </div>
             </div>
           </div>
@@ -2227,7 +2262,7 @@
       </div>
       <div class="gw-mode-grid">
         <button class="gw-mode-card" data-gw-mode="extraction">
-          <img class="gw-card-bg" src="icons/art_extraction.jpg?v=283" alt="断层突袭" />
+          <img class="gw-card-bg" src="icons/art_extraction.jpg?v=288" alt="断层突袭" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill amber">独立排位</span>
@@ -2236,7 +2271,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="bomb">
-          <img class="gw-card-bg" src="icons/art_bomb.jpg?v=283" alt="5v5 星核爆破" />
+          <img class="gw-card-bg" src="icons/art_bomb.jpg?v=288" alt="5v5 星核爆破" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill pink">独立排位</span>
@@ -2245,7 +2280,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="arena">
-          <img class="gw-card-bg" src="icons/art_arena.jpg?v=283" alt="4v4 星穹演武" />
+          <img class="gw-card-bg" src="icons/art_arena.jpg?v=288" alt="4v4 星穹演武" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill cyan">独立排位</span>
@@ -2254,7 +2289,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="br">
-          <img class="gw-card-bg" src="icons/art_arena.jpg?v=283" alt="星蚀猎场" />
+          <img class="gw-card-bg" src="icons/art_arena.jpg?v=288" alt="星蚀猎场" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill amber">21区域·6载具</span>
@@ -2263,7 +2298,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="duel">
-          <img class="gw-card-bg" src="icons/art_duel.jpg?v=283" alt="1v1 宿命单挑" />
+          <img class="gw-card-bg" src="icons/art_duel.jpg?v=288" alt="1v1 宿命单挑" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill violet">娱乐切磋</span>
@@ -2764,6 +2799,10 @@
     </div>
   </div>
 
+  <!-- ==================== GLOBAL ZERO-TEXT TOOLTIP & TOUCH ROTATE FAB (Works in Lobby & HUD) ==================== -->
+  <div id="zero-text-tooltip" class="zt-tooltip hidden" role="tooltip" aria-hidden="true"></div>
+  <button id="zt-drag-rotate-fab" class="zt-drag-rotate-fab hidden" type="button" aria-label="旋转"><svg class="ui-ico"><use href="#ico-rotate"/></svg></button>
+
   <!-- ==================== GLOBAL TACTICAL CARBON TOAST STACK ==================== -->
   <div id="ui-toast-stack" class="ui-toast-stack" aria-live="polite" aria-atomic="false"></div>
 
@@ -2781,22 +2820,22 @@
     </div>
   </div>
 
-  <!-- Scripts (classic order, works via file:// and http://; cache-busted ?v=283 for iOS Safari) -->
-  <script src="js/sensitive_word.js?v=283"></script>
-  <script src="js/data.js?v=283"></script>
-  <script src="js/equipment_visual_map.js?v=283"></script>
-  <script src="js/storage.js?v=283"></script>
-  <script src="js/i18n.js?v=283"></script>
-  <script src="js/auth.js?v=283"></script>
-  <script src="js/audio.js?v=283"></script>
-  <script src="js/net.js?v=283"></script>
-  <script src="js/glb_loader.js?v=283"></script>
-  <script src="js/models.js?v=283"></script>
-  <script src="js/map.js?v=283"></script>
-  <script src="js/combat_fx.js?v=283"></script>
-  <script src="js/engine.js?v=283"></script>
-  <script src="js/ui.js?v=283"></script>
-  <script src="js/main.js?v=283"></script>
+  <!-- Scripts (classic order, works via file:// and http://; cache-busted ?v=288 for iOS Safari) -->
+  <script src="js/sensitive_word.js?v=288"></script>
+  <script src="js/data.js?v=288"></script>
+  <script src="js/equipment_visual_map.js?v=288"></script>
+  <script src="js/storage.js?v=288"></script>
+  <script src="js/i18n.js?v=288"></script>
+  <script src="js/auth.js?v=288"></script>
+  <script src="js/audio.js?v=288"></script>
+  <script src="js/net.js?v=288"></script>
+  <script src="js/glb_loader.js?v=288"></script>
+  <script src="js/models.js?v=288"></script>
+  <script src="js/map.js?v=288"></script>
+  <script src="js/combat_fx.js?v=288"></script>
+  <script src="js/engine.js?v=288"></script>
+  <script src="js/ui.js?v=288"></script>
+  <script src="js/main.js?v=288"></script>
   <script>
   (function () {
     var slider = document.getElementById('set-master-vol-slider');

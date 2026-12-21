@@ -14825,3 +14825,1066 @@ span > svg.anime-walker-svg { width: 100%; height: 100%; display: block; }
 .controls-guide-fold .key-grid {
   margin-top: 8px;
 }
+
+/* === Build 284：戰術胸掛 & 背包二維網格全可視化 + 自由跨容器拖曳 + 極致去文字化（Zero-Text / Icon-First UI） === */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+html body .tactical-containers-deck {
+  display: grid;
+  grid-template-columns: minmax(250px, 1fr) minmax(270px, 1.15fr);
+  gap: 10px;
+  margin-bottom: 10px;
+  align-items: start;
+}
+
+html body .zt-container-panel {
+  position: relative;
+  padding: 10px 11px;
+  border-radius: 8px;
+  background:
+    repeating-linear-gradient(0deg, rgba(14, 28, 46, 0.36) 0 1px, transparent 1px 4px),
+    linear-gradient(145deg, rgba(10, 17, 30, 0.96) 0%, rgba(18, 28, 46, 0.94) 55%, rgba(8, 22, 38, 0.97) 100%);
+  border: 1.5px solid rgba(44, 244, 255, 0.42);
+  box-shadow: 0 0 20px rgba(38, 232, 255, 0.18), inset 0 0 20px rgba(38, 232, 255, 0.08);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+html body .zt-container-panel.rig-drag-active,
+html body .zt-equip-slot.zt-drop-hover {
+  border-color: #42ffce !important;
+  box-shadow: 0 0 24px rgba(66, 255, 206, 0.52), inset 0 0 18px rgba(66, 255, 206, 0.18) !important;
+}
+
+html body .zt-equip-slot.zt-drop-deny {
+  border-color: #ff5067 !important;
+  box-shadow: 0 0 20px rgba(255, 80, 103, 0.52), inset 0 0 16px rgba(255, 80, 103, 0.2) !important;
+}
+
+html body .zt-container-head,
+html body .zt-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(67, 137, 153, 0.35);
+}
+
+html body .zt-head-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 800;
+  color: #c9faff;
+}
+
+html body .zt-svg-mark {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 6px rgba(44, 244, 255, 0.55));
+}
+
+html body .zt-cap-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #e6fcff;
+  letter-spacing: 0.4px;
+}
+
+html body .zt-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html body .zt-dim-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  color: #26e8ff;
+  background: rgba(38, 232, 255, 0.12);
+  border: 1px solid rgba(38, 232, 255, 0.48);
+}
+
+html body .zt-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px !important;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+html body .zt-icon-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 2px 8px !important;
+  border-radius: 5px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+html body .zt-num-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(8, 20, 36, 0.86);
+  border: 1px solid rgba(130, 186, 215, 0.28);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #d8f6ff;
+}
+
+/* Multi-pouch Chest Rig Compartments & Continuous Backpack Spatial Grid */
+html body .rig-pockets-deck {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 4px;
+  border-radius: 6px;
+  background: rgba(6, 12, 22, 0.72);
+  border: 1px solid rgba(130, 186, 215, 0.24);
+  user-select: none;
+  touch-action: none;
+}
+
+html body .rig-pocket-group {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 5px;
+  background: rgba(11, 22, 36, 0.88);
+  border: 1px solid rgba(44, 244, 255, 0.28);
+  box-shadow: inset 0 0 10px rgba(38, 232, 255, 0.08);
+}
+
+html body .bag-spatial-grid {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px;
+  border-radius: 6px;
+  background: rgba(7, 14, 25, 0.88);
+  border: 1px solid rgba(130, 186, 215, 0.32);
+  user-select: none;
+  touch-action: none;
+  overflow: auto;
+}
+
+/* Empty Slot Low-Saturation Tactical Grid Cell */
+html body .rig-cell,
+html body .bag-cell,
+html body .raid-spatial-cell,
+html body .stash-bg-cell,
+html body .grid-cell {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  border-radius: 3px;
+  background:
+    linear-gradient(135deg, rgba(17, 35, 52, 0.68), rgba(10, 22, 36, 0.78));
+  border: 1px solid rgba(130, 186, 215, 0.22);
+  box-shadow: inset 0 0 6px rgba(38, 232, 255, 0.04);
+  transition: background-color 0.08s ease, box-shadow 0.08s ease, border-color 0.08s ease;
+}
+
+html body .rig-cell::before,
+html body .bag-cell::before,
+html body .raid-spatial-cell::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  opacity: 0.32;
+  background:
+    linear-gradient(90deg, #26e8ff 0 4px, transparent 4px) left top / 100% 1px no-repeat,
+    linear-gradient(180deg, #26e8ff 0 4px, transparent 4px) left top / 1px 100% no-repeat,
+    linear-gradient(270deg, #26e8ff 0 4px, transparent 4px) right bottom / 100% 1px no-repeat,
+    linear-gradient(0deg, #26e8ff 0 4px, transparent 4px) right bottom / 1px 100% no-repeat;
+}
+
+/* Drop Highlight States: Green/Cyan Valid, Amber Merge/Swap, Crimson Conflict */
+html body .rig-cell.rig-drop-valid,
+html body .bag-cell.bag-drop-valid,
+html body .raid-spatial-cell.zt-drop-valid,
+html body .stash-bg-cell.zt-drop-valid {
+  border-color: #42ffce !important;
+  background:
+    url('../icons/戰術物資/合法.svg') center / 46% no-repeat,
+    rgba(10, 189, 146, 0.38) !important;
+  box-shadow: inset 0 0 0 1.5px #42ffce, 0 0 10px rgba(66, 255, 206, 0.55) !important;
+}
+
+html body .rig-cell.zt-drop-merge,
+html body .bag-cell.zt-drop-merge,
+html body .raid-spatial-cell.zt-drop-merge,
+html body .stash-bg-cell.zt-drop-merge {
+  border-color: #ffd038 !important;
+  background: rgba(255, 208, 56, 0.3) !important;
+  box-shadow: inset 0 0 0 1.5px #ffd038, 0 0 12px rgba(255, 208, 56, 0.65) !important;
+}
+
+html body .rig-cell.rig-drop-invalid,
+html body .bag-cell.bag-drop-invalid,
+html body .raid-spatial-cell.zt-drop-invalid,
+html body .stash-bg-cell.zt-drop-invalid {
+  border-color: #ff5067 !important;
+  background:
+    url('../icons/戰術物資/衝突.svg') center / 46% no-repeat,
+    repeating-linear-gradient(135deg, rgba(172, 25, 53, 0.52) 0 4px, rgba(113, 9, 29, 0.34) 4px 8px) !important;
+  box-shadow: inset 0 0 0 1.5px #ff5067, 0 0 10px rgba(255, 80, 103, 0.55) !important;
+}
+
+/* Zero-Text Spatial Item Card (Chest Rig / Backpack / Warehouse / Raid Grids) */
+html body .zt-grid-item {
+  --rank: 1;
+  --tier: #9aa7b8;
+  position: relative;
+  z-index: 3;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(145deg, rgba(17, 35, 52, 0.94), rgba(8, 17, 30, 0.96));
+  border: 1.5px solid var(--tier);
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--tier) 24%, transparent), 0 2px 8px rgba(0, 0, 0, 0.45);
+  cursor: grab;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+html body .stash-grid-item.zt-grid-item,
+html body #inventory-overlay .item-grid:not(#grid-rig) > .grid-item.zt-grid-item {
+  position: absolute !important;
+}
+
+html body .zt-grid-item:active { cursor: grabbing; }
+html body .zt-grid-item.selected {
+  outline: 2px solid #26e8ff;
+  outline-offset: 0;
+  box-shadow: 0 0 14px rgba(38, 232, 255, 0.72), inset 0 0 16px color-mix(in srgb, var(--tier) 35%, transparent);
+}
+html body .zt-grid-item.rig-item-dragging,
+html body .zt-grid-item.rig-dragging-src {
+  opacity: 0.28;
+}
+
+html body .zt-grid-item[data-tier="common"]   { --rank: 1; --tier: #9aa7b8; }
+html body .zt-grid-item[data-tier="uncommon"] { --rank: 2; --tier: #38d986; }
+html body .zt-grid-item[data-tier="rare"]     { --rank: 3; --tier: #38a8ff; }
+html body .zt-grid-item[data-tier="epic"]     { --rank: 4; --tier: #c070ff; }
+html body .zt-grid-item[data-tier="gold"]     { --rank: 5; --tier: #ffd038; }
+html body .zt-grid-item[data-tier="red"]      { --rank: 6; --tier: #ff3b4e; }
+
+/* Rarity Diagonal Rank Stripes at Top-Left (Zero-Text Rarity Encoding) */
+html body .zt-grid-item::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  height: 3px;
+  width: calc(var(--rank) * 6px);
+  max-width: 85%;
+  background: repeating-linear-gradient(105deg, var(--tier) 0 4px, transparent 4px 5.5px);
+  pointer-events: none;
+}
+
+html body .zt-grid-item .item-3d-wrap {
+  width: 92% !important;
+  height: 92% !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+html body .zt-grid-item .item-3d-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: transform 0.14s ease;
+}
+
+html body .zt-grid-item.is-rotated .item-3d-thumb {
+  transform: rotate(90deg) scale(0.92);
+}
+
+/* Pure Numeric Corner Badges & Micro Progress Bars (Zero Text) */
+html body .zt-num-badge {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 5;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(4, 10, 20, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f4fdff;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+html body .zt-num-badge.mag-full {
+  color: #06140c;
+  background: #a5ff3d;
+  border-color: #a5ff3d;
+}
+
+html body .zt-num-badge.mag-empty {
+  color: #fff;
+  background: rgba(255, 80, 103, 0.86);
+  border-color: #ff5067;
+}
+
+html body .zt-micro-bar {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 1px;
+  height: 2.5px;
+  z-index: 4;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+html body .zt-micro-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--bar-c, #42ffce);
+  box-shadow: 0 0 6px var(--bar-c, #42ffce);
+}
+
+/* Rarity Color Pips Legend & Action Bar */
+html body .zt-rarity-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 !important;
+  padding: 3px 7px !important;
+}
+
+html body .zt-rarity-pips .zt-pip {
+  width: 14px;
+  height: 8px;
+  padding: 0 !important;
+  border-radius: 2px;
+  font-size: 0 !important;
+  display: inline-block;
+}
+html body .zt-pip.r-red      { background: #ff3b4e; box-shadow: 0 0 6px #ff3b4e; }
+html body .zt-pip.r-gold     { background: #ffd038; box-shadow: 0 0 6px #ffd038; }
+html body .zt-pip.r-epic     { background: #c070ff; box-shadow: 0 0 5px #c070ff; }
+html body .zt-pip.r-rare     { background: #38a8ff; }
+html body .zt-pip.r-uncommon { background: #38d986; }
+html body .zt-pip.r-common   { background: #9aa7b8; }
+
+html body .zt-vault-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+html body .zt-vault-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  color: #26e8ff;
+}
+
+html body .zt-ammo-quick-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+html body .zt-ammo-quick-strip:empty {
+  display: none;
+}
+
+html body .zt-inline-gear-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html body .zt-gear-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  background: rgba(38, 232, 255, 0.12);
+  border: 1px solid rgba(38, 232, 255, 0.35);
+  color: #26e8ff;
+}
+
+/* Diegetic Zero-Text Hover / Long-Press Tooltip ([Icon + Numeric] Only) */
+html body .zt-tooltip {
+  position: fixed;
+  z-index: 13500;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 300px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(6, 13, 24, 0.96);
+  border: 1.5px solid var(--tt-c, #26e8ff);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.72), 0 0 14px color-mix(in srgb, var(--tt-c, #26e8ff) 40%, transparent);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e8fcff;
+}
+
+html body .zt-tt-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+/* Floating Touch Rotate FAB during Drag */
+html body .zt-drag-rotate-fab {
+  position: fixed;
+  right: 18px;
+  bottom: 22px;
+  z-index: 13000;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, rgba(16, 40, 68, 0.96), rgba(38, 16, 62, 0.96));
+  border: 2px solid #26e8ff;
+  box-shadow: 0 0 20px rgba(38, 232, 255, 0.75);
+  color: #c9faff;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+/* Raid Inventory Dual Grids (Chest Rig + Backpack Simultaneous Visibility) */
+html body .zt-inv-window {
+  width: min(96vw, 1060px) !important;
+  max-width: 1060px !important;
+  max-height: 92vh !important;
+  overflow: hidden !important;
+}
+
+@media (min-width: 640px) {
+  html body .zt-inv-window .zt-inv-body {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.16fr) minmax(0, 0.84fr) !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    gap: 12px !important;
+  }
+  html body .zt-inv-window .zt-inv-body > .inv-col {
+    min-height: 0 !important;
+    max-height: 100% !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+}
+
+@media (max-height: 540px) and (min-width: 640px) {
+  html body .zt-inv-window {
+    padding: 8px 12px !important;
+    gap: 6px !important;
+    max-height: 95vh !important;
+  }
+  html body .zt-inv-header {
+    padding: 4px 8px !important;
+  }
+  html body .zt-inv-window .inv-section {
+    padding: 7px 8px !important;
+  }
+  html body .zt-inv-window .inv-col {
+    gap: 7px !important;
+  }
+  html body .zt-inv-window .zt-raid-dual-grids {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)) !important;
+    gap: 6px !important;
+  }
+}
+
+html body .zt-raid-dual-grids {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 8px;
+}
+
+html body #inventory-overlay .item-grid {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* Fix background cell sizing so 38px/34px tracks never overflow with legacy 58px grid-cell */
+html body #inventory-overlay .item-grid .grid-cell,
+html body #inventory-overlay .item-grid .raid-spatial-cell {
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* === 局內與大廳背包方格化裝備槽 + 實時 3D 本人角色旋轉台 + 專用丟棄區 === */
+html body .inv-brand-title {
+  font-size: 14px;
+  font-weight: 900;
+  color: #e6fcff;
+  letter-spacing: 0.6px;
+}
+html body .inv-brand-hint {
+  font-size: 11px;
+  color: #8cb2d8;
+  opacity: 0.85;
+}
+html body .zt-sec-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #bfefff;
+  letter-spacing: 0.4px;
+}
+html body .inv-paperdoll-sec {
+  padding: 8px 9px !important;
+}
+
+/* 3-Column Tactical Paperdoll: [Left 3 Square Tiles] [Center 3D Character 360° Drag] [Right 3 Square Tiles] */
+html body .raid-tactical-rig-panel {
+  display: grid;
+  grid-template-columns: 108px minmax(150px, 1fr) 108px;
+  gap: 8px;
+  align-items: stretch;
+}
+html body .raid-eq-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html body .raid-hero-viewport {
+  position: relative;
+  min-height: 244px;
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(44, 244, 255, 0.16), rgba(9, 17, 32, 0.92) 72%),
+    repeating-linear-gradient(0deg, rgba(38, 232, 255, 0.04) 0 1px, transparent 1px 4px);
+  border: 1.5px solid rgba(44, 244, 255, 0.34);
+  box-shadow: inset 0 0 24px rgba(10, 28, 52, 0.78);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+html body .raid-hero-viewport:active {
+  cursor: grabbing;
+  border-color: #2cf4ff;
+}
+html body .raid-hero-3d-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+html body .raid-hero-3d-host canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+html body .raid-hero-fallback-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  padding: 20px 8px 18px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 14px rgba(44, 244, 255, 0.42));
+}
+html body .raid-hero-top-hud {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px 4px;
+  background: linear-gradient(180deg, rgba(6, 13, 25, 0.86), rgba(6, 13, 25, 0));
+  pointer-events: none;
+}
+html body .raid-hero-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #e8fcff;
+}
+html body .raid-hero-bars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+html body .raid-hero-bar {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+html body .raid-hero-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+html body .raid-hero-bar.hp > i { background: linear-gradient(90deg, #ff4d6d, #18ffa8); }
+html body .raid-hero-bar.sh > i { background: linear-gradient(90deg, #2cf4ff, #60a5fa); }
+html body .raid-hero-drag-hint {
+  position: relative;
+  z-index: 3;
+  align-self: center;
+  margin-bottom: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(6, 14, 26, 0.78);
+  border: 1px solid rgba(44, 244, 255, 0.35);
+  color: #8eeeff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  pointer-events: none;
+}
+
+/* Tactical Square Equipment Tile (Tarkov / Delta Force / Arena Breakout Style) */
+html body .tactical-eq-tile {
+  --tile-tier: rgba(130, 186, 215, 0.35);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 82px;
+  padding: 4px 5px 7px;
+  border-radius: 7px;
+  background:
+    linear-gradient(155deg, rgba(16, 30, 50, 0.92), rgba(8, 15, 28, 0.96));
+  border: 1.5px solid var(--tile-tier);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
+  overflow: hidden;
+}
+html body .tactical-eq-tile::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  opacity: 0.35;
+  background:
+    linear-gradient(90deg, var(--tile-tier) 0 6px, transparent 6px) left top / 100% 1.5px no-repeat,
+    linear-gradient(180deg, var(--tile-tier) 0 6px, transparent 6px) left top / 1.5px 100% no-repeat,
+    linear-gradient(270deg, var(--tile-tier) 0 6px, transparent 6px) right bottom / 100% 1.5px no-repeat,
+    linear-gradient(0deg, var(--tile-tier) 0 6px, transparent 6px) right bottom / 1.5px 100% no-repeat;
+}
+html body .tactical-eq-tile.equipped {
+  cursor: grab;
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--tile-tier) 24%, transparent), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+html body .tactical-eq-tile.equipped:active { cursor: grabbing; }
+html body .tactical-eq-tile.missing {
+  border-style: dashed;
+  border-color: rgba(130, 170, 200, 0.28);
+  background: rgba(9, 16, 28, 0.72);
+}
+html body .tactical-eq-tile.selected {
+  outline: 2px solid #2cf4ff;
+  box-shadow: 0 0 14px rgba(44, 244, 255, 0.6);
+}
+html body .tactical-eq-tile.drop-target {
+  border-color: #42ffce !important;
+  border-style: solid !important;
+  background: rgba(16, 86, 72, 0.42) !important;
+  box-shadow: 0 0 16px rgba(66, 255, 206, 0.65), inset 0 0 14px rgba(66, 255, 206, 0.25) !important;
+}
+html body .tactical-eq-tile.zt-drop-deny {
+  border-color: #ff5067 !important;
+  background: rgba(110, 16, 34, 0.38) !important;
+  box-shadow: 0 0 14px rgba(255, 80, 103, 0.6) !important;
+}
+html body .tactical-eq-tile.rig-dragging-src {
+  opacity: 0.32;
+}
+html body .tactical-eq-head {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  font-size: 10px;
+  line-height: 1.15;
+}
+html body .tactical-eq-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 800;
+  color: #bceeff;
+  white-space: nowrap;
+}
+html body .tactical-eq-type .ui-ico {
+  width: 11px;
+  height: 11px;
+  color: #2cf4ff;
+}
+html body .tactical-eq-lv {
+  padding: 0 4px;
+  border-radius: 3px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: var(--tile-tier);
+  background: rgba(4, 10, 20, 0.78);
+  border: 1px solid color-mix(in srgb, var(--tile-tier) 60%, transparent);
+}
+html body .tactical-eq-art {
+  position: relative;
+  z-index: 2;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 2px 0;
+  pointer-events: none;
+}
+html body .tactical-eq-art .item-3d-wrap {
+  width: 100% !important;
+  height: 100% !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+html body .tactical-eq-art .item-3d-thumb {
+  max-width: 100%;
+  max-height: 36px;
+  object-fit: contain;
+}
+html body .tactical-eq-empty-ico {
+  width: 24px;
+  height: 24px;
+  color: rgba(130, 180, 215, 0.28);
+}
+html body .tactical-eq-foot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 9.5px;
+  color: #9ec8e6;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html body .tactical-eq-name {
+  font-family: 'Microsoft YaHei UI', sans-serif;
+  color: #eef9ff;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html body .tactical-eq-bar {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 2px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  pointer-events: none;
+}
+html body .tactical-eq-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--tile-tier);
+}
+
+/* Enemy Bot Loot Square Grid */
+html body .bot-loot-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+html body .bot-loot-grid .tactical-eq-tile {
+  min-height: 74px;
+}
+html body .tactical-eq-cmp {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(4, 10, 20, 0.85);
+}
+
+/* Item Card Micro Category Tag (Square Visual Tile with Concise Label, NOT Pure Text) */
+html body .zt-card-tag {
+  position: absolute;
+  left: 2px;
+  top: 3px;
+  z-index: 5;
+  max-width: calc(100% - 22px);
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(5, 11, 22, 0.82);
+  color: #dff7ff;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+html body #inventory-overlay .gi-quick-use {
+  min-width: 17px;
+  height: 16px;
+  padding: 0 2px;
+  font-size: 9.5px;
+  line-height: 14px;
+  border-radius: 4px;
+}
+
+/* Dedicated Ground Drop Zone in Raid Inventory */
+html body .inv-drop-zone {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1.5px dashed rgba(255, 110, 130, 0.45);
+  background: rgba(48, 12, 22, 0.42);
+  color: #ffb8c4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  transition: all 0.14s ease;
+  user-select: none;
+}
+html body .inv-drop-zone.drag-armed {
+  border-color: rgba(255, 168, 76, 0.85);
+  background: rgba(96, 30, 22, 0.58);
+  color: #ffe0b2;
+  box-shadow: 0 0 14px rgba(255, 136, 60, 0.32);
+}
+html body .inv-drop-zone.drop-hot {
+  border-style: solid;
+  border-color: #ff4d6d;
+  background: rgba(168, 22, 48, 0.72);
+  color: #ffffff;
+  transform: scale(1.015);
+  box-shadow: 0 0 22px rgba(255, 77, 109, 0.75);
+}
+
+/* Selected Item Action Bar in Raid Inventory */
+html body .inv-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+html body .inv-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(44, 244, 255, 0.45);
+  background: rgba(12, 28, 48, 0.92);
+  color: #d8f8ff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+html body .inv-act-btn:hover {
+  background: rgba(44, 244, 255, 0.24);
+  color: #fff;
+}
+html body .inv-act-btn.danger {
+  border-color: rgba(255, 86, 112, 0.65);
+  background: rgba(90, 14, 28, 0.85);
+  color: #ff9eb0;
+}
+html body .inv-act-btn.danger:hover {
+  background: rgba(220, 38, 72, 0.82);
+  color: #fff;
+}
+
+/* Lobby Square Equipment Slot Enhancements */
+html body .pd-slot-tag {
+  font-size: 11px;
+  font-weight: 800;
+  color: #d8f6ff;
+  margin-left: 3px;
+}
+html body .pd-slot-body-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+html body .pd-slot-thumb {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  background: rgba(6, 14, 26, 0.88);
+  border: 1px solid rgba(44, 244, 255, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+html body .pd-slot-thumb .item-3d-wrap {
+  width: 100% !important;
+  height: 100% !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+html body .pd-slot-thumb .item-3d-thumb {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+html body .pd-slot-ctrl-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+@media (max-width: 640px) {
+  html body .raid-tactical-rig-panel {
+    grid-template-columns: 88px minmax(112px, 1fr) 88px;
+    gap: 5px;
+  }
+  html body .raid-hero-viewport {
+    min-height: 204px;
+  }
+  html body .tactical-eq-tile {
+    min-height: 66px;
+    padding: 3px 4px;
+  }
+  html body .tactical-eq-art {
+    height: 28px;
+  }
+  html body .inv-brand-hint {
+    display: none;
+  }
+  html body .bot-loot-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+html body .zt-inv-header {
+  padding: 8px 14px;
+}
+
+html body .zt-inv-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+html body .zt-inv-telemetry {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+html body .zt-detail-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-height: 28px;
+  padding: 5px 9px !important;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+}
+
+@media (max-width: 960px) {
+  html body .tactical-containers-deck {
+    grid-template-columns: 1fr;
+  }
+}

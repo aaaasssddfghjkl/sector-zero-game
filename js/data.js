@@ -1,7 +1,7 @@
 ﻿// Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 283,
+  APP_BUILD: 288,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -1060,46 +1060,46 @@ window.GameData = {
   },
 
   MISSIONS: [
-    // ===== 主線委託：聯絡官劇情線，階梯大獎 =====
-    { id: 'm_main_01', group: 'npc', category: 'main', npcId: 'striker',  stars: 2, title: '主線 · 斷層序章：清除障礙', desc: '跟隨烈弧累計擊敗 10 名敵對目標',       stat: 'kills',       target: 10, reward: { credits: 12000, bpXp: 400, diamonds: 30, ticket: { tier: 'elite', amt: 1 } } },
-    { id: 'm_main_02', group: 'npc', category: 'main', npcId: 'medic',    stars: 2, title: '主線 · 生命線：全員撤離',     desc: '聽從白鴉指示成功撤離 3 次',           stat: 'extractions', target: 3,  reward: { credits: 14000, bpXp: 450, diamonds: 35, ticket: { tier: 'elite', amt: 1 } } },
-    { id: 'm_main_03', group: 'npc', category: 'main', npcId: 'runner',   stars: 3, title: '主線 · 情報網：百戰磨礪',     desc: '為夜鶯完成 8 場任意模式對局',         stat: 'matches',     target: 8,  reward: { credits: 18000, bpXp: 600, diamonds: 50, ticket: { tier: 'elite', amt: 2 } } },
-    { id: 'm_main_04', group: 'npc', category: 'main', npcId: 'engineer', stars: 3, title: '主線 · 軍械革新：後勤脈絡',   desc: '協助齒輪在交易行成交/上架 6 次',     stat: 'trades',      target: 6,  reward: { credits: 20000, bpXp: 650, diamonds: 55, ticket: { tier: 'legend', amt: 1 } } },
-    // ===== 每日委託：低門檻、快速結算 =====
-    { id: 'm_npc_kill5',  group: 'npc', category: 'daily', npcId: 'zero',     stars: 1, title: '前線清掃 I',         desc: '任意模式累計擊敗 5 名敵人',             stat: 'kills',       target: 5,  reward: { credits: 6000,  bpXp: 160, ticket: { tier: 'basic', amt: 1 } } },
-    { id: 'm_npc_ext1',   group: 'npc', category: 'daily', npcId: 'zero',     stars: 1, title: '安全折躍撤離',       desc: '在「斷層突襲」成功撤離 1 次',           stat: 'extractions', target: 1,  reward: { credits: 10000, bpXp: 240, ticket: { tier: 'elite', amt: 1 } } },
-    { id: 'm_npc_trade1', group: 'npc', category: 'daily', npcId: 'anvil',    stars: 1, title: '斷層商人的第一步',   desc: '在「📈 交易行」買入或掛單出售 1 次',    stat: 'trades',      target: 1,  reward: { credits: 8000,  bpXp: 180, ticket: { tier: 'basic', amt: 1 } } },
-    { id: 'm_bp_match3',  group: 'bp',  category: 'daily', npcId: 'orbit',    stars: 1, title: '手冊日常 · 投入戰局', desc: '任意模式累計完成 3 場對局',            stat: 'matches',     target: 3,  reward: { bpXp: 300, credits: 5000,  ticket: { tier: 'basic', amt: 1 } } },
-    { id: 'm_d_kill3',    group: 'npc', category: 'daily', npcId: 'striker',  stars: 1, title: '每日 · 熱身射擊',     desc: '任意模式累計擊敗 3 名敵人',             stat: 'kills',       target: 3,  reward: { credits: 5000,  bpXp: 120, ticket: { tier: 'basic', amt: 1 } } },
-    { id: 'm_d_match1',   group: 'npc', category: 'daily', npcId: 'runner',   stars: 1, title: '每日 · 每日一戰',     desc: '完成 1 場任意模式對局',                 stat: 'matches',     target: 1,  reward: { credits: 4500,  bpXp: 100 } },
-    { id: 'm_d_win1',     group: 'npc', category: 'daily', npcId: 'striker',  stars: 1, title: '每日 · 開門紅',       desc: '在競技模式累計獲勝 1 場',               stat: 'wins',        target: 1,  reward: { credits: 6000,  bpXp: 150, ticket: { tier: 'basic', amt: 1 } } },
-    { id: 'm_d_trade2',   group: 'npc', category: 'daily', npcId: 'engineer', stars: 1, title: '每日 · 軍械補給',     desc: '在交易行成交/上架 2 次',               stat: 'trades',      target: 2,  reward: { credits: 5500,  bpXp: 140 } },
-    // ===== 每週委託：中階門檻、穩定收益 =====
-    { id: 'm_npc_win2',   group: 'npc', category: 'weekly', npcId: 'anvil',  stars: 2, title: '演武場統治者',         desc: '在 4v4 / 5v5 / 1v1 中獲勝 2 場',       stat: 'wins',        target: 2,  reward: { credits: 15000, bpXp: 320, diamonds: 40, ticket: { tier: 'elite', amt: 1 } } },
-    { id: 'm_bp_kill15',  group: 'bp',  category: 'weekly', npcId: 'orbit',  stars: 2, title: '手冊周常 · 獵手狂潮', desc: '任意模式累計擊敗 15 名敵人',           stat: 'kills',       target: 15, reward: { bpXp: 550, credits: 12000, ticket: { tier: 'elite', amt: 1 } } },
-    { id: 'm_bp_ext3',    group: 'bp',  category: 'weekly', npcId: 'orbit',  stars: 2, title: '手冊周常 · 滿載而歸', desc: '在「斷層突襲」累計成功撤離 3 次',       stat: 'extractions', target: 3,  reward: { bpXp: 700, credits: 18000, ticket: { tier: 'elite', amt: 2 } } },
-    { id: 'm_w_kill20',   group: 'npc', category: 'weekly', npcId: 'striker',stars: 3, title: '每週 · 清剿行動',     desc: '任意模式累計擊敗 20 名敵人',           stat: 'kills',       target: 20, reward: { credits: 22000, bpXp: 800, ticket: { tier: 'legend', amt: 1 } } },
-    { id: 'm_w_win5',     group: 'npc', category: 'weekly', npcId: 'runner', stars: 3, title: '每週 · 常勝將軍',     desc: '在競技模式累計獲勝 5 場',               stat: 'wins',        target: 5,  reward: { credits: 24000, bpXp: 850, diamonds: 60, ticket: { tier: 'legend', amt: 1 } } },
-    { id: 'm_w_ext4',     group: 'npc', category: 'weekly', npcId: 'medic',  stars: 3, title: '每週 · 物資回收',     desc: '在「斷層突襲」累計成功撤離 4 次',       stat: 'extractions', target: 4,  reward: { credits: 20000, bpXp: 750, ticket: { tier: 'elite', amt: 2 } } },
-    // ===== 懸賞委託：高難度、階梯頂級大獎 =====
-    { id: 'm_bp_match10', group: 'bp',  category: 'bounty', npcId: 'orbit',    stars: 4, title: '賽季進階 · 百戰行者', desc: '任意模式累計完成 10 場對局',           stat: 'matches',     target: 10, reward: { bpXp: 1100, credits: 30000, diamonds: 100, ticket: { tier: 'legend', amt: 1 } } },
-    { id: 'm_bp_kill40',  group: 'bp',  category: 'bounty', npcId: 'zero',     stars: 5, title: '硬核試煉 · 斷層收割者', desc: '任意模式累計擊敗 40 名敵人',           stat: 'kills',       target: 40, reward: { bpXp: 1600, credits: 45000, diamonds: 120, ticket: { tier: 'legend', amt: 1 } } },
-    { id: 'm_bp_ext8',    group: 'bp',  category: 'bounty', npcId: 'orbit',    stars: 5, title: '硬核試煉 · 黃金撤離專家', desc: '在「斷層突襲」累計成功撤離 8 次',      stat: 'extractions', target: 8,  reward: { bpXp: 2200, credits: 65000, diamonds: 180, ticket: { tier: 'legend', amt: 2 } } },
-    { id: 'm_bp_trade8',  group: 'bp',  category: 'bounty', npcId: 'anvil',    stars: 4, title: '硬核商道 · 斷層大亨',   desc: '在「📈 交易行」累計成交/上架 8 次',    stat: 'trades',      target: 8,  reward: { bpXp: 1400, credits: 40000, ticket: { tier: 'elite', amt: 2 } } },
-    { id: 'm_bp_win10',   group: 'bp',  category: 'bounty', npcId: 'orbit',    stars: 5, title: '終極挑戰 · 星蝕常勝軍', desc: '在競技模式累計獲勝 10 場',             stat: 'wins',        target: 10, reward: { bpXp: 2600, credits: 80000, diamonds: 260, ticket: { tier: 'legend', amt: 2 } } },
-    { id: 'm_b_kill30',   group: 'npc', category: 'bounty', npcId: 'striker',  stars: 5, title: '懸賞 · 焦土執行',       desc: '為烈弧累計擊敗 30 名敵人',               stat: 'kills',       target: 30, reward: { credits: 52000, bpXp: 1800, diamonds: 150, ticket: { tier: 'legend', amt: 2 } } },
-    { id: 'm_b_trade12',  group: 'npc', category: 'bounty', npcId: 'engineer', stars: 4, title: '懸賞 · 斷層物流王',     desc: '替齒輪累計成交/上架 12 次',             stat: 'trades',      target: 12, reward: { credits: 46000, bpXp: 1500, diamonds: 120, ticket: { tier: 'legend', amt: 1 } } },
-    { id: 'm_b_win8',     group: 'npc', category: 'bounty', npcId: 'runner',   stars: 5, title: '懸賞 · 巔峰對決',       desc: '替夜鶯在競技模式累計獲勝 8 場',         stat: 'wins',        target: 8,  reward: { credits: 60000, bpXp: 2000, diamonds: 200, ticket: { tier: 'legend', amt: 2 } } },
-    { id: 'm_b_match15',  group: 'npc', category: 'bounty', npcId: 'medic',    stars: 4, title: '懸賞 · 鐵血征程',       desc: '為白鴉完成 15 場任意模式對局',           stat: 'matches',     target: 15, reward: { credits: 44000, bpXp: 1450, diamonds: 110, ticket: { tier: 'legend', amt: 1 } } }
+    // ===== 主线委托：联络官剧情线，阶梯大奖 =====
+    { id: 'm_main_01', group: 'npc', category: 'main', npcId: 'striker',  stars: 2, title: '主线 · 断层序章：清除障碍', desc: '跟随烈弧累计击败 10 名敌对目标',       stat: 'kills',       target: 10, reward: { credits: 12000, bpXp: 400, diamonds: 30, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_main_02', group: 'npc', category: 'main', npcId: 'medic',    stars: 2, title: '主线 · 生命线：全员撤离',     desc: '听从白鸦指示成功撤离 3 次',           stat: 'extractions', target: 3,  reward: { credits: 14000, bpXp: 450, diamonds: 35, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_main_03', group: 'npc', category: 'main', npcId: 'runner',   stars: 3, title: '主线 · 情报网：百战磨砺',     desc: '为夜莺完成 8 场任意模式对局',         stat: 'matches',     target: 8,  reward: { credits: 18000, bpXp: 600, diamonds: 50, ticket: { tier: 'elite', amt: 2 } } },
+    { id: 'm_main_04', group: 'npc', category: 'main', npcId: 'engineer', stars: 3, title: '主线 · 军械革新：后勤脉络',   desc: '协助齿轮在交易行成交/上架 6 次',     stat: 'trades',      target: 6,  reward: { credits: 20000, bpXp: 650, diamonds: 55, ticket: { tier: 'legend', amt: 1 } } },
+    // ===== 每日委托：低门槛、快速结算 =====
+    { id: 'm_npc_kill5',  group: 'npc', category: 'daily', npcId: 'zero',     stars: 1, title: '前线清扫 I',         desc: '任意模式累计击败 5 名敌人',             stat: 'kills',       target: 5,  reward: { credits: 6000,  bpXp: 160, ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_npc_ext1',   group: 'npc', category: 'daily', npcId: 'zero',     stars: 1, title: '安全折跃撤离',       desc: '在「断层突袭」成功撤离 1 次',           stat: 'extractions', target: 1,  reward: { credits: 10000, bpXp: 240, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_npc_trade1', group: 'npc', category: 'daily', npcId: 'anvil',    stars: 1, title: '断层商人的第一步',   desc: '在「交易行」买入或挂单出售 1 次',      stat: 'trades',      target: 1,  reward: { credits: 8000,  bpXp: 180, ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_bp_match3',  group: 'bp',  category: 'daily', npcId: 'orbit',    stars: 1, title: '手册日常 · 投入战局', desc: '任意模式累计完成 3 场对局',            stat: 'matches',     target: 3,  reward: { bpXp: 300, credits: 5000,  ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_d_kill3',    group: 'npc', category: 'daily', npcId: 'striker',  stars: 1, title: '每日 · 热身射击',     desc: '任意模式累计击败 3 名敌人',             stat: 'kills',       target: 3,  reward: { credits: 5000,  bpXp: 120, ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_d_match1',   group: 'npc', category: 'daily', npcId: 'runner',   stars: 1, title: '每日 · 每日一战',     desc: '完成 1 场任意模式对局',                 stat: 'matches',     target: 1,  reward: { credits: 4500,  bpXp: 100 } },
+    { id: 'm_d_win1',     group: 'npc', category: 'daily', npcId: 'striker',  stars: 1, title: '每日 · 开门红',       desc: '在竞技模式累计获胜 1 场',               stat: 'wins',        target: 1,  reward: { credits: 6000,  bpXp: 150, ticket: { tier: 'basic', amt: 1 } } },
+    { id: 'm_d_trade2',   group: 'npc', category: 'daily', npcId: 'engineer', stars: 1, title: '每日 · 军械补给',     desc: '在交易行成交/上架 2 次',               stat: 'trades',      target: 2,  reward: { credits: 5500,  bpXp: 140 } },
+    // ===== 每周委托：中阶门槛、稳定收益 =====
+    { id: 'm_npc_win2',   group: 'npc', category: 'weekly', npcId: 'anvil',  stars: 2, title: '演武场统治者',         desc: '在 4v4 / 5v5 / 1v1 中获胜 2 场',       stat: 'wins',        target: 2,  reward: { credits: 15000, bpXp: 320, diamonds: 40, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_bp_kill15',  group: 'bp',  category: 'weekly', npcId: 'orbit',  stars: 2, title: '手册周常 · 猎手狂潮', desc: '任意模式累计击败 15 名敌人',           stat: 'kills',       target: 15, reward: { bpXp: 550, credits: 12000, ticket: { tier: 'elite', amt: 1 } } },
+    { id: 'm_bp_ext3',    group: 'bp',  category: 'weekly', npcId: 'orbit',  stars: 2, title: '手册周常 · 满载而归', desc: '在「断层突袭」累计成功撤离 3 次',       stat: 'extractions', target: 3,  reward: { bpXp: 700, credits: 18000, ticket: { tier: 'elite', amt: 2 } } },
+    { id: 'm_w_kill20',   group: 'npc', category: 'weekly', npcId: 'striker',stars: 3, title: '每周 · 清剿行动',     desc: '任意模式累计击败 20 名敌人',           stat: 'kills',       target: 20, reward: { credits: 22000, bpXp: 800, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_w_win5',     group: 'npc', category: 'weekly', npcId: 'runner', stars: 3, title: '每周 · 常胜将军',     desc: '在竞技模式累计获胜 5 场',               stat: 'wins',        target: 5,  reward: { credits: 24000, bpXp: 850, diamonds: 60, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_w_ext4',     group: 'npc', category: 'weekly', npcId: 'medic',  stars: 3, title: '每周 · 物资回收',     desc: '在「断层突袭」累计成功撤离 4 次',       stat: 'extractions', target: 4,  reward: { credits: 20000, bpXp: 750, ticket: { tier: 'elite', amt: 2 } } },
+    // ===== 悬赏委托：高难度、阶梯顶级大奖 =====
+    { id: 'm_bp_match10', group: 'bp',  category: 'bounty', npcId: 'orbit',    stars: 4, title: '赛季进阶 · 百战行者', desc: '任意模式累计完成 10 场对局',           stat: 'matches',     target: 10, reward: { bpXp: 1100, credits: 30000, diamonds: 100, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_bp_kill40',  group: 'bp',  category: 'bounty', npcId: 'zero',     stars: 5, title: '硬核试炼 · 断层收割者', desc: '任意模式累计击败 40 名敌人',           stat: 'kills',       target: 40, reward: { bpXp: 1600, credits: 45000, diamonds: 120, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_bp_ext8',    group: 'bp',  category: 'bounty', npcId: 'orbit',    stars: 5, title: '硬核试炼 · 黄金撤离专家', desc: '在「断层突袭」累计成功撤离 8 次',      stat: 'extractions', target: 8,  reward: { bpXp: 2200, credits: 65000, diamonds: 180, ticket: { tier: 'legend', amt: 2 } } },
+    { id: 'm_bp_trade8',  group: 'bp',  category: 'bounty', npcId: 'anvil',    stars: 4, title: '硬核商道 · 断层大亨',   desc: '在「交易行」累计成交/上架 8 次',      stat: 'trades',      target: 8,  reward: { bpXp: 1400, credits: 40000, ticket: { tier: 'elite', amt: 2 } } },
+    { id: 'm_bp_win10',   group: 'bp',  category: 'bounty', npcId: 'orbit',    stars: 5, title: '终极挑战 · 星蚀常胜军', desc: '在竞技模式累计获胜 10 场',             stat: 'wins',        target: 10, reward: { bpXp: 2600, credits: 80000, diamonds: 260, ticket: { tier: 'legend', amt: 2 } } },
+    { id: 'm_b_kill30',   group: 'npc', category: 'bounty', npcId: 'striker',  stars: 5, title: '悬赏 · 焦土执行',       desc: '为烈弧累计击败 30 名敌人',               stat: 'kills',       target: 30, reward: { credits: 52000, bpXp: 1800, diamonds: 150, ticket: { tier: 'legend', amt: 2 } } },
+    { id: 'm_b_trade12',  group: 'npc', category: 'bounty', npcId: 'engineer', stars: 4, title: '悬赏 · 断层物流王',     desc: '替齿轮累计成交/上架 12 次',             stat: 'trades',      target: 12, reward: { credits: 46000, bpXp: 1500, diamonds: 120, ticket: { tier: 'legend', amt: 1 } } },
+    { id: 'm_b_win8',     group: 'npc', category: 'bounty', npcId: 'runner',   stars: 5, title: '悬赏 · 巅峰对决',       desc: '替夜莺在竞技模式累计获胜 8 场',         stat: 'wins',        target: 8,  reward: { credits: 60000, bpXp: 2000, diamonds: 200, ticket: { tier: 'legend', amt: 2 } } },
+    { id: 'm_b_match15',  group: 'npc', category: 'bounty', npcId: 'medic',    stars: 4, title: '悬赏 · 铁血征程',       desc: '为白鸦完成 15 场任意模式对局',           stat: 'matches',     target: 15, reward: { credits: 44000, bpXp: 1450, diamonds: 110, ticket: { tier: 'legend', amt: 1 } } }
   ],
 
-  // 任務分類導覽（主線／每日／每週／懸賞委託）
+  // 任务分类导览（主线／每日／每周／悬赏委托）
   MISSION_CATEGORIES: [
-    { id: 'all',    name: '全部',     icon: '📋' },
-    { id: 'main',   name: '主線',     icon: '🎯' },
-    { id: 'daily',  name: '每日',     icon: '☀️' },
-    { id: 'weekly', name: '每週',     icon: '🗓️' },
-    { id: 'bounty', name: '懸賞委託', icon: '💰' }
+    { id: 'all',    name: '全部',     icon: '' },
+    { id: 'main',   name: '主线',     icon: '' },
+    { id: 'daily',  name: '每日',     icon: '' },
+    { id: 'weekly', name: '每周',     icon: '' },
+    { id: 'bounty', name: '悬赏委托', icon: '' }
   ],
 
   // Cyberpunk Static-Noise Global Megaphone (Unlock via Diamonds OR High Credits!)

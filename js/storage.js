@@ -488,49 +488,60 @@ window.GameStorage = (function () {
   }
 
   function backpackSize(s) {
-    const b = GameData.BACKPACKS[s.equippedBackpack];
+    s = s || get();
+    const b = s.equippedBackpack && GameData.BACKPACKS && GameData.BACKPACKS[s.equippedBackpack];
     return b ? { cols: b.cols, rows: b.rows } : { cols: 2, rows: 2 };
   }
 
-  // 背包實際擺得下才留著；擺不下的退回倉庫（否則入場時會憑空消失）。回傳退回件數
-  function settleBackpack(s) {
-    const { cols, rows } = backpackSize(s);
-    if (!GameData.packGrid(s.backpackItems, cols, rows).overflow.length) return 0;
-    const area = it => (it.w || 1) * (it.h || 1);
-    s.backpackItems.sort((a, b) => area(b) - area(a));
-    const { overflow } = GameData.packGrid(s.backpackItems, cols, rows);
-    s.backpackItems = s.backpackItems.filter(it => !overflow.includes(it));
-    s.stash.push(...overflow);
-    return overflow.length;
-  }
-
-  function canFitInBackpack(item) {
-    const s = get(), { cols, rows } = backpackSize(s);
-    return !GameData.packGrid((s.backpackItems || []).concat(item), cols, rows).overflow.length;
-  }
-
-  function rigSize(s) {
+  function rigPockets(s) {
     s = s || get();
     const rg = s.equippedRig && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[s.equippedRig];
-    return rg ? { cols: rg.cols, rows: rg.rows } : { cols: 0, rows: 0 };
+    if (!rg) return [];
+    const list = Array.isArray(rg.pockets) && rg.pockets.length ? rg.pockets : [{ cols: rg.cols, rows: rg.rows }];
+    let curX = 0;
+    return list.map((p, idx) => {
+      const pCols = Math.max(1, Number(p.cols) || rg.cols);
+      const pRows = Math.max(1, Number(p.rows) || rg.rows);
+      const seg = { index: idx, startCol: curX, endCol: curX + pCols, cols: pCols, rows: pRows };
+      curX += pCols;
+      return seg;
+    });
   }
 
-  // 戰術胸掛容器整理：未裝備胸掛或換小胸掛時，保留合法格位物品，超界／不合規物品安全退回倉庫（絕不吞物）
-  function settleRig(s) {
-    s = s || get();
-    if (!Array.isArray(s.rigItems)) s.rigItems = [];
-    if (!s.rigItems.length) return 0;
-    const { cols, rows } = rigSize(s);
-    if (cols <= 0 || rows <= 0) {
-      const moved = s.rigItems.length;
-      s.rigItems.forEach(it => {
-        const clean = { ...it };
-        delete clean.gx; delete clean.gy;
-        s.stash.push(clean);
-      });
-      s.rigItems = [];
-      return moved;
+  function pocketSpanValid(pockets, gx, gy, w, h) {
+    if (!Array.isArray(pockets) || !pockets.length) return false;
+    return pockets.some(p => gx >= p.startCol && gx + w <= p.endCol && gy >= 0 && gy + h <= p.rows);
+  }
+
+  function ensureItemUid(it, prefix = 'it_', usedSet = null) {
+    if (!it || typeof it !== 'object') return '';
+    let uid = typeof it.uid === 'string' && it.uid.trim() ? it.uid.trim() : '';
+    if (!uid || (usedSet && usedSet.has(uid))) {
+      do {
+        uid = prefix + Date.now().toString(36).slice(-4) + '_' + Math.random().toString(36).slice(2, 8);
+      } while (usedSet && usedSet.has(uid));
+      it.uid = uid;
     }
+    if (usedSet) usedSet.add(uid);
+    return uid;
+  }
+
+  function findItemIdxByRefOrUid(list, target) {
+    if (!Array.isArray(list) || !target) return -1;
+    let idx = list.indexOf(target);
+    if (idx >= 0) return idx;
+    if (target.uid) {
+      idx = list.findIndex(x => x && x.uid === target.uid);
+    }
+    return idx;
+  }
+
+  // 背包座標保留與自動防吞物整理：原地保留物件參考（避免拖曳後參考斷裂造成複製），越界／未定位者重新排位，溢出安全退回倉庫
+  function settleBackpack(s) {
+    s = s || get();
+    if (!Array.isArray(s.backpackItems)) s.backpackItems = [];
+    if (!s.backpackItems.length) return 0;
+    const { cols, rows } = backpackSize(s);
     const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
     const mark = (gx, gy, w, h) => {
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) occ[gy + y][gx + x] = true;
@@ -540,30 +551,31 @@ window.GameStorage = (function () {
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (occ[gy + y][gx + x]) return false;
       return true;
     };
+    const seenUids = new Set();
     const kept = [], needRepack = [], rejected = [];
-    s.rigItems.forEach(it => {
-      if (!it || (GameData.canItemGoInRig && !GameData.canItemGoInRig(it))) {
-        if (it) rejected.push(it);
-        return;
-      }
+    s.backpackItems.forEach(it => {
+      if (!it || typeof it !== 'object') return;
+      ensureItemUid(it, 'bg_', seenUids);
       const w = Math.max(1, it.w || 1), h = Math.max(1, it.h || 1);
+      it.w = w; it.h = h; it.rotated = !!it.rotated;
       if (fitsAt(it.gx, it.gy, w, h)) {
         mark(it.gx, it.gy, w, h);
-        kept.push({ ...it, w, h, uid: it.uid || ('rg_' + Math.random().toString(36).slice(2, 9)) });
+        kept.push(it);
       } else {
-        needRepack.push({ ...it, w, h });
+        needRepack.push(it);
       }
     });
+    needRepack.sort((a, b) => (b.w * b.h) - (a.w * a.h));
     needRepack.forEach(it => {
       let placedPos = null;
-      const tryDims = [[it.w, it.h]];
-      if (it.w !== it.h) tryDims.push([it.h, it.w]);
-      for (const [tw, th] of tryDims) {
+      const tryDims = [[it.w, it.h, !!it.rotated]];
+      if (it.w !== it.h) tryDims.push([it.h, it.w, !it.rotated]);
+      for (const [tw, th, trot] of tryDims) {
         for (let r = 0; r <= rows - th && !placedPos; r++) {
           for (let c = 0; c <= cols - tw; c++) {
             if (fitsAt(c, r, tw, th)) {
               mark(c, r, tw, th);
-              placedPos = { gx: c, gy: r, w: tw, h: th };
+              placedPos = { gx: c, gy: r, w: tw, h: th, rotated: trot };
               break;
             }
           }
@@ -571,15 +583,227 @@ window.GameStorage = (function () {
         if (placedPos) break;
       }
       if (placedPos) {
-        kept.push({ ...it, ...placedPos, uid: it.uid || ('rg_' + Math.random().toString(36).slice(2, 9)) });
+        it.gx = placedPos.gx; it.gy = placedPos.gy; it.w = placedPos.w; it.h = placedPos.h; it.rotated = placedPos.rotated;
+        kept.push(it);
       } else {
         rejected.push(it);
       }
     });
     rejected.forEach(it => {
-      const clean = { ...it };
-      delete clean.gx; delete clean.gy;
-      s.stash.push(clean);
+      delete it.gx; delete it.gy;
+      s.stash.push(it);
+    });
+    s.backpackItems = kept;
+    return rejected.length;
+  }
+
+  function canPlaceInBackpackAt(item, gx, gy, ignoreItem = null) {
+    const s = get();
+    const { cols, rows } = backpackSize(s);
+    if (cols <= 0 || rows <= 0 || !item) return false;
+    const w = Math.max(1, item.w || 1), h = Math.max(1, item.h || 1);
+    if (!Number.isInteger(gx) || !Number.isInteger(gy) || gx < 0 || gy < 0 || gx + w > cols || gy + h > rows) return false;
+    for (const ex of (s.backpackItems || [])) {
+      if (!ex || ex === ignoreItem || (ignoreItem && ignoreItem.uid && ex.uid === ignoreItem.uid)) continue;
+      if (!Number.isInteger(ex.gx) || !Number.isInteger(ex.gy)) continue;
+      const ew = Math.max(1, ex.w || 1), eh = Math.max(1, ex.h || 1);
+      if (gx < ex.gx + ew && gx + w > ex.gx && gy < ex.gy + eh && gy + h > ex.gy) return false;
+    }
+    return true;
+  }
+
+  function placeItemInBackpackAt(item, gx, gy, ignoreItem = null) {
+    const s = get();
+    if (!Array.isArray(s.backpackItems)) s.backpackItems = [];
+    if (ignoreItem) ensureItemUid(ignoreItem, 'bg_');
+    settleBackpack(s);
+    if (!canPlaceInBackpackAt(item, gx, gy, ignoreItem)) return false;
+    if (ignoreItem) {
+      const idx = findItemIdxByRefOrUid(s.backpackItems, ignoreItem);
+      if (idx < 0) return false;
+      s.backpackItems.splice(idx, 1);
+    }
+    const w = Math.max(1, item.w || 1), h = Math.max(1, item.h || 1);
+    const usedUids = new Set(s.backpackItems.map(x => x && x.uid).filter(Boolean));
+    const placed = { ...item, gx, gy, w, h, rotated: !!item.rotated };
+    delete placed.stashGx; delete placed.stashGy; delete placed._stashGx; delete placed._stashGy;
+    ensureItemUid(placed, 'bg_', usedUids);
+    s.backpackItems.push(placed);
+    return placed;
+  }
+
+  function findFirstBackpackSlot(item, ignoreItem = null) {
+    const s = get();
+    settleBackpack(s);
+    const { cols, rows } = backpackSize(s);
+    if (cols <= 0 || rows <= 0 || !item) return null;
+    const w = Math.max(1, item.w || 1), h = Math.max(1, item.h || 1);
+    const dims = [[w, h, !!item.rotated]];
+    if (w !== h) dims.push([h, w, !item.rotated]);
+    for (const [tw, th, trot] of dims) {
+      const probe = { ...item, w: tw, h: th, rotated: trot };
+      for (let r = 0; r <= rows - th; r++) {
+        for (let c = 0; c <= cols - tw; c++) {
+          if (canPlaceInBackpackAt(probe, c, r, ignoreItem)) return { gx: c, gy: r, w: tw, h: th, rotated: trot };
+        }
+      }
+    }
+    return null;
+  }
+
+  function autoPlaceItemInBackpack(item) {
+    const slot = findFirstBackpackSlot(item);
+    if (!slot) return { ok: false, reason: 'bag_full' };
+    const placed = placeItemInBackpackAt({ ...item, w: slot.w, h: slot.h, rotated: slot.rotated }, slot.gx, slot.gy);
+    return placed ? { ok: true, item: placed, gx: slot.gx, gy: slot.gy } : { ok: false, reason: 'bag_full' };
+  }
+
+  function removeItemFromBackpack(uidOrIdx) {
+    const s = get();
+    if (!Array.isArray(s.backpackItems)) return null;
+    let idx = -1;
+    if (typeof uidOrIdx === 'number') idx = uidOrIdx;
+    else idx = s.backpackItems.findIndex(it => it && it.uid === uidOrIdx);
+    if (idx < 0 || idx >= s.backpackItems.length) return null;
+    const removed = s.backpackItems.splice(idx, 1)[0];
+    if (removed) {
+      delete removed.gx;
+      delete removed.gy;
+    }
+    return removed;
+  }
+
+  function canFitInBackpack(item) {
+    return !!findFirstBackpackSlot(item);
+  }
+
+  // 同類可堆疊物品自動合併（同口徑子彈堆疊、散彈補入未滿彈匣、同ID可堆疊消耗品）
+  function tryMergeStackItems(targetItem, incomingItem, previewOnly = false) {
+    if (!targetItem || !incomingItem || targetItem === incomingItem) return { ok: false };
+    // 1. 同彈種子彈堆疊合併
+    if (targetItem.gearType === 'ammo' && incomingItem.gearType === 'ammo' && targetItem.gearId && targetItem.gearId === incomingItem.gearId) {
+      const max = GameData.getAmmoStackMax ? GameData.getAmmoStackMax(targetItem.gearId) : 60;
+      const cur = Math.max(0, Number(targetItem.ammoCount ?? targetItem.ammoAmt) || 0);
+      const inc = Math.max(0, Number(incomingItem.ammoCount ?? incomingItem.ammoAmt) || 0);
+      if (cur >= max || inc <= 0) return { ok: false };
+      const add = Math.min(max - cur, inc);
+      if (previewOnly) return { ok: true, kind: 'ammo_stack', added: add, consumedAll: add >= inc };
+      if (GameData.setAmmoCount) GameData.setAmmoCount(targetItem, cur + add);
+      else targetItem.ammoCount = cur + add;
+      if (inc - add > 0) {
+        if (GameData.setAmmoCount) GameData.setAmmoCount(incomingItem, inc - add);
+        else incomingItem.ammoCount = inc - add;
+        return { ok: true, kind: 'ammo_stack', added: add, consumedAll: false };
+      }
+      return { ok: true, kind: 'ammo_stack', added: add, consumedAll: true };
+    }
+    // 2. 子彈拖到同彈種或空彈匣上 → 自動壓彈入匣
+    if (targetItem.gearType === 'magazine' && incomingItem.gearType === 'ammo' && incomingItem.gearId) {
+      const s = get();
+      const magId = String(targetItem.gearId || targetItem.id || '').replace(/^gear_/, '');
+      const cap = Math.max(1, Number(targetItem.maxRounds) || (GameData.getMagCapacityForWeapon ? GameData.getMagCapacityForWeapon(magId, s.equippedWeapon || '', s.equippedWeapon ? getWeaponMods(s.equippedWeapon) : {}) : 30));
+      const curR = Math.max(0, Number(targetItem.rounds ?? targetItem.loadedRounds ?? targetItem.ammoCount) || 0);
+      const curAid = targetItem.ammoId || targetItem.loadedAmmoId || '';
+      const inc = Math.max(0, Number(incomingItem.ammoCount ?? incomingItem.ammoAmt) || 0);
+      if (curR >= cap || inc <= 0) return { ok: false };
+      if (curR > 0 && curAid && curAid !== incomingItem.gearId) return { ok: false };
+      const add = Math.min(cap - curR, inc);
+      if (previewOnly) return { ok: true, kind: 'mag_topup', added: add, consumedAll: add >= inc };
+      const am = GameData.AMMO_TIERS && GameData.AMMO_TIERS[incomingItem.gearId];
+      targetItem.ammoId = incomingItem.gearId;
+      targetItem.loadedAmmoId = incomingItem.gearId;
+      targetItem.loadedAmmoName = am ? am.name : '';
+      targetItem.rounds = curR + add;
+      targetItem.loadedRounds = curR + add;
+      targetItem.ammoCount = curR + add;
+      targetItem.maxRounds = cap;
+      if (inc - add > 0) {
+        if (GameData.setAmmoCount) GameData.setAmmoCount(incomingItem, inc - add);
+        else incomingItem.ammoCount = inc - add;
+        return { ok: true, kind: 'mag_topup', added: add, consumedAll: false };
+      }
+      return { ok: true, kind: 'mag_topup', added: add, consumedAll: true };
+    }
+    return { ok: false };
+  }
+
+  function rigSize(s) {
+    s = s || get();
+    const rg = s.equippedRig && GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[s.equippedRig];
+    return rg ? { cols: rg.cols, rows: rg.rows } : { cols: 0, rows: 0 };
+  }
+
+  // 戰術胸掛容器整理：原地保留物件參考（防拖曳複製），未裝備或換小胸掛時安全退回倉庫（絕不吞物）
+  function settleRig(s) {
+    s = s || get();
+    if (!Array.isArray(s.rigItems)) s.rigItems = [];
+    if (!s.rigItems.length) return 0;
+    const { cols, rows } = rigSize(s);
+    if (cols <= 0 || rows <= 0) {
+      const moved = s.rigItems.length;
+      s.rigItems.forEach(it => {
+        if (!it) return;
+        delete it.gx; delete it.gy;
+        s.stash.push(it);
+      });
+      s.rigItems = [];
+      return moved;
+    }
+    const pockets = rigPockets(s);
+    const occ = Array.from({ length: rows }, () => Array(cols).fill(false));
+    const mark = (gx, gy, w, h) => {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) occ[gy + y][gx + x] = true;
+    };
+    const fitsAt = (gx, gy, w, h) => {
+      if (!Number.isInteger(gx) || !Number.isInteger(gy) || gx < 0 || gy < 0 || gx + w > cols || gy + h > rows) return false;
+      if (!pocketSpanValid(pockets, gx, gy, w, h)) return false;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (occ[gy + y][gx + x]) return false;
+      return true;
+    };
+    const seenUids = new Set();
+    const kept = [], needRepack = [], rejected = [];
+    s.rigItems.forEach(it => {
+      if (!it || typeof it !== 'object') return;
+      ensureItemUid(it, 'rg_', seenUids);
+      if (GameData.canItemGoInRig && !GameData.canItemGoInRig(it)) {
+        rejected.push(it);
+        return;
+      }
+      const w = Math.max(1, it.w || 1), h = Math.max(1, it.h || 1);
+      it.w = w; it.h = h; it.rotated = !!it.rotated;
+      if (fitsAt(it.gx, it.gy, w, h)) {
+        mark(it.gx, it.gy, w, h);
+        kept.push(it);
+      } else {
+        needRepack.push(it);
+      }
+    });
+    needRepack.forEach(it => {
+      let placedPos = null;
+      const tryDims = [[it.w, it.h, !!it.rotated]];
+      if (it.w !== it.h) tryDims.push([it.h, it.w, !it.rotated]);
+      for (const [tw, th, trot] of tryDims) {
+        for (let r = 0; r <= rows - th && !placedPos; r++) {
+          for (let c = 0; c <= cols - tw; c++) {
+            if (fitsAt(c, r, tw, th)) {
+              mark(c, r, tw, th);
+              placedPos = { gx: c, gy: r, w: tw, h: th, rotated: trot };
+              break;
+            }
+          }
+        }
+        if (placedPos) break;
+      }
+      if (placedPos) {
+        it.gx = placedPos.gx; it.gy = placedPos.gy; it.w = placedPos.w; it.h = placedPos.h; it.rotated = placedPos.rotated;
+        kept.push(it);
+      } else {
+        rejected.push(it);
+      }
+    });
+    rejected.forEach(it => {
+      delete it.gx; delete it.gy;
+      s.stash.push(it);
     });
     s.rigItems = kept;
     return rejected.length;
@@ -592,6 +816,7 @@ window.GameStorage = (function () {
     if (GameData.canItemGoInRig && !GameData.canItemGoInRig(item)) return false;
     const w = Math.max(1, item.w || 1), h = Math.max(1, item.h || 1);
     if (!Number.isInteger(gx) || !Number.isInteger(gy) || gx < 0 || gy < 0 || gx + w > cols || gy + h > rows) return false;
+    if (!pocketSpanValid(rigPockets(s), gx, gy, w, h)) return false;
     for (const ex of (s.rigItems || [])) {
       if (!ex || ex === ignoreItem || (ignoreItem && ignoreItem.uid && ex.uid === ignoreItem.uid)) continue;
       const ew = Math.max(1, ex.w || 1), eh = Math.max(1, ex.h || 1);
@@ -603,13 +828,19 @@ window.GameStorage = (function () {
   function placeItemInRigAt(item, gx, gy, ignoreItem = null) {
     const s = get();
     if (!Array.isArray(s.rigItems)) s.rigItems = [];
+    if (ignoreItem) ensureItemUid(ignoreItem, 'rg_');
+    settleRig(s);
     if (!canPlaceInRigAt(item, gx, gy, ignoreItem)) return false;
     if (ignoreItem) {
-      const idx = s.rigItems.findIndex(x => x === ignoreItem || (ignoreItem.uid && x.uid === ignoreItem.uid));
-      if (idx >= 0) s.rigItems.splice(idx, 1);
+      const idx = findItemIdxByRefOrUid(s.rigItems, ignoreItem);
+      if (idx < 0) return false;
+      s.rigItems.splice(idx, 1);
     }
     const w = Math.max(1, item.w || 1), h = Math.max(1, item.h || 1);
-    const placed = { ...item, gx, gy, w, h, uid: item.uid || ('rg_' + Math.random().toString(36).slice(2, 9)) };
+    const usedUids = new Set(s.rigItems.map(x => x && x.uid).filter(Boolean));
+    const placed = { ...item, gx, gy, w, h, rotated: !!item.rotated };
+    delete placed.stashGx; delete placed.stashGy; delete placed._stashGx; delete placed._stashGy;
+    ensureItemUid(placed, 'rg_', usedUids);
     s.rigItems.push(placed);
     return placed;
   }
@@ -1121,6 +1352,8 @@ window.GameStorage = (function () {
     s[field] = '';
     if (type === 'rig' && !keepRigContents) {
       settleRig(s);
+    } else if (type === 'backpack' && !keepRigContents) {
+      settleBackpack(s);
     }
     const tbl = gearTable(type);
     const cfg = tbl && tbl[id];
@@ -1140,15 +1373,21 @@ window.GameStorage = (function () {
     return addItemToStash(item);
   }
 
-  // 穿上一件已離開倉庫的裝備；換胸掛時自動保留放得下的胸掛內物品，溢出者安全退回倉庫
+  // 穿上一件已離開倉庫的裝備；換胸掛／背包時自動保留合法座標物品，溢出者安全退回倉庫
   function wearGear(type, item) {
     const s = get();
-    unequipToStash(type, type === 'rig');
+    unequipToStash(type, type === 'rig' || type === 'backpack');
     s[GEAR_FIELDS[type]] = item.gearId;
     if (type === 'rig') {
       if (!Array.isArray(s.ownedRigs)) s.ownedRigs = [];
       if (!s.ownedRigs.includes(item.gearId)) s.ownedRigs.push(item.gearId);
       settleRig(s);
+      return;
+    }
+    if (type === 'backpack') {
+      if (!Array.isArray(s.ownedBackpacks)) s.ownedBackpacks = [];
+      if (!s.ownedBackpacks.includes(item.gearId)) s.ownedBackpacks.push(item.gearId);
+      settleBackpack(s);
       return;
     }
     if (type !== 'weapon') return;
@@ -1417,8 +1656,137 @@ window.GameStorage = (function () {
     const s = get();
     if (!Array.isArray(s.soloStash)) s.soloStash = [];
     const target = isSolo ? s.soloStash : s.stash;
-    target.push({ ...item, w, h, uid: item.uid || ('st_' + Math.random().toString(36).slice(2, 9)) });
+    const usedUids = new Set(target.map(x => x && x.uid).filter(Boolean));
+    const copy = { ...item, w, h };
+    delete copy.gx; delete copy.gy;
+    ensureItemUid(copy, 'st_', usedUids);
+    target.push(copy);
     return true;
+  }
+
+  // 大廳跨容器原子搬移／合併／交換（胸掛 ↔ 背包 ↔ 倉庫）：嚴格守恆、先驗證後提交、失敗零異動零複製
+  function atomicMoveLobbyItem({ source, item, targetZone, gx, gy, w, h, rotated, mode = 'place', targetItem = null } = {}) {
+    const s = get();
+    if (!item || !source || !targetZone) return { ok: false, reason: 'invalid_args' };
+    const getList = z => z === 'rig' ? (s.rigItems || (s.rigItems = []))
+      : (z === 'backpack' ? (s.backpackItems || (s.backpackItems = []))
+      : (z === 'stash' ? (s.stash || (s.stash = [])) : null));
+    const srcList = getList(source);
+    const dstList = getList(targetZone);
+    if (!srcList || !dstList) return { ok: false, reason: 'invalid_container' };
+
+    const srcIdx = findItemIdxByRefOrUid(srcList, item);
+    if (srcIdx < 0) return { ok: false, reason: 'source_missing' };
+    const realSrc = srcList[srcIdx];
+    const nw = Math.max(1, Number(w) || realSrc.w || 1);
+    const nh = Math.max(1, Number(h) || realSrc.h || 1);
+    const nrot = rotated != null ? !!rotated : !!realSrc.rotated;
+
+    // 1. 堆疊合併（防自我合併）
+    if (mode === 'merge') {
+      if (!targetItem) return { ok: false, reason: 'target_missing' };
+      const dstIdx = findItemIdxByRefOrUid(dstList, targetItem);
+      if (dstIdx < 0) return { ok: false, reason: 'target_missing' };
+      const realDst = dstList[dstIdx];
+      if (realDst === realSrc || (realDst.uid && realDst.uid === realSrc.uid)) return { ok: false, reason: 'self_merge' };
+      const mr = tryMergeStackItems(realDst, realSrc, false);
+      if (!mr || !mr.ok) return { ok: false, reason: 'merge_rejected' };
+      if (mr.consumedAll) {
+        const curSrcIdx = findItemIdxByRefOrUid(srcList, realSrc);
+        if (curSrcIdx >= 0) srcList.splice(curSrcIdx, 1);
+      }
+      return { ok: true, mode: 'merge', consumedAll: !!mr.consumedAll };
+    }
+
+    // 2. 位置交換（雙方皆存在、非同物、先做快照以便失敗完整回滾）
+    if (mode === 'swap') {
+      if (!targetItem) return { ok: false, reason: 'target_missing' };
+      const dstIdx = findItemIdxByRefOrUid(dstList, targetItem);
+      if (dstIdx < 0) return { ok: false, reason: 'target_missing' };
+      const realDst = dstList[dstIdx];
+      if (realDst === realSrc || (realDst.uid && realDst.uid === realSrc.uid)) return { ok: false, reason: 'self_swap' };
+
+      const origGx = Number.isInteger(realSrc.gx) ? realSrc.gx : (Number.isInteger(realSrc.stashGx) ? realSrc.stashGx : (Number.isInteger(realSrc._stashGx) ? realSrc._stashGx : 0));
+      const origGy = Number.isInteger(realSrc.gy) ? realSrc.gy : (Number.isInteger(realSrc.stashGy) ? realSrc.stashGy : (Number.isInteger(realSrc._stashGy) ? realSrc._stashGy : 0));
+      const snapRig = s.rigItems.slice();
+      const snapBag = s.backpackItems.slice();
+      const snapStash = s.stash.slice();
+      const rollback = () => { s.rigItems = snapRig; s.backpackItems = snapBag; s.stash = snapStash; };
+
+      // 先同時移出兩物（注意同容器時避免索引漂移）
+      srcList.splice(srcIdx, 1);
+      const dstIdx2 = findItemIdxByRefOrUid(dstList, realDst);
+      if (dstIdx2 < 0) { rollback(); return { ok: false, reason: 'target_missing' }; }
+      dstList.splice(dstIdx2, 1);
+
+      const movedSrc = { ...realSrc, w: nw, h: nh, rotated: nrot };
+      const movedDst = { ...realDst };
+      delete movedSrc.gx; delete movedSrc.gy; delete movedSrc.stashGx; delete movedSrc.stashGy; delete movedSrc._stashGx; delete movedSrc._stashGy;
+      delete movedDst.gx; delete movedDst.gy; delete movedDst.stashGx; delete movedDst.stashGy; delete movedDst._stashGx; delete movedDst._stashGy;
+
+      let ok1 = false, ok2 = false;
+      if (targetZone === 'rig') ok1 = !!placeItemInRigAt(movedSrc, gx, gy);
+      else if (targetZone === 'backpack') ok1 = !!placeItemInBackpackAt(movedSrc, gx, gy);
+      else if (targetZone === 'stash') { movedSrc.stashGx = gx; movedSrc.stashGy = gy; ok1 = addItemToStash(movedSrc); }
+
+      if (ok1) {
+        if (source === 'rig') ok2 = !!placeItemInRigAt(movedDst, origGx, origGy);
+        else if (source === 'backpack') ok2 = !!placeItemInBackpackAt(movedDst, origGx, origGy);
+        else if (source === 'stash') { movedDst.stashGx = origGx; movedDst.stashGy = origGy; ok2 = addItemToStash(movedDst); }
+      }
+      if (!ok1 || !ok2) {
+        rollback();
+        return { ok: false, reason: 'swap_no_space' };
+      }
+      return { ok: true, mode: 'swap' };
+    }
+
+    // 3. 一般移動／原容器重排
+    if (source === targetZone) {
+      if (source === 'stash') {
+        if (realSrc.stashGx === gx && realSrc.stashGy === gy && realSrc.w === nw && realSrc.h === nh && !!realSrc.rotated === nrot) {
+          return { ok: true, noop: true };
+        }
+        realSrc.w = nw; realSrc.h = nh; realSrc.rotated = nrot;
+        realSrc.stashGx = gx; realSrc.stashGy = gy;
+        return { ok: true, mode: 'place' };
+      }
+      if (realSrc.gx === gx && realSrc.gy === gy && realSrc.w === nw && realSrc.h === nh && !!realSrc.rotated === nrot) {
+        return { ok: true, noop: true };
+      }
+      const probe = { ...realSrc, w: nw, h: nh, rotated: nrot };
+      const placed = source === 'rig'
+        ? placeItemInRigAt(probe, gx, gy, realSrc)
+        : placeItemInBackpackAt(probe, gx, gy, realSrc);
+      return placed ? { ok: true, mode: 'place', item: placed } : { ok: false, reason: 'place_failed' };
+    }
+
+    // 跨容器移動：先檢查目標能否放入，確認成立才從來源移除再寫入目標
+    const moved = { ...realSrc, w: nw, h: nh, rotated: nrot };
+    delete moved.gx; delete moved.gy; delete moved.stashGx; delete moved.stashGy; delete moved._stashGx; delete moved._stashGy;
+    if (targetZone === 'rig') {
+      if (!canPlaceInRigAt(moved, gx, gy)) return { ok: false, reason: 'rig_invalid' };
+      srcList.splice(srcIdx, 1);
+      const placed = placeItemInRigAt(moved, gx, gy);
+      if (!placed) { srcList.splice(srcIdx, 0, realSrc); return { ok: false, reason: 'rig_failed' }; }
+      return { ok: true, mode: 'place', item: placed };
+    }
+    if (targetZone === 'backpack') {
+      if (!canPlaceInBackpackAt(moved, gx, gy)) return { ok: false, reason: 'bag_invalid' };
+      srcList.splice(srcIdx, 1);
+      const placed = placeItemInBackpackAt(moved, gx, gy);
+      if (!placed) { srcList.splice(srcIdx, 0, realSrc); return { ok: false, reason: 'bag_failed' }; }
+      return { ok: true, mode: 'place', item: placed };
+    }
+    if (targetZone === 'stash') {
+      srcList.splice(srcIdx, 1);
+      if (mode === 'place' && Number.isInteger(gx) && Number.isInteger(gy)) {
+        moved.stashGx = gx; moved.stashGy = gy;
+      }
+      addItemToStash(moved);
+      return { ok: true, mode };
+    }
+    return { ok: false, reason: 'unsupported' };
   }
 
   function getStashValue() {
@@ -1769,8 +2137,18 @@ window.GameStorage = (function () {
     purchaseGunsmithBuild,
     unequipToStash,
     wearGear,
+    backpackSize,
+    settleBackpack,
+    canPlaceInBackpackAt,
+    placeItemInBackpackAt,
+    findFirstBackpackSlot,
+    autoPlaceItemInBackpack,
+    removeItemFromBackpack,
     canFitInBackpack,
+    tryMergeStackItems,
     rigSize,
+    rigPockets,
+    pocketSpanValid,
     settleRig,
     canPlaceInRigAt,
     placeItemInRigAt,
@@ -1794,6 +2172,9 @@ window.GameStorage = (function () {
     getStashExpandCost,
     canFitInStash,
     addItemToStash,
+    ensureItemUid,
+    findItemIdxByRefOrUid,
+    atomicMoveLobbyItem,
     addMail,
     getEcon,
     setHighTierInsurance,
