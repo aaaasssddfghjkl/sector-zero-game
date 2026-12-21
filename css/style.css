@@ -15813,6 +15813,39 @@ html body .pd-slot-thumb {
   justify-content: center;
   overflow: hidden;
 }
+/* 头盔与装甲槽位：纯图样展示，去除多余小格子边框与底框，保留下拉切换与防护数值 */
+html body #pd-card-helmet .pd-slot-thumb,
+html body #pd-card-armor .pd-slot-thumb {
+  width: 48px;
+  height: 48px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+html body #pd-card-helmet .pd-slot-thumb .item-3d-thumb,
+html body #pd-card-armor .pd-slot-thumb .item-3d-thumb {
+  filter: drop-shadow(0 2px 6px rgba(44, 244, 255, 0.28));
+}
+html body #pd-card-helmet .tactical-eq-empty-ico,
+html body #pd-card-armor .tactical-eq-empty-ico {
+  width: 32px;
+  height: 32px;
+}
+html body .tactical-eq-tile[data-pd-slot="helmet"]::before,
+html body .tactical-eq-tile[data-pd-slot="armor"]::before {
+  display: none;
+}
+html body .tactical-eq-tile[data-pd-slot="helmet"] .tactical-eq-art,
+html body .tactical-eq-tile[data-pd-slot="armor"] .tactical-eq-art {
+  height: 44px;
+}
+html body .tactical-eq-tile[data-pd-slot="helmet"] .tactical-eq-art .item-3d-thumb,
+html body .tactical-eq-tile[data-pd-slot="armor"] .tactical-eq-art .item-3d-thumb {
+  max-height: 44px;
+  filter: drop-shadow(0 2px 6px rgba(44, 244, 255, 0.25));
+}
 html body .pd-slot-thumb .item-3d-wrap {
   width: 100% !important;
   height: 100% !important;
@@ -16103,4 +16136,316 @@ img.is-broken,
 .stage-fallback-panel .stage-fb-btn:hover {
   background: rgba(24, 62, 110, 0.95);
   color: #ffffff;
+}
+
+/* ==================== DELTA-FORCE STYLE ARMORY & STASH GRID OVERHAUL ==================== */
+html body #tab-stash .stash-layout {
+  gap: 12px !important;
+  align-items: start !important;
+}
+html body #tab-stash .equip-column,
+html body #tab-stash .warehouse-column {
+  background: #0c1017 !important;
+  border: 1px solid rgba(148, 163, 184, 0.16) !important;
+  border-radius: 6px !important;
+  padding: 10px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+}
+html body #tab-stash .df-container-lbl {
+  font-size: 12px;
+  font-weight: 800;
+  color: #cbd5e1;
+  letter-spacing: 0.4px;
+}
+html body #tab-stash .df-vault-toolbar {
+  padding: 6px 8px;
+  margin-bottom: 6px !important;
+  background: #121721;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 5px;
+}
+html body #tab-stash .df-vault-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fbbf24;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  white-space: nowrap;
+}
+html body #tab-stash .df-scope-tab {
+  padding: 3px 9px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  border-radius: 4px !important;
+  white-space: nowrap;
+}
+html body #tab-stash .df-tool-btn {
+  padding: 3px 9px !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  border-radius: 4px !important;
+  white-space: nowrap;
+}
+html body #tab-stash .df-cat-filters {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 2px 0 6px 0;
+  margin-bottom: 6px;
+  scrollbar-width: none;
+}
+html body #tab-stash .df-cat-filters::-webkit-scrollbar {
+  display: none;
+}
+html body #tab-stash .df-cat-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: #121721;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+html body #tab-stash .df-cat-pill:hover {
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.4);
+}
+html body #tab-stash .df-cat-pill.active {
+  color: #fef3c7;
+  background: rgba(232, 168, 56, 0.16);
+  border-color: #e8a838;
+  box-shadow: inset 0 -2px 0 #e8a838;
+}
+html body #tab-stash .df-cat-cnt {
+  font-style: normal;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: #64748b;
+}
+html body #tab-stash .df-cat-pill.active .df-cat-cnt {
+  color: #fbbf24;
+}
+
+/* Selected Bar with full item name + labeled tactical action buttons */
+html body #tab-stash #stash-selected-bar {
+  background: #121721 !important;
+  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  border-left: 3px solid #e8a838 !important;
+  border-radius: 5px !important;
+  padding: 8px 10px !important;
+  margin-bottom: 8px !important;
+}
+html body #tab-stash .ssb-name {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+html body #tab-stash .df-ssb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+html body #tab-stash .df-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px !important;
+  border-radius: 4px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  white-space: nowrap;
+}
+html body #tab-stash .df-act-btn.danger {
+  border-color: rgba(248, 113, 113, 0.5) !important;
+  color: #fca5a5 !important;
+}
+html body #tab-stash .df-act-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.16) !important;
+}
+
+/* Precision Delta-Force Warehouse Grid Chassis (synced to JS CELL=56/40/32) */
+html body #tab-stash #stash-items-grid.stash-items-grid {
+  position: relative !important;
+  grid-template-columns: repeat(10, 56px) !important;
+  gap: 3px !important;
+  padding: 8px !important;
+  width: fit-content !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  background: #080b10 !important;
+  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  border-radius: 6px !important;
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.65) !important;
+}
+html body #tab-stash #stash-items-grid .stash-bg-cell {
+  width: 56px !important;
+  height: 56px !important;
+  aspect-ratio: auto !important;
+  border-radius: 3px !important;
+  background:
+    linear-gradient(145deg, rgba(19, 25, 34, 0.9), rgba(12, 16, 23, 0.95)) !important;
+  border: 1px solid rgba(148, 163, 184, 0.11) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025) !important;
+}
+html body #tab-stash #stash-items-grid .stash-bg-cell::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  opacity: 0.22;
+  background:
+    linear-gradient(90deg, #94a3b8 0 4px, transparent 4px) left top / 100% 1px no-repeat,
+    linear-gradient(180deg, #94a3b8 0 4px, transparent 4px) left top / 1px 100% no-repeat,
+    linear-gradient(270deg, #94a3b8 0 4px, transparent 4px) right bottom / 100% 1px no-repeat,
+    linear-gradient(0deg, #94a3b8 0 4px, transparent 4px) right bottom / 1px 100% no-repeat;
+}
+
+/* Crisp 6-Tier Delta-Force Item Cards */
+html body #tab-stash .stash-grid-item.zt-grid-item,
+html body .zt-grid-item {
+  border-radius: 4px !important;
+  border-width: 1px !important;
+  border-color: color-mix(in srgb, var(--tier) 62%, rgba(15, 23, 42, 0.8)) !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--tier) 19%, #141a24) 0%, color-mix(in srgb, var(--tier) 7%, #0c1017) 100%) !important;
+  box-shadow: inset 0 2.5px 0 var(--tier), 0 2px 6px rgba(0, 0, 0, 0.45) !important;
+}
+html body #tab-stash .stash-grid-item.zt-grid-item::before,
+html body .zt-grid-item::before {
+  display: none !important;
+}
+html body #tab-stash .stash-grid-item.zt-grid-item:hover {
+  z-index: 8;
+  transform: translateY(-1px);
+  border-color: var(--tier) !important;
+  box-shadow: inset 0 2.5px 0 var(--tier), 0 4px 12px rgba(0, 0, 0, 0.55), 0 0 10px color-mix(in srgb, var(--tier) 38%, transparent) !important;
+}
+html body #tab-stash .stash-grid-item.zt-grid-item.selected {
+  z-index: 9 !important;
+  outline: 2px solid #e8a838 !important;
+  outline-offset: -1px !important;
+  box-shadow: inset 0 2.5px 0 #e8a838, 0 0 14px rgba(232, 168, 56, 0.5) !important;
+}
+
+/* Four-Quadrant Card Typography */
+html body .zt-card-tag {
+  top: 4px !important;
+  left: 3px !important;
+  max-width: calc(100% - 26px) !important;
+  padding: 0 3.5px !important;
+  font-size: 8.5px !important;
+  font-weight: 800 !important;
+  border-radius: 2px !important;
+  background: rgba(6, 9, 14, 0.84) !important;
+  color: #f1f5f9 !important;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+html body .df-card-top-right {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  z-index: 5;
+  padding: 0 3px;
+  border-radius: 2px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1.3;
+  pointer-events: none;
+  background: rgba(6, 9, 14, 0.82);
+}
+html body .df-card-top-right.mod-dots {
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+html body .df-card-top-right.pen-tag {
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+html body .df-card-top-right.dim-tag {
+  color: #94a3b8;
+}
+html body .zt-num-badge.ammo-count-badge {
+  background: rgba(15, 11, 4, 0.9) !important;
+  border: 1px solid rgba(251, 191, 36, 0.6) !important;
+  color: #fde68a !important;
+  font-size: 10px !important;
+  padding: 0 4px !important;
+}
+html body .df-val-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  z-index: 5;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: rgba(6, 9, 14, 0.84);
+  color: #fbbf24;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+/* Exact JS <-> CSS Grid Sync on Landscape Phone (CELL=40, GAP=2, PAD=4) */
+@media (max-height: 500px) and (orientation: landscape) {
+  html body #tab-stash #stash-items-grid.stash-items-grid {
+    grid-template-columns: repeat(10, 40px) !important;
+    gap: 2px !important;
+    padding: 4px !important;
+    width: fit-content !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+  }
+  html body #tab-stash #stash-items-grid .stash-bg-cell {
+    width: 40px !important;
+    height: 40px !important;
+  }
+}
+html body.virtual-landscape #tab-stash #stash-items-grid.stash-items-grid {
+  grid-template-columns: repeat(10, 40px) !important;
+  gap: 2px !important;
+  padding: 4px !important;
+  width: fit-content !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+}
+html body.virtual-landscape #tab-stash #stash-items-grid .stash-bg-cell {
+  width: 40px !important;
+  height: 40px !important;
+}
+
+/* Exact JS <-> CSS Grid Sync on Portrait Phone (CELL=32, GAP=2, PAD=4) */
+@media (max-width: 640px) {
+  html body #tab-stash #stash-items-grid.stash-items-grid {
+    grid-template-columns: repeat(10, 32px) !important;
+    gap: 2px !important;
+    padding: 4px !important;
+    width: fit-content !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+  }
+  html body #tab-stash #stash-items-grid .stash-bg-cell {
+    width: 32px !important;
+    height: 32px !important;
+  }
+  html body #tab-stash .ssb-name {
+    max-width: 160px;
+  }
 }

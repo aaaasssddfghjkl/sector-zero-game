@@ -7171,42 +7171,72 @@ window.GameModels = (function () {
       valve.position.y = 0.505;
       body.add(valve);
     } else if (rawId === 'skynet_matrix') {
-      // 20. 天网核心矩阵 (Remodeled): Sculpted 12-beam titanium hypercube frame + 8 corner emitters + obsidian AI monolith
-      const frame = wireCage(0.30, 0.018, steel, 0, 0.31, 0);
-      [-0.15, 0.15].forEach(cx => [-0.15, 0.15].forEach(cy => [-0.15, 0.15].forEach(cz => {
-        frame.add(sphere(0.022, glowMat(0xff2a44), cx, cy, cz));
+      // 20. 渊网中枢矩阵 (Deluxe Remodel): 阶梯黑金基座 + 四爪托架 + 12棱钛金超立方 + 黑曜正十二面体核心 + 双轴全息数据环
+      body.add(cyl(0.19, 0.22, 0.048, 6, obsidianMat, 0, 0.068, 0));
+      body.add(cyl(0.15, 0.175, 0.024, 6, goldRichMat, 0, 0.102, 0));
+      for (let c = 0; c < 4; c++) {
+        const a = (c / 4) * Math.PI * 2 + Math.PI / 4;
+        const claw = bevelBox(0.022, 0.11, 0.028, goldMat, Math.cos(a) * 0.145, 0.15, Math.sin(a) * 0.145, 0.004);
+        claw.rotation.set(Math.sin(a) * 0.25, -a, -Math.cos(a) * 0.25);
+        body.add(claw);
+      }
+      const frame = wireCage(0.28, 0.016, steel, 0, 0.34, 0);
+      [-0.14, 0.14].forEach(cx => [-0.14, 0.14].forEach(cy => [-0.14, 0.14].forEach(cz => {
+        frame.add(sphere(0.020, glowMat(0xff2a44), cx, cy, cz));
+        frame.add(sphere(0.011, goldRichMat, cx * 0.92, cy * 0.92, cz * 0.92));
       })));
       body.add(frame);
-      spinParts.push({ mesh: frame, sx: 0.9, sy: 1.7 });
-      const monolith = bevelBox(0.16, 0.22, 0.16, mat(0x16070c, 0x3b0812, 0.16, 0.92), 0, 0.31, 0, 0.022);
-      monolith.add(bevelBox(0.172, 0.022, 0.172, glowMat(0xff3b4e), 0, 0, 0, 0.004));
-      monolith.add(bevelBox(0.022, 0.23, 0.172, glowMat(0xff3b4e), 0, 0, 0, 0.004));
+      spinParts.push({ mesh: frame, sx: 0.75, sy: 1.45 });
+      const monolith = new THREE.Mesh(new THREE.DodecahedronGeometry(0.115, 0), mat(0x16070c, 0x450816, 0.12, 0.94));
+      monolith.position.y = 0.34;
+      const band1 = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.008, 8, 24), glowMat(0xff3b5c));
+      const band2 = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.008, 8, 24), goldRichMat);
+      band2.rotation.x = Math.PI / 2;
+      monolith.add(band1, band2);
       body.add(monolith);
-      spinParts.push({ mesh: monolith, sx: -1.4, sy: -2.3 });
+      spinParts.push({ mesh: monolith, sx: -1.3, sy: -2.2 });
+      const scanRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.007, 8, 36), glowMat(0xff4d6d, 0.88));
+      scanRing.position.y = 0.34;
+      scanRing.rotation.x = Math.PI / 2 + 0.35;
+      body.add(scanRing);
+      spinParts.push({ mesh: scanRing, sy: 2.8, sz: 0.9 });
     } else if (rawId === 'star_heart') {
-      // 21. 零号协议·星核 (Remodeled): Stepped obsidian cradle + faceted crimson star core + 3 orbital eclipse rings
-      body.add(cyl(0.17, 0.21, 0.06, 6, obsidianMat, 0, 0.07, 0));
-      body.add(cyl(0.13, 0.16, 0.035, 6, goldMat, 0, 0.115, 0));
-      const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.155, 0), new THREE.MeshStandardMaterial({
-        color: 0xff2a4b, emissive: 0xff1e42, emissiveIntensity: 1.3, roughness: 0.08, metalness: 0.45
+      // 21. 源初协议·星核 (Deluxe Remodel): 三阶黑金祭坛 + 四爪鎏金托 + 透明晶罩 + 切面红宝石星核 + 三层星蚀光环
+      body.add(cyl(0.19, 0.225, 0.052, 6, obsidianMat, 0, 0.072, 0));
+      body.add(cyl(0.15, 0.18, 0.030, 6, goldRichMat, 0, 0.112, 0));
+      body.add(cyl(0.11, 0.135, 0.022, 6, obsidianMat, 0, 0.138, 0));
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const prong = bevelBox(0.020, 0.14, 0.026, goldRichMat, Math.cos(a) * 0.125, 0.20, Math.sin(a) * 0.125, 0.005);
+        prong.rotation.z = Math.cos(a) * 0.32;
+        prong.rotation.x = -Math.sin(a) * 0.32;
+        body.add(prong);
+      }
+      const shell = new THREE.Mesh(new THREE.OctahedronGeometry(0.185, 1), glassMat(0xff5c7c, 0.24));
+      shell.scale.set(1, 1.28, 1);
+      shell.position.y = 0.37;
+      body.add(shell);
+      const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.132, 0), new THREE.MeshStandardMaterial({
+        color: 0xff2248, emissive: 0xff163a, emissiveIntensity: 1.45, roughness: 0.06, metalness: 0.42
       }));
-      heart.scale.set(1, 1.38, 1);
-      heart.position.y = 0.36;
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.012, 8, 24), goldRichMat);
+      heart.scale.set(1, 1.42, 1);
+      heart.position.y = 0.37;
+      const innerSpark = new THREE.Mesh(new THREE.OctahedronGeometry(0.062, 0), glowMat(0xfff0d4));
+      heart.add(innerSpark);
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.011, 10, 28), goldRichMat);
       collar.rotation.x = Math.PI / 2;
       heart.add(collar);
       body.add(heart);
-      spinParts.push({ mesh: heart, sy: 2.5 });
-      const eRing1 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.016, 10, 32), goldRichMat);
-      eRing1.position.y = 0.36;
-      eRing1.rotation.set(0.55, 0.2, 0);
-      body.add(eRing1);
-      spinParts.push({ mesh: eRing1, sx: 1.8, sy: 3.1 });
-      const eRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.013, 10, 32), glowMat(0xff3b5c));
-      eRing2.position.y = 0.36;
-      eRing2.rotation.set(-0.6, -0.35, 0);
-      body.add(eRing2);
-      spinParts.push({ mesh: eRing2, sx: -2.1, sy: -2.7 });
+      spinParts.push({ mesh: heart, sy: 2.4 });
+      const eRing1 = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.013, 10, 36), goldRichMat);
+      eRing1.position.y = 0.37; eRing1.rotation.set(0.55, 0.2, 0);
+      body.add(eRing1); spinParts.push({ mesh: eRing1, sx: 1.6, sy: 2.9 });
+      const eRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.275, 0.010, 10, 36), glowMat(0xff3b5c));
+      eRing2.position.y = 0.37; eRing2.rotation.set(-0.62, -0.35, 0);
+      body.add(eRing2); spinParts.push({ mesh: eRing2, sx: -1.9, sy: -2.6 });
+      const eRing3 = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.006, 8, 36), glowMat(0xffd038, 0.85));
+      eRing3.position.y = 0.37; eRing3.rotation.set(1.1, 0.4, 0.3);
+      body.add(eRing3); spinParts.push({ mesh: eRing3, sy: 2.2, sz: -1.8 });
     } else if (rawId === 'bolts') {
       body.add(bevelBox(0.32, 0.08, 0.24, metalDark, 0, 0.14, 0, 0.012));
       [[-0.08, -0.05], [0.08, -0.05], [-0.08, 0.05], [0.08, 0.05]].forEach(([bx, bz]) => {
@@ -7359,39 +7389,58 @@ window.GameModels = (function () {
       const qRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.014, 8, 24), goldMat);
       qRing.rotation.x = Math.PI / 2; qRing.position.y = 0.30; body.add(qRing); spinParts.push({ mesh: qRing, sz: 2.5 });
     } else if (rawId === 'eclipse_crown') {
-      // 38. 星蚀皇冠遗物 (Remodeled): Smooth turned imperial circlet + 8 tapered spires + ruby prisms + levitating halo core
+      // 38. 星蚀皇冠遗物 (Deluxe Remodel): 黑曜丝绒展柱 + 双层雕花鎏金冠身 + 8尖塔红宝珠 + 悬浮双环星蚀红钻
+      body.add(cyl(0.145, 0.175, 0.08, 24, mat(0x200a14, 0x0a0206, 0.72, 0.18), 0, 0.09, 0));
+      body.add(cyl(0.152, 0.152, 0.018, 24, goldRichMat, 0, 0.132, 0));
       const crownBody = lathe([
-        [0.148, 0.0], [0.162, 0.015], [0.158, 0.065], [0.188, 0.115], [0.172, 0.122]
-      ], 28, goldRichMat, 0, 0.14, 0);
+        [0.146, 0.0], [0.165, 0.014], [0.160, 0.068], [0.194, 0.122], [0.178, 0.130], [0.148, 0.065]
+      ], 32, goldRichMat, 0, 0.14, 0);
       body.add(crownBody);
-      body.add(cyl(0.165, 0.165, 0.025, 24, obsidianMat, 0, 0.195, 0));
+      body.add(cyl(0.168, 0.168, 0.026, 28, obsidianMat, 0, 0.195, 0));
+      body.add(cyl(0.171, 0.171, 0.008, 28, glowMat(0xff2a44), 0, 0.195, 0));
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
-        const spireH = (i % 2 === 0) ? 0.13 : 0.085;
-        body.add(cyl(0.005, 0.026, spireH, 6, goldRichMat, Math.cos(a) * 0.174, 0.255 + spireH * 0.45, Math.sin(a) * 0.174));
+        const tall = (i % 2 === 0);
+        const spireH = tall ? 0.155 : 0.095;
+        const sx = Math.cos(a) * 0.176, sz = Math.sin(a) * 0.176;
+        body.add(cyl(0.004, 0.026, spireH, 6, goldRichMat, sx, 0.262 + spireH * 0.44, sz));
+        body.add(sphere(tall ? 0.016 : 0.011, tall ? glowMat(0xff3b5c) : goldMat, sx, 0.268 + spireH * 0.92, sz));
+        const gem = new THREE.Mesh(new THREE.OctahedronGeometry(tall ? 0.026 : 0.018, 0), glowMat(tall ? 0xff2a44 : 0xffd038));
+        gem.position.set(Math.cos(a) * 0.175, 0.196, Math.sin(a) * 0.175);
+        body.add(gem);
+      }
+      const cCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.088, 0), glowMat(0xff2a4b));
+      cCore.scale.set(1, 1.35, 1);
+      cCore.position.y = 0.37; body.add(cCore); spinParts.push({ mesh: cCore, sy: 2.6 });
+      const cHalo = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.009, 10, 32), goldRichMat);
+      cHalo.position.y = 0.37; cHalo.rotation.x = Math.PI / 2 + 0.32;
+      body.add(cHalo); spinParts.push({ mesh: cHalo, sy: -2.4, sz: 1.2 });
+    } else if (rawId === 'antimatter_orb') {
+      // 39. 反物质奇点容器 (Deluxe Remodel): 重装六角磁约束上下盖 + 高压导管与散热鳍 + 玻璃磁罩 + 三轴高速反物质陀螺环
+      body.add(cyl(0.195, 0.22, 0.068, 6, metalDark, 0, 0.092, 0));
+      body.add(cyl(0.198, 0.198, 0.016, 6, goldRichMat, 0, 0.130, 0));
+      body.add(cyl(0.195, 0.195, 0.068, 6, metalDark, 0, 0.565, 0));
+      body.add(cyl(0.198, 0.198, 0.016, 6, goldRichMat, 0, 0.528, 0));
+      body.add(cyl(0.085, 0.115, 0.042, 12, steel, 0, 0.618, 0));
+      body.add(cyl(0.148, 0.148, 0.40, 24, glassMat(0xff2a55, 0.28), 0, 0.33, 0));
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const px = Math.cos(a) * 0.178, pz = Math.sin(a) * 0.178;
+        body.add(cyl(0.015, 0.015, 0.42, 8, i % 2 === 0 ? goldRichMat : steel, px, 0.33, pz));
         if (i % 2 === 0) {
-          const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), glowMat(0xff2a44));
-          gem.position.set(Math.cos(a) * 0.172, 0.198, Math.sin(a) * 0.172);
-          body.add(gem);
+          body.add(bevelBox(0.036, 0.028, 0.046, glowMat(0xff3b5c), px, 0.33, pz, 0.005));
         }
       }
-      const cCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.082, 0), glowMat(0xff3b5c));
-      cCore.position.y = 0.35; body.add(cCore); spinParts.push({ mesh: cCore, sy: 2.8 });
-    } else if (rawId === 'antimatter_orb') {
-      // 39. 反物质奇点容器 (Remodeled): Armored hex containment pod with glass chamber & spinning antimatter core
-      body.add(cyl(0.19, 0.215, 0.07, 6, metalDark, 0, 0.09, 0));
-      body.add(cyl(0.19, 0.19, 0.07, 6, metalDark, 0, 0.55, 0));
-      body.add(cyl(0.145, 0.145, 0.39, 20, glassMat(0xff2a44, 0.32), 0, 0.32, 0));
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-        body.add(bevelBox(0.036, 0.43, 0.048, goldRichMat, Math.cos(a) * 0.175, 0.32, Math.sin(a) * 0.175, 0.008));
-      }
-      const amOrb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 1), new THREE.MeshStandardMaterial({ color: 0x0b0410, emissive: 0xff1e42, emissiveIntensity: 1.5, roughness: 0.1, metalness: 0.85 }));
-      amOrb.position.y = 0.32; body.add(amOrb); spinParts.push({ mesh: amOrb, sx: 2.4, sy: 4.0 });
-      const amR1 = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.013, 8, 28), glowMat(0xff2a44));
-      amR1.position.y = 0.32; body.add(amR1); spinParts.push({ mesh: amR1, sx: 3.4, sy: -2.6 });
-      const amR2 = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.011, 8, 28), goldRichMat);
-      amR2.position.y = 0.32; body.add(amR2); spinParts.push({ mesh: amR2, sy: 3.6, sz: 2.2 });
+      const amOrb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.105, 1), new THREE.MeshStandardMaterial({ color: 0x0b0314, emissive: 0xc018ff, emissiveIntensity: 1.55, roughness: 0.08, metalness: 0.88 }));
+      amOrb.position.y = 0.33; body.add(amOrb); spinParts.push({ mesh: amOrb, sx: 2.2, sy: 3.8 });
+      const amInner = new THREE.Mesh(new THREE.OctahedronGeometry(0.056, 0), glowMat(0xff2a44));
+      amOrb.add(amInner);
+      const amR1 = new THREE.Mesh(new THREE.TorusGeometry(0.152, 0.011, 10, 32), glowMat(0xff2a44));
+      amR1.position.y = 0.33; body.add(amR1); spinParts.push({ mesh: amR1, sx: 3.4, sy: -2.6 });
+      const amR2 = new THREE.Mesh(new THREE.TorusGeometry(0.192, 0.010, 10, 32), goldRichMat);
+      amR2.position.y = 0.33; body.add(amR2); spinParts.push({ mesh: amR2, sy: 3.6, sz: 2.2 });
+      const amR3 = new THREE.Mesh(new THREE.TorusGeometry(0.228, 0.007, 8, 32), glowMat(0xd46bff, 0.85));
+      amR3.position.y = 0.33; body.add(amR3); spinParts.push({ mesh: amR3, sx: -2.8, sz: -2.4 });
     } else if (rawId === 'nano_alloy') {
       for (let i = 0; i < 3; i++) {
         body.add(bevelBox(0.38 - i * 0.04, 0.048, 0.28 - i * 0.02, i === 1 ? steel : metalMid, 0, 0.12 + i * 0.055, 0, 0.010));
@@ -7513,97 +7562,205 @@ window.GameModels = (function () {
       const rB = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.012, 8, 28), goldMat);
       rB.position.y = 0.31; body.add(rB); spinParts.push({ mesh: rB, sy: -2.2, sz: 2.0 });
     } else if (rawId === 'void_scepter') {
-      // 58. 虚空断层权杖 (Remodeled): Tapered grip shaft + wing-blade cradle crown + floating crimson shard & halo
-      body.add(cyl(0.036, 0.048, 0.44, 14, goldRichMat, 0, 0.25, 0));
-      body.add(cyl(0.054, 0.054, 0.05, 14, obsidianMat, 0, 0.04, 0));
-      body.add(cyl(0.095, 0.055, 0.09, 8, metalDark, 0, 0.48, 0));
-      [-0.085, 0.085].forEach(wx => {
-        const wing = bevelBox(0.024, 0.14, 0.06, goldRichMat, wx, 0.56, 0, 0.005);
-        wing.rotation.z = wx > 0 ? -0.35 : 0.35;
-        body.add(wing);
+      // 58. 虚空断层权杖 (Deluxe Remodel): 多节雕花权杖杆 + 双层羽翼托冠 + 悬浮长棱红晶尖核 + 双斜角断层光环
+      body.add(cyl(0.068, 0.088, 0.045, 8, obsidianMat, 0, 0.065, 0));
+      body.add(cyl(0.032, 0.044, 0.42, 16, goldRichMat, 0, 0.27, 0));
+      [0.14, 0.24, 0.34, 0.42].forEach((ry, ri) => {
+        body.add(cyl(0.046, 0.046, 0.018, 16, ri % 2 === 0 ? obsidianMat : glowMat(0xff3b5c), 0, ry, 0));
       });
-      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), glowMat(0xff2a44));
-      shard.scale.set(0.85, 1.35, 0.85);
-      shard.position.y = 0.62; body.add(shard); spinParts.push({ mesh: shard, sy: 3.2 });
-    } else if (rawId === 'nebula_chalice') {
-      // 59. 星云圣杯奇物 (Remodeled): Smooth turned LatheGeometry royal golden chalice + twin curved side handles + crimson singularity orb
-      const cup = lathe([
-        [0.01, 0.0], [0.145, 0.0], [0.145, 0.03], [0.06, 0.075],
-        [0.042, 0.14], [0.062, 0.19], [0.045, 0.22],
-        [0.155, 0.29], [0.195, 0.39], [0.175, 0.40], [0.125, 0.29], [0.01, 0.27]
-      ], 28, goldRichMat, 0, 0.05, 0);
-      body.add(cup);
+      body.add(cyl(0.105, 0.056, 0.085, 8, obsidianMat, 0, 0.485, 0));
+      body.add(cyl(0.112, 0.095, 0.022, 8, goldRichMat, 0, 0.525, 0));
       [-1, 1].forEach(side => {
-        const ear = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.012, 8, 18, Math.PI * 1.1), goldMat);
-        ear.position.set(side * 0.17, 0.355, 0);
+        const outerWing = bevelBox(0.022, 0.18, 0.056, goldRichMat, side * 0.105, 0.59, 0, 0.005);
+        outerWing.rotation.z = side * -0.42;
+        const innerWing = bevelBox(0.016, 0.12, 0.040, obsidianMat, side * 0.072, 0.56, 0, 0.004);
+        innerWing.rotation.z = side * -0.26;
+        body.add(outerWing, innerWing);
+      });
+      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.092, 0), glowMat(0xff2244));
+      shard.scale.set(0.82, 1.52, 0.82);
+      shard.position.y = 0.64; body.add(shard); spinParts.push({ mesh: shard, sy: 3.0 });
+      const sHalo1 = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.009, 8, 28), glowMat(0xff4d6d));
+      sHalo1.position.y = 0.64; sHalo1.rotation.set(0.55, 0, 0.3);
+      body.add(sHalo1); spinParts.push({ mesh: sHalo1, sx: 2.2, sy: -2.8 });
+    } else if (rawId === 'nebula_chalice') {
+      // 59. 星云圣杯奇物 (Deluxe Remodel): 精雕双层浮雕圣杯 + 镶嵌红宝腰环 + 双龙翼耳柄 + 微缩银河星云球
+      const cup = lathe([
+        [0.01, 0.0], [0.155, 0.0], [0.155, 0.028], [0.068, 0.072],
+        [0.044, 0.145], [0.070, 0.195], [0.046, 0.228],
+        [0.162, 0.30], [0.205, 0.405], [0.188, 0.418], [0.132, 0.302], [0.01, 0.28]
+      ], 32, goldRichMat, 0, 0.055, 0);
+      body.add(cup);
+      body.add(cyl(0.074, 0.074, 0.022, 24, obsidianMat, 0, 0.25, 0));
+      for (let g = 0; g < 6; g++) {
+        const ga = (g / 6) * Math.PI * 2;
+        const jewel = new THREE.Mesh(new THREE.OctahedronGeometry(0.016, 0), glowMat(0xff2a4b));
+        jewel.position.set(Math.cos(ga) * 0.185, 0.39, Math.sin(ga) * 0.185);
+        body.add(jewel);
+      }
+      [-1, 1].forEach(side => {
+        const ear = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.013, 10, 22, Math.PI * 1.15), goldRichMat);
+        ear.position.set(side * 0.178, 0.365, 0);
         ear.rotation.z = side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
         body.add(ear);
       });
-      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.088, 1), glowMat(0xff3b5c));
-      orb.position.y = 0.48; body.add(orb); spinParts.push({ mesh: orb, sx: 2.2, sy: 3.5 });
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.010, 8, 24), glowMat(0xffd038));
-      halo.position.y = 0.48; body.add(halo); spinParts.push({ mesh: halo, sx: 2.8, sz: 1.9 });
+      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.090, 2), new THREE.MeshStandardMaterial({
+        color: 0xff2a55, emissive: 0xd81b60, emissiveIntensity: 1.35, roughness: 0.08, metalness: 0.55
+      }));
+      orb.position.y = 0.50; body.add(orb); spinParts.push({ mesh: orb, sx: 1.8, sy: 3.2 });
+      const halo1 = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.009, 8, 32), glowMat(0xffd038));
+      halo1.position.y = 0.50; halo1.rotation.set(0.45, 0.2, 0);
+      body.add(halo1); spinParts.push({ mesh: halo1, sx: 2.4, sz: 1.7 });
+      const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.007, 8, 32), glowMat(0xff5277, 0.85));
+      halo2.position.y = 0.50; halo2.rotation.set(-0.55, 0, -0.35);
+      body.add(halo2); spinParts.push({ mesh: halo2, sy: -2.8, sz: 1.5 });
     } else if (rawId === 'solaris_crown') {
-      const fire = glowMat(0xff771c);
-      body.add(cyl(0.19, 0.16, 0.075, 24, goldRichMat, 0, 0.19));
-      body.add(cyl(0.187, 0.187, 0.018, 24, fire, 0, 0.216));
-      for (let i = 0; i < 9; i++) {
-        const angle = i * Math.PI * 2 / 9;
-        const height = i % 3 === 0 ? 0.18 : 0.10;
-        const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.052), i % 3 === 0 ? fire : goldMat);
-        flame.position.set(0.165 * Math.sin(angle), 0.24 + height * 0.26, 0.165 * Math.cos(angle));
-        flame.scale.y = height / 0.062;
+      // 60. 日冕永燃王冠 (Deluxe Remodel): 黑金日轮座 + 熔岩刻槽双层冠圈 + 12道耀斑双层尖刺 + 悬浮炽日等离核心
+      const fire = glowMat(0xff6b1a);
+      const lava = glowMat(0xff2a38);
+      body.add(cyl(0.165, 0.195, 0.055, 24, obsidianMat, 0, 0.08, 0));
+      body.add(cyl(0.188, 0.162, 0.095, 28, goldRichMat, 0, 0.195, 0));
+      body.add(cyl(0.192, 0.192, 0.018, 28, fire, 0, 0.215, 0));
+      body.add(cyl(0.172, 0.172, 0.014, 28, obsidianMat, 0, 0.165, 0));
+      for (let i = 0; i < 12; i++) {
+        const angle = (i / 12) * Math.PI * 2;
+        const major = (i % 3 === 0);
+        const hSp = major ? 0.195 : 0.115;
+        const flame = new THREE.Mesh(new THREE.OctahedronGeometry(major ? 0.044 : 0.028, 0), major ? fire : goldRichMat);
+        flame.position.set(0.176 * Math.sin(angle), 0.245 + hSp * 0.34, 0.176 * Math.cos(angle));
+        flame.scale.set(0.75, hSp / 0.058, 0.75);
         flame.rotation.y = angle;
         body.add(flame);
+        if (major) {
+          body.add(sphere(0.018, lava, 0.188 * Math.sin(angle), 0.195, 0.188 * Math.cos(angle)));
+        }
       }
+      const sunCore = new THREE.Mesh(new THREE.IcosahedronGeometry(0.082, 1), glowMat(0xffaa2b));
+      sunCore.position.y = 0.37; body.add(sunCore); spinParts.push({ mesh: sunCore, sx: 1.6, sy: 2.8 });
+      const coronaRing = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.010, 10, 32), fire);
+      coronaRing.position.y = 0.37; coronaRing.rotation.x = Math.PI / 2 - 0.35;
+      body.add(coronaRing); spinParts.push({ mesh: coronaRing, sy: 3.1, sz: 1.4 });
     } else if (rawId === 'entropy_engine') {
-      const plasma = glowMat(0xff4267);
-      [0.13, 0.48].forEach(y => {
-        body.add(cyl(0.19, 0.19, 0.075, 8, metalDark, 0, y));
-        body.add(cyl(0.194, 0.194, 0.016, 8, copperMat, 0, y + 0.025));
+      // 61. 熵增永动引擎 (Deluxe Remodel): 八角重装基座 + 黄铜压缸盖 + 6镀铬导柱 + 3层反转齿轮飞轮 + 永动赤红等离子柱
+      const plasma = glowMat(0xff2e58);
+      body.add(cyl(0.205, 0.225, 0.065, 8, obsidianMat, 0, 0.088, 0));
+      [0.14, 0.50].forEach(y => {
+        body.add(cyl(0.192, 0.192, 0.068, 8, metalDark, 0, y, 0));
+        body.add(cyl(0.200, 0.200, 0.018, 8, goldRichMat, 0, y + (y < 0.3 ? 0.032 : -0.032), 0));
       });
-      body.add(cyl(0.09, 0.09, 0.30, 18, plasma, 0, 0.305));
+      body.add(cyl(0.125, 0.125, 0.31, 20, glassMat(0xff3b5c, 0.32), 0, 0.32, 0));
+      body.add(cyl(0.072, 0.072, 0.30, 18, plasma, 0, 0.32, 0));
+      [0.24, 0.32, 0.40].forEach((gy, gi) => {
+        const gear = new THREE.Mesh(new THREE.TorusGeometry(0.112 + (gi === 1 ? 0.022 : 0), 0.014, 8, 24), gi === 1 ? goldRichMat : copperMat);
+        gear.rotation.x = Math.PI / 2;
+        gear.position.y = gy;
+        body.add(gear);
+        spinParts.push({ mesh: gear, sy: gi === 1 ? -3.4 : 2.6 });
+      });
       for (let i = 0; i < 6; i++) {
-        const angle = i * Math.PI / 3;
-        body.add(cyl(0.022, 0.028, 0.30, 8, steel, 0.156 * Math.cos(angle), 0.305, 0.156 * Math.sin(angle)));
+        const angle = (i / 6) * Math.PI * 2;
+        body.add(cyl(0.018, 0.022, 0.34, 10, i % 2 === 0 ? steel : copperMat, 0.165 * Math.cos(angle), 0.32, 0.165 * Math.sin(angle)));
       }
+      const topValve = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.014, 8, 24), goldRichMat);
+      topValve.rotation.x = Math.PI / 2; topValve.position.y = 0.565;
+      body.add(topValve); spinParts.push({ mesh: topValve, sy: 2.0 });
     } else if (rawId === 'chronos_locket') {
-      const brassLoop = new THREE.Mesh(new THREE.TorusGeometry(0.083, 0.023, 8, 24), copperMat);
-      brassLoop.position.y = 0.438;
-      const seal = new THREE.Mesh(new THREE.OctahedronGeometry(0.043), glowMat(0x61cee4));
-      seal.position.set(0, 0.438, 0.018);
-      body.add(brassLoop, seal, cyl(0.027, 0.033, 0.25, 10, copperMat, 0, 0.248));
-      body.add(bevelBox(0.15, 0.043, 0.054, copperMat, 0.050, 0.153, 0, 0.007));
-      body.add(bevelBox(0.035, 0.054, 0.054, copperMat, 0.103, 0.123, 0, 0.007));
+      // 62. 时渊封缄锁钥 (Deluxe Remodel): 黑曜时钟底座 + 雕花青铜怀表锁环 + 12刻度时盘 + 流动时间水晶 + 双翼雕花匙齿
+      body.add(cyl(0.165, 0.195, 0.052, 16, obsidianMat, 0, 0.076, 0));
+      body.add(cyl(0.135, 0.155, 0.020, 16, goldRichMat, 0, 0.11, 0));
+      const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.020, 10, 32), goldRichMat);
+      outerRing.position.y = 0.465;
+      const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.084, 0.009, 8, 28), copperMat);
+      innerRing.position.y = 0.465;
+      const seal = new THREE.Mesh(new THREE.OctahedronGeometry(0.056, 0), glowMat(0x38e8ff));
+      seal.position.set(0, 0.465, 0);
+      spinParts.push({ mesh: seal, sy: 3.0, sz: 1.5 });
+      const timeHalo = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.007, 8, 32), glowMat(0xff3b5c, 0.85));
+      timeHalo.position.y = 0.465;
+      spinParts.push({ mesh: timeHalo, sy: -2.6, sx: 1.2 });
+      body.add(outerRing, innerRing, seal, timeHalo);
+      // 匙杆 + 节环 + 对称羽翼齿片
+      body.add(cyl(0.024, 0.030, 0.25, 12, goldRichMat, 0, 0.245, 0));
+      body.add(cyl(0.042, 0.042, 0.022, 12, obsidianMat, 0, 0.34, 0));
+      body.add(bevelBox(0.145, 0.034, 0.036, goldRichMat, 0.058, 0.19, 0, 0.006));
+      body.add(bevelBox(0.110, 0.028, 0.034, copperMat, 0.044, 0.145, 0, 0.005));
+      body.add(bevelBox(0.032, 0.064, 0.036, glowMat(0x38e8ff), 0.105, 0.165, 0, 0.005));
     } else if (rawId === 'aether_prism') {
-      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.125), glowMat(0x41e8ee, 0.82));
-      shard.position.y = 0.32;
-      shard.scale.y = 1.64;
-      const shardGlow = new THREE.Mesh(new THREE.OctahedronGeometry(0.072), glowMat(0xcb8bff));
-      shardGlow.position.set(0.112, 0.285, 0.035);
-      shardGlow.scale.y = 1.60;
-      shardGlow.rotation.z = -0.43;
-      body.add(shard, shardGlow, cyl(0.12, 0.17, 0.07, 6, steel, 0, 0.095));
+      // 63. 以太虹光棱镜 (Deluxe Remodel): 三阶银金六角座 + 6托爪 + 高透双锥虹光主棱镜 + 4色副晶柱 + 双层极光环
+      body.add(cyl(0.165, 0.195, 0.052, 6, obsidianMat, 0, 0.078, 0));
+      body.add(cyl(0.135, 0.158, 0.028, 6, steel, 0, 0.116, 0));
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const claw = bevelBox(0.016, 0.11, 0.020, goldRichMat, Math.cos(a) * 0.115, 0.175, Math.sin(a) * 0.115, 0.003);
+        claw.rotation.z = Math.cos(a) * 0.28;
+        claw.rotation.x = -Math.sin(a) * 0.28;
+        body.add(claw);
+      }
+      const mainPrism = new THREE.Mesh(new THREE.OctahedronGeometry(0.128, 0), glassMat(0x41f0ff, 0.78));
+      mainPrism.position.y = 0.36; mainPrism.scale.set(0.95, 1.75, 0.95);
+      const innerCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), glowMat(0xff4d7a));
+      mainPrism.add(innerCore);
+      body.add(mainPrism); spinParts.push({ mesh: mainPrism, sy: 2.2 });
+      const subCols = [0xc875ff, 0xff4d7a, 0x38f2ff, 0xffd038];
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + 0.4;
+        const sub = new THREE.Mesh(new THREE.OctahedronGeometry(0.056, 0), glowMat(subCols[k], 0.90));
+        sub.position.set(Math.cos(a) * 0.132, 0.28 + (k % 2) * 0.05, Math.sin(a) * 0.132);
+        sub.scale.set(0.7, 1.65, 0.7);
+        sub.rotation.z = -Math.cos(a) * 0.35;
+        sub.rotation.x = Math.sin(a) * 0.35;
+        body.add(sub);
+      }
+      const auraRing = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.008, 8, 36), glowMat(0x52f2ff, 0.85));
+      auraRing.position.y = 0.36; auraRing.rotation.set(0.65, 0.2, 0);
+      body.add(auraRing); spinParts.push({ mesh: auraRing, sx: 1.9, sy: -2.5 });
     } else if (rawId === 'singularity_seed') {
-      const seed = new THREE.Mesh(new THREE.SphereGeometry(0.118, 20, 12), obsidianMat);
-      seed.position.y = 0.32;
+      // 64. 奇点萌芽之种 (Deluxe Remodel): 四向引力基座 + 磁约束玻璃球罩 + 绝对黑洞视界核 + 金紫吸积盘 + 三层引力波环
+      body.add(cyl(0.185, 0.215, 0.054, 12, obsidianMat, 0, 0.078, 0));
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const emit = bevelBox(0.028, 0.095, 0.032, goldRichMat, Math.cos(a) * 0.155, 0.14, Math.sin(a) * 0.155, 0.005);
+        emit.rotation.z = Math.cos(a) * 0.4;
+        emit.rotation.x = -Math.sin(a) * 0.4;
+        body.add(emit);
+      }
+      const cageGlass = new THREE.Mesh(new THREE.SphereGeometry(0.175, 22, 16), glassMat(0xb84dff, 0.22));
+      cageGlass.position.y = 0.35;
+      body.add(cageGlass);
+      const seed = new THREE.Mesh(new THREE.SphereGeometry(0.102, 24, 18), new THREE.MeshStandardMaterial({
+        color: 0x05020a, emissive: 0x26003a, emissiveIntensity: 0.65, roughness: 0.05, metalness: 0.95
+      }));
+      seed.position.y = 0.35;
       body.add(seed);
-      const orbitMat = glowMat(0xce6fff);
-      [0.43, -0.68].forEach((tilt, i) => {
-        const orbit = new THREE.Mesh(new THREE.TorusGeometry(0.164 + i * 0.036, 0.012, 6, 32), orbitMat);
-        orbit.position.y = 0.32;
+      const photonRim = new THREE.Mesh(new THREE.TorusGeometry(0.114, 0.009, 10, 36), glowMat(0xff427a));
+      photonRim.position.y = 0.35; photonRim.rotation.x = Math.PI / 2 - 0.22;
+      body.add(photonRim); spinParts.push({ mesh: photonRim, sy: 3.8 });
+      const accDisc = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.020, 8, 40), glowMat(0xd466ff, 0.88));
+      accDisc.scale.set(1, 1, 0.22);
+      accDisc.position.y = 0.35; accDisc.rotation.set(Math.PI / 2 + 0.38, 0.2, 0);
+      body.add(accDisc); spinParts.push({ mesh: accDisc, sy: -3.2, sz: 1.1 });
+      [0.48, -0.72].forEach((tilt, i) => {
+        const orbit = new THREE.Mesh(new THREE.TorusGeometry(0.21 + i * 0.034, 0.009, 8, 36), i === 0 ? goldRichMat : glowMat(0xce6fff));
+        orbit.position.y = 0.35;
         orbit.rotation.set(Math.PI / 2 + tilt, 0.42 * i, 0);
         body.add(orbit);
+        spinParts.push({ mesh: orbit, sx: (i === 0 ? 2.1 : -2.5), sy: (i === 0 ? -1.8 : 2.9) });
       });
     } else if (rawId === 'rift_tesseract') {
-      // 60. 断层四维超立方 (Remodeled): Real sculpted 12-beam golden hypercube cage + counter-rotating crimson inner quantum core!
-      body.add(cyl(0.18, 0.22, 0.065, 16, obsidianMat, 0, 0.075, 0));
-      const outerCage = wireCage(0.27, 0.016, goldRichMat, 0, 0.32, 0);
-      body.add(outerCage); spinParts.push({ mesh: outerCage, sx: 1.3, sy: 2.1 });
-      const innerCube = bevelBox(0.14, 0.14, 0.14, glowMat(0xff2244), 0, 0.32, 0, 0.018);
-      body.add(innerCube); spinParts.push({ mesh: innerCube, sx: -2.0, sy: -3.0 });
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.012, 8, 28), glowMat(0xff3b4e));
-      ring.position.y = 0.32; body.add(ring); spinParts.push({ mesh: ring, sy: 3.5, sz: 1.8 });
+      // 65. 断层四维超立方 (Deluxe Remodel): 黑曜四柱高台 + 外层鎏金超立方 + 中层红晶反框 + 内层高光切面核 + 双轴折叠光环
+      body.add(cyl(0.185, 0.225, 0.062, 16, obsidianMat, 0, 0.080, 0));
+      body.add(cyl(0.145, 0.175, 0.026, 16, goldRichMat, 0, 0.122, 0));
+      const outerCage = wireCage(0.275, 0.015, goldRichMat, 0, 0.35, 0);
+      body.add(outerCage); spinParts.push({ mesh: outerCage, sx: 1.2, sy: 2.0 });
+      const midCage = wireCage(0.195, 0.011, glowMat(0xff3b5c), 0, 0.35, 0);
+      body.add(midCage); spinParts.push({ mesh: midCage, sx: -1.6, sy: -2.4 });
+      const innerCube = bevelBox(0.115, 0.115, 0.115, glowMat(0xff2244), 0, 0.35, 0, 0.018);
+      body.add(innerCube); spinParts.push({ mesh: innerCube, sx: 2.4, sy: -3.2 });
+      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.010, 10, 32), glowMat(0xff3b4e));
+      ring1.position.y = 0.35; body.add(ring1); spinParts.push({ mesh: ring1, sy: 3.4, sz: 1.8 });
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.275, 0.007, 8, 32), goldRichMat);
+      ring2.position.y = 0.35; ring2.rotation.x = Math.PI / 2;
+      body.add(ring2); spinParts.push({ mesh: ring2, sx: -2.2, sy: 2.6 });
     } else {
       // Sleek fallback sculpted sci-fi relic pod
       const sx = 0.26 + (item && item.w ? item.w * 0.08 : 0.08);
@@ -7617,11 +7774,27 @@ window.GameModels = (function () {
 
     if (item && (item.rarity === 'gold' || item.rarity === 'red') && !gType && !item.unlockWeaponId) {
       const red = item.rarity === 'red';
-      body.add(cyl(0.235,0.215,0.034,8,obsidianMat,0,0.018,0));
-      body.add(cyl(0.217,0.236,0.012,8,goldRichMat,0,0.041,0));
-      const crown = dial(body,glowMat(rCol),0.251,red ? 24 : 12,0.024,0.048,0.009,3);
-      crown.position.y = 0.059;
-      spinParts.push({mesh:crown,sy:red ? -1.1 : 0.7});
+      body.add(cyl(0.245, 0.225, 0.036, 8, obsidianMat, 0, 0.018, 0));
+      body.add(cyl(0.222, 0.242, 0.014, 8, goldRichMat, 0, 0.043, 0));
+      const crown = dial(body, glowMat(rCol), 0.256, red ? 24 : 12, 0.024, 0.052, 0.009, 3);
+      crown.position.y = 0.060;
+      spinParts.push({ mesh: crown, sy: red ? -1.1 : 0.7 });
+      if (red) {
+        const innerHalo = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.007, 8, 36), glowMat(0xffd038, 0.85));
+        innerHalo.rotation.x = Math.PI / 2;
+        innerHalo.position.y = 0.062;
+        body.add(innerHalo);
+        const sparkles = [];
+        for (let sp = 0; sp < 8; sp++) {
+          const sa = (sp / 8) * Math.PI * 2;
+          const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.013, 0), glowMat(sp % 2 === 0 ? 0xff3b5c : 0xffd038));
+          gem.position.set(Math.cos(sa) * 0.265, 0.14 + (sp % 4) * 0.095, Math.sin(sa) * 0.265);
+          gem.scale.y = 1.65;
+          sparkles.push(gem);
+        }
+        const dustOrbit = detailBatch(body, glowMat(0xff5277, 0.9), sparkles);
+        spinParts.push({ mesh: dustOrbit, sy: 0.95 });
+      }
     }
     body.userData.spinParts = spinParts;
     return body;

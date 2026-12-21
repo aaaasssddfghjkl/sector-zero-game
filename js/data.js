@@ -1,7 +1,7 @@
 // Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 293,
+  APP_BUILD: 298,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -987,19 +987,19 @@ window.GameData = {
       id: 'basic', name: '🟢 基础战备券', color: '#38d986',
       refillHours: 5, maxHold: 5, refreshCost: 1500,
       desc: '每 5 小时自动补发 1 张（上限 5 张）。提供 4 套 Lv.1~Lv.2 轻装方案任选，可花 ✦1,500 刷新！',
-      kit: { weapon: 'mp5', mag: 'mag_std', rig: 'rig_lv1', armor: 'armor_lv1', helmet: 'helmet_lv1', backpack: 'bag_lv1', ammo: 'ammo_lv1', ammoAmt: 90, medkit: 2, shield_cell: 2 }
+      kit: { weapon: 'mp5', mag: 'mag_std', spareMags: 2, rig: 'rig_lv1', armor: 'armor_lv1', helmet: 'helmet_lv1', backpack: 'bag_lv1', ammo: 'ammo_lv1', ammoAmt: 90, medkit: 2, shield_cell: 2 }
     },
     elite: {
       id: 'elite', name: '🔵 精锐战备券', color: '#38a8ff',
       refillHours: 0, maxHold: 99, refreshCost: 4000,
       desc: '通过任务或赛季手册获得。提供 4 套 Lv.2~Lv.3 精锐突击方案任选，可花 ✦4,000 刷新！',
-      kit: { weapon: 'm4a1', mag: 'mag_ext', rig: 'rig_lv2', armor: 'armor_lv3', helmet: 'helmet_lv3', backpack: 'bag_lv2', ammo: 'ammo_lv3', ammoAmt: 120, medkit: 3, shield_cell: 3 }
+      kit: { weapon: 'm4a1', mag: 'mag_ext', spareMags: 3, rig: 'rig_lv2', armor: 'armor_lv3', helmet: 'helmet_lv3', backpack: 'bag_lv2', ammo: 'ammo_lv3', ammoAmt: 120, medkit: 3, shield_cell: 3 }
     },
     legend: {
       id: 'legend', name: '🟡 至尊战备券', color: '#ffd038',
       refillHours: 0, maxHold: 99, refreshCost: 8000,
       desc: '通过高难任务或赛季手册获得。提供 4 套 Lv.4~Lv.5 满改神装方案任选，可花 ✦8,000 刷新！',
-      kit: { weapon: 'm4a1', mag: 'mag_quantum', rig: 'rig_lv4', armor: 'armor_lv4', helmet: 'helmet_lv4', backpack: 'bag_lv4', ammo: 'ammo_lv4', ammoAmt: 180, medkit: 4, shield_cell: 4 }
+      kit: { weapon: 'm4a1', mag: 'mag_quantum', spareMags: 3, rig: 'rig_lv4', armor: 'armor_lv4', helmet: 'helmet_lv4', backpack: 'bag_lv4', ammo: 'ammo_lv4', ammoAmt: 180, medkit: 4, shield_cell: 4 }
     }
   },
 
@@ -1038,6 +1038,7 @@ window.GameData = {
         role: t.role,
         weapon: pick(t.weapons),
         mag: pick(t.mags),
+        spareMags: t.modLv >= 3 ? 3 : 2,
         rig: pick(t.rigs || ['rig_lv1']),
         armor: pick(t.armors),
         helmet: pick(t.helmets),
@@ -2444,7 +2445,13 @@ window.GameData = {
     const rigMagRounds = Array.isArray(save.rigItems)
       ? save.rigItems.reduce((sum, it) => sum + (it && it.gearType === 'magazine' ? (Number(it.rounds ?? it.ammoCount) || 0) : 0), 0)
       : 0;
-    const ammoCount = ((am && save.ammoStock && save.ammoStock[am.id]) ? save.ammoStock[am.id] : 0) + rigMagRounds;
+    const rigLooseAmmoRounds = Array.isArray(save.rigItems)
+      ? save.rigItems.reduce((sum, it) => sum + (it && it.gearType === 'ammo' && (!am || it.gearId === am.id) ? (Number(it.ammoCount ?? it.ammoAmt) || 0) : 0), 0)
+      : 0;
+    const stashAmmoRounds = (am && Array.isArray(save.stash))
+      ? save.stash.reduce((sum, it) => sum + (it && it.gearType === 'ammo' && it.gearId === am.id ? Math.max(0, Number(it.ammoCount ?? it.ammoAmt) || 0) : 0), 0)
+      : 0;
+    const ammoCount = ((am && save.ammoStock && save.ammoStock[am.id]) ? save.ammoStock[am.id] : 0) + stashAmmoRounds + rigLooseAmmoRounds + rigMagRounds;
 
     if (w) val += (w.price || 8000);
     if (m) val += (m.price || 3500);

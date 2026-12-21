@@ -592,6 +592,8 @@ window.GameUI = (function () {
     if (window.GameVoice && GameVoice.refreshVoiceUI) GameVoice.refreshVoiceUI();
   }
   let currentMarketTab = 'all';
+  let marketSearchQuery = '';
+  let marketSortMode = 'value_desc'; // 'value_desc' | 'rarity_desc' | 'stash_order'
   let currentStashScope = 'multi'; // 'multi' | 'solo' (strictly isolated!)
   let activeHubZone = 'extraction'; // tracks which Mode Zone is selected for independent rank display
 
@@ -1096,15 +1098,12 @@ window.GameUI = (function () {
       const effType = gearType || item.gearType;
       if (item.gearType !== effType) return false;
 
-      // Ammo Box in Stash -> unpack directly into ammoStock & equip!
+      // Ammo Box in Stash -> keep physical box in stash, just select as equipped ammo!
       if (effType === 'ammo') {
         const am = GameData.AMMO_TIERS && GameData.AMMO_TIERS[item.gearId];
         if (!am) return false;
-        s.stash.splice(stashIdx, 1);
-        if (!s.ammoStock) s.ammoStock = {};
-        const addCnt = item.ammoCount || am.packSize || 60;
-        s.ammoStock[am.id] = (s.ammoStock[am.id] || 0) + addCnt;
         s.equippedAmmo = am.id;
+        showUiToast(`✅ 已设为当前出击弹药：${am.name}（仓库共 ${GameStorage.countStashAmmo(am.id)} 发）`, 'success');
         return true;
       }
 
@@ -1232,10 +1231,13 @@ window.GameUI = (function () {
       gtGrid.innerHTML = options.map((opt, idx) => {
         const wN = (GameData.WEAPONS && GameData.WEAPONS[opt.weapon] && GameData.WEAPONS[opt.weapon].name) || opt.weapon;
         const mN = (GameData.MAGAZINES && GameData.MAGAZINES[opt.mag] && GameData.MAGAZINES[opt.mag].name) || '标准弹匣';
+        const rId = opt.rig || (cfg.kit && cfg.kit.rig) || 'rig_lv1';
+        const rN = (GameData.TACTICAL_RIGS && GameData.TACTICAL_RIGS[rId] && GameData.TACTICAL_RIGS[rId].name) || '战术胸挂';
         const aN = (GameData.ARMORS && GameData.ARMORS[opt.armor] && GameData.ARMORS[opt.armor].name) || '护甲';
         const hN = (GameData.HELMETS && GameData.HELMETS[opt.helmet] && GameData.HELMETS[opt.helmet].name) || '头盔';
         const bN = (GameData.BACKPACKS && GameData.BACKPACKS[opt.backpack] && GameData.BACKPACKS[opt.backpack].name) || '背包';
         const amN = (GameData.AMMO_TIERS && GameData.AMMO_TIERS[opt.ammo] && GameData.AMMO_TIERS[opt.ammo].name) || '弹药';
+        const spareMags = Math.max(1, Number(opt.spareMags) || (tier === 'legend' ? 3 : 2));
         const modTags = [];
         if (opt.mods && GameData.ATTACHMENTS) {
           Object.entries(opt.mods).forEach(([sk, mid]) => {
@@ -1252,10 +1254,11 @@ window.GameUI = (function () {
             </div>
             <div style="font-size:11.5px;color:#e8f6ff;line-height:1.5;">
               <div>🔫 主武器：<b>${wN}</b></div>
-              <div>📦 弹匣：<b>${mN}</b></div>
+              <div>🦺 胸挂：<b>${rN}</b></div>
+              <div>📦 备匣直装胸挂：<b>${mN} ×${spareMags}</b>（满弹）</div>
               <div>🛡️ 防护：<b>${aN}</b> + <b>${hN}</b></div>
               <div>🎒 背包：<b>${bN}</b></div>
-              <div>🔥 弹药：<b>${amN} ×${opt.ammoAmt}发</b> · 💉×${opt.medkit} 🔋×${opt.shield_cell}</div>
+              <div>🔥 子弹直装胸挂：<b>${amN} ×${opt.ammoAmt}发</b> · 💉×${opt.medkit} 🔋×${opt.shield_cell}</div>
             </div>
             ${modTags.length ? `<div style="font-size:10.5px;color:#2cf4ff;background:rgba(44,244,255,0.08);border:1px solid rgba(44,244,255,0.25);border-radius:4px;padding:3px 6px;">🔧 预装配件：${modTags.join(' / ')}</div>` : ''}
             <button class="btn-primary-glow" data-pick-gt-opt="${idx}" style="margin-top:auto;padding:7px 10px;font-size:12px;" ${count <= 0 ? 'disabled' : ''}>
@@ -1275,21 +1278,64 @@ window.GameUI = (function () {
           const prevFull = curS.gearTickets.basic >= ((GameData.GEAR_TICKETS.basic && GameData.GEAR_TICKETS.basic.maxHold) || 5);
           curS.gearTickets[tier]--;
           if (tier === 'basic' && prevFull) curS.gearTickets.lastBasicRefillAt = Date.now();
-          // Return currently worn gear safely to unlimited warehouse!
-          ['weapon', 'magazine', 'helmet', 'armor', 'backpack'].forEach(gt => unequipSlotToStash(gt));
+          // Return currently worn gear (including rig & its items) safely to unlimited warehouse!
+          ['weapon', 'magazine', 'helmet', 'armor', 'backpack', 'rig'].forEach(gt => unequipSlotToStash(gt));
           curS.equippedWeapon = opt.weapon;
           curS.equippedMag = opt.mag;
+          curS.equippedRig = opt.rig || (cfg.kit && cfg.kit.rig) || 'rig_lv1';
           curS.equippedArmor = opt.armor;
           curS.equippedHelmet = opt.helmet;
           curS.equippedBackpack = opt.backpack;
           curS.equippedAmmo = opt.ammo;
+          if (!Array.isArray(curS.rigItems)) curS.rigItems = [];
+          const nextMods = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none', ...(opt.mods || {}) };
           if (opt.mods) {
             if (!curS.weaponMods) curS.weaponMods = {};
             GameStorage.detachMods(GameStorage.getWeaponMods(opt.weapon)); // 改槍台上自購的配件先退回倉庫
-            curS.weaponMods[opt.weapon] = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none', ...opt.mods };
+            curS.weaponMods[opt.weapon] = nextMods;
           }
-          if (!curS.ammoStock) curS.ammoStock = {};
-          curS.ammoStock[opt.ammo] = (curS.ammoStock[opt.ammo] || 0) + (opt.ammoAmt || 90);
+          // 直接將滿彈備用彈匣與散裝子彈裝入胸掛，胸掛滿格時餘量安全轉入倉庫
+          const spareMags = Math.max(1, Number(opt.spareMags) || (tier === 'legend' ? 3 : 2));
+          const magCap = GameData.getMagCapacityForWeapon
+            ? GameData.getMagCapacityForWeapon(opt.mag, opt.weapon, nextMods)
+            : 30;
+          const caliber = GameData.getWeaponCaliber ? GameData.getWeaponCaliber(opt.weapon) : '5.56×45mm 通用标准口径';
+          let rigMagsPlaced = 0;
+          let rigAmmoPlaced = 0;
+          let overflowAmmo = 0;
+          for (let mi = 0; mi < spareMags; mi++) {
+            const magItem = GameData.makeLoadedMagItem
+              ? GameData.makeLoadedMagItem(opt.mag, opt.ammo, magCap, magCap, { caliber })
+              : {
+                  id: 'gear_' + opt.mag, gearType: 'magazine', gearId: opt.mag,
+                  name: (GameData.MAGAZINES && GameData.MAGAZINES[opt.mag] && GameData.MAGAZINES[opt.mag].name) || '标准弹匣',
+                  w: 1, h: 2, rounds: magCap, maxRounds: magCap, ammoId: opt.ammo, caliber
+                };
+            const putRes = GameStorage.autoPlaceItemInRig ? GameStorage.autoPlaceItemInRig(magItem) : { ok: false };
+            if (putRes && putRes.ok) {
+              rigMagsPlaced++;
+            } else if (GameStorage.addItemToStash) {
+              GameStorage.addItemToStash(magItem);
+            }
+          }
+          const totalLooseAmmo = Math.max(0, Number(opt.ammoAmt) || 90);
+          const ammoStacks = GameData.makeAmmoStacks ? GameData.makeAmmoStacks(opt.ammo, totalLooseAmmo) : [];
+          if (ammoStacks.length) {
+            ammoStacks.forEach(st => {
+              st.ammoAmt = st.ammoCount;
+              const putRes = GameStorage.autoPlaceItemInRig ? GameStorage.autoPlaceItemInRig(st) : { ok: false };
+              if (putRes && putRes.ok) {
+                rigAmmoPlaced += Math.max(0, Number(st.ammoCount) || 0);
+              } else {
+                overflowAmmo += Math.max(0, Number(st.ammoCount) || 0);
+              }
+            });
+          } else {
+            overflowAmmo = totalLooseAmmo;
+          }
+          if (overflowAmmo > 0) {
+            GameStorage.addAmmoToStash(opt.ammo, overflowAmmo, { forceEquip: true });
+          }
           if (!curS.supplies) curS.supplies = {};
           curS.supplies.medkit = (curS.supplies.medkit || 0) + (opt.medkit || 2);
           curS.supplies.shield_cell = (curS.supplies.shield_cell || 0) + (opt.shield_cell || 2);
@@ -1299,7 +1345,8 @@ window.GameUI = (function () {
           GameAudio.lootReveal('gold');
           gtModal.classList.add('hidden');
           refreshLobby();
-          alert(`✅ 已装备【${opt.role}】！全套枪械、预装配件与 ${opt.ammoAmt} 发弹药已配发到位！`);
+          const overflowNote = overflowAmmo > 0 ? `（其余 ${overflowAmmo} 发已存入仓库）` : '';
+          alert(`✅ 已装备【${opt.role}】！已将 ${rigMagsPlaced} 个满弹备匣与 ${rigAmmoPlaced} 发子弹直接装入胸挂${overflowNote}！`);
         });
       });
 
@@ -1407,9 +1454,8 @@ window.GameUI = (function () {
       if (mlcAmmoSel && GameData.AMMO_TIERS) {
         const s = GameStorage.get();
         mlcAmmoSel.innerHTML = Object.values(GameData.AMMO_TIERS).map(am => {
-          const poolStk = (s.ammoStock && s.ammoStock[am.id]) || 0;
-          const stashStk = (s.stash || []).reduce((sum, it) => (it && it.gearType === 'ammo' && it.gearId === am.id) ? sum + Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0) : sum, 0);
-          return `<option value="${am.id}" ${am.id === q.ammoId ? 'selected' : ''}>${am.name}（库存 ${poolStk + stashStk} 发 · ✦${am.price.toLocaleString()}/盒）</option>`;
+          const totalStk = GameStorage.countStashAmmo ? GameStorage.countStashAmmo(am.id, s) : 0;
+          return `<option value="${am.id}" ${am.id === q.ammoId ? 'selected' : ''}>${am.name}（仓库 ${totalStk} 发 · ✦${am.price.toLocaleString()}/盒）</option>`;
         }).join('');
       }
       renderMagLoadConfirmQuote();
@@ -1486,7 +1532,7 @@ window.GameUI = (function () {
 
       qbList.innerHTML = items.map(it => {
         const extra = category === 'ammo'
-          ? `库存 ${(s.ammoStock && s.ammoStock[it.id]) || 0} 发 · 穿甲 ${Math.round((it.pen || 0) * 100)}%`
+          ? `仓库 ${GameStorage.countStashAmmo(it.id, s)} 发 · 穿甲 ${Math.round((it.pen || 0) * 100)}%`
           : (category === 'supply'
             ? `库存 ${(s.supplies && s.supplies[it.id]) || 0} 个`
             : (category === 'rig'
@@ -1554,9 +1600,9 @@ window.GameUI = (function () {
           if ((save.credits || 0) < price) return alert(`断层币不足！需要 ✦${price.toLocaleString()}，当前仅有 ✦${(save.credits || 0).toLocaleString()}`);
           save.credits -= price;
           if (category === 'ammo') {
-            if (!save.ammoStock) save.ammoStock = {};
-            save.ammoStock[id] = (save.ammoStock[id] || 0) + (it.packSize || 60);
-            save.equippedAmmo = id;
+            const addCnt = it.packSize || 60;
+            const res = GameStorage.addAmmoToStash(id, addCnt, { forceEquip: true });
+            showUiToast(`✅ 已购入【${it.name}】+${addCnt} 发并存入仓库（共 ${res.total} 发）`, 'success');
           } else if (category === 'supply') {
             if (!save.supplies) save.supplies = {};
             save.supplies[id] = (save.supplies[id] || 0) + 1;
@@ -1759,6 +1805,27 @@ window.GameUI = (function () {
         renderStashTab();
       });
     });
+    const stashCatBar = document.getElementById('stash-cat-filters');
+    if (stashCatBar) {
+      stashCatBar.querySelectorAll('button[data-stash-cat]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          GameAudio.uiClick();
+          currentStashCat = btn.dataset.stashCat || 'all';
+          stashCatBar.querySelectorAll('button[data-stash-cat]').forEach(b => b.classList.toggle('active', b === btn));
+          renderStashTab();
+        });
+      });
+    }
+    const sortStashBtn = document.getElementById('btn-sort-stash');
+    if (sortStashBtn) {
+      sortStashBtn.addEventListener('click', () => {
+        if (!GameStorage.sortAndMergeStash) return;
+        const cnt = GameStorage.sortAndMergeStash(currentStashScope === 'solo');
+        GameAudio.lootReveal('rare');
+        showUiToast(`✨ 已整理仓库（${cnt} 格），同类弹药已自动合并`, 'success');
+        renderStashTab();
+      });
+    }
     const goMarketBtn = document.getElementById('btn-go-market-gear');
     if (goMarketBtn) {
       goMarketBtn.addEventListener('click', () => {
@@ -1789,6 +1856,26 @@ window.GameUI = (function () {
         renderMarket();
       });
     });
+
+    const bmSearchInput = document.getElementById('bm-search-input');
+    if (bmSearchInput) {
+      bmSearchInput.addEventListener('input', () => {
+        marketSearchQuery = (bmSearchInput.value || '').trim().toLowerCase();
+        renderMarket();
+      });
+    }
+    const bmSortBtn = document.getElementById('bm-sort-btn');
+    if (bmSortBtn) {
+      const sortOrder = ['value_desc', 'rarity_desc', 'stash_order'];
+      const sortLabels = { value_desc: '高价优先', rarity_desc: '品质优先', stash_order: '仓库顺序' };
+      bmSortBtn.addEventListener('click', () => {
+        GameAudio.uiClick();
+        const cur = sortOrder.indexOf(marketSortMode);
+        marketSortMode = sortOrder[(cur + 1) % sortOrder.length];
+        bmSortBtn.textContent = sortLabels[marketSortMode] || '高价优先';
+        renderMarket();
+      });
+    }
 
     // Skin weapon selector
     document.getElementById('skin-weapon-select').addEventListener('change', e => {
@@ -3539,8 +3626,7 @@ window.GameUI = (function () {
       if (!save.gearTickets) save.gearTickets = { basic: 1, elite: 0, legend: 0, lastBasicRefillAt: Date.now() };
       save.gearTickets[rw.tier] = (save.gearTickets[rw.tier] || 0) + (rw.amt || 1);
     } else if (rw.type === 'ammo') {
-      if (!save.ammoStock) save.ammoStock = {};
-      save.ammoStock[rw.id] = (save.ammoStock[rw.id] || 0) + rw.amt;
+      GameStorage.addAmmoToStash(rw.id, rw.amt, { equip: !save.equippedAmmo });
     } else if (rw.type === 'magazine') {
       pushPhysicalGear('magazine', rw.id, GameData.MAGAZINES, '📦');
     } else if (rw.type === 'helmet') {
@@ -4958,10 +5044,29 @@ window.GameUI = (function () {
   }
 
   let selectedStashIdx = 0;
+  let currentStashCat = 'all';
   let selectedContainerRef = { source: 'stash', index: 0 };
   let stashDragPart = null; // 正在拖曳的倉庫配件
 
-  // ==================== SQUARE VISUAL ITEM CARD & COMPACT CATEGORY TAG HELPERS ====================
+  function getStashItemCategory(it) {
+    if (!it) return 'loot';
+    const t = String(it.gearType || '').toLowerCase();
+    if (t === 'weapon') return 'weapon';
+    if (t === 'helmet' || t === 'armor' || t === 'rig' || t === 'backpack') return 'armor';
+    if (t === 'ammo') return 'ammo';
+    if (t === 'magazine' || t === 'attachment') return 'parts';
+    return 'loot';
+  }
+
+  function formatCompactVal(val) {
+    const n = Math.max(0, Number(val) || 0);
+    if (n >= 1000000) return (n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 1) + 'M';
+    if (n >= 10000) return Math.round(n / 1000) + 'k';
+    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+    return String(Math.round(n));
+  }
+
+  // ==================== DELTA-FORCE STYLE TACTICAL ITEM CARD HELPERS ====================
   function getCompactCardTag(it) {
     if (!it) return '';
     const kind = String(it.gearType || '').toLowerCase();
@@ -4976,35 +5081,50 @@ window.GameUI = (function () {
     }
     if (kind === 'rig' || GameData.TACTICAL_RIGS?.[rawId]) {
       const lv = it.lv || GameData.TACTICAL_RIGS?.[rawId]?.lv || 1;
-      return `${lv}级胸挂`;
+      return `${lv}级挂`;
     }
     if (kind === 'backpack' || GameData.BACKPACKS?.[rawId]) {
       const lv = it.lv || GameData.BACKPACKS?.[rawId]?.lv || 1;
       return `${lv}级包`;
     }
     if (kind === 'weapon' || GameData.WEAPONS?.[rawId]) {
-      return rawId ? rawId.toUpperCase() : '武器';
+      const wp = GameData.WEAPONS?.[rawId];
+      return wp ? String(wp.name || rawId).split(' ')[0].slice(0, 6) : (rawId ? rawId.toUpperCase() : '武器');
     }
     if (kind === 'magazine') return '弹匣';
     if (kind === 'ammo') {
-      const lv = it.lv || GameData.AMMO_TIERS?.[rawId]?.lv || 1;
-      return `L${lv}弹`;
+      const am = GameData.AMMO_TIERS?.[rawId];
+      const lv = it.lv || am?.lv || 1;
+      const shortNames = { 1: '制式', 2: '钢芯', 3: '钨金', 4: '离子', 5: '星蚀' };
+      return `L${lv} ${shortNames[lv] || '弹'}`;
     }
     if (kind === 'attachment') return '配件';
     if (it.usable === 'heal') return '医疗';
     if (it.usable === 'shield') return '护盾';
     const nm = String(it.name || '').replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '');
-    return nm.slice(0, 4);
+    return nm.slice(0, 5);
   }
 
   function buildZeroTextCardInner(it, wCells = 1, hCells = 1, thumbKey = '') {
     if (!it) return '';
     const thumbHtml = buildItemThumbHtml(it, wCells, hCells, thumbKey);
     const kind = String(it.gearType || '').toLowerCase();
+    const rawId = String(it.gearId || it.id || '').replace(/^gear_/, '');
     const tagTxt = getCompactCardTag(it);
     const tagHtml = tagTxt ? `<span class="zt-card-tag">${tagTxt}</span>` : '';
+    let topRightHtml = '';
     let badgeHtml = '';
+    let valHtml = '';
     let barHtml = '';
+    if (kind === 'weapon' && it.mods) {
+      const modCnt = (GameData.MOD_SLOTS || []).filter(sl => it.mods[sl] && it.mods[sl] !== 'none').length;
+      if (modCnt > 0) topRightHtml = `<span class="df-card-top-right mod-dots">•×${modCnt}</span>`;
+    } else if (kind === 'ammo') {
+      const am = GameData.AMMO_TIERS?.[rawId];
+      if (am && am.pen) topRightHtml = `<span class="df-card-top-right pen-tag">${Math.round(am.pen * 100)}%</span>`;
+    } else if (wCells >= 2 && hCells >= 2) {
+      topRightHtml = `<span class="df-card-top-right dim-tag">${wCells}×${hCells}</span>`;
+    }
     if (kind === 'magazine') {
       const rounds = Math.max(0, Number(it.rounds ?? it.loadedRounds ?? it.ammoCount ?? 0) || 0);
       const maxR = Math.max(1, Number(it.maxRounds) || rounds || 30);
@@ -5015,9 +5135,9 @@ window.GameUI = (function () {
       barHtml = `<span class="zt-micro-bar" style="--bar-c:${barCol}"><i style="width:${pct}%"></i></span>`;
     } else if (kind === 'ammo' || (Number(it.ammoCount || it.ammoAmt) || 0) > 0) {
       const cnt = Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0);
-      badgeHtml = `<span class="zt-num-badge rig-item-rounds">${cnt}</span>`;
+      badgeHtml = `<span class="zt-num-badge rig-item-rounds ammo-count-badge">×${cnt}</span>`;
     } else if (Number(it.count) > 1) {
-      badgeHtml = `<span class="zt-num-badge">${it.count}</span>`;
+      badgeHtml = `<span class="zt-num-badge">×${it.count}</span>`;
     } else if (Number.isFinite(Number(it.durability)) && Number(it.maxDurability) > 0) {
       const dur = Math.max(0, Number(it.durability));
       const maxD = Math.max(1, Number(it.maxDurability));
@@ -5025,8 +5145,10 @@ window.GameUI = (function () {
       const barCol = pct < 35 ? '#ff5067' : (pct < 70 ? '#ffd038' : '#42ffce');
       barHtml = `<span class="zt-micro-bar" style="--bar-c:${barCol}"><i style="width:${pct}%"></i></span>`;
       if (pct < 100) badgeHtml = `<span class="zt-num-badge">${pct}%</span>`;
+    } else if ((wCells * hCells >= 2) && (Number(it.value) || 0) > 0) {
+      valHtml = `<span class="df-val-badge">✦${formatCompactVal(it.value)}</span>`;
     }
-    return `${tagHtml}${thumbHtml}${badgeHtml}${barHtml}`;
+    return `${tagHtml}${topRightHtml}${thumbHtml}${badgeHtml}${valHtml}${barHtml}`;
   }
 
   function buildZeroTextTooltipHtml(it) {
@@ -5044,7 +5166,10 @@ window.GameUI = (function () {
     if (asciiCode && /^[A-Z0-9.-]{2,10}$/.test(asciiCode) && !/^LV\d+$/i.test(asciiCode)) {
       pairs.push(`<span class="zt-tt-pair" style="color:#c8f6ff;">${asciiCode}</span>`);
     }
-    pairs.push(`<span class="zt-tt-pair">${uiIcon('ico-grid')} ${w}×${h}</span>`);
+    const isWearableArmor = kind === 'helmet' || kind === 'armor' || !!GameData.HELMETS?.[rawId] || !!GameData.ARMORS?.[rawId];
+    if (!isWearableArmor) {
+      pairs.push(`<span class="zt-tt-pair">${uiIcon('ico-grid')} ${w}×${h}</span>`);
+    }
     if (kind === 'magazine') {
       const rounds = Math.max(0, Number(it.rounds ?? it.loadedRounds ?? it.ammoCount ?? 0) || 0);
       const maxR = Math.max(rounds, Number(it.maxRounds) || 30);
@@ -5374,13 +5499,12 @@ window.GameUI = (function () {
       }
     }
 
-    // Sync Equipped Ammo Selector (Zero-Text)
+    // Sync Equipped Ammo Selector (reads physical stash ammo boxes + pool)
     const amSel = document.getElementById('select-ammo');
     if (amSel && GameData.AMMO_TIERS) {
-      const stock = save.ammoStock || {};
       amSel.innerHTML = `<option value="">—</option>` +
         Object.values(GameData.AMMO_TIERS).map(am => {
-          const cnt = stock[am.id] || 0;
+          const cnt = GameStorage.countStashAmmo ? GameStorage.countStashAmmo(am.id, save) : 0;
           return `<option value="${am.id}" ${am.id === save.equippedAmmo ? 'selected' : ''}>L${am.lv} ×${cnt} · ${Math.round(am.pen * 100)}%</option>`;
         }).join('');
     }
@@ -5570,18 +5694,38 @@ window.GameUI = (function () {
       expandBtn.classList.add('hidden');
       expandBtn.disabled = true;
     }
-    const whTitle = document.querySelector('.warehouse-column h3');
-    if (whTitle) {
-      whTitle.innerHTML = `${uiIcon('ico-vault')} <span id="stash-vault-cap-num">${usedCells}/${maxCells}</span>`;
+    const whCapEl = document.getElementById('stash-vault-cap-num');
+    if (whCapEl) whCapEl.textContent = `${usedCells}/${maxCells}`;
+    const whValEl = document.getElementById('stash-vault-val');
+    if (whValEl) {
+      const totalVal = activeList.reduce((sum, it) => sum + Math.max(0, Number(it && it.value) || 0), 0);
+      whValEl.textContent = `✦${formatCompactVal(totalVal)}`;
+      whValEl.title = `当前仓库物品总估值 ✦${Math.round(totalVal).toLocaleString()}`;
+    }
+    const catBarEl = document.getElementById('stash-cat-filters');
+    if (catBarEl) {
+      const counts = { all: activeList.length, weapon: 0, armor: 0, ammo: 0, parts: 0, loot: 0 };
+      let totalAmmoRounds = 0;
+      activeList.forEach(it => {
+        const c = getStashItemCategory(it);
+        if (counts[c] !== undefined) counts[c]++;
+        if (c === 'ammo') totalAmmoRounds += Math.max(0, Number(it && (it.ammoCount ?? it.ammoAmt)) || 0);
+      });
+      catBarEl.querySelectorAll('button[data-stash-cat]').forEach(btn => {
+        const c = btn.dataset.stashCat || 'all';
+        btn.classList.toggle('active', c === currentStashCat);
+        const cntEl = btn.querySelector('.df-cat-cnt');
+        if (cntEl) cntEl.textContent = c === 'ammo' && totalAmmoRounds > 0 ? `${totalAmmoRounds}发` : String(counts[c] || 0);
+      });
     }
 
-    // Fit 10-column warehouse grid cleanly across Portrait (32px), Landscape Phone (40px), and Desktop (54px)
+    // Fit 10-column warehouse grid cleanly across Portrait (32px), Landscape Phone (40px), and Desktop (56px)
     const vp = (window.getGameViewportSize && window.getGameViewportSize()) || { width: window.innerWidth, height: window.innerHeight };
     const isLandscapePhone = (window.isVirtualLandscape && window.isVirtualLandscape()) || (vp.height <= 500 && vp.width > vp.height);
     const isNarrowPhone = !isLandscapePhone && vp.width <= 640;
-    const CELL = isNarrowPhone ? 32 : (isLandscapePhone ? 40 : 54);
+    const CELL = isNarrowPhone ? 32 : (isLandscapePhone ? 40 : 56);
     const GAP = (isNarrowPhone || isLandscapePhone) ? 2 : 3;
-    const PAD = (isNarrowPhone || isLandscapePhone) ? 4 : 6;
+    const PAD = (isNarrowPhone || isLandscapePhone) ? 4 : 8;
     if (!renderStashTab._resizeHooked) {
       renderStashTab._resizeHooked = true;
       let _stTimer = null;
@@ -5652,36 +5796,50 @@ window.GameUI = (function () {
     else selectedStashIdx = Math.max(0, Math.min(activeList.length - 1, selectedStashIdx));
     if (selectedContainerRef.source === 'stash') selectedContainerRef.index = selectedStashIdx;
 
-    // Prioritize items with user-placed (stashGx, stashGy) first so manual coordinates stick!
-    const orderIndices = activeList.map((_, i) => i).sort((a, b) => {
-      const ha = Number.isInteger(activeList[a]?.stashGx) ? 0 : 1;
-      const hb = Number.isInteger(activeList[b]?.stashGx) ? 0 : 1;
-      return ha - hb || a - b;
+    // Filter visible indices by category while preserving real indices in activeList
+    const visibleEntries = [];
+    activeList.forEach((it, realIdx) => {
+      if (!it) return;
+      if (currentStashCat === 'all' || getStashItemCategory(it) === currentStashCat) {
+        visibleEntries.push({ it, realIdx });
+      }
     });
-    const stashPosByIdx = new Array(activeList.length);
-    orderIndices.forEach(idx => {
-      const it = activeList[idx];
+    const isFiltered = currentStashCat !== 'all';
+
+    // Prioritize items with user-placed (stashGx, stashGy) first when viewing 'all'
+    const orderedEntries = visibleEntries.slice().sort((a, b) => {
+      if (isFiltered) return a.realIdx - b.realIdx;
+      const ha = Number.isInteger(a.it?.stashGx) ? 0 : 1;
+      const hb = Number.isInteger(b.it?.stashGx) ? 0 : 1;
+      return ha - hb || a.realIdx - b.realIdx;
+    });
+    const stashPosByIdx = new Map();
+    orderedEntries.forEach(({ it, realIdx }) => {
       const rawW = Math.max(1, Math.min(COLS, it.w || 1));
       const rawH = Math.max(1, Math.min(ROWS, it.h || 1));
-      const pos = placeInStashMatrix(rawW, rawH, it.stashGx, it.stashGy);
-      it._stashGx = pos.gx;
-      it._stashGy = pos.gy;
-      it.w = pos.w;
-      it.h = pos.h;
-      stashPosByIdx[idx] = pos;
+      const pos = isFiltered
+        ? placeInStashMatrix(rawW, rawH, null, null)
+        : placeInStashMatrix(rawW, rawH, it.stashGx, it.stashGy);
+      if (!isFiltered) {
+        it._stashGx = pos.gx;
+        it._stashGy = pos.gy;
+        it.w = pos.w;
+        it.h = pos.h;
+      }
+      stashPosByIdx.set(realIdx, pos);
     });
 
-    const placedItemsHtml = activeList.map((it, idx) => {
-      const pos = stashPosByIdx[idx];
+    const placedItemsHtml = visibleEntries.map(({ it, realIdx }) => {
+      const pos = stashPosByIdx.get(realIdx);
       const left = PAD + pos.gx * (CELL + GAP);
       const top = PAD + pos.gy * (CELL + GAP);
       const width = pos.w * CELL + (pos.w - 1) * GAP;
       const height = pos.h * CELL + (pos.h - 1) * GAP;
       const rMeta = resolveItemRarity(it);
-      const isSel = selectedContainerRef.source === 'stash' && idx === selectedStashIdx;
+      const isSel = selectedContainerRef.source === 'stash' && realIdx === selectedStashIdx;
       return `
-        <div class="stash-grid-item zt-grid-item rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''} ${isSel ? 'selected' : ''}" data-tier="${rMeta.key}" data-stash-select-idx="${idx}" data-gx="${pos.gx}" data-gy="${pos.gy}" style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;">
-          ${buildZeroTextCardInner(it, pos.w, pos.h, String(idx))}
+        <div class="stash-grid-item zt-grid-item rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''} ${isSel ? 'selected' : ''}" data-tier="${rMeta.key}" data-stash-select-idx="${realIdx}" data-gx="${pos.gx}" data-gy="${pos.gy}" style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;">
+          ${buildZeroTextCardInner(it, pos.w, pos.h, String(realIdx))}
         </div>
       `;
     }).join('');
@@ -5724,28 +5882,30 @@ window.GameUI = (function () {
     if (bagDimsEl) bagDimsEl.textContent = `${bagCols}×${bagRows}`;
 
     if (bagAmmoBar) {
-      const stockEntries = Object.entries(save.ammoStock || {}).filter(([aid, cnt]) => cnt > 0 && GameData.AMMO_TIERS && GameData.AMMO_TIERS[aid]);
+      const stockEntries = Object.values(GameData.AMMO_TIERS || {})
+        .map(am => [am.id, GameStorage.countStashAmmo ? GameStorage.countStashAmmo(am.id, save) : 0])
+        .filter(([, cnt]) => cnt > 0);
       bagAmmoBar.innerHTML = stockEntries.map(([aid, cnt]) => {
         const am = GameData.AMMO_TIERS[aid];
         const packAmt = Math.min(GameData.getAmmoStackMax(aid), cnt);
         const rKey = ['common', 'uncommon', 'rare', 'epic', 'gold'][Math.max(0, (am.lv || 1) - 1)] || 'common';
         const col = (ITEM_RARITY_META[rKey] || ITEM_RARITY_META.common).color;
-        return `<button type="button" class="btn-outline zt-icon-pill" data-pack-ammo-id="${aid}" style="border-color:${col}88;color:${col};" aria-label="L${am.lv} +${packAmt}">${uiIcon('ico-ammo')}L${am.lv}+${packAmt}</button>`;
+        return `<button type="button" class="btn-outline zt-icon-pill" data-pack-ammo-id="${aid}" style="border-color:${col}88;color:${col};" aria-label="装入 L${am.lv} +${packAmt}">${uiIcon('ico-ammo')}L${am.lv}+${packAmt}</button>`;
       }).join('');
       bagAmmoBar.querySelectorAll('button[data-pack-ammo-id]').forEach(btn => {
         btn.addEventListener('click', () => {
           const aid = btn.dataset.packAmmoId;
           const am = GameData.AMMO_TIERS && GameData.AMMO_TIERS[aid];
           if (!am) return;
-          const curStock = (save.ammoStock && save.ammoStock[aid]) || 0;
+          const curStock = GameStorage.countStashAmmo ? GameStorage.countStashAmmo(aid, save) : 0;
           if (curStock <= 0) return;
           const stack = GameData.makeAmmoStacks(aid, Math.min(GameData.getAmmoStackMax(aid), curStock), { fromStock: true })[0];
           const res = GameStorage.autoPlaceItemInBackpack ? GameStorage.autoPlaceItemInBackpack(stack) : { ok: false };
           if (!res.ok) {
-            showUiToast(`${bagCols}×${bagRows} 0`, 'warn');
+            showUiToast(`背包已满（${bagCols}×${bagRows}）`, 'warn');
             return;
           }
-          save.ammoStock[aid] = curStock - stack.ammoCount;
+          GameStorage.takeAmmoFromStash(aid, stack.ammoCount, save);
           if (!save.equippedAmmo) save.equippedAmmo = aid;
           GameStorage.save();
           GameAudio.uiClick();
@@ -5805,9 +5965,8 @@ window.GameUI = (function () {
         save.backpackItems.forEach(it => {
           const clean = { ...it };
           delete clean.gx; delete clean.gy;
-          if (clean.gearType === 'ammo' && clean.gearId && clean.fromStock) {
-            if (!save.ammoStock) save.ammoStock = {};
-            save.ammoStock[clean.gearId] = (save.ammoStock[clean.gearId] || 0) + (clean.ammoCount || 60);
+          if (clean.gearType === 'ammo' && clean.gearId) {
+            GameStorage.addAmmoToStash(clean.gearId, clean.ammoCount || clean.ammoAmt || 60, { equip: false });
           } else {
             save.stash.push(clean);
           }
@@ -5846,22 +6005,25 @@ window.GameUI = (function () {
       const thumbHtml = buildItemThumbHtml(it, Math.max(1, it.w || 1), Math.max(1, it.h || 1), 'sel_' + index);
       const info = buildZeroTextTooltipHtml(it);
       selBarEl.innerHTML = `
-        <div class="ssb-info" style="gap:8px;">
-          <div class="ssb-thumb zt-grid-item rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''}" data-tier="${rMeta.key}" style="width:42px;height:42px;">${thumbHtml}</div>
-          <div class="ssb-meta" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            ${info.html}
+        <div class="ssb-info" style="gap:9px;min-width:0;">
+          <div class="ssb-thumb zt-grid-item rarity-${rMeta.key} ${it.rotated ? 'is-rotated' : ''}" data-tier="${rMeta.key}" style="width:44px;height:44px;flex-shrink:0;">${thumbHtml}</div>
+          <div class="ssb-text-col" style="display:flex;flex-direction:column;gap:3px;min-width:0;">
+            <div class="ssb-name" style="color:${rMeta.color};">${escHtml(it.name || '未命名物品')}</div>
+            <div class="ssb-meta" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${info.html}
+            </div>
           </div>
         </div>
-        <div class="ssb-actions" style="gap:5px;">
-          <button class="btn-outline sm zt-icon-btn" data-zt-act="inspect" aria-label="3D">${uiIcon('ico-cube3d')}</button>
-          ${canRotate ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="rotate" aria-label="Rotate">${uiIcon('ico-rotate')}</button>` : ''}
-          ${isLootCollectible ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="collect" style="border-color:rgba(255,59,78,0.75);color:#ff6b7d;" aria-label="Vault">${uiIcon('ico-vault')}</button>` : ''}
-          ${isGear && source === 'stash' && it.gearType === 'weapon' ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="mod" aria-label="Mod">${uiIcon('ico-wrench')}</button>` : ''}
-          ${isGear && source === 'stash' && it.gearType === 'attachment' ? `<button class="btn-amber sm zt-icon-btn" data-zt-act="mount" aria-label="Mount">${uiIcon('ico-wrench')}</button>` : ''}
-          ${isGear && source === 'stash' && it.gearType !== 'attachment' ? `<button class="btn-amber sm zt-icon-btn" data-zt-act="equip" aria-label="Equip">${uiIcon('ico-use')}</button>` : ''}
-          ${!isSoloView && source === 'stash' ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="to-bag" aria-label="To Backpack">${uiIcon('ico-bag')}</button>` : ''}
-          ${!isSoloView && source !== 'stash' ? `<button class="btn-outline sm zt-icon-btn" data-zt-act="to-stash" aria-label="To Stash">${uiIcon('ico-stash-in')}</button>` : ''}
-          <button class="btn-outline sm zt-icon-btn" data-zt-act="sell" ${it.bound ? 'disabled' : ''} style="border-color:rgba(255,92,114,0.55);color:#ff7b8e;" aria-label="Recycle">${uiIcon('ico-trash')}</button>
+        <div class="ssb-actions df-ssb-actions" style="gap:5px;">
+          <button class="btn-outline sm df-act-btn" data-zt-act="inspect" aria-label="3D">${uiIcon('ico-cube3d')} <span>检视</span></button>
+          ${canRotate ? `<button class="btn-outline sm df-act-btn" data-zt-act="rotate" aria-label="Rotate">${uiIcon('ico-rotate')} <span>旋转</span></button>` : ''}
+          ${isLootCollectible ? `<button class="btn-outline sm df-act-btn" data-zt-act="collect" style="border-color:rgba(255,59,78,0.75);color:#ff6b7d;" aria-label="Vault">${uiIcon('ico-vault')} <span>入藏</span></button>` : ''}
+          ${isGear && source === 'stash' && it.gearType === 'weapon' ? `<button class="btn-outline sm df-act-btn" data-zt-act="mod" aria-label="Mod">${uiIcon('ico-wrench')} <span>改枪</span></button>` : ''}
+          ${isGear && source === 'stash' && it.gearType === 'attachment' ? `<button class="btn-amber sm df-act-btn" data-zt-act="mount" aria-label="Mount">${uiIcon('ico-wrench')} <span>装枪</span></button>` : ''}
+          ${isGear && source === 'stash' && it.gearType !== 'attachment' ? `<button class="btn-amber sm df-act-btn" data-zt-act="equip" aria-label="Equip">${uiIcon('ico-use')} <span>${it.gearType === 'ammo' ? '主弹' : '装备'}</span></button>` : ''}
+          ${!isSoloView && source === 'stash' ? `<button class="btn-outline sm df-act-btn" data-zt-act="to-bag" aria-label="To Backpack">${uiIcon('ico-bag')} <span>进包</span></button>` : ''}
+          ${!isSoloView && source !== 'stash' ? `<button class="btn-outline sm df-act-btn" data-zt-act="to-stash" aria-label="To Stash">${uiIcon('ico-stash-in')} <span>回仓</span></button>` : ''}
+          <button class="btn-outline sm df-act-btn danger" data-zt-act="sell" ${it.bound ? 'disabled' : ''} aria-label="Recycle">${uiIcon('ico-trash')} <span>回收</span></button>
         </div>
       `;
       if (window.GameModels && GameModels.hydrateItemThumbs) {
@@ -5921,9 +6083,8 @@ window.GameUI = (function () {
               ? GameStorage.removeItemFromRig(it.uid || index)
               : GameStorage.removeItemFromBackpack(it.uid || index);
             if (removed) {
-              if (removed.gearType === 'ammo' && removed.gearId && removed.fromStock) {
-                if (!save.ammoStock) save.ammoStock = {};
-                save.ammoStock[removed.gearId] = (save.ammoStock[removed.gearId] || 0) + (removed.ammoCount || 60);
+              if (removed.gearType === 'ammo' && removed.gearId) {
+                GameStorage.addAmmoToStash(removed.gearId, removed.ammoCount || removed.ammoAmt || 60, { equip: false });
               } else {
                 GameStorage.addItemToStash(removed);
               }
@@ -5991,76 +6152,190 @@ window.GameUI = (function () {
     });
   }
 
+  function buildSupplyVisualSvg(spId) {
+    if (spId === 'medkit') {
+      return `<svg class="bm-supply-svg is-med" viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="11" width="34" height="28" rx="6" fill="rgba(24,255,168,0.14)" stroke="#18ffa8" stroke-width="2"/><path d="M18 11V8a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v3" fill="none" stroke="#18ffa8" stroke-width="2"/><path d="M24 18v14M17 25h14" stroke="#18ffa8" stroke-width="3.2" stroke-linecap="round"/></svg>`;
+    }
+    if (spId === 'shield_cell') {
+      return `<svg class="bm-supply-svg is-shield" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6 10 12v11c0 9 6 16 14 19 8-3 14-10 14-19V12L24 6Z" fill="rgba(0,240,255,0.14)" stroke="#00f0ff" stroke-width="2"/><path d="M25.5 15 18 26h6l-1.5 8 7.5-11h-6l1.5-8Z" fill="#00f0ff"/></svg>`;
+    }
+    if (spId === 'frag') {
+      return `<svg class="bm-supply-svg is-frag" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="27" r="13" fill="rgba(255,51,85,0.16)" stroke="#ff3b5c" stroke-width="2"/><path d="M20 14h8v-4h-8zM28 11h5l3 4" fill="none" stroke="#ffd026" stroke-width="2" stroke-linecap="round"/><path d="M14 27h20M24 17v20" stroke="rgba(255,90,118,0.5)" stroke-width="1.5"/></svg>`;
+    }
+    if (spId === 'flash') {
+      return `<svg class="bm-supply-svg is-flash" viewBox="0 0 48 48" aria-hidden="true"><rect x="16" y="13" width="16" height="26" rx="4" fill="rgba(255,208,38,0.14)" stroke="#ffd026" stroke-width="2"/><path d="M25 18 19 27h5l-1 7 6-9h-5l1-7Z" fill="#ffd026"/><path d="M20 13V9h8v4" fill="none" stroke="#ffd026" stroke-width="2"/></svg>`;
+    }
+    return `<svg class="bm-supply-svg is-smoke" viewBox="0 0 48 48" aria-hidden="true"><rect x="16" y="14" width="16" height="25" rx="4" fill="rgba(148,171,199,0.16)" stroke="#94abc7" stroke-width="2"/><path d="M16 22h16M16 30h16M21 14v-4h6v4" fill="none" stroke="#cbd5e1" stroke-width="2"/><circle cx="34" cy="11" r="3" fill="rgba(203,213,225,0.45)"/></svg>`;
+  }
+
   function renderMarket() {
     const save = GameStorage.get();
     const list = document.getElementById('market-list');
     if (!list) return;
-    let html = '';
 
     const stash = Array.isArray(save.stash) ? save.stash : [];
     const tab = currentMarketTab || 'all';
+    const q = marketSearchQuery || '';
+    const rarityRank = { red: 6, gold: 5, epic: 4, rare: 3, uncommon: 2, common: 1 };
+    const gearTypeLabel = {
+      weapon: '武器', magazine: '弹匣', helmet: '头盔', armor: '护甲',
+      backpack: '背包', rig: '胸挂', ammo: '弹药', attachment: '配件'
+    };
 
-    // Build sellable items from player's physical stash (Black Market is SELL-ONLY!)
-    const sellEntries = [];
+    // Build full sellable inventory for accurate tab counts & KPI telemetry
+    const allStashEntries = [];
     stash.forEach((it, idx) => {
+      if (!it || it.bound) return;
       const gType = it.gearType || '';
       const isAmmo = gType === 'ammo';
-      const isGear = ['weapon', 'magazine', 'helmet', 'armor', 'backpack', 'rig'].includes(gType);
+      const isGear = ['weapon', 'magazine', 'helmet', 'armor', 'backpack', 'rig', 'attachment'].includes(gType);
       const isLoot = !gType;
-      if (tab === 'loot' && !isLoot) return;
-      if (tab === 'gear' && !isGear) return;
-      if (tab === 'ammo' && !isAmmo) return;
-      if (it.bound) return; // 舊版免費配件不可出售
       const sellPrice = Math.max(100, Math.round(it.value || 1000));
-      sellEntries.push({ kind: 'stash', idx, item: it, sellPrice, isAmmo, isGear, isLoot });
-    });
-
-    sellEntries.forEach(entry => {
-      const it = entry.item;
-      const szText = `${it.w || 1}×${it.h || 1}格`;
       const rMeta = resolveItemRarity(it);
-      html += `
-        <div class="market-card rarity-${rMeta.key}" style="border-color:${rMeta.color}88;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <h4 style="margin:0;color:${rMeta.color};display:flex;align-items:center;gap:5px;">${rarityTagHtml(rMeta, false)}<span>${it.name}</span></h4>
-            <span class="mk-chip">${szText}</span>
-          </div>
-          <div class="price-row">
-            <span class="price" style="color:#ffd038;">+✦${entry.sellPrice.toLocaleString()}</span>
-            <button class="btn-buy" style="background:linear-gradient(135deg,#ff9f1c,#ff5400);color:#fff;" data-sell-stash-idx="${entry.idx}">出售</button>
-          </div>
-        </div>`;
+      allStashEntries.push({ kind: 'stash', idx, item: it, sellPrice, rMeta, gType, isAmmo, isGear, isLoot });
     });
 
-    // Also allow selling medical supplies in 'all' or 'ammo' tab
-    if ((tab === 'all' || tab === 'ammo') && GameData.SUPPLIES) {
+    const allSupplyEntries = [];
+    if (GameData.SUPPLIES) {
       Object.values(GameData.SUPPLIES).forEach(sp => {
         const count = (save.supplies && save.supplies[sp.id]) || 0;
         if (count <= 0) return;
         const unitSell = Math.max(200, Math.round((sp.price || 1000) * 0.75));
-        html += `
-          <div class="market-card" style="border-color:rgba(24,255,168,0.4);">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <h4 style="margin:0;color:#18ffa8;">${sp.name}</h4>
-              <span class="mk-chip">×${count}</span>
-            </div>
-            <div class="price-row">
-              <span class="price" style="color:#ffd038;">+✦${unitSell.toLocaleString()}</span>
-              <button class="btn-buy" style="background:linear-gradient(135deg,#ff9f1c,#ff5400);color:#fff;" data-sell-supply-id="${sp.id}" data-sell-price="${unitSell}">出售 ×1</button>
-            </div>
-          </div>`;
+        const cleanName = String(sp.name || '').replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]+\s*/u, '');
+        allSupplyEntries.push({ kind: 'supply', sp, cleanName, count, unitSell, totalSell: unitSell * count });
       });
     }
 
+    const cntLoot = allStashEntries.filter(e => e.isLoot).length;
+    const cntGear = allStashEntries.filter(e => e.isGear).length;
+    const cntAmmo = allStashEntries.filter(e => e.isAmmo).length + allSupplyEntries.length;
+    const cntAll = allStashEntries.length + allSupplyEntries.length;
+    const grandVal = allStashEntries.reduce((s, e) => s + e.sellPrice, 0)
+      + allSupplyEntries.reduce((s, e) => s + e.totalSell, 0);
+
+    const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setTxt('bm-cnt-all', String(cntAll));
+    setTxt('bm-cnt-loot', String(cntLoot));
+    setTxt('bm-cnt-gear', String(cntGear));
+    setTxt('bm-cnt-ammo', String(cntAmmo));
+    setTxt('bm-kpi-total-count', `${cntAll} 件`);
+    setTxt('bm-kpi-total-val', `✦ ${grandVal.toLocaleString()}`);
+
+    // Filter by active category & search query
+    let sellEntries = allStashEntries.filter(e => {
+      if (tab === 'loot' && !e.isLoot) return false;
+      if (tab === 'gear' && !e.isGear) return false;
+      if (tab === 'ammo' && !e.isAmmo) return false;
+      if (q && !String(e.item.name || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const supplyEntries = (tab === 'all' || tab === 'ammo')
+      ? allSupplyEntries.filter(e => !q || e.cleanName.toLowerCase().includes(q))
+      : [];
+
+    // Sort stash entries
+    if (marketSortMode === 'value_desc') {
+      sellEntries.sort((a, b) => (b.sellPrice - a.sellPrice) || (rarityRank[b.rMeta.key] || 0) - (rarityRank[a.rMeta.key] || 0));
+    } else if (marketSortMode === 'rarity_desc') {
+      sellEntries.sort((a, b) => ((rarityRank[b.rMeta.key] || 0) - (rarityRank[a.rMeta.key] || 0)) || (b.sellPrice - a.sellPrice));
+    }
+
+    const shownCount = sellEntries.length + supplyEntries.length;
+    const shownVal = sellEntries.reduce((s, e) => s + e.sellPrice, 0)
+      + supplyEntries.reduce((s, e) => s + e.totalSell, 0);
+    setTxt('bm-kpi-tab-summary', `当前列表 ${shownCount} 件 · 小计 ✦ ${shownVal.toLocaleString()}`);
+
+    const thumbMap = {};
+    let html = '';
+
+    sellEntries.forEach(entry => {
+      const it = entry.item;
+      const rMeta = entry.rMeta;
+      const thumbKey = `bm_${entry.idx}`;
+      thumbMap[thumbKey] = it;
+      const catTag = gearTypeLabel[entry.gType] || (rMeta.key === 'red' ? '大红收藏' : (rMeta.key === 'gold' ? '大金物资' : '战利品'));
+      const metaChips = [`<span class="bm-meta-chip">${catTag}</span>`];
+      if (entry.gType === 'ammo' && it.count) {
+        metaChips.push(`<span class="bm-meta-chip is-qty">×${it.count} 发</span>`);
+      } else if (entry.gType === 'magazine' && typeof it.loaded === 'number') {
+        metaChips.push(`<span class="bm-meta-chip is-qty">${it.loaded}/${it.capacity || it.loaded} 发</span>`);
+      } else {
+        metaChips.push(`<span class="bm-meta-chip">${it.w || 1}×${it.h || 1}</span>`);
+      }
+      const isWideVisual = entry.gType === 'weapon' || (it.w || 1) >= 3;
+      html += `
+        <article class="market-card bm-card rarity-${rMeta.key}" style="--bm-rarity:${rMeta.color};">
+          <div class="bm-card-top">
+            <div class="bm-card-visual${isWideVisual ? ' is-wide' : ''}" data-bm-inspect-idx="${entry.idx}" title="点击 3D 检视">
+              ${buildItemThumbHtml(it, it.w || 1, it.h || 1, thumbKey)}
+              <span class="bm-inspect-badge" aria-hidden="true"><svg class="ui-ico"><use href="#ico-cube3d"/></svg></span>
+            </div>
+            <div class="bm-card-info">
+              <div class="bm-card-head">
+                ${rarityTagHtml(rMeta, true)}
+                <h4 class="bm-card-name" title="${escHtml(it.name || '')}">${escHtml(it.name || '')}</h4>
+              </div>
+              <div class="bm-card-meta">${metaChips.join('')}</div>
+            </div>
+          </div>
+          <div class="price-row bm-card-foot">
+            <div class="bm-price-stack">
+              <span class="bm-price-label">即时回款</span>
+              <span class="price bm-price">+✦${entry.sellPrice.toLocaleString()}</span>
+            </div>
+            <button class="btn-buy bm-sell-btn" type="button" data-sell-stash-idx="${entry.idx}">出售</button>
+          </div>
+        </article>`;
+    });
+
+    supplyEntries.forEach(entry => {
+      const sp = entry.sp;
+      html += `
+        <article class="market-card bm-card rarity-supply" style="--bm-rarity:#18ffa8;">
+          <div class="bm-card-top">
+            <div class="bm-card-visual is-supply">
+              ${buildSupplyVisualSvg(sp.id)}
+            </div>
+            <div class="bm-card-info">
+              <div class="bm-card-head">
+                <span class="rarity-tag" style="color:#18ffa8;border-color:rgba(24,255,168,0.5);background:rgba(24,255,168,0.12);">补给</span>
+                <h4 class="bm-card-name" title="${escHtml(entry.cleanName)}">${escHtml(entry.cleanName)}</h4>
+              </div>
+              <div class="bm-card-meta">
+                <span class="bm-meta-chip">战术医疗</span>
+                <span class="bm-meta-chip is-qty">库存 ×${entry.count}</span>
+              </div>
+            </div>
+          </div>
+          <div class="price-row bm-card-foot">
+            <div class="bm-price-stack">
+              <span class="bm-price-label">单件 75% 回收</span>
+              <span class="price bm-price">+✦${entry.unitSell.toLocaleString()}</span>
+            </div>
+            <div class="bm-btn-group">
+              <button class="btn-buy bm-sell-btn" type="button" data-sell-supply-id="${sp.id}" data-sell-price="${entry.unitSell}">卖 ×1</button>
+              ${entry.count > 1 ? `<button class="bm-sell-all-sp" type="button" data-sell-supply-all="${sp.id}" data-sell-price="${entry.unitSell}" title="全部出售 (+✦${entry.totalSell.toLocaleString()})">全卖</button>` : ''}
+            </div>
+          </div>
+        </article>`;
+    });
+
     if (!html) {
       html = `
-        <div class="market-card" style="grid-column:1 / -1;text-align:center;padding:24px 16px;border-color:rgba(255,208,56,0.35);">
-          <h4 style="color:#ffd038;margin-bottom:10px;">当前分类暂无可售物品</h4>
-          <button class="btn-amber" id="btn-mk-empty-goto-ex">前往 24H 交易行</button>
+        <div class="bm-empty">
+          <div class="bm-empty-ico"><svg class="ui-ico" aria-hidden="true"><use href="#ico-crate"/></svg></div>
+          <h4>${q ? '未找到匹配的可售物品' : '当前分类暂无可售物品'}</h4>
+          <p>${q ? '请尝试更换筛选关键词，或切回「全部可卖」分类。' : '撤离带回的战利品、大红收藏与闲置装备将自动显示于此，也可前往 24H 交易行实时挂单交易。'}</p>
+          <button class="btn-amber" id="btn-mk-empty-goto-ex" type="button">前往 24H 交易行</button>
         </div>`;
     }
 
     list.innerHTML = html;
+
+    if (list.offsetParent && window.GameModels && GameModels.hydrateItemThumbs) {
+      GameModels.hydrateItemThumbs(list, wrap => thumbMap[wrap.dataset.thumbKey] || null);
+    }
 
     const gotoEx = document.getElementById('btn-mk-empty-goto-ex');
     if (gotoEx) {
@@ -6070,6 +6345,18 @@ window.GameUI = (function () {
         if (exTab) exTab.click();
       });
     }
+
+    list.querySelectorAll('[data-bm-inspect-idx]').forEach(box => {
+      box.addEventListener('click', () => {
+        const idx = parseInt(box.dataset.bmInspectIdx, 10);
+        const s = GameStorage.get();
+        const item = s.stash && s.stash[idx];
+        if (item && typeof openItem3DInspect === 'function') {
+          GameAudio.uiClick();
+          openItem3DInspect(item);
+        }
+      });
+    });
 
     list.querySelectorAll('button[data-sell-stash-idx]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -6082,7 +6369,7 @@ window.GameUI = (function () {
         stripPartsBeforeSale(item);
         s.credits = (s.credits || 0) + payout;
         GameStorage.save();
-        GameAudio.pickup();
+        if (window.GameAudio && GameAudio.uiClick) GameAudio.uiClick();
         refreshLobby();
       });
     });
@@ -6096,7 +6383,22 @@ window.GameUI = (function () {
         s.supplies[spId] -= 1;
         s.credits = (s.credits || 0) + unitSell;
         GameStorage.save();
-        GameAudio.pickup();
+        if (window.GameAudio && GameAudio.uiClick) GameAudio.uiClick();
+        refreshLobby();
+      });
+    });
+
+    list.querySelectorAll('button[data-sell-supply-all]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const spId = btn.dataset.sellSupplyAll;
+        const unitSell = parseInt(btn.dataset.sellPrice, 10) || 500;
+        const s = GameStorage.get();
+        const cnt = (s.supplies && s.supplies[spId]) || 0;
+        if (cnt <= 0) return;
+        s.supplies[spId] = 0;
+        s.credits = (s.credits || 0) + unitSell * cnt;
+        GameStorage.save();
+        if (window.GameAudio && GameAudio.uiClick) GameAudio.uiClick();
         refreshLobby();
       });
     });
@@ -6256,15 +6558,8 @@ window.GameUI = (function () {
       if (save.credits < am.price) return alert('断层币不足，无法购买该等级弹药！');
       if (!GameStorage.canFitInStash(1, 1)) return alert('⚠️ 仓库空间不足（弹药箱占 1×1 格），请先扩容或清理仓库！');
       save.credits -= am.price;
-      if (!save.ammoStock) save.ammoStock = {};
-      save.ammoStock[id] = (save.ammoStock[id] || 0) + am.packSize;
-      save.equippedAmmo = id;
-      const rByLv = ['common', 'uncommon', 'rare', 'gold'];
-      GameStorage.addItemToStash({
-        id: id, name: `${am.name} ×${am.packSize}`, icon: '🔥', w: 1, h: 1,
-        value: Math.round(am.price * 0.7), rarity: rByLv[Math.min(3, (am.lv || 1) - 1)],
-        gearType: 'ammo', gearId: id, ammoCount: am.packSize, firVerified: true
-      });
+      const res = GameStorage.addAmmoToStash(id, am.packSize, { forceEquip: true });
+      showUiToast(`✅ 已购入【${am.name}】+${am.packSize} 发并存入仓库（共 ${res.total} 发）`, 'success');
     } else if (type === 'supply') {
       const sp = GameData.SUPPLIES[id];
       if (save.credits < sp.price) return alert('信用点不足！');
@@ -12074,9 +12369,8 @@ window.GameUI = (function () {
           deliveryMsg = '配件已存入多人仓库，可直接装枪';
         } else if (boughtItem.gearType === 'ammo' && boughtItem.gearId) {
           const addAmmo = boughtItem.ammoCount || 60;
-          if (!save.ammoStock) save.ammoStock = {};
-          save.ammoStock[boughtItem.gearId] = (save.ammoStock[boughtItem.gearId] || 0) + addAmmo;
-          deliveryMsg = `已存入弹药库 (+${addAmmo} 发)`;
+          GameStorage.addAmmoToStash(boughtItem.gearId, addAmmo, { equip: true });
+          deliveryMsg = `已放入多人仓库格子 (+${addAmmo} 发)`;
         } else if (boughtItem.gearType === 'supply' && boughtItem.gearId) {
           if (!save.supplies) save.supplies = {};
           save.supplies[boughtItem.gearId] = (save.supplies[boughtItem.gearId] || 0) + 1;
@@ -12195,8 +12489,7 @@ window.GameUI = (function () {
             if (it.attSlot && it.attId) {
               GameStorage.addAttachment(it.attSlot, it.attId);
             } else if (it.gearType === 'ammo' && it.gearId) {
-              if (!save.ammoStock) save.ammoStock = {};
-              save.ammoStock[it.gearId] = (save.ammoStock[it.gearId] || 0) + (it.ammoCount || 60);
+              GameStorage.addAmmoToStash(it.gearId, it.ammoCount || 60, { equip: false });
             } else if (it.gearType === 'supply' && it.gearId) {
               if (!save.supplies) save.supplies = {};
               save.supplies[it.gearId] = (save.supplies[it.gearId] || 0) + 1;

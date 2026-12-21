@@ -472,7 +472,7 @@ window.GameStorage = (function () {
     s.rigItems = splitAmmo(s.rigItems);
     settleBackpack(s);
     settleRig(s);
-    mergeAmmoVault(s);
+    materializeAmmoStockToStash(s);
   }
 
   // 超過單格上限的彈藥堆拆成數疊，總發數與總值不變
@@ -485,6 +485,186 @@ window.GameStorage = (function () {
       const { uid, name, w, h, gx, gy, value, ammoAmt, ...extra } = it;
       return GameData.makeAmmoStacks(it.gearId, cnt, extra).map(st => ({ ...st, value: Math.round((value || 0) * st.ammoCount / cnt) }));
     });
+  }
+
+  function countStashAmmo(ammoId, s) {
+    s = s || get();
+    if (!ammoId) return 0;
+    const inStash = (s.stash || []).reduce((sum, it) => {
+      if (!it || it.gearType !== 'ammo' || it.gearId !== ammoId) return sum;
+      return sum + Math.max(0, Math.floor(Number(it.ammoCount ?? it.ammoAmt) || 0));
+    }, 0);
+    const inPool = Math.max(0, Math.floor(Number((s.ammoStock && s.ammoStock[ammoId]) || 0) || 0));
+    return inStash + inPool;
+  }
+
+  function addAmmoToStashOnSave(s, ammoId, count, opts = {}) {
+    const am = GameData.AMMO_TIERS && GameData.AMMO_TIERS[ammoId];
+    if (!am || !s) return { added: 0, total: countStashAmmo(ammoId, s) };
+    if (!Array.isArray(s.stash)) s.stash = [];
+    const totalAdd = Math.max(0, Math.floor(Number(count) || 0));
+    if (totalAdd <= 0) return { added: 0, total: countStashAmmo(ammoId, s) };
+    const maxStack = GameData.getAmmoStackMax ? GameData.getAmmoStackMax(ammoId) : (am.packSize || 60);
+    let left = totalAdd;
+    // 優先填滿倉庫裡未滿組的同類彈藥格
+    for (const it of s.stash) {
+      if (left <= 0) break;
+      if (!it || it.gearType !== 'ammo' || it.gearId !== ammoId) continue;
+      const cur = Math.max(0, Math.floor(Number(it.ammoCount ?? it.ammoAmt) || 0));
+      if (cur >= maxStack) continue;
+      const put = Math.min(maxStack - cur, left);
+      if (GameData.setAmmoCount) GameData.setAmmoCount(it, cur + put);
+      else it.ammoCount = cur + put;
+      it.ammoAmt = it.ammoCount;
+      it.w = 1; it.h = 1;
+      left -= put;
+    }
+    if (left > 0) {
+      const stacks = GameData.makeAmmoStacks ? GameData.makeAmmoStacks(ammoId, left) : [{
+        id: ammoId, name: `${am.name} ×${left}`, icon: '🔥', w: 1, h: 1,
+        value: Math.max(1, Math.round(am.price / (am.packSize || 60) * left * 0.7)),
+        rarity: ['common', 'uncommon', 'rare', 'epic', 'gold'][(am.lv || 1) - 1] || 'common',
+        gearType: 'ammo', gearId: ammoId, ammoCount: left, firVerified: true
+      }];
+      stacks.forEach(st => {
+        st.ammoAmt = st.ammoCount;
+        ensureItemUid(st, 'am_');
+        s.stash.push(st);
+      });
+    }
+    if (opts.forceEquip || (opts.equip !== false && !s.equippedAmmo)) {
+      s.equippedAmmo = ammoId;
+    }
+    return { added: totalAdd, total: countStashAmmo(ammoId, s) };
+  }
+
+  function addAmmoToStash(ammoId, count, opts = {}) {
+    return addAmmoToStashOnSave(get(), ammoId, count, opts);
+  }
+
+  function takeAmmoFromStash(ammoId, count, s) {
+    s = s || get();
+    if (!ammoId || !s) return 0;
+    let need = Math.max(0, Math.floor(Number(count) || 0));
+    if (need <= 0) return 0;
+    let taken = 0;
+    // 優先消耗數量最少的散堆，讓整疊 60 發保持整齊
+    const ammoEntries = [];
+    (s.stash || []).forEach((it, idx) => {
+      if (it && it.gearType === 'ammo' && it.gearId === ammoId) {
+        const cnt = Math.max(0, Math.floor(Number(it.ammoCount ?? it.ammoAmt) || 0));
+        if (cnt > 0) ammoEntries.push({ it, idx, cnt });
+      }
+    });
+    ammoEntries.sort((a, b) => a.cnt - b.cnt);
+    const removeSet = new Set();
+    for (const entry of ammoEntries) {
+      if (need <= 0) break;
+      const take = Math.min(entry.cnt, need);
+      const left = entry.cnt - take;
+      need -= take;
+      taken += take;
+      if (left <= 0) {
+        removeSet.add(entry.it);
+      } else {
+        if (GameData.setAmmoCount) GameData.setAmmoCount(entry.it, left);
+        else entry.it.ammoCount = left;
+        entry.it.ammoAmt = left;
+      }
+    }
+    if (removeSet.size > 0) {
+      s.stash = s.stash.filter(it => !removeSet.has(it));
+    }
+    if (need > 0 && s.ammoStock && (s.ammoStock[ammoId] || 0) > 0) {
+      const fromPool = Math.min(Math.floor(s.ammoStock[ammoId] || 0), need);
+      s.ammoStock[ammoId] = Math.max(0, Math.floor(s.ammoStock[ammoId] || 0) - fromPool);
+      need -= fromPool;
+      taken += fromPool;
+    }
+    return taken;
+  }
+
+  function materializeAmmoStockToStash(s) {
+    if (!s) return;
+    mergeAmmoVault(s);
+    if (!s.ammoStock || typeof s.ammoStock !== 'object') s.ammoStock = {};
+    Object.keys(s.ammoStock).forEach(aid => {
+      const cnt = Math.floor(Number(s.ammoStock[aid]) || 0);
+      if (cnt > 0 && GameData.AMMO_TIERS && GameData.AMMO_TIERS[aid]) {
+        addAmmoToStashOnSave(s, aid, cnt, { equip: false });
+        s.ammoStock[aid] = 0;
+      }
+    });
+  }
+
+  function sortAndMergeStash(isSolo = false) {
+    const s = get();
+    if (!Array.isArray(s.soloStash)) s.soloStash = [];
+    if (!Array.isArray(s.stash)) s.stash = [];
+    if (!isSolo) materializeAmmoStockToStash(s);
+    const list = isSolo ? s.soloStash : s.stash;
+    const ammoTotals = new Map();
+    const ammoFir = new Map();
+    const others = [];
+    for (const it of list) {
+      if (!it) continue;
+      if (it.gearType === 'ammo' && it.gearId && GameData.AMMO_TIERS && GameData.AMMO_TIERS[it.gearId]) {
+        const cnt = Math.max(0, Math.floor(Number(it.ammoCount ?? it.ammoAmt) || 0));
+        if (cnt <= 0) continue;
+        ammoTotals.set(it.gearId, (ammoTotals.get(it.gearId) || 0) + cnt);
+        if (it.firVerified !== false) ammoFir.set(it.gearId, true);
+      } else {
+        delete it.stashGx;
+        delete it.stashGy;
+        others.push(it);
+      }
+    }
+    const mergedAmmo = [];
+    ammoTotals.forEach((total, aid) => {
+      const stacks = GameData.makeAmmoStacks
+        ? GameData.makeAmmoStacks(aid, total, { firVerified: !!ammoFir.get(aid) })
+        : [];
+      stacks.forEach(st => {
+        st.ammoAmt = st.ammoCount;
+        ensureItemUid(st, 'am_');
+        mergedAmmo.push(st);
+      });
+    });
+    const combined = others.concat(mergedAmmo);
+    const typeRank = it => {
+      const t = String(it.gearType || '').toLowerCase();
+      if (t === 'weapon') return 0;
+      if (t === 'helmet') return 1;
+      if (t === 'armor') return 2;
+      if (t === 'rig') return 3;
+      if (t === 'backpack') return 4;
+      if (t === 'ammo') return 5;
+      if (t === 'magazine') return 6;
+      if (t === 'attachment') return 7;
+      return 8;
+    };
+    const rarMap = { red: 6, gold: 5, epic: 4, rare: 3, uncommon: 2, common: 1 };
+    const rarRank = it => {
+      if (it.rarity && rarMap[it.rarity]) return rarMap[it.rarity];
+      const am = it.gearType === 'ammo' && GameData.AMMO_TIERS && GameData.AMMO_TIERS[it.gearId];
+      if (am) return am.lv || 1;
+      return Number(it.lv) || 1;
+    };
+    combined.sort((a, b) => {
+      const ta = typeRank(a), tb = typeRank(b);
+      if (ta !== tb) return ta - tb;
+      const ra = rarRank(a), rb = rarRank(b);
+      if (ra !== rb) return rb - ra;
+      const va = Number(a.value) || 0, vb = Number(b.value) || 0;
+      if (va !== vb) return vb - va;
+      const aa = (a.w || 1) * (a.h || 1), ab = (b.w || 1) * (b.h || 1);
+      if (aa !== ab) return ab - aa;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
+    });
+    if (isSolo) s.soloStash = combined;
+    else s.stash = combined;
+    save();
+    return combined.length;
   }
 
   function backpackSize(s) {
@@ -1018,7 +1198,7 @@ window.GameStorage = (function () {
         });
       }
       if (q.extraToStock > 0) {
-        s.ammoStock[q.ammoId] = (s.ammoStock[q.ammoId] || 0) + q.extraToStock;
+        addAmmoToStashOnSave(s, q.ammoId, q.extraToStock, { equip: !s.equippedAmmo });
       }
       if (!s.equippedAmmo) s.equippedAmmo = q.ammoId;
     }
@@ -1405,7 +1585,7 @@ window.GameStorage = (function () {
   // 目前配置實際會帶多少彈入場：槍內一匣＋胸掛內彈匣載彈＋胸掛備彈（同時受槍械備彈上限與胸掛格數限制）
   function getRaidAmmoPlan() {
     const s = get();
-    const stock = (s.ammoStock[s.equippedAmmo] || 0) + ((s.ammoVault || {})[s.equippedAmmo] || 0);
+    const stock = countStashAmmo(s.equippedAmmo, s) + ((s.ammoVault || {})[s.equippedAmmo] || 0);
     const base = GameData.WEAPONS[s.equippedWeapon];
     const mag = GameData.MAGAZINES[s.equippedMag];
     let loaded = 0, reserveCap = 0;
@@ -1436,16 +1616,27 @@ window.GameStorage = (function () {
     };
   }
 
-  // 出擊前：退回背包與胸掛溢出物、留存整裝快照、把帶不走的彈藥鎖在倉庫（陣亡不損失）
+  // 出擊前：先把彈藥實體化進倉庫、退回背包與胸掛溢出物、留存整裝快照、只扣除本次攜帶發數進局（其餘穩留倉庫格子，陣亡不損失）
   function prepareRaid() {
     const s = get();
-    mergeAmmoVault(s);
+    materializeAmmoStockToStash(s);
     const movedItems = settleBackpack(s) + settleRig(s);
+    if (!s.equippedAmmo && GameData.AMMO_TIERS) {
+      const avail = Object.values(GameData.AMMO_TIERS)
+        .filter(a => countStashAmmo(a.id, s) > 0)
+        .sort((a, b) => (b.lv || 0) - (a.lv || 0));
+      if (avail.length) s.equippedAmmo = avail[0].id;
+    }
     if (s.equippedWeapon) s.lastRaidKit = captureKit('上次出击配置');
     const plan = getRaidAmmoPlan();
-    if (s.equippedAmmo && plan.stay > 0) {
-      s.ammoStock[s.equippedAmmo] = plan.stockCarry;
-      s.ammoVault = { [s.equippedAmmo]: plan.stay };
+    if (s.equippedAmmo) {
+      if (!s.ammoStock) s.ammoStock = {};
+      if (plan.stockCarry > 0) {
+        s.ammoStock[s.equippedAmmo] = takeAmmoFromStash(s.equippedAmmo, plan.stockCarry, s);
+      } else {
+        s.ammoStock[s.equippedAmmo] = 0;
+      }
+      s.ammoVault = {};
     }
     save();
     return { movedItems, plan };
@@ -1468,8 +1659,7 @@ window.GameStorage = (function () {
     }
     s.equippedMag = magId;
     if (ammoId && rounds > 0) {
-      s.ammoStock[ammoId] = (s.ammoStock[ammoId] || 0) + rounds;
-      s.equippedAmmo = ammoId;
+      addAmmoToStashOnSave(s, ammoId, rounds, { forceEquip: true });
     }
     if (weaponId) {
       detachMods(getWeaponMods(weaponId)); // 改槍台上替同款槍預裝的配件退回倉庫，不被覆蓋
@@ -1477,10 +1667,10 @@ window.GameStorage = (function () {
     }
   }
 
-  // 回大廳：併回倉庫彈藥，並把戰局帶回的彈藥依堆疊上限整理
+  // 回大廳：併回倉庫彈藥並實體化為 1×1 彈藥盒，把戰局帶回的彈藥依堆疊上限整理
   function settleAfterRaid() {
     const s = get();
-    mergeAmmoVault(s);
+    materializeAmmoStockToStash(s);
     s.stash = splitAmmo(s.stash);
     s.backpackItems = splitAmmo(s.backpackItems || []);
     const mounted = countMountedParts(s);
@@ -1526,10 +1716,10 @@ window.GameStorage = (function () {
     });
     const am = GameData.AMMO_TIERS[kit.ammo];
     if (am && kit.ammoAmt > 0) {
-      const inStash = s.stash.filter(it => it && it.gearType === 'ammo' && it.gearId === am.id).reduce((n, it) => n + (it.ammoCount || 0), 0);
-      const short = kit.ammoAmt - (s.ammoStock[am.id] || 0);
-      const packs = Math.max(0, Math.ceil((short - inStash) / am.packSize));
-      push('ammo', 'ammo', am.id, `${am.name} ×${kit.ammoAmt}`, short <= 0 ? 'ok' : (packs ? 'buy' : 'stash'), packs * am.price, { packs });
+      const have = countStashAmmo(am.id, s);
+      const short = Math.max(0, kit.ammoAmt - have);
+      const packs = Math.max(0, Math.ceil(short / am.packSize));
+      push('ammo', 'ammo', am.id, `${am.name} ×${kit.ammoAmt}`, short <= 0 ? 'ok' : 'buy', packs * am.price, { packs });
     }
     Object.entries(kit.supplies || {}).forEach(([id, want]) => {
       const sp = GameData.SUPPLIES[id], lack = want - ((s.supplies || {})[id] || 0);
@@ -1547,15 +1737,12 @@ window.GameStorage = (function () {
     plan.rows.forEach(r => {
       if (r.kind === 'ammo') {
         if (r.status !== 'ok') {
-          s.stash = s.stash.filter(it => {
-            if (!it || it.gearType !== 'ammo' || it.gearId !== r.id) return true;
-            s.ammoStock[r.id] = (s.ammoStock[r.id] || 0) + (it.ammoCount || 0);
-            return false;
-          });
-          if (r.packs && buy) { pay(r); s.ammoStock[r.id] = (s.ammoStock[r.id] || 0) + r.packs * GameData.AMMO_TIERS[r.id].packSize; }
-          else if (r.packs) skipped++;
+          if (r.packs && buy) {
+            pay(r);
+            addAmmoToStashOnSave(s, r.id, r.packs * GameData.AMMO_TIERS[r.id].packSize, { forceEquip: true });
+          } else if (r.packs) skipped++;
         }
-        if ((s.ammoStock[r.id] || 0) > 0) s.equippedAmmo = r.id;
+        if (countStashAmmo(r.id, s) > 0) s.equippedAmmo = r.id;
         return;
       }
       if (r.status === 'ok') return;
@@ -2165,6 +2352,10 @@ window.GameStorage = (function () {
     planKit,
     applyKit,
     getStashValue,
+    addAmmoToStash,
+    countStashAmmo,
+    takeAmmoFromStash,
+    sortAndMergeStash,
     getItemGridSize,
     getStashUsedCells,
     getStashRows,
