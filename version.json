@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 288,
+  "build": 293,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "修復保險箱門框鋸齒橫紋與頂蓋泛白、熾弧五階肩甲平滑曲面與全箱體世界尺寸UV"
+  "notes": "Build 293（v1.0.0 滿 5/5 正式上線）：涵蓋 289 破圖根治、290 全流程實機 QA、291 三項 P1 修復（玄燼五階彈穿甲／快購禁用態／爆破背包經驗卡）、292 隔離回歸與首局提示漏觸發修復、293 上線前全項健檢（196項素材0個404）"
 }

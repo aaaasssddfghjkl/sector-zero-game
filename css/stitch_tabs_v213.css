@@ -1108,7 +1108,8 @@ body .lobby-nav .nav-btn:not(.hidden).active {
 
 /* 改枪配件卡：左侧为零件实物图，右侧为名称与数值 */
 #tab-skins .mod-btn.has-art { display: grid; grid-template-columns: 74px minmax(0, 1fr); column-gap: 10px; align-items: center; }
-#tab-skins .mod-btn .mod-art { grid-row: 1 / span 2; width: 74px; height: 46px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6)); }
+#tab-skins .mod-btn .mod-art-box { grid-row: 1 / span 2; width: 74px; height: 46px; }
+#tab-skins .mod-btn .mod-art { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6)); }
 
 .cod-mods-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 

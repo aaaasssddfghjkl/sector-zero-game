@@ -7885,6 +7885,10 @@ window.GameModels = (function () {
       scene.add(amberRim);
 
       _thumbState = { canvas, renderer, scene, cam, broken: false };
+      canvas.addEventListener('webglcontextlost', e => {
+        e.preventDefault();
+        if (_thumbState && _thumbState.canvas === canvas) _thumbState = null;
+      });
       return _thumbState;
     } catch (err) {
       return null;
@@ -7902,6 +7906,13 @@ window.GameModels = (function () {
     if (_thumbCache.has(key)) return _thumbCache.get(key);
     const st = _ensureThumbRenderer();
     if (!st || st.broken) return null;
+    try {
+      const gl = st.renderer && st.renderer.getContext && st.renderer.getContext();
+      if (gl && gl.isContextLost && gl.isContextLost()) {
+        _thumbState = null;
+        return null;
+      }
+    } catch { }
 
     let pivot = null;
     try {
@@ -7964,7 +7975,10 @@ window.GameModels = (function () {
       }
     } catch (e) {
       if (pivot && st.scene) try { st.scene.remove(pivot); } catch { }
-      st.broken = true;
+      try {
+        const gl = st.renderer && st.renderer.getContext && st.renderer.getContext();
+        if (gl && gl.isContextLost && gl.isContextLost()) _thumbState = null;
+      } catch { }
     }
     return null;
   }
@@ -7979,13 +7993,33 @@ window.GameModels = (function () {
     let idx = 0;
 
     const applyThumb = (wrap, url) => {
-      if (!url || !wrap.isConnected) return;
+      if (!wrap.isConnected) return;
+      wrap.classList.remove('asset-loading');
       const img = wrap.querySelector('img.item-3d-thumb');
-      if (!img) return;
+      if (!url || !img) {
+        wrap.classList.add('thumb-fallback');
+        return;
+      }
       img.onload = () => {
         if (!wrap.isConnected) return;
-        img.classList.add('loaded');
-        wrap.classList.add('thumb-ready');
+        if (img.naturalWidth > 0) {
+          img.classList.remove('is-broken');
+          img.classList.add('loaded');
+          wrap.classList.remove('asset-loading', 'thumb-fallback');
+          wrap.classList.add('thumb-ready');
+        } else {
+          img.classList.remove('loaded');
+          img.classList.add('is-broken');
+          wrap.classList.remove('thumb-ready');
+          wrap.classList.add('thumb-fallback');
+        }
+      };
+      img.onerror = () => {
+        if (!wrap.isConnected) return;
+        img.classList.remove('loaded');
+        img.classList.add('is-broken');
+        wrap.classList.remove('asset-loading', 'thumb-ready');
+        wrap.classList.add('thumb-fallback');
       };
       img.src = url;
     };
@@ -8004,14 +8038,30 @@ window.GameModels = (function () {
           applyThumb(wrap, cached);
           continue;
         }
-        // 先等正式槍模到位再拍縮圖，避免把備援外形永久存進快取。
+        // 先等正式槍模與所有已裝配件 GLB 到位再拍縮圖，避免把備援外形永久存進快取。
         const gunId = item.unlockWeaponId || (item.gearType === 'weapon' ? item.gearId : '');
+        const modIds = Object.values(item.mods || {}).filter(v => v && v !== 'none');
+        const waitTasks = [];
         if (gunId && window.GameGLB?.ensureWeaponLoaded && !GameGLB.hasRaw('builtin_weapon_' + gunId)) {
-          GameGLB.ensureWeaponLoaded(gunId).then(() => applyThumb(wrap, renderItemThumb(item, wC, hC)));
+          waitTasks.push(GameGLB.ensureWeaponLoaded(gunId));
+        }
+        if (window.GameGLB?.ensurePartLoaded) {
+          for (const mid of modIds) {
+            if (!GameGLB.hasRaw('part_' + mid)) waitTasks.push(GameGLB.ensurePartLoaded(mid));
+          }
+        }
+        if (waitTasks.length) {
+          wrap.classList.add('asset-loading');
+          Promise.all(waitTasks).then(results => {
+            if (!wrap.isConnected) return;
+            const ok = results.every(Boolean);
+            const url = ok ? renderItemThumb(item, wC, hC) : null;
+            applyThumb(wrap, url);
+          }).catch(() => applyThumb(wrap, null));
           continue;
         }
         const url = renderItemThumb(item, wC, hC);
-        if (url) applyThumb(wrap, url);
+        applyThumb(wrap, url);
         count++;
       }
       if (idx < nodes.length && typeof requestAnimationFrame === 'function') {

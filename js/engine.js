@@ -2307,6 +2307,10 @@ window.GameEngine = (function () {
       if (player3pMesh && player3pMesh.userData._kKey === id) player3pMesh.userData._kKey = null;
       for (const rp of Object.values(remotePlayers)) if (rp.slot === 2 && rp.knifeId === id) rp.effWeapon = null;
     });
+    window.addEventListener('walkerArmorReady', () => {
+      if (!running || !scene) return;
+      if (player3pMesh && player && (player.helmetCfg || player.armorCfg)) rebuildPlayer3pMesh();
+    });
     window.addEventListener('animeWalkersReady', () => {
       if (!running || !scene) return;
       if (player3pMesh && needsWalkerRebuild(player3pMesh)) rebuildPlayer3pMesh();
@@ -2960,18 +2964,6 @@ window.GameEngine = (function () {
         } else if (totalAvail < 30) {
           setTimeout(() => showToast(`⚠️ 只剩 ${totalAvail} 发，省着打`), 600);
         }
-        if (!options?.isTutorial) {
-          if (!save.raidHintsSeen || typeof save.raidHintsSeen !== 'object') save.raidHintsSeen = {};
-          if (!save.raidHintsSeen.start) {
-            save.raidHintsSeen.start = true;
-            GameStorage.save();
-            setTimeout(() => {
-              if (running && mode === 'extraction' && !tutorialActive) {
-                showToast(isMobileTouchUI() ? '💡 找物资箱，靠近点「打开物资箱」搜索' : '💡 找物资箱，靠近按 E 搜索');
-              }
-            }, 1800);
-          }
-        }
       } else {
         player.mag = wCfg.magSize;
         player.reserve = mode === 'range' ? 9999 : wCfg.reserve;
@@ -2979,6 +2971,18 @@ window.GameEngine = (function () {
     } else {
       player.mag = 0;
       player.reserve = 0;
+    }
+    if (mode === 'extraction' && !options?.isTutorial) {
+      if (!save.raidHintsSeen || typeof save.raidHintsSeen !== 'object') save.raidHintsSeen = {};
+      if (!save.raidHintsSeen.start) {
+        save.raidHintsSeen.start = true;
+        GameStorage.save();
+        setTimeout(() => {
+          if (running && mode === 'extraction' && !tutorialActive) {
+            showToast(isMobileTouchUI() ? '💡 找物资箱，靠近点「打开物资箱」搜索' : '💡 找物资箱，靠近按 E 搜索');
+          }
+        }, 1800);
+      }
     }
     cancelReload();
     player.reloading = false;
@@ -5181,7 +5185,7 @@ window.GameEngine = (function () {
     } else if (opId === 'umbra') {
       if (player.slot === 2 && !attackerName.includes('手雷')) dmg *= 1.30;
     } else if (opId === 'vulcan') {
-      ammoPen = Math.min(0.9, (ammoPen || 0) + 0.20);
+      ammoPen = Math.max(ammoPen || 0, Math.min(0.96, (ammoPen || 0) + 0.20));
     }
     // Armor reduces torso/pelvis shots; high-tier ammo penetrates enemy armor DR & breaks armor plates!
     const armorFactor = isHead ? 0.3 : (zone === 'arm' || zone === 'leg' ? 0.2 : 1.0);

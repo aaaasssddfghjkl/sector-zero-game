@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 140">
+  <defs>
+    <linearGradient id="bg4" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#332610"/><stop offset="100%" stop-color="#120e07"/></linearGradient>
+    <linearGradient id="ac4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fff099"/><stop offset="50%" stop-color="#ffd038"/><stop offset="100%" stop-color="#e08b00"/></linearGradient>
+  </defs>
+  <path d="M26,8 L58,8 L66,34 L94,34 L102,8 L134,8 L146,38 L14,38 Z" fill="#241c0d" stroke="url(#ac4)" stroke-width="2.4"/>
+  <path d="M10,38 L150,38 L156,120 L138,134 L22,134 L4,120 Z" fill="url(#bg4)" stroke="url(#ac4)" stroke-width="3"/>
+  <polygon points="80,26 90,38 80,50 70,38" fill="#ffd038" stroke="#fff6c4" stroke-width="1.5"/>
+  <g fill="#1b150a" stroke="#ffd038" stroke-width="1.7">
+    <rect x="14" y="50" width="28" height="36" rx="3"/>
+    <rect x="46" y="50" width="30" height="36" rx="3"/>
+    <rect x="84" y="50" width="30" height="36" rx="3"/>
+    <rect x="118" y="50" width="28" height="36" rx="3"/>
+    <rect x="14" y="92" width="40" height="32" rx="4"/>
+    <rect x="60" y="92" width="40" height="32" rx="4"/>
+    <rect x="106" y="92" width="40" height="32" rx="4"/>
+  </g>
+  <g fill="#00f0ff">
+    <rect x="18" y="45" width="20" height="4" rx="1.5"/>
+    <rect x="50" y="45" width="22" height="4" rx="1.5"/>
+    <rect x="88" y="45" width="22" height="4" rx="1.5"/>
+    <rect x="122" y="45" width="20" height="4" rx="1.5"/>
+  </g>
+  <line x1="20" y1="108" x2="140" y2="108" stroke="#ffd038" stroke-width="2.2" stroke-dasharray="10 4"/>
+</svg>

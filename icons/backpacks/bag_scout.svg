@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 140">
+  <defs>
+    <filter id="g0" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="bs0" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#191233"/><stop offset="100%" stop-color="#0a0818"/></linearGradient>
+  </defs>
+  <path d="M12,62 Q75,30 138,62" fill="none" stroke="#ff43cd" stroke-width="5" stroke-linecap="round" filter="url(#g0)"/>
+  <path d="M22,50 L128,50 L136,98 L118,114 L32,114 L14,98 Z" fill="url(#bs0)" stroke="#26e8ff" stroke-width="2.8" filter="url(#g0)"/>
+  <rect x="34" y="60" width="82" height="24" rx="4" fill="#14102b" stroke="#ff43cd" stroke-width="2"/>
+  <rect x="42" y="90" width="66" height="15" rx="3" fill="#0d0b1b" stroke="#26e8ff" stroke-width="1.8"/>
+  <line x1="46" y1="72" x2="104" y2="72" stroke="#26e8ff" stroke-width="3" filter="url(#g0)"/>
+  <rect x="24" y="54" width="16" height="3" fill="#a5ff3d"/>
+  <rect x="110" y="104" width="14" height="3" fill="#ff43cd"/>
+</svg>

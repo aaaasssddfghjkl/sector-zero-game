@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 140">
+  <defs>
+    <filter id="g4" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect x="10" y="34" width="12" height="84" rx="4" fill="#1c1428" stroke="#26e8ff" stroke-width="2.2" filter="url(#g4)"/>
+  <rect x="128" y="34" width="12" height="84" rx="4" fill="#1c1428" stroke="#26e8ff" stroke-width="2.2" filter="url(#g4)"/>
+  <polygon points="26,14 124,14 132,30 132,122 118,134 32,134 18,122 18,30" fill="#160f22" stroke="#ffd038" stroke-width="3" filter="url(#g4)"/>
+  <rect x="30" y="24" width="90" height="30" rx="4" fill="#241634" stroke="#ff43cd" stroke-width="2"/>
+  <rect x="30" y="60" width="42" height="60" rx="4" fill="#1a1228" stroke="#ffd038" stroke-width="2"/>
+  <rect x="78" y="60" width="42" height="60" rx="4" fill="#1a1228" stroke="#ffd038" stroke-width="2"/>
+  <circle cx="75" cy="39" r="8" fill="#26e8ff" filter="url(#g4)"/>
+  <line x1="36" y1="90" x2="66" y2="90" stroke="#26e8ff" stroke-width="2.6"/>
+  <line x1="84" y1="90" x2="114" y2="90" stroke="#ff43cd" stroke-width="2.6"/>
+</svg>

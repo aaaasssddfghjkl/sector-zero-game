@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 140">
+  <defs>
+    <filter id="g5" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <radialGradient id="core5" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff"/><stop offset="35%" stop-color="#ff43cd"/><stop offset="70%" stop-color="#ff2a6d"/><stop offset="100%" stop-color="#14061d"/></radialGradient>
+  </defs>
+  <polygon points="4,40 18,26 18,116 4,102" fill="#230b2d" stroke="#26e8ff" stroke-width="2.4" filter="url(#g5)"/>
+  <polygon points="146,40 132,26 132,116 146,102" fill="#230b2d" stroke="#26e8ff" stroke-width="2.4" filter="url(#g5)"/>
+  <polygon points="28,10 122,10 134,28 130,124 114,136 36,136 20,124 16,28" fill="#13081f" stroke="#ff2a6d" stroke-width="3.2" filter="url(#g5)"/>
+  <polygon points="36,20 114,20 120,46 30,46" fill="#260c36" stroke="#26e8ff" stroke-width="2"/>
+  <circle cx="75" cy="84" r="24" fill="url(#core5)" stroke="#26e8ff" stroke-width="2.6" filter="url(#g5)"/>
+  <circle cx="75" cy="84" r="32" fill="none" stroke="#ff43cd" stroke-width="2" stroke-dasharray="8 5" filter="url(#g5)"/>
+  <line x1="44" y1="33" x2="106" y2="33" stroke="#a5ff3d" stroke-width="3" filter="url(#g5)"/>
+</svg>

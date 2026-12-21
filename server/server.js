@@ -1074,10 +1074,17 @@ const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
   '.apk': 'application/vnd.android.package-archive',
   '.dmg': 'application/x-apple-diskimage',
   '.zip': 'application/zip',
@@ -1206,6 +1213,8 @@ function findUserByUidOrName(query) {
 
 // Only these may be downloaded. server/ (user database, source), tools/, bundles etc. stay private.
 const PUBLIC_DIRS = new Set(['css', 'js', 'icons', 'models', 'BigNaiWa']);
+const PUBLIC_ASSET_SUBDIRS = new Set(['戰術胸掛美術']);
+const PUBLIC_ASSET_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.css']);
 const PUBLIC_ROOT_FILES = new Set([
   'index.html', 'admin.html', 'download.html', 'privacy.html', 'EclipseEcho_Client.html', '星蚀回响_直接玩.html',
   'sw.js', 'manifest.json', 'admin-manifest.json', 'version.json',
@@ -1216,7 +1225,12 @@ function isPublicPath(rel) {
   const parts = rel.split(/[\\/]+/);
   // No dotfiles / "..", and no Windows aliases (trailing dot or space, NTFS streams)
   if (parts.some(p => p.startsWith('.') || /[. ]$/.test(p) || p.includes(':') || p.includes('\0'))) return false;
-  return parts.length === 1 ? PUBLIC_ROOT_FILES.has(parts[0]) : PUBLIC_DIRS.has(parts[0]);
+  if (parts.length === 1) return PUBLIC_ROOT_FILES.has(parts[0]);
+  if (parts[0] === 'assets') {
+    const ext = path.extname(parts[parts.length - 1]).toLowerCase();
+    return parts.length >= 3 && PUBLIC_ASSET_SUBDIRS.has(parts[1]) && PUBLIC_ASSET_EXTS.has(ext);
+  }
+  return PUBLIC_DIRS.has(parts[0]);
 }
 
 // Serve game static files + Account API + WebSocket on the same port

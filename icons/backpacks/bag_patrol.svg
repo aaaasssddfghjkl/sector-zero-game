@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 140"><title>巡界折疊背包</title><defs><linearGradient id="a" x2=".35" y2="1"><stop stop-color="#35706e"/><stop offset="1" stop-color="#0a1423"/></linearGradient></defs>
+<g stroke="#65ffdc" stroke-width="2" stroke-linejoin="round" fill="url(#a)">
+<path d="M60 24V9h30v15M36 66H18l-3 44 21 4m78-48h18l3 44-21 4"/>
+<path d="M32 33h86v85l-12 11H44l-12-11Z"/><path d="M24 18h102l-6 21-14 8H44l-14-8Z"/>
+<path d="M45 16h10v53H45zm50 0h10v53H95z" fill="#091621"/><path d="M42 39h16v10H42zm50 0h16v10H92zM40 75h70v38H40z"/>
+<path d="M40 83h70m-10 0v8M20 78h12m86 0h13M64 57h22M51 99h48" stroke-width="4" stroke-dasharray="11 3"/></g></svg>

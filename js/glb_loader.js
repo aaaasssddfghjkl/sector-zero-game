@@ -453,6 +453,7 @@ window.GameGLB = (function () {
     const useSrgbOutput = !!(typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT);
     const colorEncoding = useSrgbOutput ? THREE.sRGBEncoding : THREE.LinearEncoding;
     const toSRGB = useSrgbOutput ? c => Math.max(0, Math.min(1, c)) : c => Math.pow(Math.max(0, Math.min(1, c)), 1 / 2.2);
+    const texPromises = [];
     const textures = (json.textures || []).map((tex, texIdx) => {
       try {
         const imgDef = json.images && json.images[tex.source];
@@ -461,7 +462,11 @@ window.GameGLB = (function () {
         const bytes = new Uint8Array(buffer, binStart + (bv.byteOffset || 0), bv.byteLength);
         // 色彩與資料貼圖的編碼不同，用途與輸出色彩空間列入鍵值。解碼失敗者移出快取，之後可重試。
         const key = textureKey(bytes, (colorTextures.has(texIdx) ? (useSrgbOutput ? 'colorS' : 'colorL') : 'data') + (isMobTex ? 4 : 8));
-        if (sharedTextures.has(key)) return sharedTextures.get(key);
+        if (sharedTextures.has(key)) {
+          const cachedTex = sharedTextures.get(key);
+          if (cachedTex?.userData?._readyPromise) texPromises.push(cachedTex.userData._readyPromise);
+          return cachedTex;
+        }
         const blob = new Blob([bytes], { type: imgDef.mimeType || 'image/png' });
         const url = URL.createObjectURL(blob);
         const img = new Image();
@@ -473,8 +478,12 @@ window.GameGLB = (function () {
         t.minFilter = THREE.LinearMipmapLinearFilter;
         t.magFilter = THREE.LinearFilter;
         t.anisotropy = isMobTex ? 4 : 8;
-        img.onload = () => { t.needsUpdate = true; URL.revokeObjectURL(url); };
-        img.onerror = () => { sharedTextures.delete(key); URL.revokeObjectURL(url); };
+        const readyP = new Promise(resolve => {
+          img.onload = () => { t.needsUpdate = true; URL.revokeObjectURL(url); resolve(true); };
+          img.onerror = () => { sharedTextures.delete(key); URL.revokeObjectURL(url); resolve(false); };
+        });
+        t.userData = Object.assign(t.userData || {}, { _readyPromise: readyP });
+        texPromises.push(readyP);
         sharedTextures.set(key, t);
         img.src = url;
         return t;
@@ -767,6 +776,7 @@ window.GameGLB = (function () {
       animClips[clipName] = { name: clipName, duration: maxTime, tracks };
     });
     root.userData.animClips = animClips;
+    root.userData.texturesReady = texPromises.length ? Promise.all(texPromises) : Promise.resolve([]);
     return root;
   }
 
@@ -885,6 +895,8 @@ window.GameGLB = (function () {
     'frostlance', 'stormmaw', 'starfall', 'sunwheel', 'stygian'];
   const pendingModels = new Map();
   const modelQueue = [];
+  const modelStates = Object.create(null); // key -> 'loading' | 'ready' | 'error'
+  const failedModels = new Map(); // key -> { fileName, eventName }
   let activeModelLoads = 0;
 
   function isConstrainedDevice() {
@@ -894,6 +906,19 @@ window.GameGLB = (function () {
 
   function hasRaw(key) {
     return !!memCache[key];
+  }
+
+  function getModelState(key) {
+    if (hasRaw(key)) return 'ready';
+    return modelStates[key] || (pendingModels.has(key) ? 'loading' : 'idle');
+  }
+
+  function getFailedKeys() {
+    return Array.from(failedModels.keys());
+  }
+
+  function getActiveLoadCount() {
+    return activeModelLoads + modelQueue.length;
   }
 
   async function fetchBuffer(url) {
@@ -914,38 +939,64 @@ window.GameGLB = (function () {
     const timer = setTimeout(() => controller.abort(), 30000);
     try {
       const response = await fetch(url, { signal: controller.signal });
-      return response.ok ? await response.arrayBuffer() : null;
+      if (!response.ok) return null;
+      const ct = (response.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) return null;
+      return await response.arrayBuffer();
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async function loadModel(key, fileName, eventName) {
-    if (hasRaw(key)) return true;
+  async function loadModel(key, fileName, eventName, bustCache = false) {
+    if (hasRaw(key)) {
+      modelStates[key] = 'ready';
+      failedModels.delete(key);
+      return true;
+    }
+    modelStates[key] = 'loading';
+    window.dispatchEvent(new CustomEvent('glbAssetLoading', { detail: { key, fileName, pending: getActiveLoadCount() } }));
     const fastOrigin = window.GameNet?.getFastestHttpOrigin?.() || 'https://eclipse-echo-cn.ryanuu46.workers.dev';
-    const assetPath = 'models/' + fileName + '?v=' + (window.GameData?.APP_BUILD || 195);
+    const buildVer = window.GameData?.APP_BUILD || 289;
+    const retrySuffix = bustCache ? ('&r=' + Date.now()) : '';
+    const assetPath = 'models/' + fileName + '?v=' + buildVer + retrySuffix;
     // 直開檔案也先使用專案內模型，避免載入雲端舊版。
-    for (const url of [assetPath, fastOrigin.replace(/\/+$/, '') + '/' + assetPath]) {
+    const candidates = [assetPath];
+    const remoteUrl = fastOrigin.replace(/\/+$/, '') + '/' + assetPath;
+    if (typeof location === 'undefined' || !remoteUrl.startsWith(location.origin + '/')) candidates.push(remoteUrl);
+    for (const url of candidates) {
       try {
         const buffer = await fetchBuffer(url);
-        if (hasRaw(key)) return true;
+        if (hasRaw(key)) {
+          modelStates[key] = 'ready';
+          failedModels.delete(key);
+          return true;
+        }
         const group = buffer && parseGLB(buffer);
         if (!group) continue;
+        if (group.userData && group.userData.texturesReady) {
+          await Promise.race([group.userData.texturesReady, new Promise(r => setTimeout(r, 1200))]);
+        }
         memCache[key] = group;
+        modelStates[key] = 'ready';
+        failedModels.delete(key);
         window.dispatchEvent(new CustomEvent(eventName, { detail: { key } }));
         window.dispatchEvent(new CustomEvent('blenderAssetsReady', { detail: { key } }));
         return true;
       } catch {}
     }
+    modelStates[key] = 'error';
+    failedModels.set(key, { fileName, eventName });
+    window.dispatchEvent(new CustomEvent('glbAssetError', { detail: { key, fileName } }));
     return false;
   }
 
   function drainModelQueue() {
     const limit = isConstrainedDevice() ? 1 : 3;
     while (activeModelLoads < limit && modelQueue.length) {
-      const { key, fileName, eventName, resolve } = modelQueue.shift();
+      const { key, fileName, eventName, bustCache, resolve } = modelQueue.shift();
       activeModelLoads++;
-      loadModel(key, fileName, eventName).catch(() => false).then(loaded => {
+      loadModel(key, fileName, eventName, bustCache).catch(() => false).then(loaded => {
         activeModelLoads--;
         pendingModels.delete(key);
         resolve(loaded);
@@ -954,13 +1005,27 @@ window.GameGLB = (function () {
     }
   }
 
-  function queueModel(key, fileName, eventName) {
+  function queueModel(key, fileName, eventName, bustCache = false) {
     if (hasRaw(key)) return Promise.resolve(true);
     if (pendingModels.has(key)) return pendingModels.get(key);
-    const pending = new Promise(resolve => modelQueue.push({ key, fileName, eventName, resolve }));
+    modelStates[key] = 'loading';
+    const pending = new Promise(resolve => modelQueue.push({ key, fileName, eventName, bustCache, resolve }));
     pendingModels.set(key, pending);
     drainModelQueue();
     return pending;
+  }
+
+  function retryFailed(keys) {
+    const targets = Array.isArray(keys) && keys.length
+      ? keys.filter(k => failedModels.has(k))
+      : Array.from(failedModels.keys());
+    if (!targets.length) return Promise.resolve([]);
+    return Promise.all(targets.map(key => {
+      const meta = failedModels.get(key);
+      if (!meta) return Promise.resolve(false);
+      failedModels.delete(key);
+      return queueModel(key, meta.fileName, meta.eventName, true);
+    }));
   }
 
   function ensureWalkerLoaded(id) {
@@ -1033,9 +1098,11 @@ window.GameGLB = (function () {
 
   function clearCache() {
     for (const k of Object.keys(memCache)) delete memCache[k];
+    for (const k of Object.keys(modelStates)) delete modelStates[k];
     pendingModels.clear();
+    failedModels.clear();
     sharedTextures.clear();
   }
 
-  return { importFile, deleteRaw, hasCustom, hasRaw, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureWeaponLoaded, ensurePartLoaded, ensureKnifeLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook, parseGLB, clearCache };
+  return { importFile, deleteRaw, hasCustom, hasRaw, getModelState, getFailedKeys, getActiveLoadCount, retryFailed, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureWeaponLoaded, ensurePartLoaded, ensureKnifeLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook, parseGLB, clearCache };
 })();

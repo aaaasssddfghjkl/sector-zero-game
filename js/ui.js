@@ -5,6 +5,153 @@ window.GameUI = (function () {
   }
   window.uiIcon = uiIcon;
 
+  // ==================== Build 289: 統一圖片/3D 資源載入骨架、零破圖兜底與重試管理器 ====================
+  const GameAssetUI = (function () {
+    function appendRetryParam(url) {
+      const clean = String(url || '').replace(/([?&])r=\d+/g, '$1').replace(/[?&]$/, '');
+      if (!clean) return '';
+      return clean + (clean.includes('?') ? '&' : '?') + 'r=' + Date.now();
+    }
+
+    function clearRetryChip(box) {
+      if (!box) return;
+      const chip = box.querySelector(':scope > .asset-retry-chip');
+      if (chip) chip.remove();
+    }
+
+    function ensureRetryChip(box, img) {
+      if (!box || !img || box.querySelector(':scope > .asset-retry-chip')) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'asset-retry-chip';
+      btn.title = '图片加载失败，点击重试';
+      btn.setAttribute('aria-label', '重试加载图片');
+      btn.textContent = '↻';
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        e.preventDefault();
+        retryImg(img);
+      });
+      box.appendChild(btn);
+    }
+
+    function onLoad(img) {
+      if (!img) return;
+      img.dataset.szAssetManaged = '1';
+      if (img.naturalWidth <= 0) return onError(img);
+      img.classList.remove('is-broken');
+      img.classList.add('loaded');
+      const box = img.closest('.item-3d-wrap, .asset-media-box');
+      if (box) {
+        box.classList.remove('asset-loading', 'asset-failed', 'thumb-fallback');
+        box.classList.add('thumb-ready');
+        clearRetryChip(box);
+      }
+    }
+
+    function retryImg(img) {
+      if (!img) return;
+      const orig = img.dataset.origSrc || img.getAttribute('src') || '';
+      if (!orig) return;
+      delete img.dataset.fbUsed;
+      delete img.dataset.retried;
+      img.classList.remove('is-broken', 'loaded');
+      const box = img.closest('.item-3d-wrap, .asset-media-box');
+      if (box) {
+        box.classList.remove('asset-failed', 'thumb-fallback', 'thumb-ready');
+        box.classList.add('asset-loading');
+        clearRetryChip(box);
+      }
+      img.src = appendRetryParam(orig);
+    }
+
+    function onError(img) {
+      if (!img) return;
+      img.dataset.szAssetManaged = '1';
+      const orig = img.dataset.origSrc || img.getAttribute('src') || '';
+      if (orig && !img.dataset.origSrc) img.dataset.origSrc = orig;
+
+      // 1. 若有備援靜態圖（例如胸掛 PNG -> SVG），優先切換一次
+      const fbSrc = img.dataset.fbSrc || '';
+      if (fbSrc && !img.dataset.fbUsed) {
+        img.dataset.fbUsed = '1';
+        img.src = fbSrc;
+        return;
+      }
+
+      // 2. 弱網瞬斷自動重試一次（帶 r= 穿透 SW 快取）
+      if (orig && !img.dataset.retried && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        img.dataset.retried = '1';
+        setTimeout(() => {
+          if (!img.isConnected) return;
+          if (img.complete && img.naturalWidth > 0) return onLoad(img);
+          img.src = appendRetryParam(orig);
+        }, 650);
+        return;
+      }
+
+      // 3. 終極兜底：徹底隱藏破損 <img>，顯露內聯向量圖並視需要提供重試鈕（絕不出現瀏覽器小破圖示）
+      img.classList.remove('loaded');
+      img.classList.add('is-broken');
+      const icoId = img.dataset.iconFallback || '';
+      if (icoId && !img.dataset.iconReplaced) {
+        img.dataset.iconReplaced = '1';
+        const wrap = document.createElement('span');
+        wrap.className = img.className.replace(/\bis-broken\b/g, '').trim() + ' zt-ico-fallback';
+        wrap.innerHTML = uiIcon(icoId);
+        img.insertAdjacentElement('afterend', wrap);
+      }
+      const box = img.closest('.item-3d-wrap, .asset-media-box');
+      if (box) {
+        box.classList.remove('asset-loading', 'thumb-ready');
+        box.classList.add('asset-failed', 'thumb-fallback');
+        if (img.dataset.retryable === '1') ensureRetryChip(box, img);
+      }
+    }
+
+    function syncStageStatus(hostEl, mode, text, onRetry) {
+      if (!hostEl) return;
+      let pill = hostEl.querySelector(':scope > .stage-asset-pill');
+      if (!mode || mode === 'ready') {
+        if (pill) pill.remove();
+        hostEl.classList.remove('asset-loading');
+        return;
+      }
+      if (!pill) {
+        pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'stage-asset-pill';
+        hostEl.appendChild(pill);
+      }
+      const isErr = mode === 'error';
+      pill.classList.toggle('is-error', isErr);
+      hostEl.classList.toggle('asset-loading', mode === 'loading');
+      pill.innerHTML = `<i class="stage-dot"></i><span>${escHtml(text || (isErr ? '3D 模型加载失败 · 点击重试' : '3D 模型载入中…'))}</span>`;
+      pill.onclick = isErr && typeof onRetry === 'function' ? (e => { e.stopPropagation(); onRetry(); }) : null;
+    }
+
+    // 全域捕獲層安全網：確保全站任何未手動綁定 onerror 的 <img> 均不會留下原生破圖小圖示
+    if (typeof document !== 'undefined' && !window._szImgCaptureBound) {
+      window._szImgCaptureBound = true;
+      document.addEventListener('load', e => {
+        const el = e.target;
+        if (!el || el.tagName !== 'IMG') return;
+        if (el.dataset.szAssetManaged || el.closest('.item-3d-wrap, .asset-media-box')) onLoad(el);
+      }, true);
+      document.addEventListener('error', e => {
+        const el = e.target;
+        if (!el || el.tagName !== 'IMG') return;
+        if (el.dataset.szAssetManaged) return;
+        const onerrAttr = el.getAttribute('onerror') || '';
+        if (onerrAttr.includes('walkerIconFallback') || onerrAttr.includes('GameAssetUI')) return;
+        onError(el);
+      }, true);
+    }
+
+    return { onLoad, onError, retryImg, syncStageStatus, appendRetryParam };
+  })();
+  window.GameAssetUI = GameAssetUI;
+
   function escHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -470,22 +617,60 @@ window.GameUI = (function () {
   let previewKnifeId = null;
   let skinRotX = 0.15;
 
+  function syncActive3DStageBadges() {
+    if (!window.GameGLB || !window.GameAssetUI) return;
+    const save = (window.GameStorage && GameStorage.get && GameStorage.get()) || {};
+    const curOp = save.equippedOperator || 'phantom';
+    const curWep = save.equippedWeapon || 'ak47';
+    const stashActive = !!document.getElementById('tab-stash')?.classList.contains('active');
+    const heroHost = stashActive ? document.getElementById('stash-hero-3d') : document.getElementById('lobby-hero-art');
+    if (heroHost) {
+      const heroKeys = ['walker_' + curOp, 'armor_' + curOp, 'helmet_' + curOp, 'builtin_weapon_' + curWep];
+      const hasErr = heroKeys.some(k => GameGLB.getModelState(k) === 'error');
+      const isLoad = heroKeys.some(k => GameGLB.getModelState(k) === 'loading');
+      if (hasErr) {
+        GameAssetUI.syncStageStatus(heroHost, 'error', '3D 模型加载失败 · 点击重试', () => {
+          GameAssetUI.syncStageStatus(heroHost, 'loading', '正在重新加载 3D 模型…');
+          GameGLB.retryFailed(heroKeys).then(() => { hero3dLastKey = ''; renderLobbyHeroShowcase(); syncActive3DStageBadges(); });
+        });
+      } else if (isLoad && !GameGLB.hasRaw('walker_' + curOp)) {
+        GameAssetUI.syncStageStatus(heroHost, 'loading', '3D 行者模型载入中…');
+      } else {
+        GameAssetUI.syncStageStatus(heroHost, 'ready');
+      }
+    }
+    const skinStage = document.getElementById('skin-preview-stage');
+    if (skinStage && document.getElementById('tab-skins')?.classList.contains('active')) {
+      const wKey = workshopSubtab === 'opskins' ? ('walker_' + curOp) : ('builtin_weapon_' + skinWeaponId);
+      const st = GameGLB.getModelState(wKey);
+      if (st === 'error') {
+        GameAssetUI.syncStageStatus(skinStage, 'error', '3D 预览加载失败 · 点击重试', () => {
+          GameAssetUI.syncStageStatus(skinStage, 'loading', '正在重新加载 3D 预览…');
+          GameGLB.retryFailed([wKey]).then(() => { updateSkinPreviewModel(); syncActive3DStageBadges(); });
+        });
+      } else if (st === 'loading') {
+        GameAssetUI.syncStageStatus(skinStage, 'loading', '3D 预览模型载入中…');
+      } else {
+        GameAssetUI.syncStageStatus(skinStage, 'ready');
+      }
+    }
+  }
+
   if (typeof window !== 'undefined' && !window._blenderAssetsGlobalBound) {
     window._blenderAssetsGlobalBound = true;
-    window.addEventListener('animeWalkersReady', () => {
+    const refreshHeroAndSkin = (refreshOpskins = false, refreshWeapons = false) => {
       hero3dLastKey = '';
       try { renderLobbyHeroShowcase(); } catch {}
-      if (skinScene && workshopSubtab === 'opskins') {
+      if (skinScene && ((refreshOpskins && workshopSubtab === 'opskins') || (refreshWeapons && (workshopSubtab === 'mods' || workshopSubtab === 'skins' || workshopSubtab === 'compare')))) {
         try { updateSkinPreviewModel(); } catch {}
       }
-    });
-    window.addEventListener('blenderWeaponsReady', () => {
-      hero3dLastKey = '';
-      try { renderLobbyHeroShowcase(); } catch {}
-      if (skinScene && (workshopSubtab === 'mods' || workshopSubtab === 'skins' || workshopSubtab === 'compare')) {
-        try { updateSkinPreviewModel(); } catch {}
-      }
-    });
+      syncActive3DStageBadges();
+    };
+    window.addEventListener('animeWalkersReady', () => refreshHeroAndSkin(true, false));
+    window.addEventListener('walkerArmorReady', () => refreshHeroAndSkin(true, false));
+    window.addEventListener('blenderWeaponsReady', () => refreshHeroAndSkin(false, true));
+    window.addEventListener('glbAssetLoading', () => syncActive3DStageBadges());
+    window.addEventListener('glbAssetError', () => syncActive3DStageBadges());
   }
 
   // 行動按鍵按壓回饋：engine.js 的 touchstart 會 preventDefault，CSS :active 不會觸發，改由指標事件掛 .is-pressed
@@ -1313,23 +1498,32 @@ window.GameUI = (function () {
         const catPill = wCat ? `<span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:800;margin-right:5px;color:${wCat.color};background:${wCat.color}22;border:1px solid ${wCat.color}66;">${wCat.icon} ${wCat.name}</span>` : '';
         let thumbUrl = '';
         let fallbackSvg = '';
+        const ver = (window.GameData && GameData.APP_BUILD) || 289;
         if (category === 'rig' && window.EquipmentVisuals) {
           thumbUrl = EquipmentVisuals.getRigImage(it.id);
-          fallbackSvg = `icons/rigs/${it.id}.svg`;
+          fallbackSvg = `icons/rigs/${it.id}.svg?v=${ver}`;
         } else if (category === 'backpack' && window.EquipmentVisuals) {
           thumbUrl = EquipmentVisuals.getBackpackImage(it.id);
-          fallbackSvg = `icons/backpacks/${it.id}.svg`;
+          fallbackSvg = `icons/backpacks/${it.id}.svg?v=${ver}`;
         } else if (category === 'magazine' && window.EquipmentVisuals) {
           thumbUrl = EquipmentVisuals.getPartImage(it.id);
         }
-        const thumbHtml = thumbUrl
-          ? `<img class="qb-gear-thumb" src="${thumbUrl}" alt="${it.name}" ${fallbackSvg ? `onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='${fallbackSvg}';}"` : ''} />`
+        const vecFallback = (window.GameData && GameData.renderItemGraphicSVG)
+          ? GameData.renderItemGraphicSVG({ id: it.id, gearId: it.id, gearType: category, rarity: it.rarity || 'rare' }).replace('grid-item-art', 'asset-fallback-svg')
           : '';
+        const thumbHtml = thumbUrl
+          ? `<div class="asset-media-box qb-thumb-box asset-loading">${vecFallback}<img class="qb-gear-thumb" src="${thumbUrl}" data-orig-src="${thumbUrl}" ${fallbackSvg ? `data-fb-src="${fallbackSvg}"` : ''} data-retryable="1" alt="${escHtml(it.name)}" loading="lazy" decoding="async" onload="GameAssetUI.onLoad(this)" onerror="GameAssetUI.onError(this)" /></div>`
+          : '';
+        const price = it.price || 1000;
+        const curCredits = (GameStorage.get().credits || 0);
+        const canAfford = curCredits >= price;
+        const lackCredits = Math.max(0, price - curCredits);
         const btnLabel = category === 'ammo'
           ? '购买 +60发'
           : (category === 'supply' ? '购买 +1' : (category === 'magazine' ? '购买备匣' : '购买并装配'));
+        const btnText = canAfford ? btnLabel : `差 ✦${lackCredits.toLocaleString()}`;
         return `
-          <div style="padding:9px 10px;border-radius:8px;background:linear-gradient(155deg,rgba(12,18,38,0.95),rgba(24,10,44,0.92));border:1px solid rgba(0,245,255,0.38);display:flex;flex-direction:column;gap:5px;">
+          <div style="padding:9px 10px;border-radius:8px;background:linear-gradient(155deg,rgba(12,18,38,0.95),rgba(24,10,44,0.92));border:1px solid ${canAfford ? 'rgba(0,245,255,0.38)' : 'rgba(248,113,113,0.32)'};display:flex;flex-direction:column;gap:5px;">
             <div style="display:flex;align-items:center;gap:8px;">
               ${thumbHtml}
               <div style="min-width:0;flex:1;">
@@ -1338,8 +1532,8 @@ window.GameUI = (function () {
               </div>
             </div>
             <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center;padding-top:4px;">
-              <span style="color:#ffd038;font-weight:800;font-size:12px;">✦ ${(it.price || 1000).toLocaleString()}</span>
-              <button class="btn-amber" data-qb-buy="${it.id}" style="padding:3px 10px;font-size:11px;">${btnLabel}</button>
+              <span style="color:${canAfford ? '#ffd038' : '#f87171'};font-weight:800;font-size:12px;">✦ ${price.toLocaleString()}</span>
+              <button class="btn-amber" data-qb-buy="${it.id}" ${canAfford ? '' : `disabled title="断层币不足：还差 ${lackCredits.toLocaleString()} 断层币"`} style="padding:3px 10px;font-size:11px;${canAfford ? '' : 'opacity:0.45;cursor:not-allowed;filter:grayscale(0.6);'}">${btnText}</button>
             </div>
           </div>`;
       }).join('');
@@ -3701,7 +3895,11 @@ window.GameUI = (function () {
       ? window.createSafeWebGLRenderer({ antialias: !dev.isMobile, alpha: true })
       : new THREE.WebGLRenderer({ antialias: !dev.isMobile, alpha: true });
     if (!heroR) {
-      container.innerHTML = `<img src="icons/art_intro_hero.jpg?v=214" alt="Hero" style="width:100%;height:100%;object-fit:cover;opacity:0.9;border-radius:8px;" />`;
+      const curOp = (window.GameStorage && GameStorage.get && GameStorage.get().equippedOperator) || 'phantom';
+      const portraitSrc = (window.GameData && GameData.walkerIconSrc) ? GameData.walkerIconSrc(curOp) : `icons/walker_${curOp}.png?v=${(window.GameData && GameData.APP_BUILD) || 289}`;
+      container.innerHTML = `<div class="stage-fallback-panel"><img class="stage-fb-art" src="${portraitSrc}" alt="${escHtml(curOp)}" onerror="window.GameData&&GameData.walkerIconFallback&&GameData.walkerIconFallback(this,'${curOp}')" /><div style="font-size:11px;color:#93c5fd;">当前为 2D 轻量展示模式</div><button type="button" class="stage-fb-btn" data-retry-hero-3d="1">↻ 重试 3D 展示</button></div>`;
+      const rBtn = container.querySelector('[data-retry-hero-3d]');
+      if (rBtn) rBtn.onclick = () => { hero3dLastKey = ''; ensureHero3DStage(container); renderLobbyHeroShowcase(); };
       return;
     }
     if (typeof ResizeObserver === 'function') {
@@ -4642,23 +4840,25 @@ window.GameUI = (function () {
     if (!item) return '';
     const wC = Math.max(1, Number(wCells) || 1);
     const hC = Math.max(1, Number(hCells) || 1);
+    const fallbackSvg = (window.GameData && GameData.renderItemGraphicSVG) ? GameData.renderItemGraphicSVG(item) : '';
     const art = window.EquipmentVisuals?.getItemImage?.(item, hd);
     if (art) {
-      let fbAttr = '';
+      const ver = (window.GameData && GameData.APP_BUILD) || 289;
       const rawK = String(item.gearId || item.id || '').replace(/^gear_/, '');
-      if (item.gearType === 'rig') fbAttr = ` onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='icons/rigs/${rawK}.svg';}"`;
-      else if (item.gearType === 'backpack') fbAttr = ` onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='icons/backpacks/${rawK}.svg';}"`;
-      return `<div class="item-3d-wrap thumb-ready is-art"><img class="item-3d-thumb loaded" src="${art}" alt="${item.name || ''}" loading="lazy" decoding="async"${fbAttr} /></div>`;
+      let fbSrc = '';
+      if (item.gearType === 'rig') fbSrc = `icons/rigs/${rawK}.svg?v=${ver}`;
+      else if (item.gearType === 'backpack') fbSrc = `icons/backpacks/${rawK}.svg?v=${ver}`;
+      const fbAttr = fbSrc ? ` data-fb-src="${escHtml(fbSrc)}"` : '';
+      return `<div class="item-3d-wrap is-art asset-loading">${fallbackSvg}<img class="item-3d-thumb" src="${escHtml(art)}" data-orig-src="${escHtml(art)}"${fbAttr} data-retryable="1" alt="${escHtml(item.name || '')}" loading="lazy" decoding="async" onload="GameAssetUI.onLoad(this)" onerror="GameAssetUI.onError(this)" /></div>`;
     }
     const cached = (window.GameModels && GameModels.getCachedItemThumb)
       ? GameModels.getCachedItemThumb(item, wC, hC)
       : null;
     if (cached) {
-      return `<div class="item-3d-wrap thumb-ready"><img class="item-3d-thumb loaded" src="${cached}" alt="${item.name || ''}" /></div>`;
+      return `<div class="item-3d-wrap thumb-ready">${fallbackSvg}<img class="item-3d-thumb loaded" src="${cached}" alt="${escHtml(item.name || '')}" onerror="GameAssetUI.onError(this)" /></div>`;
     }
-    const fallbackSvg = (window.GameData && GameData.renderItemGraphicSVG) ? GameData.renderItemGraphicSVG(item) : '';
     const keyAttr = thumbKey !== '' ? `data-thumb-key="${String(thumbKey).replace(/"/g, '&quot;')}"` : '';
-    return `<div class="item-3d-wrap" ${keyAttr} data-thumb-w="${wC}" data-thumb-h="${hC}">${fallbackSvg}<img class="item-3d-thumb" alt="${item.name || ''}" /></div>`;
+    return `<div class="item-3d-wrap" ${keyAttr} data-thumb-w="${wC}" data-thumb-h="${hC}">${fallbackSvg}<img class="item-3d-thumb" alt="${escHtml(item.name || '')}" /></div>`;
   }
 
   function renderMapSelector() {
@@ -5087,11 +5287,22 @@ window.GameUI = (function () {
         : '0';
     }
     if (rigThumb) {
+      const prevFb = rigThumb.nextElementSibling;
+      if (prevFb && prevFb.classList && prevFb.classList.contains('zt-ico-fallback')) prevFb.remove();
       const rigImg = curRig && window.EquipmentVisuals ? EquipmentVisuals.getRigImage(curRig.id) : '';
       if (rigImg) {
+        const ver = (window.GameData && GameData.APP_BUILD) || 289;
+        delete rigThumb.dataset.fb;
+        delete rigThumb.dataset.fbUsed;
+        delete rigThumb.dataset.retried;
+        delete rigThumb.dataset.iconReplaced;
+        rigThumb.dataset.origSrc = rigImg;
+        rigThumb.dataset.fbSrc = `icons/rigs/${curRig.id}.svg?v=${ver}`;
+        rigThumb.dataset.iconFallback = 'ico-rig';
+        rigThumb.classList.remove('hidden', 'is-broken');
+        rigThumb.onload = () => GameAssetUI.onLoad(rigThumb);
+        rigThumb.onerror = () => GameAssetUI.onError(rigThumb);
         rigThumb.src = rigImg;
-        rigThumb.onerror = () => { if (!rigThumb.dataset.fb) { rigThumb.dataset.fb = '1'; rigThumb.src = `icons/rigs/${curRig.id}.svg`; } };
-        rigThumb.classList.remove('hidden');
       } else {
         rigThumb.classList.add('hidden');
       }
@@ -6573,7 +6784,7 @@ window.GameUI = (function () {
       return `
         <div class="skin-card ${tInfo.css} ${isEq ? 'equipped' : ''}" data-preview-knife="${k.id}" style="cursor:pointer;${isPrev && !isEq ? 'outline:1.5px solid var(--cyan);' : ''}">
           <span class="skin-tier-badge" style="color:${tInfo.color};background:${tInfo.color}22;border:1px solid ${tInfo.color}66;">${tInfo.name} · 伤害 ${k.damage}</span>
-          <div class="skin-swatch" style="background:${k.swatch};height:72px;"><img src="icons/knives/${k.id}.webp?v=${GameData.APP_BUILD}" alt="" loading="lazy" onerror="this.parentNode.style.height='';this.remove()" style="width:100%;height:100%;object-fit:contain;display:block;"></div>
+          <div class="skin-swatch asset-media-box asset-loading" style="background:${k.swatch};height:72px;"><img src="icons/knives/${k.id}.webp?v=${GameData.APP_BUILD}" data-orig-src="icons/knives/${k.id}.webp?v=${GameData.APP_BUILD}" alt="" loading="lazy" decoding="async" onload="GameAssetUI.onLoad(this)" onerror="GameAssetUI.onError(this)" style="width:100%;height:100%;object-fit:contain;display:block;"></div>
           <div style="font-weight:800;font-size:13.5px;">${k.name}</div>
           <div style="font-size:11px;color:var(--cyan);">✨ F键检视：${k.inspectName}</div>
           <div style="font-size:10.5px;color:var(--muted);">${k.desc}</div>
@@ -6686,8 +6897,11 @@ window.GameUI = (function () {
       <div class="parts-list">${parts.map(a => {
         const on = (mods[partsSlot] || 'none') === a.id;
         const img = window.EquipmentVisuals?.getPartImage?.(a.id);
+        const vecFb = (window.GameData && GameData.renderItemGraphicSVG)
+          ? GameData.renderItemGraphicSVG({ id: a.id, gearId: a.id, gearType: partsSlot === 'mag' ? 'magazine' : 'attachment', rarity: 'rare' }).replace('grid-item-art', 'asset-fallback-svg')
+          : '';
         return `<button data-parts-mod="${a.id}" class="${on ? 'active' : ''}" ${on ? 'disabled' : ''}>
-          ${img ? `<img src="${img}" alt="" loading="lazy" decoding="async" />` : '<i></i>'}
+          ${img ? `<span class="asset-media-box part-row-box asset-loading">${vecFb}<img src="${escHtml(img)}" data-orig-src="${escHtml(img)}" alt="" loading="lazy" decoding="async" onload="GameAssetUI.onLoad(this)" onerror="GameAssetUI.onError(this)" /></span>` : '<i></i>'}
           <span><b>${a.name}</b><small>${String(a.desc || '').replace(/^【[^】]*】/, '')}</small></span>
           <em class="${owned(a) ? 'owned' : ''}">${on ? '✓ 已装' : partTag(partsSlot, a.id)}</em>
         </button>`;
@@ -6722,7 +6936,11 @@ window.GameUI = (function () {
     body.innerHTML = `<div class="parts-list">${guns.map((g, i) => {
       const worn = typeof g === 'string', wid = worn ? g : g.gearId;
       const cur = GameData.getAttachment(item.attSlot, (worn ? GameStorage.getWeaponMods(wid) : g.mods || {})[item.attSlot]);
-      return `<button data-pick-gun="${i}"><img src="${window.EquipmentVisuals?.getWeaponImage?.(wid) || ''}" alt="" />
+      const wImg = window.EquipmentVisuals?.getWeaponImage?.(wid) || '';
+      const wFb = (window.GameData && GameData.renderItemGraphicSVG)
+        ? GameData.renderItemGraphicSVG({ id: wid, gearId: wid, gearType: 'weapon', rarity: 'rare' }).replace('grid-item-art', 'asset-fallback-svg')
+        : '';
+      return `<button data-pick-gun="${i}"><span class="asset-media-box part-row-box${wImg ? ' asset-loading' : ' asset-failed'}">${wFb}${wImg ? `<img src="${escHtml(wImg)}" data-orig-src="${escHtml(wImg)}" alt="" loading="lazy" decoding="async" onload="GameAssetUI.onLoad(this)" onerror="GameAssetUI.onError(this)" />` : ''}</span>
         <span><b>${GameData.WEAPONS[wid].name}</b><small>${GameData.MOD_SLOT_NAMES[item.attSlot]}：${cur ? cur.name + '（换下后回仓库）' : '原厂'}</small></span><em>${worn ? '身上' : '仓库'}</em></button>`;
     }).join('')}</div>`;
     body.querySelectorAll('[data-pick-gun]').forEach(b => b.addEventListener('click', () => {
@@ -6907,7 +7125,7 @@ window.GameUI = (function () {
     const w = Math.max(1, Number(wOverride) || item.w || 1);
     const h = Math.max(1, Number(hOverride) || item.h || 1);
     const isRot = rotOverride != null ? !!rotOverride : !!item.rotated;
-    const thumbHtml = buildItemThumbHtml(item, w, h, '');
+    const thumbHtml = buildItemThumbHtml(item, w, h, 'ghost_' + (item.uid || item.id || 'item'));
     const numTxt = item.gearType === 'magazine'
       ? `${item.rounds ?? item.loadedRounds ?? 0}/${item.maxRounds || 30}`
       : (item.gearType === 'ammo' ? `${item.ammoCount || 0}` : `${w}×${h}`);
@@ -7772,7 +7990,7 @@ window.GameUI = (function () {
       box.innerHTML = `
         <div class="zt-container-head">
           <span class="zt-head-icon-wrap">
-            <img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=${ver}" alt="" />
+            <img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=${ver}" alt="" data-icon-fallback="ico-rig" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" />
             <b class="zt-cap-num">0/0</b>
           </span>
           <span class="zt-head-actions">
@@ -7818,7 +8036,7 @@ window.GameUI = (function () {
       box.innerHTML = `
         <div class="zt-container-head">
           <span class="zt-head-icon-wrap">
-            <img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=${ver}" alt="" />
+            <img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=${ver}" alt="" data-icon-fallback="ico-rig" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" />
             <b class="zt-cap-num">${usedCells}/${totalCells}</b>
           </span>
           <span class="zt-head-actions">
@@ -8143,9 +8361,15 @@ window.GameUI = (function () {
         } else {
           badgeTxt = partTag(slotKey, att.id);
         }
+        const modFb = (window.GameData && GameData.renderItemGraphicSVG)
+          ? GameData.renderItemGraphicSVG(att.id === 'none'
+            ? { id: skinWeaponId, gearId: skinWeaponId, gearType: 'weapon', rarity: 'common' }
+            : { id: att.id, gearId: att.id, gearType: slotKey === 'mag' ? 'magazine' : 'attachment', rarity: 'rare' }
+          ).replace('grid-item-art', 'asset-fallback-svg')
+          : '';
         return `
           <button class="mod-btn has-art ${isEq ? 'equipped' : ''} ${isDraftSel && !isEq ? 'draft-selected' : ''}" data-mod-slot="${slotKey}" data-mod-id="${att.id}" title="${gsEscapeHtml(cleanDesc)}" style="${lockedByLv ? 'opacity:0.6;' : ''}">
-            <img class="mod-art" src="${art || ''}" alt="" loading="lazy" decoding="async" />
+            <span class="asset-media-box mod-art-box${art ? ' asset-loading' : ' asset-failed'}">${modFb}${art ? `<img class="mod-art" src="${escHtml(art)}" data-orig-src="${escHtml(art)}" alt="" loading="lazy" decoding="async" onload="GameAssetUI.onLoad(this)" onerror="GameAssetUI.onError(this)" />` : ''}</span>
             <div class="mod-btn-top">
               <b>${gsEscapeHtml(att.name)}</b>
               <span class="m-price" style="${lockedByLv ? 'color:#f87171;' : ''}">${badgeTxt}</span>
@@ -8549,7 +8773,19 @@ window.GameUI = (function () {
       skinRenderer = window.createSafeWebGLRenderer
         ? window.createSafeWebGLRenderer({ canvas, antialias: !dev.isMobile, alpha: true })
         : new THREE.WebGLRenderer({ canvas, antialias: !dev.isMobile, alpha: true });
-      if (!skinRenderer) return;
+      if (!skinRenderer) {
+        const stage = document.getElementById('skin-preview-stage');
+        if (stage && !stage.querySelector('.stage-fallback-panel')) {
+          const wArt = window.EquipmentVisuals?.getWeaponImage?.(skinWeaponId, true) || '';
+          const fbSvg = (window.GameData && GameData.renderItemGraphicSVG) ? GameData.renderItemGraphicSVG({ id: skinWeaponId, gearId: skinWeaponId, gearType: 'weapon', rarity: 'gold' }) : '';
+          const panel = document.createElement('div');
+          panel.className = 'stage-fallback-panel';
+          panel.innerHTML = `<div class="asset-media-box${wArt ? ' asset-loading' : ' asset-failed'}" style="width:220px;height:110px;">${fbSvg.replace('grid-item-art', 'asset-fallback-svg')}${wArt ? `<img class="stage-fb-art" src="${escHtml(wArt)}" data-orig-src="${escHtml(wArt)}" alt="" onload="GameAssetUI.onLoad(this)" onerror="GameAssetUI.onError(this)" />` : ''}</div><div style="font-size:11px;color:#93c5fd;">3D 预览初始化受限，已切换 2D 展示</div><button type="button" class="stage-fb-btn" data-retry-skin-3d="1">↻ 重试 3D 预览</button>`;
+          panel.querySelector('[data-retry-skin-3d]').onclick = () => { panel.remove(); initSkinPreview(); };
+          stage.appendChild(panel);
+        }
+        return;
+      }
       canvas.addEventListener('webglcontextlost', e => e.preventDefault());
       skinRenderer.setPixelRatio(dev.isLowEnd ? 1.0 : (dev.isMobile ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 2)));
       skinRenderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -9236,7 +9472,7 @@ window.GameUI = (function () {
       kicker: 'TACTICAL ARMORY // 5V5 STARCORE BOMB',
       title: '爆破仓库与战术背包',
       sub: '5 组战术背包随时切换 · 全枪械配件、防爆头甲与装拆包套件免费自由配装',
-      art: 'icons/art_bomb.jpg?v=213',
+      art: `icons/art_bomb.jpg?v=${(window.GameData && GameData.APP_BUILD) || 289}`,
       railTitle: '爆破背包 · 仓库'
     },
     arena: {
@@ -9246,7 +9482,7 @@ window.GameUI = (function () {
       kicker: 'TACTICAL ARMORY // 4V4 STAR ARENA',
       title: '演武仓库与战术背包',
       sub: '5 组战术背包随时切换 · 全枪械配件、穿甲弹药与死斗战术专精免费自由配装',
-      art: 'icons/art_arena.jpg?v=213',
+      art: `icons/art_arena.jpg?v=${(window.GameData && GameData.APP_BUILD) || 289}`,
       railTitle: '演武背包 · 仓库'
     },
     duel: {
@@ -9256,7 +9492,7 @@ window.GameUI = (function () {
       kicker: 'TACTICAL ARMORY // 1V1 FATE DUEL',
       title: '单挑仓库与战术背包',
       sub: '5 组切磋预设自由切换 · 武器规则、自选主枪与穿甲弹药即选即用',
-      art: 'icons/art_duel.jpg?v=213',
+      art: `icons/art_duel.jpg?v=${(window.GameData && GameData.APP_BUILD) || 289}`,
       railTitle: '单挑背包 · 仓库'
     }
   };
@@ -9514,7 +9750,7 @@ window.GameUI = (function () {
                   <span class="cod-wc-tag" style="color:${cat.color};">${cat.short}</span>
                   ${isSel ? '<span class="cod-wc-eq">装备中</span>' : ''}
                 </div>
-                <div class="cod-wc-art"><img src="${window.EquipmentVisuals?.getWeaponImage?.(w.id) || ''}" alt="" loading="lazy" decoding="async" /></div>
+                <div class="cod-wc-art asset-media-box${window.EquipmentVisuals?.getWeaponImage?.(w.id) ? ' asset-loading' : ' asset-failed'}">${(window.GameData && GameData.renderItemGraphicSVG) ? GameData.renderItemGraphicSVG({ id: w.id, gearId: w.id, gearType: 'weapon', rarity: 'rare' }).replace('grid-item-art', 'asset-fallback-svg') : ''}${window.EquipmentVisuals?.getWeaponImage?.(w.id) ? `<img src="${escHtml(EquipmentVisuals.getWeaponImage(w.id))}" data-orig-src="${escHtml(EquipmentVisuals.getWeaponImage(w.id))}" alt="" loading="lazy" decoding="async" onload="GameAssetUI.onLoad(this)" onerror="GameAssetUI.onError(this)" />` : ''}</div>
                 <div class="cod-wc-name">${w.name}</div>
                 <div class="cod-wc-stats">伤 ${w.damage}${w.pellets > 1 ? '×' + w.pellets : ''} · ${w.rpm} RPM · ${w.magSize}发</div>
               </button>`;
@@ -9525,6 +9761,19 @@ window.GameUI = (function () {
             <span>${uiIcon('wrench')} 战术配件工坊</span>
             <span class="cod-panel-sub">瞄具 · 枪口 · 握把 · 弹匣</span>
           </div>
+          ${mode === 'bomb' ? (() => {
+            const wXp = (save.weaponXp && save.weaponXp[slot.weaponId]) || 0;
+            const wLv = GameData.getWeaponLevelInfo ? GameData.getWeaponLevelInfo(wXp) : { lv: 1, maxLv: 10, curXp: 0, needXp: 100 };
+            const xpCards = save.weaponXpCards || 0;
+            const isMax = wLv.lv >= wLv.maxLv;
+            return `<div class="cod-wxp-bar" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;margin-bottom:8px;border-radius:8px;background:rgba(15,23,42,0.72);border:1px solid rgba(232,168,56,0.38);font-size:12px;">
+              <span><b>${curWeapon.name.split(' ')[0]}</b> · <b style="color:#e8a838;">Lv.${wLv.lv}/${wLv.maxLv}</b> · 经验卡 <b>${xpCards}</b></span>
+              <div style="display:flex;gap:6px;">
+                <button type="button" id="btn-cod-use-wxp" class="btn-amber" style="padding:3px 9px;font-size:11px;${(xpCards <= 0 || isMax) ? 'opacity:0.45;cursor:not-allowed;' : ''}" ${(xpCards <= 0 || isMax) ? 'disabled' : ''}>吃经验卡 (+100XP)</button>
+                <button type="button" id="btn-cod-buy-wxp" class="btn-outline sm" style="padding:3px 9px;font-size:11px;${(save.credits || 0) < 3500 ? 'opacity:0.45;cursor:not-allowed;' : ''}" ${(save.credits || 0) < 3500 ? 'disabled' : ''}>购买经验卡 (✦3,500)</button>
+              </div>
+            </div>`;
+          })() : ''}
           <div class="cod-mods-grid">
             <label>${uiIcon('target')} 瞄具<select class="cyber-select cod-mod-sel" data-slot="optic">${mkModOpts('optic', slot.mods.optic)}</select></label>
             <label>${uiIcon('gear')} 枪口<select class="cyber-select cod-mod-sel" data-slot="muzzle">${mkModOpts('muzzle', slot.mods.muzzle)}</select></label>
@@ -9590,6 +9839,35 @@ window.GameUI = (function () {
     bodyEl.querySelectorAll('.cod-mod-sel').forEach(sel => {
       sel.addEventListener('change', () => applyEdit(sl => { sl.mods[sel.dataset.slot] = sel.value; }));
     });
+    const codUseXpBtn = bodyEl.querySelector('#btn-cod-use-wxp');
+    if (codUseXpBtn) {
+      codUseXpBtn.addEventListener('click', () => {
+        const s = GameStorage.get();
+        if (!s.weaponXp) s.weaponXp = {};
+        if ((s.weaponXpCards || 0) <= 0) return alert('武器经验卡不足！可通过「5v5 爆破模式」获胜/完赛获取，或使用该枪实战击杀累积经验，也可在右侧直接购买。');
+        const infoBefore = GameData.getWeaponLevelInfo(s.weaponXp[slot.weaponId] || 0);
+        if (infoBefore.lv >= infoBefore.maxLv) return alert('该枪械已达满级 Lv.10！');
+        s.weaponXpCards--;
+        s.weaponXp[slot.weaponId] = (s.weaponXp[slot.weaponId] || 0) + 100;
+        GameStorage.save();
+        const infoAfter = GameData.getWeaponLevelInfo(s.weaponXp[slot.weaponId]);
+        GameAudio.lootReveal(infoAfter.lv > infoBefore.lv ? 'gold' : 'rare');
+        renderCodLoadoutTab();
+      });
+    }
+    const codBuyXpBtn = bodyEl.querySelector('#btn-cod-buy-wxp');
+    if (codBuyXpBtn) {
+      codBuyXpBtn.addEventListener('click', () => {
+        const s = GameStorage.get();
+        if ((s.credits || 0) < 3500) return alert('断层币不足：还差 ' + (3500 - (s.credits || 0)).toLocaleString() + ' 断层币');
+        s.credits -= 3500;
+        s.weaponXpCards = (s.weaponXpCards || 0) + 1;
+        GameStorage.save();
+        GameAudio.uiClick();
+        refreshLobby();
+        renderCodLoadoutTab();
+      });
+    }
     bodyEl.querySelectorAll('[data-cod-skin]').forEach(b => {
       b.addEventListener('click', () => applyEdit((sl, s) => { if (!s.weaponSkins) s.weaponSkins = {}; s.weaponSkins[sl.weaponId] = b.dataset.codSkin; }));
     });
@@ -9682,12 +9960,13 @@ window.GameUI = (function () {
     const heroTag = document.getElementById('zone-visual-tag');
     const heroTitle = document.getElementById('zone-visual-title');
     const heroTutBtn = document.getElementById('btn-zone-visual-tut');
+    const vBuild = (window.GameData && GameData.APP_BUILD) || 289;
     const zoneVisualMeta = {
-      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
-      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=234' },
-      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=234' },
-      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: 'icons/art_arena.jpg?v=234' },
-      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=234' }
+      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: `icons/art_extraction.jpg?v=${vBuild}` },
+      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: `icons/art_arena.jpg?v=${vBuild}` },
+      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: `icons/art_bomb.jpg?v=${vBuild}` },
+      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: `icons/art_arena.jpg?v=${vBuild}` },
+      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: `icons/art_duel.jpg?v=${vBuild}` }
     }[z];
     if (zoneVisualMeta && heroBox) {
       heroBox.dataset.zone = z;
@@ -9758,12 +10037,13 @@ window.GameUI = (function () {
 
   function syncLobbyDeployCorner() {
     const z = activeHubZone || 'extraction';
+    const vBuild = (window.GameData && GameData.APP_BUILD) || 289;
     const metaMap = {
-      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: 'icons/art_extraction.jpg?v=234' },
-      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: 'icons/art_arena.jpg?v=234' },
-      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: 'icons/art_bomb.jpg?v=234' },
-      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: 'icons/art_arena.jpg?v=234' },
-      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: 'icons/art_duel.jpg?v=234' }
+      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: `icons/art_extraction.jpg?v=${vBuild}` },
+      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: `icons/art_arena.jpg?v=${vBuild}` },
+      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: `icons/art_bomb.jpg?v=${vBuild}` },
+      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: `icons/art_arena.jpg?v=${vBuild}` },
+      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: `icons/art_duel.jpg?v=${vBuild}` }
     };
     const m = metaMap[z] || metaMap.extraction;
     setLobbyBackdropImage(m.img);
@@ -10082,7 +10362,8 @@ window.GameUI = (function () {
       const isClaimed = claimed.includes(m.id);
       const starN = m.stars || 1;
       const stars = '★'.repeat(starN) + '☆'.repeat(Math.max(0, 5 - starN));
-      const ava = npc.avatar ? `<img src="${npc.avatar}" alt="${npc.name}">` : `<span>${uiIcon('ico-solo')}</span>`;
+      const npcOpId = (npc.avatar && (npc.avatar.match(/portrait_([a-z]+)\./i) || [])[1]) || 'phantom';
+      const ava = npc.avatar ? `<img src="${escHtml(npc.avatar)}?v=${GameData.APP_BUILD}" alt="${escHtml(npc.name)}" onerror="if(window.GameData&&GameData.walkerIconFallback)GameData.walkerIconFallback(this,'${npcOpId}')">` : `<span>${uiIcon('ico-solo')}</span>`;
       const rwChips = [];
       if (m.reward.ticket && GameData.GEAR_TICKETS && GameData.GEAR_TICKETS[m.reward.ticket.tier]) {
         rwChips.push(`<span class="rw-chip">${GameData.GEAR_TICKETS[m.reward.ticket.tier].name}×${m.reward.ticket.amt}</span>`);

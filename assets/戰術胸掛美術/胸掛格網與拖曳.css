@@ -1,0 +1,42 @@
+/* 網格使用青紫與品紅，螢光綠與亮紅專用於放置狀態。 */
+.rig-art-grid {
+  background-color: #0d0b1b;
+  background-image:
+    repeating-linear-gradient(0deg, #09061740 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(90deg, transparent 0 23px, #26e8ff16 23px 24px),
+    linear-gradient(135deg, #0b172a, transparent 48%, #361132);
+  box-shadow: inset 0 1px #26e8ff9c, inset 0 -1px #ff43cdb3;
+}
+
+.rig-art-slot {
+  background-image:
+    linear-gradient(90deg, #26e8ffb0 0 42%, transparent 42% 60%, #26e8ff66 60% 84%, transparent 84%),
+    linear-gradient(90deg, transparent 0 20%, #ff43cd99 20% 100%);
+  background-position: left 2px top 2px, right 2px bottom 2px;
+  background-size: 14px 1px, 11px 1px;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px #a981ff73;
+}
+
+.rig-art-drag-preview {
+  pointer-events: none;
+  opacity: 0.72;
+  filter: drop-shadow(0 0 2px #26e8ff) drop-shadow(0 0 5px #ff43cda6);
+}
+
+.rig-art-drop-valid {
+  outline: 2px solid #a5ff3d;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 9px #a5ff3d70, 0 0 5px #a5ff3d5c;
+}
+
+.rig-art-drop-invalid {
+  outline: 2px dashed #ff5374;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 9px #ff537470, 0 0 5px #ff53745c;
+}
+
+@media (forced-colors: active) {
+  .rig-art-drop-valid { outline-color: Highlight; }
+  .rig-art-drop-invalid { outline-color: CanvasText; }
+}

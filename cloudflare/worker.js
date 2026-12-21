@@ -1069,7 +1069,7 @@ export default {
     const upstreamUrl = new URL(url.pathname + url.search, ORIGIN);
 
     // Only cache versioned JS/CSS (?v=...) and static media assets; NEVER cache HTML, SW, version.json, or APK/ZIP installers!
-    const isMediaOrBin = /\.(png|jpg|jpeg|webp|ico|glb)$/i.test(url.pathname);
+    const isMediaOrBin = /\.(png|jpg|jpeg|webp|svg|ico|glb)$/i.test(url.pathname);
     const isVersionedCode = /\.(js|css)$/i.test(url.pathname) && url.searchParams.has('v') && !url.pathname.endsWith('sw.js');
     const isStaticAsset = request.method === 'GET' && !url.pathname.startsWith('/api/') && (isMediaOrBin || isVersionedCode);
     const ttl = url.searchParams.has('v') ? 86400 : 1800;
