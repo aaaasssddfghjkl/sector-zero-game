@@ -617,17 +617,20 @@ window.GameUI = (function () {
   let skinLastX = 0;
   let skinRotY = Math.PI * 0.42; // 武器預設側面斜角立姿
   let previewKnifeId = null;
+  let previewOpSkinId = null;
   let skinRotX = 0.15;
 
   function syncActive3DStageBadges() {
     if (!window.GameGLB || !window.GameAssetUI) return;
     const save = (window.GameStorage && GameStorage.get && GameStorage.get()) || {};
     const curOp = save.equippedOperator || 'phantom';
+    const curOpSk = (save.operatorSkinsByWalker && save.operatorSkinsByWalker[curOp]) || save.equippedOperatorSkin || 'op_default';
+    const curOpSkKey = GameGLB.getOperatorSkinAssetKey?.(curOpSk);
     const curWep = save.equippedWeapon || 'ak47';
     const stashActive = !!document.getElementById('tab-stash')?.classList.contains('active');
     const heroHost = stashActive ? document.getElementById('stash-hero-3d') : document.getElementById('lobby-hero-art');
     if (heroHost) {
-      const heroKeys = ['walker_' + curOp, 'armor_' + curOp, 'helmet_' + curOp, 'builtin_weapon_' + curWep];
+      const heroKeys = ['walker_' + curOp, ...(curOpSkKey ? [curOpSkKey] : []), 'armor_' + curOp, 'helmet_' + curOp, 'builtin_weapon_' + curWep];
       const hasErr = heroKeys.some(k => GameGLB.getModelState(k) === 'error');
       const isLoad = heroKeys.some(k => GameGLB.getModelState(k) === 'loading');
       if (hasErr) {
@@ -635,7 +638,7 @@ window.GameUI = (function () {
           GameAssetUI.syncStageStatus(heroHost, 'loading', '正在重新加载 3D 模型…');
           GameGLB.retryFailed(heroKeys).then(() => { hero3dLastKey = ''; renderLobbyHeroShowcase(); syncActive3DStageBadges(); });
         });
-      } else if (isLoad && !GameGLB.hasRaw('walker_' + curOp)) {
+      } else if (isLoad && !GameGLB.hasRaw(curOpSkKey || ('walker_' + curOp))) {
         GameAssetUI.syncStageStatus(heroHost, 'loading', '3D 行者模型载入中…');
       } else {
         GameAssetUI.syncStageStatus(heroHost, 'ready');
@@ -643,7 +646,9 @@ window.GameUI = (function () {
     }
     const skinStage = document.getElementById('skin-preview-stage');
     if (skinStage && document.getElementById('tab-skins')?.classList.contains('active')) {
-      const wKey = workshopSubtab === 'opskins' ? ('walker_' + curOp) : ('builtin_weapon_' + skinWeaponId);
+      const activePreviewSk = (previewOpSkinId && GameData.OPERATOR_SKINS?.[previewOpSkinId] && (GameData.OPERATOR_SKINS[previewOpSkinId].walkerId === 'all' || GameData.OPERATOR_SKINS[previewOpSkinId].walkerId === curOp)) ? previewOpSkinId : curOpSk;
+      const previewSkKey = GameGLB.getOperatorSkinAssetKey?.(activePreviewSk);
+      const wKey = workshopSubtab === 'opskins' ? (previewSkKey || ('walker_' + curOp)) : ('builtin_weapon_' + skinWeaponId);
       const st = GameGLB.getModelState(wKey);
       if (st === 'error') {
         GameAssetUI.syncStageStatus(skinStage, 'error', '3D 预览加载失败 · 点击重试', () => {
@@ -6634,11 +6639,14 @@ window.GameUI = (function () {
     `;
 
     const list = Object.values(GameData.OPERATOR_SKINS).filter(sk => sk.walkerId === 'all' || sk.walkerId === curOpId);
+    const activePrevSk = (previewOpSkinId && list.some(x => x.id === previewOpSkinId)) ? previewOpSkinId : curSk;
     grid.innerHTML = walkerSwitcherHtml +
       list.map(sk => {
         const owned = (save.ownedOperatorSkins || ['op_default']).includes(sk.id);
         const isEq = curSk === sk.id;
+        const isPrev = activePrevSk === sk.id;
         const tInfo = GameData.SKIN_TIERS[sk.tier] || GameData.SKIN_TIERS.green;
+        const modelTag = sk.modelFile ? `<span style="margin-left:5px;font-size:10px;padding:1px 5px;border-radius:4px;color:#ffe066;background:rgba(255,208,56,0.16);border:1px solid rgba(255,208,56,0.5);">独立建模</span>` : '';
         const priceLabel = owned
           ? (isEq ? '已穿戴' : '已解锁')
           : (sk.battlePassOnly ? `📖 手册 Lv.${sk.bpLv}` : ('◈ ' + sk.diamondPrice));
@@ -6646,8 +6654,10 @@ window.GameUI = (function () {
           ? '使用中'
           : (owned ? '穿戴' : (sk.battlePassOnly ? '去手册解锁' : '购买'));
         return `
-          <div class="skin-card ${tInfo.css} ${isEq ? 'equipped' : ''}">
-            <span class="skin-tier-badge" style="color:${tInfo.color};background:${tInfo.color}22;border:1px solid ${tInfo.color}66;">${tInfo.name}</span>
+          <div class="skin-card ${tInfo.css} ${isEq ? 'equipped' : ''} ${isPrev ? 'previewing' : ''}" data-preview-opskin="${sk.id}" style="cursor:pointer;${isPrev && !isEq ? 'box-shadow:0 0 0 1.5px rgba(255,208,56,0.75);' : ''}">
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
+              <span class="skin-tier-badge" style="color:${tInfo.color};background:${tInfo.color}22;border:1px solid ${tInfo.color}66;">${tInfo.name}</span>${modelTag}
+            </div>
             <div class="skin-swatch" style="background:${sk.swatch}"></div>
             <div style="font-weight:800;font-size:13.5px;">${sk.name}</div>
             <div style="font-size:10.5px;color:var(--muted);">${sk.desc}</div>
@@ -6670,9 +6680,23 @@ window.GameUI = (function () {
         save.equippedOperator = wid;
         if (!save.operatorSkinsByWalker) save.operatorSkinsByWalker = {};
         save.equippedOperatorSkin = save.operatorSkinsByWalker[wid] || 'op_default';
+        previewOpSkinId = null;
         GameStorage.save();
         updateSkinPreviewModel();
         refreshLobby();
+      });
+    });
+
+    grid.querySelectorAll('.skin-card[data-preview-opskin]').forEach(card => {
+      card.addEventListener('click', () => {
+        const oid = card.dataset.previewOpskin;
+        if (!oid) return;
+        previewOpSkinId = oid;
+        window.GameGLB?.ensureOperatorSkinLoaded?.(oid);
+        GameAudio.uiClick();
+        updateSkinPreviewModel();
+        renderOpSkinsGrid();
+        syncActive3DStageBadges();
       });
     });
 
@@ -6698,6 +6722,8 @@ window.GameUI = (function () {
         save.equippedOperatorSkin = oid;
         if (!save.operatorSkinsByWalker) save.operatorSkinsByWalker = {};
         save.operatorSkinsByWalker[curOpId] = oid;
+        previewOpSkinId = oid;
+        window.GameGLB?.ensureOperatorSkinLoaded?.(oid);
         GameStorage.save();
         updateSkinPreviewModel();
         refreshLobby();
@@ -9386,8 +9412,11 @@ window.GameUI = (function () {
       if (rBox) rBox.classList.add('hidden');
       const curOpId = save.equippedOperator || 'phantom';
       const curOp = GameData.OPERATORS[curOpId] || GameData.OPERATORS.phantom;
-      const oId = (save.operatorSkinsByWalker && save.operatorSkinsByWalker[curOpId]) || save.equippedOperatorSkin || 'op_default';
+      const eqOId = (save.operatorSkinsByWalker && save.operatorSkinsByWalker[curOpId]) || save.equippedOperatorSkin || 'op_default';
+      const prevCand = previewOpSkinId && GameData.OPERATOR_SKINS[previewOpSkinId];
+      const oId = (prevCand && (prevCand.walkerId === 'all' || prevCand.walkerId === curOpId)) ? previewOpSkinId : eqOId;
       const sk = GameData.OPERATOR_SKINS[oId] || GameData.OPERATOR_SKINS.op_default;
+      if (sk.modelFile) window.GameGLB?.ensureOperatorSkinLoaded?.(sk.id);
       const tInfo = GameData.SKIN_TIERS[sk.tier] || GameData.SKIN_TIERS.green;
       skinModel = GameModels.createOperatorPreviewModel(oId, curOpId, { ...getActiveCharacterGear(save, true), hideGear: false });
       skinRotY = 0;
@@ -9400,11 +9429,11 @@ window.GameUI = (function () {
       }
       skinScene.add(skinModel);
       document.getElementById('skin-preview-info').innerHTML =
-        `<b>${curOp.icon} ${curOp.name} · ${sk.name}</b> · <span style="color:${tInfo.color}">[${tInfo.name}]</span> — ${sk.desc}`;
+        `<b>${curOp.icon} ${curOp.name} · ${sk.name}</b> · <span style="color:${tInfo.color}">[${tInfo.name}]</span>${sk.modelFile ? ' · <span style="color:#ffe066">[独立3D建模]</span>' : ''} — ${sk.desc}`;
       const statsEl = document.getElementById('gunsmith-live-stats');
       if (statsEl) {
         const srcText = sk.battlePassOnly ? `赛季手册 Lv.${sk.bpLv}` : (sk.diamondPrice > 0 ? `◈ ${sk.diamondPrice}` : '默认免费');
-        statsEl.innerHTML = `<span>品质：<b>${tInfo.name}</b></span><span>获取：<b>${srcText}</b></span><span>形态：<b>${curOp.name}专属</b></span>`;
+        statsEl.innerHTML = `<span>品质：<b>${tInfo.name}</b></span><span>获取：<b>${srcText}</b></span><span>建模：<b>${sk.modelFile ? '独立重制 3D 形态' : curOp.name + '基础骨架'}</b></span>`;
       }
       return;
     }

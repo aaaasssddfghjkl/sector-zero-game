@@ -1,9 +1,10 @@
-const CACHE_NAME = 'eclipse-echo-v298';
+const CACHE_NAME = 'eclipse-echo-v303';
+const BUILD_VER = (CACHE_NAME.match(/(\d+)$/) || [])[1] || '303';
 const CORE_ASSETS = [
-  './manifest.json',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './js/equipment_visual_map.js'
+  `./manifest.json?v=${BUILD_VER}`,
+  `./icons/icon-192.png?v=${BUILD_VER}`,
+  `./icons/icon-512.png?v=${BUILD_VER}`,
+  `./js/equipment_visual_map.js?v=${BUILD_VER}`
 ];
 
 function isValidAssetResponse(pathname, response) {
@@ -13,7 +14,23 @@ function isValidAssetResponse(pathname, response) {
   if (!isHtmlReq && ct.includes('text/html')) return false;
   if (/\.(png|jpg|jpeg|webp|svg|ico)$/i.test(pathname) && ct && !ct.startsWith('image/') && !ct.includes('octet-stream')) return false;
   if (/\.glb$/i.test(pathname) && ct && ct.includes('text/')) return false;
+  if (/\.js$/i.test(pathname) && ct && !ct.includes('javascript') && !ct.includes('ecmascript') && !ct.includes('octet-stream')) return false;
+  if (/\.css$/i.test(pathname) && ct && !ct.includes('text/css') && !ct.includes('octet-stream')) return false;
+  if (/\.json$/i.test(pathname) && ct && !ct.includes('json') && !ct.includes('octet-stream')) return false;
   return true;
+}
+
+async function fetchWithTimeout(request, timeoutMs) {
+  if (!timeoutMs || typeof AbortController === 'undefined') {
+    return fetch(request, { cache: 'no-store' });
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(request, { cache: 'no-store', signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 self.addEventListener('install', event => {
@@ -58,7 +75,8 @@ self.addEventListener('fetch', event => {
           }
         }
         try {
-          const response = await fetch(request, { cache: 'no-store' });
+          const timeoutMs = (!forceRefresh && !model && !skipCache) ? 12000 : 0;
+          const response = await fetchWithTimeout(request, timeoutMs);
           if (cache && !skipCache && isValidAssetResponse(url.pathname, response)) {
             stored(cache.put(request, response.clone()).catch(() => {}));
           } else {

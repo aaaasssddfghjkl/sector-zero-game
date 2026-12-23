@@ -2291,12 +2291,13 @@ window.GameEngine = (function () {
     }
   }
 
-  // 程式化模型，或借骨架替身且專屬 GLB 已到貨 → 需要重建
+  // 程式化模型，或借骨架替身／專屬皮膚獨立 GLB 已到貨 → 需要重建
   function needsWalkerRebuild(mesh) {
     const u = mesh.userData;
     if (!u.isBlenderAnime) return true;
-    return !!(u.assetKey && u.operatorId && u.assetKey !== 'walker_' + u.operatorId
-      && window.GameGLB?.hasRaw?.('walker_' + u.operatorId));
+    const targetKey = u.expectedAssetKey || (u.operatorId ? 'walker_' + u.operatorId : null);
+    return !!(u.assetKey && targetKey && u.assetKey !== targetKey
+      && window.GameGLB?.hasRaw?.(targetKey));
   }
 
   if (typeof window !== 'undefined') {

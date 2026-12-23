@@ -4180,14 +4180,28 @@ window.GameModels = (function () {
     return sole;
   }
 
-  function buildBlenderAnimeWalker(walkerId, bodyHex, accentHex, visorHex, tier, equippedLoadout, isDefaultSkin = true, teamRingHex = null, poseMode = 'combat') {
+  function buildBlenderAnimeWalker(walkerId, bodyHex, accentHex, visorHex, tier, equippedLoadout, isDefaultSkin = true, teamRingHex = null, poseMode = 'combat', opSkinId = null) {
     if (!window.GameGLB || !GameGLB.getRawClone) return null;
     const allIds = (GameData.WALKER_IDS || ['vanguard', 'phantom', 'aegis', 'bastion']);
     const opId = allIds.includes(walkerId) ? walkerId : 'vanguard';
-    // 第二梯队行者：优先用自己的 walker_<id>.glb；尚未上线时暂借同骨架基底模型，并套原生色票区分（发色／战服／发光件）。
+    const reqSkinId = opSkinId || (equippedLoadout && equippedLoadout.opSkinId) || null;
+    const reqSkinCfg = (reqSkinId && GameData.OPERATOR_SKINS && GameData.OPERATOR_SKINS[reqSkinId]) || null;
+    const hasCustomSkinDef = !!(reqSkinCfg && reqSkinCfg.modelFile && (reqSkinCfg.walkerId === 'all' || reqSkinCfg.walkerId === opId));
+    const desiredSkinKey = hasCustomSkinDef ? (reqSkinCfg.modelKey || ('walker_skin_' + reqSkinCfg.id)) : null;
+
+    // 優先載入該行者皮膚專屬獨立重製 GLB；尚未就緒時先非同步排隊載入，並暫以行者基底模型兜底。
     let wId = opId;
-    let glb = GameGLB.getRawClone('walker_' + wId);
-    if (!glb) GameGLB.ensureWalkerLoaded?.(opId);
+    let glb = null;
+    let usedCustomSkinModel = false;
+    if (desiredSkinKey) {
+      glb = GameGLB.getRawClone(desiredSkinKey);
+      if (glb) usedCustomSkinModel = true;
+      else GameGLB.ensureOperatorSkinLoaded?.(reqSkinCfg.id);
+    }
+    if (!glb) {
+      glb = GameGLB.getRawClone('walker_' + wId);
+      if (!glb) GameGLB.ensureWalkerLoaded?.(opId);
+    }
     let lookTint = null;
     if (!glb && GameData.WALKER_BASE && GameData.WALKER_BASE[opId]) {
       wId = GameData.WALKER_BASE[opId];
@@ -4202,14 +4216,18 @@ window.GameModels = (function () {
 
     const g = new THREE.Group();
     g.userData.isBlenderAnime = true;
-    g.userData.assetKey = 'walker_' + loadedId;
+    g.userData.assetKey = usedCustomSkinModel ? desiredSkinKey : ('walker_' + loadedId);
+    g.userData.expectedAssetKey = desiredSkinKey || ('walker_' + opId);
+    g.userData.isCustomSkinModel = usedCustomSkinModel;
+    if (reqSkinId) g.userData.opSkinId = reqSkinId;
     g.userData.walkerId = wId;     // 实际骨架（握持／挂点／护具贴合表以此为准）
     g.userData.operatorId = opId;   // 玩家选择的行者
 
-    // Assign exact combat hitbox zones from Blender object names + optional Walker Skin outfit tinting
-    const tintPrimary = !isDefaultSkin && bodyHex != null ? new THREE.Color(bodyHex) : null;
-    const tintAccent = !isDefaultSkin && accentHex != null ? new THREE.Color(accentHex) : null;
-    const tintGlow = !isDefaultSkin && (visorHex != null || accentHex != null) ? new THREE.Color(visorHex != null ? visorHex : accentHex) : null;
+    // 獨立建模皮膚使用原創專屬材質與貼圖，不套用舊版整身換色濾鏡；僅舊版未重製皮膚保留色票染色。
+    const applyLegacyTint = !isDefaultSkin && !usedCustomSkinModel;
+    const tintPrimary = applyLegacyTint && bodyHex != null ? new THREE.Color(bodyHex) : null;
+    const tintAccent = applyLegacyTint && accentHex != null ? new THREE.Color(accentHex) : null;
+    const tintGlow = applyLegacyTint && (visorHex != null || accentHex != null) ? new THREE.Color(visorHex != null ? visorHex : accentHex) : null;
 
     const tinted = new Set();
     glb.traverse(o => {
@@ -5692,7 +5710,9 @@ window.GameModels = (function () {
       useCustomSkin ? (opSkin.tier || 'gold') : (isBoss ? 'red' : 'blue'),
       loadout,
       !useCustomSkin,
-      ringCol
+      ringCol,
+      'combat',
+      useCustomSkin ? opSkin.id : null
     ) || buildCyberHumanoid(primaryColor, accentColor, armorLv, isBoss, loadout, wId);
 
     // Floating HP bar (marked ignoreHit so bullets pass right through UI bars!)
@@ -5790,7 +5810,7 @@ window.GameModels = (function () {
     const isDefaultSkin = sk.id === 'op_default';
     const poseMode = ld.poseMode || (ld.weaponId ? 'lobby' : 'apose');
     const visor = sk.visor ?? sk.visorHex ?? sk.accent;
-    const blenderModel = buildBlenderAnimeWalker(wId, sk.body, sk.accent, visor, tier, ld, isDefaultSkin, null, poseMode);
+    const blenderModel = buildBlenderAnimeWalker(wId, sk.body, sk.accent, visor, tier, ld, isDefaultSkin, null, poseMode, sk.id);
     const g = blenderModel || buildCyberHumanoid(sk.body, sk.accent, lv, tier === 'red', ld, wId);
 
     // Distinct Skin-Tier Visual Transformation (so every Walker Skin looks unmistakably different, NOT a flat recolor!)
@@ -5838,16 +5858,17 @@ window.GameModels = (function () {
         g.add(bevelBox(0.032, 0.095, 0.18, trimM, 0, 1.85, 0.01, 0.006));
         g.add(bevelBox(0.016, 0.055, 0.14, glowM, 0, 1.87, 0.03, 0.003));
       }
+      const isCustomSkin = !!(blenderModel && blenderModel.userData && blenderModel.userData.isCustomSkinModel);
       const dRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.24, 0.009, 8, 32),
-        new THREE.MeshBasicMaterial({ color: trimHex, transparent: true, opacity: 0.78 })
+        new THREE.TorusGeometry(isCustomSkin ? 0.21 : 0.24, isCustomSkin ? 0.006 : 0.009, 8, 32),
+        new THREE.MeshBasicMaterial({ color: trimHex, transparent: true, opacity: isCustomSkin ? 0.45 : 0.78 })
       );
-      // 大廳與工坊跟隨軀幹，舊模型缺少上身關節時沿用根節點。
+      // 大廳與工坊跟隨軀幹，舊模型缺少上身關節時沿用根節點；獨立建模皮膚向後退讓避免貫穿背部能源核心與推進器。
       const mount = blenderModel?.getObjectByName('Pivot_Upper') || g;
       const originY = mount === g ? 0 : mount.position.y;
       dRing.name = 'Walker_DorsalRing';
       dRing.userData.ignoreHit = true;
-      dRing.position.set(0, 1.37 - originY, -0.24);
+      dRing.position.set(0, 1.37 - originY, isCustomSkin ? -0.35 : -0.24);
       mount.add(dRing);
       g.userData.spinRings.push({ mesh: dRing, speed: tier === 'red' ? 2.4 : 1.4 });
       const emberCount = window.SZ_DEVICE?.isLowEnd ? 2 : tier === 'red' ? 6 : 4;
@@ -5856,7 +5877,7 @@ window.GameModels = (function () {
           new THREE.OctahedronGeometry(0.022, 0),
           new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? trimHex : visor, transparent: true, opacity: 0.9 })
         );
-        const phase = i / emberCount * Math.PI * 2, rad = 0.42 + (i % 2) * 0.12;
+        const phase = i / emberCount * Math.PI * 2, rad = (isCustomSkin ? 0.48 : 0.42) + (i % 2) * 0.12;
         em.name = 'Walker_Ember_' + i;
         em.userData.ignoreHit = true;
         em.position.set(Math.cos(phase) * rad, 1.18 + (i % 3) * 0.21 - originY, Math.sin(phase) * rad);

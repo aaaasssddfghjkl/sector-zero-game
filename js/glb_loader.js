@@ -957,7 +957,7 @@ window.GameGLB = (function () {
     modelStates[key] = 'loading';
     window.dispatchEvent(new CustomEvent('glbAssetLoading', { detail: { key, fileName, pending: getActiveLoadCount() } }));
     const fastOrigin = window.GameNet?.getFastestHttpOrigin?.() || 'https://eclipse-echo-cn.ryanuu46.workers.dev';
-    const buildVer = window.GameData?.APP_BUILD || 289;
+    const buildVer = window.GameData?.APP_BUILD || 303;
     const retrySuffix = bustCache ? ('&r=' + Date.now()) : '';
     const assetPath = 'models/' + fileName + '?v=' + buildVer + retrySuffix;
     // 直開檔案也先使用專案內模型，避免載入雲端舊版。
@@ -1028,6 +1028,18 @@ window.GameGLB = (function () {
     }));
   }
 
+  function getOperatorSkinAssetKey(skinId) {
+    const sk = skinId && window.GameData?.OPERATOR_SKINS?.[skinId];
+    if (!sk || !sk.modelFile) return null;
+    return sk.modelKey || ('walker_skin_' + sk.id);
+  }
+
+  function ensureOperatorSkinLoaded(skinId) {
+    const sk = skinId && window.GameData?.OPERATOR_SKINS?.[skinId];
+    if (!sk || !sk.modelFile) return Promise.resolve(false);
+    return queueModel(getOperatorSkinAssetKey(skinId), sk.modelFile, 'animeWalkersReady');
+  }
+
   function ensureWalkerLoaded(id) {
     if (!ANIME_WALKER_IDS.includes(id)) return Promise.resolve(false);
     return Promise.all([
@@ -1072,10 +1084,11 @@ window.GameGLB = (function () {
   }
 
   async function preloadEquippedModels() {
-    let eqWalker = 'phantom', eqWeapon = 'ak47', eqKnife = 'knife_default', eqParts = [];
+    let eqWalker = 'phantom', eqOpSkin = 'op_default', eqWeapon = 'ak47', eqKnife = 'knife_default', eqParts = [];
     try {
       const sv = window.GameStorage && GameStorage.get && GameStorage.get();
       if (sv && sv.equippedOperator && ANIME_WALKER_IDS.includes(sv.equippedOperator)) eqWalker = sv.equippedOperator;
+      eqOpSkin = (sv && sv.operatorSkinsByWalker && sv.operatorSkinsByWalker[eqWalker]) || (sv && sv.equippedOperatorSkin) || 'op_default';
       if (sv && sv.equippedWeapon && BLENDER_WEAPON_IDS.includes(sv.equippedWeapon)) eqWeapon = sv.equippedWeapon;
       eqKnife = window.GameData?.resolveKnifeId?.(sv?.equippedKnife) || eqKnife;
       eqParts = Object.values(sv?.weaponMods?.[eqWeapon] || {});
@@ -1085,7 +1098,8 @@ window.GameGLB = (function () {
       const base = window.GameData?.WALKER_BASE?.[eqWalker];
       if (!loaded && base) return ensureWalkerLoaded(base);
     });
-    await Promise.all([walker, ensureWeaponLoaded(eqWeapon), loadKnifeAnimation(), ensureKnifeLoaded(eqKnife), ...eqParts.map(ensurePartLoaded)]);
+    const skinTask = getOperatorSkinAssetKey(eqOpSkin) ? ensureOperatorSkinLoaded(eqOpSkin) : Promise.resolve(false);
+    await Promise.all([walker, skinTask, ensureWeaponLoaded(eqWeapon), loadKnifeAnimation(), ensureKnifeLoaded(eqKnife), ...eqParts.map(ensurePartLoaded)]);
   }
 
   // Auto-load user-imported .glb models + built-in Blender Anime Walkers on startup
@@ -1104,5 +1118,5 @@ window.GameGLB = (function () {
     sharedTextures.clear();
   }
 
-  return { importFile, deleteRaw, hasCustom, hasRaw, getModelState, getFailedKeys, getActiveLoadCount, retryFailed, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureWeaponLoaded, ensurePartLoaded, ensureKnifeLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook, parseGLB, clearCache };
+  return { importFile, deleteRaw, hasCustom, hasRaw, getModelState, getFailedKeys, getActiveLoadCount, retryFailed, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureOperatorSkinLoaded, getOperatorSkinAssetKey, ensureWeaponLoaded, ensurePartLoaded, ensureKnifeLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook, parseGLB, clearCache };
 })();
