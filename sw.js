@@ -1,9 +1,10 @@
-const CACHE_NAME = 'eclipse-echo-v303';
-const BUILD_VER = (CACHE_NAME.match(/(\d+)$/) || [])[1] || '303';
+const CACHE_NAME = 'eclipse-echo-v308';
+const BUILD_VER = (CACHE_NAME.match(/(\d+)$/) || [])[1] || '307';
 const CORE_ASSETS = [
   `./manifest.json?v=${BUILD_VER}`,
   `./icons/icon-192.png?v=${BUILD_VER}`,
   `./icons/icon-512.png?v=${BUILD_VER}`,
+  `./css/laptop_responsive_v304.css?v=${BUILD_VER}`,
   `./js/equipment_visual_map.js?v=${BUILD_VER}`
 ];
 

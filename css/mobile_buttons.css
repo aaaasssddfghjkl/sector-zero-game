@@ -491,7 +491,16 @@ body.compact-landscape #pause-overlay .modal-actions button { font-size: 13px !i
     border-radius: 6px !important;
   }
   #hud-screen .hud-banner .sep { display: none !important; }
-  #hud-screen .hud-banner .timer { font-size: 12px !important; }
+  #hud-screen .hud-banner .timer,
+  #hud-screen .hud-banner b,
+  #hud-screen #hud-raid-value,
+  #hud-screen #hud-blue-score,
+  #hud-screen #hud-red-score,
+  #hud-screen #hud-br-alive,
+  #hud-screen #hud-br-kills,
+  #hud-screen #hud-veh-spd,
+  #hud-screen #hud-veh-hp,
+  #hud-screen #range-challenge-status { font-size: 12px !important; }
   #hud-screen #hud-extraction-bar #hud-zone-name,
   #hud-screen #hud-arena-bar .arena-goal,
   #hud-screen #hud-vehicle-bar > span:last-child { display: none !important; }

@@ -143,8 +143,8 @@ window.GameGLB = (function () {
     if (/^Mat_(Outfit_)?(Pulse|Glow)$/i.test(name) || /^Mat_(Core|Wing|Halo_?Glow|Neon)/i.test(name)) return 'glow';
     if (/hair/i.test(name)) return 'hair';
     if (/skin|face|eye|lash|blush|mouth/i.test(name)) return 'face';
-    // 角色其餘 Mat_ 表面（Gold／Lining／Snow 及原創新配件如護目鏡、目鏡、紡錘、塔盾）一律套服裝著色，避免逆光暗處發黑。
-    if (/^Mat_/i.test(name)) return 'outfit';
+    // 角色其餘 Mat_ 表面與五階護甲金屬飾件（TAC_Steel）一律套服裝著色，避免逆光暗處發黑。
+    if (/^Mat_/i.test(name) || /^TAC_Steel$/i.test(name)) return 'outfit';
     return null;
   }
   // Build 278→288 引擎導向硬表面分區 PBR（真拉絲金屬 / 陽極鋁 / 軍規消光裝甲 / 戰術聚合物 / 光學鏡片）：
@@ -258,8 +258,10 @@ window.GameGLB = (function () {
     toonGradients.set(key, tex);
     return tex;
   }
-  // 金屬鑲邊（Gold／Edge／Metal）、發光、寶石／光翼維持 MeshStandardMaterial；其餘角色表面走 Toon。
+  // 金屬鑲邊（Gold／Edge／Metal／TAC_Steel）、發光、寶石／光翼維持 MeshStandardMaterial；其餘角色表面與五階護甲殼/襯走 Toon。
   function toonLookOf(name) {
+    if (/^TAC_(Shell|Ceramic)$/i.test(name)) return 'armor';
+    if (/^TAC_Fiber$/i.test(name)) return 'cloth';
     if (!/^Mat_/i.test(name) || /^Mat_Wep_/i.test(name)) return null;
     if (/glow|pulse|signal|core|wing|gem|neon|halo_?glow|hair_?band/i.test(name)) return null;
     if (/^Mat_(Gold|Edge|Metal|Steel|Chrome)/i.test(name)) return null;
@@ -957,7 +959,7 @@ window.GameGLB = (function () {
     modelStates[key] = 'loading';
     window.dispatchEvent(new CustomEvent('glbAssetLoading', { detail: { key, fileName, pending: getActiveLoadCount() } }));
     const fastOrigin = window.GameNet?.getFastestHttpOrigin?.() || 'https://eclipse-echo-cn.ryanuu46.workers.dev';
-    const buildVer = window.GameData?.APP_BUILD || 303;
+    const buildVer = window.GameData?.APP_BUILD || 308;
     const retrySuffix = bustCache ? ('&r=' + Date.now()) : '';
     const assetPath = 'models/' + fileName + '?v=' + buildVer + retrySuffix;
     // 直開檔案也先使用專案內模型，避免載入雲端舊版。

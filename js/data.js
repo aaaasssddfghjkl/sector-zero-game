@@ -1,7 +1,7 @@
 // Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 303,
+  APP_BUILD: 308,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -1312,65 +1312,65 @@ window.GameData = {
       swatch: 'linear-gradient(135deg, #253b5e, #2cf4ff)',
       desc: '通用星蚀观测局制式作战服。'
     },
-    // ⚡ 炽弧 (vanguard) — 疾风双翼突击形态
+    // ⚡ 炽弧 (vanguard) — 疾风双翼突击形态（固定靛蓝雪白冰青配色，纯改独立3D建模）
     op_vanguard_gold: {
       id: 'op_vanguard_gold', walkerId: 'vanguard', tier: 'gold', name: '耀金流光', battlePassOnly: true, bpLv: 5, diamondPrice: 0,
       modelFile: 'walker_vanguard_gold.glb', modelKey: 'walker_vanguard_gold', customModel: true,
-      body: 0x5c4308, accent: 0xffd038, bodyHex: '#78580c', accentHex: '#ffd038', visorHex: '#fff08a',
-      swatch: 'linear-gradient(135deg, #8c620a, #ffe047)',
-      desc: '【炽弧 · 赛季手册 Lv.5 专属 · 独立3D建模】皇冠金翼星轨战姬，双弧镂空日蚀背环、四联星金脉冲掠翼与不对称垂坠羽裙。'
+      body: 0x24468c, accent: 0x3ee0ff, bodyHex: '#24468c', accentHex: '#3ee0ff', visorHex: '#9bf4ff',
+      swatch: 'linear-gradient(135deg, #24468c, #3ee0ff)',
+      desc: '【炽弧 · 赛季手册 Lv.5 专属 · 固定本色独立3D建模】沿用炽弧靛蓝雪白冰青固定配色，皇冠双尖立领、双弧镂空日蚀背环、四联掠翼与不对称垂坠羽裙。'
     },
     op_vanguard_red: {
       id: 'op_vanguard_red', walkerId: 'vanguard', tier: 'red', name: '赤曜超新星', diamondPrice: 2280,
       modelFile: 'walker_vanguard_red.glb', modelKey: 'walker_vanguard_red', customModel: true,
-      body: 0x7d0b1d, accent: 0xff2a4b, bodyHex: '#9e1127', accentHex: '#ff3b5c', visorHex: '#ffd038',
-      swatch: 'linear-gradient(135deg, #ff1e42, #7a0919)',
-      desc: '【炽弧 · 典藏红皮 · 独立3D建模】星爆裂变双翼战甲，X型超新星磁约束双环、四联剪刀电浆刃翼与双侧喷射分叉裙翼！'
+      body: 0x24468c, accent: 0x3ee0ff, bodyHex: '#24468c', accentHex: '#3ee0ff', visorHex: '#9bf4ff',
+      swatch: 'linear-gradient(135deg, #1b3164, #3ee0ff)',
+      desc: '【炽弧 · 典藏形态 · 固定本色独立3D建模】沿用炽弧靛蓝雪白冰青固定配色，X型超新星磁约束双环、四联剪刀刃翼与双侧喷射分叉裙翼！'
     },
-    // 📡 聆渊 (phantom) — 幽影双刃刺客形态
+    // 📡 聆渊 (phantom) — 幽影双刃刺客形态（固定黑紫薰紫玫红配色，纯改独立3D建模）
     op_phantom_gold: {
       id: 'op_phantom_gold', walkerId: 'phantom', tier: 'gold', name: '暗金辰轨', battlePassOnly: true, bpLv: 10, diamondPrice: 0,
       modelFile: 'walker_phantom_gold.glb', modelKey: 'walker_phantom_gold', customModel: true,
-      body: 0x3b2f10, accent: 0xffc82e, bodyHex: '#574416', accentHex: '#ffc82e', visorHex: '#ffe985',
-      swatch: 'linear-gradient(135deg, #4a3a10, #ffd447)',
-      desc: '【聆渊 · 赛季手册 Lv.10 专属 · 独立3D建模】双环天体星谕大衣，绕发双轴浑天星轨三环、实心辐射金轴与双侧燕尾长披肩。'
+      body: 0x241c38, accent: 0xff3fae, bodyHex: '#241c38', accentHex: '#ff3fae', visorHex: '#ff8cd1',
+      swatch: 'linear-gradient(135deg, #241c38, #ff3fae)',
+      desc: '【聆渊 · 赛季手册 Lv.10 专属 · 固定本色独立3D建模】沿用聆渊黑紫薰紫玫红固定配色，双轴浑天星轨三环、实心辐射轴与双侧燕尾长披肩。'
     },
     op_phantom_red: {
       id: 'op_phantom_red', walkerId: 'phantom', tier: 'red', name: '绯红蚀影', diamondPrice: 2380,
       modelFile: 'walker_phantom_red.glb', modelKey: 'walker_phantom_red', customModel: true,
-      body: 0x59081b, accent: 0xff2957, bodyHex: '#7a0c26', accentHex: '#ff2e63', visorHex: '#ff8fab',
-      swatch: 'linear-gradient(135deg, #ff2e63, #3d0614)',
-      desc: '【聆渊 · 典藏红皮 · 独立3D建模】绯月影刃斩星刺客，肩颈血月半环与高耸双冠领翼、绕发扇形绯红蚀刃阵与双刀鞘战裙！'
+      body: 0x241c38, accent: 0xff3fae, bodyHex: '#241c38', accentHex: '#ff3fae', visorHex: '#ff8cd1',
+      swatch: 'linear-gradient(135deg, #1d172e, #d65aff)',
+      desc: '【聆渊 · 典藏形态 · 固定本色独立3D建模】沿用聆渊黑紫薰紫玫红固定配色，肩颈悬浮半环与高耸双冠领翼、绕发扇形蚀刃阵与双刀鞘战裙！'
     },
-    // 💉 织光 (aegis) — 圣光浮翼医疗形态
+    // 💉 织光 (aegis) — 圣光浮翼医疗形态（固定瓷白暖金翡翠青配色，纯改独立3D建模）
     op_aegis_gold: {
       id: 'op_aegis_gold', walkerId: 'aegis', tier: 'gold', name: '辉金圣愈', battlePassOnly: true, bpLv: 18, diamondPrice: 0,
       modelFile: 'walker_aegis_gold.glb', modelKey: 'walker_aegis_gold', customModel: true,
-      body: 0x6b5212, accent: 0xffe066, bodyHex: '#8a6b19', accentHex: '#ffe066', visorHex: '#fff6b3',
-      swatch: 'linear-gradient(135deg, #b88b1e, #fff099)',
-      desc: '【织光 · 赛季手册 Lv.18 专属 · 独立3D建模】炽天使圣殿星冠装，三层十二棘桂冠光轮、六翼双层天使圣羽阵与圣光法典腰匣。'
+      body: 0xf2efe7, accent: 0x5fe3c0, bodyHex: '#f2efe7', accentHex: '#5fe3c0', visorHex: '#b8ffec',
+      swatch: 'linear-gradient(135deg, #e8e4d8, #5fe3c0)',
+      desc: '【织光 · 赛季手册 Lv.18 专属 · 固定本色独立3D建模】沿用织光瓷白暖金翡翠青固定配色，三层十二棘桂冠光轮、六翼双层天使圣羽阵与法典腰匣。'
     },
     op_aegis_red: {
       id: 'op_aegis_red', walkerId: 'aegis', tier: 'red', name: '猩红圣域', diamondPrice: 2480,
       modelFile: 'walker_aegis_red.glb', modelKey: 'walker_aegis_red', customModel: true,
-      body: 0x730e24, accent: 0xff4060, bodyHex: '#941430', accentHex: '#ff4769', visorHex: '#ffccd5',
-      swatch: 'linear-gradient(135deg, #ff385c, #590a1c)',
-      desc: '【织光 · 典藏红皮 · 独立3D建模】血翼女武神圣裁装，日蚀血环三尖王冠、黑曜骨甲猩红镰翼与玫瑰银哥德胸骨甲！'
+      body: 0xf2efe7, accent: 0x5fe3c0, bodyHex: '#f2efe7', accentHex: '#5fe3c0', visorHex: '#b8ffec',
+      swatch: 'linear-gradient(135deg, #e5be5c, #5fe3c0)',
+      desc: '【织光 · 典藏形态 · 固定本色独立3D建模】沿用织光瓷白暖金翡翠青固定配色，日蚀三尖王冠、大型弯弧女武神镰翼与多节圣裁胸骨甲！'
     },
-    // 🛡️ 穹盾 (bastion) — 泰坦重盾堡垒形态
+    // 🛡️ 穹盾 (bastion) — 泰坦重盾堡垒形态（固定银钢灰蓝琥珀光配色，纯改独立3D建模）
     op_bastion_gold: {
       id: 'op_bastion_gold', walkerId: 'bastion', tier: 'gold', name: '鎏金统帅', battlePassOnly: true, bpLv: 25, diamondPrice: 0,
       modelFile: 'walker_bastion_gold.glb', modelKey: 'walker_bastion_gold', customModel: true,
-      body: 0x423310, accent: 0xffbf24, bodyHex: '#5e4816', accentHex: '#ffbf24', visorHex: '#ffe680',
-      swatch: 'linear-gradient(135deg, #3d3012, #ffc838)',
-      desc: '【穹盾 · 赛季手册 Lv.25 终极奖励 · 独立3D建模】圣殿金狮帝国统帅铠，宫殿拱门叠层巨肩盾、三联拱门圣光背塔与大圣环弧冠。'
+      body: 0x252c3e, accent: 0xffa228, bodyHex: '#252c3e', accentHex: '#ffa228', visorHex: '#ffd67a',
+      swatch: 'linear-gradient(135deg, #252c3e, #bbc3d2)',
+      desc: '【穹盾 · 赛季手册 Lv.25 终极奖励 · 固定本色独立3D建模】沿用穹盾银钢灰蓝琥珀光固定配色，宫殿拱门叠层巨肩盾、三联拱门背塔与大圣环弧冠。'
     },
     op_bastion_red: {
       id: 'op_bastion_red', walkerId: 'bastion', tier: 'red', name: '血焰星皇', diamondPrice: 2880,
       modelFile: 'walker_bastion_red.glb', modelKey: 'walker_bastion_red', customModel: true,
-      body: 0x610a1a, accent: 0xff2442, bodyHex: '#800f24', accentHex: '#ff2e4d', visorHex: '#ffd038',
-      swatch: 'linear-gradient(135deg, #ff1f40, #380610)',
-      desc: '【穹盾 · 典藏红皮 · 独立3D建模】星蚀熔核霸王魔装，裂变核心肋骨魔铠、双层赤焰龙翼巨肩、四联超频翼塔与攻城爪靴！'
+      body: 0x252c3e, accent: 0xffa228, bodyHex: '#252c3e', accentHex: '#ffa228', visorHex: '#ffd67a',
+      swatch: 'linear-gradient(135deg, #252c3e, #ffa228)',
+      desc: '【穹盾 · 典藏形态 · 固定本色独立3D建模】沿用穹盾银钢灰蓝琥珀光固定配色，裂变核心肋骨重铠、双层龙翼巨肩、四联超频翼塔与攻城爪靴！'
     }
   },
 

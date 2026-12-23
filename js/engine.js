@@ -1996,6 +1996,7 @@ window.GameEngine = (function () {
     }
     const base = rootChild.userData;
     if (base._baseY == null) {
+      base._baseX = rootChild.position.x;
       base._baseY = rootChild.position.y;
       base._baseRY = rootChild.rotation.y;
       base._baseRZ = rootChild.rotation.z;
@@ -2091,7 +2092,15 @@ window.GameEngine = (function () {
     }
     const soleLift = gait * Math.min(steps[0].lift, steps[1].lift);
 
-    rootChild.position.y = base._baseY + drop;
+    // ── 自發性待機小動作權重（站定且非瞄準／射擊／換彈／檢視／出刀時平滑淡入，不干擾任何戰鬥與掌距）──
+    const idleEligible = st.moveW < 0.06 && !isSliding && !st.air && !isAiming && !isReloading && !isInspecting && recoil < 0.015 && slashVal <= 0;
+    st.idleW = st.idleW == null ? 0 : st.idleW + ((idleEligible ? 1 : 0) - st.idleW) * (1 - Math.exp(-(idleEligible ? 2.4 : 14.0) * dt));
+    const idl = (st.idleW > 0.002 && window.GameModels && GameModels.computeCharacterIdleOffsets)
+      ? GameModels.computeCharacterIdleOffsets(mesh, { dt, time: nowT, isLobby: false, weight: st.idleW })
+      : null;
+
+    rootChild.position.x = (base._baseX || 0) + (idl ? idl.hipX : 0);
+    rootChild.position.y = base._baseY + drop + (idl ? idl.hipY : 0);
     rootChild.rotation.order = 'ZXY';
     rootChild.rotation.y = base._baseRY + hip + hipTwist;
     rootChild.rotation.z = base._baseRZ + roll;
@@ -2099,7 +2108,7 @@ window.GameEngine = (function () {
     // ── 躯干与头部 ──
     const lean = gait * (0.08 + 0.15 * kSpd) * (st.dir > 0 ? 1 : -0.35) + 0.18 * crouch
       + air * (0.16 * up + 0.04 * apex + 0.18 * fall) + 0.40 * land + 0.24 * take + 0.30 * getUp
-      - 0.56 * slide + idleBreath * 0.022 * (1 - st.moveW) + knife * (0.16 + 0.12 * kSpd);
+      - 0.56 * slide + (idl ? idl.upperRx : idleBreath * 0.022 * (1 - st.moveW)) + knife * (0.16 + 0.12 * kSpd);
     const stDir = (animExtra.slashStyle === 'slash_l') ? -1 : 1;
     const slashYaw = slashVal > 0 ? Math.sin(slashVal * Math.PI) * 0.52 * stDir : 0;
     // 肩胯反扭：肩线随步伐对向扭转，持刀肩略后收
@@ -2110,14 +2119,15 @@ window.GameEngine = (function () {
       ap.upper.obj.rotation.order = 'YXZ';
       ap.upper.obj.rotation.set(
         ap.upper.rx + lean - 0.36 * st.aim - recoil * 0.09 - (animExtra.flinch || 0) * 0.065,
-        ap.upper.ry - hip - hipTwist + 0.10 * slide + slashYaw + chestYaw + air * 0.12 * (st.lead === 0 ? -1 : 1),
-        ap.upper.rz + 0.15 * slide + gait * 0.028 * sLeg + idleSway * 0.016 * (1 - st.moveW)
+        ap.upper.ry - hip - hipTwist + 0.10 * slide + slashYaw + chestYaw + air * 0.12 * (st.lead === 0 ? -1 : 1) + (idl ? idl.upperRy : 0),
+        ap.upper.rz + 0.15 * slide + gait * 0.028 * sLeg + (idl ? idl.upperRz : idleSway * 0.016 * (1 - st.moveW))
       );
     }
     if (ap.head && ap.head.obj && ap.upper && ap.upper.obj) {
-      // 視線穩定：先抵銷骨盆與胸腔的晃動，再把臉對準前進視線，只留少量點頭與內傾
-      _locoE.set(-0.62 * st.aim + 0.10 * lean + (isInspecting ? 0.14 : 0), 0,
-        0.35 * st.bank + (isInspecting ? Math.sin(nowT * 1.9) * 0.10 : 0), 'YXZ');
+      // 視線穩定：先抵銷骨盆與胸腔的晃動，再把臉對準前進視線，待機時疊加自發張望／微頷／歪頭
+      _locoE.set(-0.62 * st.aim + 0.10 * lean + (isInspecting ? 0.14 : 0) + (idl ? idl.headRx : 0),
+        idl ? idl.headRy : 0,
+        0.35 * st.bank + (isInspecting ? Math.sin(nowT * 1.9) * 0.10 : 0) + (idl ? idl.headRz : 0), 'YXZ');
       _locoQ.setFromEuler(_locoE);
       const rest = st.headRest || (st.headRest = new THREE.Quaternion()
         .setFromEuler(_locoE.set(rootChild.rotation.x, base._baseRY, base._baseRZ, 'ZXY'))
@@ -2139,16 +2149,17 @@ window.GameEngine = (function () {
         rig.palm = elbow.worldToLocal(ap.upper.obj.localToWorld(rig.obj.position.clone()));
       }
       // 双臂与枪架同量俯仰（绕同一肩轴刚体旋转），双手始终扣住握把与护木
+      const idleArm = idl ? idl.armPitch : 0;
       const move = gait * 0.035 * Math.cos(st.phase * Math.PI * 4) + 0.48 * slide
         + air * (0.14 * fall - 0.20 * up) + 0.18 * land + 0.14 * take
-        - 0.60 * gait * lean - 0.44 * st.aim;
+        - 0.60 * gait * lean - 0.44 * st.aim + idleArm;
       if (ap.armL && ap.armL.obj) ap.armL.obj.rotation.set(ap.armL.rx + st.tilt + move + (isReloading ? 0.34 : (isInspecting ? -0.18 : 0)), ap.armL.ry, ap.armL.rz);
       if (ap.armR && ap.armR.obj) ap.armR.obj.rotation.set(ap.armR.rx + st.tilt + move + (isInspecting ? -0.36 : 0), ap.armR.ry, ap.armR.rz);
       if (elbowL && elbowL.obj) elbowL.obj.rotation.x = elbowL.rx;
       if (elbow) elbow.rotation.x = elbowR.rx;
       if (rig && rig.obj) {
-        const inspTwist = isInspecting ? Math.sin(nowT * 2.4) * 0.48 : 0;
-        const inspRoll = isInspecting ? 0.42 : (isReloading ? -0.32 : 0);
+        const inspTwist = isInspecting ? Math.sin(nowT * 2.4) * 0.48 : (idl ? idl.gunYaw : 0);
+        const inspRoll = isInspecting ? 0.42 : (isReloading ? -0.32 : (idl ? idl.gunRoll : 0));
         rig.obj.rotation.x = rig.rx + st.tilt + move + (isReloading ? 0.22 : 0) + recoil * 0.10;
         rig.obj.rotation.y = rig.ry + inspTwist;
         rig.obj.rotation.z = rig.rz + inspRoll;
@@ -2178,26 +2189,26 @@ window.GameEngine = (function () {
       const pump = gait * sLeg;
       const carry = mesh.userData.knifeMotion?.hold || GameData.KNIFE_SKINS.knife_default.motion.third;
       if (ap.armL && ap.armL.obj) {
-        // 副手：大幅前后摆动保持平衡
+        // 副手：大幅前后摆动保持平衡，待機時疊加微呼吸／整理動作
         ap.armL.obj.rotation.set(
-          mix(ap.armL.rx + swing + extra + 0.95 * slide + idleBreath * 0.03 * (1 - st.moveW) + (isInspecting ? -0.25 : 0),
+          mix(ap.armL.rx + swing + extra + 0.95 * slide + (idl ? idl.armLAdd : idleBreath * 0.03 * (1 - st.moveW)) + (isInspecting ? -0.25 : 0),
             ap.armL.rx - 0.20 + (0.80 + 0.30 * kSpd) * pump + 0.6 * airArm, knife),
           ap.armL.ry,
           mix(ap.armL.rz - spread - 0.60 * slide, ap.armL.rz - 0.30 - 0.5 * spread, knife)
         );
       }
       if (ap.armR && ap.armR.obj) {
-        // 持刀臂：后掠侧收，随步频小幅起伏
+        // 持刀臂：后掠侧收，随步频小幅起伏，待機時疊加小動作
         ap.armR.obj.rotation.set(
-          mix(ap.armR.rx + (slashSwing ? rSlashOff : (isInspecting ? -0.45 : (isAiming ? -0.58 : -swing * 0.65 + extra - 0.25 * slide - idleBreath * 0.025 * (1 - st.moveW)))),
+          mix(ap.armR.rx + (slashSwing ? rSlashOff : (isInspecting ? -0.45 : (isAiming ? -0.58 : -swing * 0.65 + extra - 0.25 * slide + (idl ? idl.armRAdd : -idleBreath * 0.025 * (1 - st.moveW))))),
             ap.armR.rx + (0.72 + 0.10 * kSpd) * carry.sweep - carry.reach * pump, knifeArm),
           ap.armR.ry + rSlashYaw,
           mix(ap.armR.rz + (slashSwing ? 0 : spread * 0.7 + 0.25 * slide), ap.armR.rz + 0.20, knifeArm)
         );
       }
       const bend = gait * (0.35 + 0.55 * kSpd) + 0.35 * air;
-      if (elbowL && elbowL.obj) elbowL.obj.rotation.x = mix(elbowL.rx - bend, elbowL.rx - 0.80 - 0.35 * Math.max(0, -pump), knife);
-      if (elbowR && elbowR.obj) elbowR.obj.rotation.x = mix(elbowR.rx - (slashSwing ? 0 : bend * 0.6), elbowR.rx + carry.elbow - 0.25 * carry.reach * Math.max(0, pump), knifeArm);
+      if (elbowL && elbowL.obj) elbowL.obj.rotation.x = mix(elbowL.rx - bend + (idl ? idl.elbowLAdd : 0), elbowL.rx - 0.80 - 0.35 * Math.max(0, -pump), knife);
+      if (elbowR && elbowR.obj) elbowR.obj.rotation.x = mix(elbowR.rx - (slashSwing ? 0 : bend * 0.6) + (idl ? idl.elbowRAdd : 0), elbowR.rx + carry.elbow - 0.25 * carry.reach * Math.max(0, pump), knifeArm);
       if (mesh.userData.knifeMotion) {
         const knifeSlide = isMelee ? slide * (1 - locoSmooth(st.slashW)) : 0;
         GameModels.updateThirdPersonKnifeMotion(mesh, dt, st.phase * Math.PI * 2, sLeg,

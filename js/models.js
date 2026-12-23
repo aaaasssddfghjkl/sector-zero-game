@@ -4223,8 +4223,8 @@ window.GameModels = (function () {
     g.userData.walkerId = wId;     // 实际骨架（握持／挂点／护具贴合表以此为准）
     g.userData.operatorId = opId;   // 玩家选择的行者
 
-    // 獨立建模皮膚使用原創專屬材質與貼圖，不套用舊版整身換色濾鏡；僅舊版未重製皮膚保留色票染色。
-    const applyLegacyTint = !isDefaultSkin && !usedCustomSkinModel;
+    // Build 307：行者皮膚固定本體配色、僅改 3D 建模，徹底停用舊版整身染色濾鏡（含非同步載入兜底）。
+    const applyLegacyTint = false;
     const tintPrimary = applyLegacyTint && bodyHex != null ? new THREE.Color(bodyHex) : null;
     const tintAccent = applyLegacyTint && accentHex != null ? new THREE.Color(accentHex) : null;
     const tintGlow = applyLegacyTint && (visorHex != null || accentHex != null) ? new THREE.Color(visorHex != null ? visorHex : accentHex) : null;
@@ -5081,10 +5081,15 @@ window.GameModels = (function () {
     const names = ['Pivot_Upper','Pivot_ArmL','Pivot_ArmR','Elbow_L','Elbow_R'];
     const mounts = names.map(name => [glb.getObjectByName(name),kit.getObjectByName(name)]);
     if (mounts.some(([pivot,src]) => !pivot || !src || !src.children.some(n => n.name === 'Layer_' + lv + '_' + pivot.name))) return null;
-    // 只在穿戴時隱藏穹盾原生的硬殼，保留身體與背盾。
-    if (id === 'bastion') for (const name of ['Upper_Aegis','Upper_Pauldron_L','Upper_Pauldron_R']) {
-      const old = glb.getObjectByName(name);
-      if (old) old.visible = false;
+    // 穿戴外甲時隱藏重裝原生的肩甲（穹盾並隱藏胸盾），避免雙層疊甲顯突兀。
+    if (id === 'bastion' || id === 'vulcan') {
+      const hideNames = id === 'bastion'
+        ? ['Upper_Aegis', 'Upper_Pauldron_L', 'Upper_Pauldron_R']
+        : ['Upper_Pauldron_L', 'Upper_Pauldron_R'];
+      for (const name of hideNames) {
+        const old = glb.getObjectByName(name);
+        if (old) old.visible = false;
+      }
     }
     const groups = mounts.map(([pivot,src],index) => {
       const group = new THREE.Group();
@@ -5529,6 +5534,260 @@ window.GameModels = (function () {
     sp.vz *= 0.5;
   }
 
+  let _idleInstanceSeq = 1;
+  const _IDLE_FIDGET_TYPES = ['scan_around', 'check_weapon', 'shoulder_roll', 'adjust_gear', 'deep_breath_alert'];
+
+  function _idleSmooth(u) {
+    const t = Math.max(0, Math.min(1, u));
+    return t * t * (3 - 2 * t);
+  }
+
+  function _idlePersonality(mesh) {
+    const id = String(mesh?.userData?.operatorId || mesh?.userData?.walkerId || 'vanguard');
+    if (id === 'bastion' || id === 'vulcan') return { amp: 0.90, rate: 0.88, minGap: 2.8, maxGap: 5.4, weights: [0.22, 0.20, 0.24, 0.18, 0.16] };
+    if (id === 'phantom' || id === 'umbra')  return { amp: 0.96, rate: 0.96, minGap: 2.4, maxGap: 4.8, weights: [0.30, 0.24, 0.16, 0.16, 0.14] };
+    if (id === 'aegis'   || id === 'solis')  return { amp: 1.04, rate: 0.94, minGap: 2.3, maxGap: 4.5, weights: [0.22, 0.18, 0.22, 0.22, 0.16] };
+    return { amp: 1.08, rate: 1.05, minGap: 2.1, maxGap: 4.2, weights: [0.28, 0.26, 0.18, 0.16, 0.12] };
+  }
+
+  function computeCharacterIdleOffsets(mesh, opts = {}) {
+    const zero = {
+      upperRx: 0, upperRy: 0, upperRz: 0,
+      headRx: 0, headRy: 0, headRz: 0,
+      armPitch: 0, armLAdd: 0, armRAdd: 0, elbowLAdd: 0, elbowRAdd: 0,
+      gunRoll: 0, gunYaw: 0, hipX: 0, hipY: 0, kneeDiff: 0, activeFidget: null
+    };
+    if (!mesh || !mesh.userData) return zero;
+    const weight = opts.weight == null ? 1 : Math.max(0, Math.min(1, opts.weight));
+    const nowT = opts.time != null ? opts.time : (typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
+    const isLobby = !!opts.isLobby;
+    const pers = _idlePersonality(mesh);
+
+    let st = mesh.userData._idleState;
+    if (!st) {
+      const seed = opts.seed != null ? (Number(opts.seed) + 1) : (_idleInstanceSeq++);
+      // 每個行者實例錯開相位與節奏，避免大廳隊友／敵我全員同步僵硬
+      const h1 = Math.abs(Math.sin(seed * 12.9898 + 78.233) * 43758.5453) % 1;
+      const h2 = Math.abs(Math.sin(seed * 39.3468 + 11.135) * 24634.6345) % 1;
+      const h3 = Math.abs(Math.sin(seed * 93.9891 + 67.345) * 19283.7465) % 1;
+      st = mesh.userData._idleState = {
+        seed,
+        phase: h1 * Math.PI * 2,
+        breathRate: (1.68 + h2 * 0.44) * pers.rate,
+        swayRate: (0.58 + h3 * 0.28) * pers.rate,
+        rngState: Math.floor((h1 + h2 + h3) * 1e6) + seed * 997,
+        nextFidgetAt: nowT + (isLobby ? (0.9 + h2 * 1.9) : (1.6 + h2 * 3.0)),
+        fidget: null,
+        lastType: ''
+      };
+    }
+
+    const nextRand = () => {
+      st.rngState = (st.rngState * 1664525 + 1013904223) >>> 0;
+      return (st.rngState & 0xfffffff) / 0x10000000;
+    };
+
+    if (weight <= 0.001 && !opts.forceFidget) {
+      // 進入移動／戰鬥後暫停排程，避免站停當下突然卡在半段小動作
+      if (st.fidget && nowT > st.fidget.startT + st.fidget.dur) st.fidget = null;
+      if (!st.fidget && st.nextFidgetAt < nowT + 1.2) st.nextFidgetAt = nowT + 1.4 + nextRand() * 2.2;
+      return zero;
+    }
+
+    // 1. 持續有機呼吸與重心微移（自然不對稱節律）
+    const tB = nowT * st.breathRate + st.phase;
+    const breath = Math.sin(tB) * 0.72 + Math.sin(tB * 2.0 - 0.65) * 0.28;
+    const tS = nowT * st.swayRate + st.phase * 1.618;
+    const sway = Math.sin(tS) * 0.76 + Math.cos(tS * 0.53 + 0.9) * 0.24;
+    const lobbyMul = isLobby ? 1.0 : 0.78;
+    const amp = pers.amp * lobbyMul;
+
+    let upperRx = breath * 0.024 * amp;
+    let upperRy = sway * 0.036 * amp;
+    let upperRz = sway * 0.022 * amp;
+    let headRx  = -breath * 0.016 * amp + Math.sin(tS * 1.35 + 0.4) * 0.018 * amp;
+    let headRy  = -sway * 0.028 * amp + Math.sin(tS * 0.85 - 0.7) * 0.032 * amp;
+    let headRz  = -sway * 0.014 * amp;
+    let armPitch = -breath * 0.018 * amp;
+    let armLAdd = breath * 0.024 * amp;
+    let armRAdd = -breath * 0.020 * amp;
+    let elbowLAdd = -breath * 0.016 * amp;
+    let elbowRAdd = breath * 0.014 * amp;
+    let gunRoll = sway * 0.016 * amp;
+    let gunYaw  = 0;
+    let hipX = sway * (isLobby ? 0.012 : 0.008) * amp;
+    let hipY = (breath * 0.0035 - Math.abs(sway) * 0.0025) * amp;
+    let kneeDiff = sway * 0.032 * amp;
+
+    // 2. 自發性小動作狀態機（支援驗證模式 opts.forceFidget）
+    let activeFidget = null;
+    let fType = null, u = 0, dir = 1;
+    if (opts.forceFidget && opts.forceFidget.type) {
+      fType = opts.forceFidget.type;
+      u = Math.max(0, Math.min(1, opts.forceFidget.u ?? 0.5));
+      dir = opts.forceFidget.dir || 1;
+      activeFidget = fType;
+    } else {
+      if (st.fidget && nowT >= st.fidget.startT + st.fidget.dur) {
+        st.fidget = null;
+        st.nextFidgetAt = nowT + pers.minGap + nextRand() * (pers.maxGap - pers.minGap);
+      }
+      if (!st.fidget && nowT >= st.nextFidgetAt) {
+        // 加權抽樣下一個不重複的小動作
+        let chosen = _IDLE_FIDGET_TYPES[0];
+        for (let attempt = 0; attempt < 4; attempt++) {
+          let r = nextRand(), acc = 0;
+          for (let i = 0; i < _IDLE_FIDGET_TYPES.length; i++) {
+            acc += pers.weights[i];
+            if (r <= acc) { chosen = _IDLE_FIDGET_TYPES[i]; break; }
+          }
+          if (chosen !== st.lastType) break;
+        }
+        const durMap = { scan_around: 3.6, check_weapon: 3.3, shoulder_roll: 2.9, adjust_gear: 3.1, deep_breath_alert: 3.5 };
+        const dur = (durMap[chosen] || 3.2) * (0.88 + nextRand() * 0.26) / pers.rate;
+        st.fidget = { type: chosen, startT: nowT, dur, dir: nextRand() < 0.5 ? -1 : 1 };
+        st.lastType = chosen;
+      }
+      if (st.fidget) {
+        fType = st.fidget.type;
+        u = Math.max(0, Math.min(1, (nowT - st.fidget.startT) / st.fidget.dur));
+        dir = st.fidget.dir;
+        activeFidget = fType;
+      }
+    }
+
+    if (fType) {
+      const env = Math.sin(u * Math.PI);
+      const env2 = env * env; // 平滑進出零突變
+      if (fType === 'scan_around') {
+        // 左右警覺張望：先看一側微停，再掃向另一側回正
+        const leftPhase = _idleSmooth(u / 0.28) * (1 - _idleSmooth((u - 0.44) / 0.22));
+        const rightPhase = _idleSmooth((u - 0.46) / 0.24) * (1 - _idleSmooth((u - 0.78) / 0.22));
+        const look = (leftPhase * 1.0 - rightPhase * 0.72) * dir;
+        headRy  += look * 0.36 * amp;
+        headRx  += (-0.04 * env2 + Math.sin(u * Math.PI * 3) * 0.025 * env) * amp;
+        headRz  += -look * 0.08 * amp;
+        upperRy += look * 0.11 * amp;
+        upperRz += -look * 0.025 * amp;
+        armPitch += -0.025 * env2 * amp;
+      } else if (fType === 'check_weapon') {
+        // 低頭檢視胸前武器：雙臂與槍架同軸微抬傾斜端詳（掌心錨點鎖定 0 脫手）
+        const hold = _idleSmooth(u / 0.24) * (1 - _idleSmooth((u - 0.72) / 0.28));
+        const inspectWave = Math.sin(Math.max(0, Math.min(1, (u - 0.20) / 0.56)) * Math.PI * 2);
+        headRx  += 0.17 * hold * amp;
+        headRy  += -0.10 * hold * amp + inspectWave * 0.05 * hold * amp;
+        headRz  += 0.06 * hold * amp;
+        upperRx += 0.045 * hold * amp;
+        upperRy += -0.04 * hold * amp;
+        armPitch += -0.15 * hold * amp;
+        armRAdd  += -0.22 * hold * amp;
+        elbowRAdd += -0.16 * hold * amp;
+        armLAdd  += -0.08 * hold * amp;
+        gunRoll  += (0.14 + inspectWave * 0.09) * hold * amp;
+        gunYaw   += (0.09 + inspectWave * 0.07) * hold * amp;
+      } else if (fType === 'shoulder_roll') {
+        // 舒展肩頸：歪頭放鬆＋肩背畫圓起伏
+        const rollWave = Math.sin(u * Math.PI * 2);
+        headRz  += dir * 0.15 * env2 * amp;
+        headRx  += 0.055 * env2 * amp;
+        headRy  += -dir * 0.09 * env2 * amp;
+        upperRz += -dir * 0.048 * env2 * amp;
+        upperRx += (-0.042 * env2 + rollWave * 0.018 * env) * amp;
+        armPitch += (0.055 * rollWave * env - 0.03 * env2) * amp;
+        armLAdd  += dir * 0.09 * env2 * amp;
+        armRAdd  += -dir * 0.07 * env2 * amp;
+        hipX    += -dir * 0.010 * env2 * amp;
+      } else if (fType === 'adjust_gear') {
+        // 整理裝備與重心換腳：挺胸微提雙臂、頷首確認裝備狀態
+        const pulse = Math.sin(u * Math.PI * 2);
+        hipX    += dir * 0.020 * env2 * amp;
+        hipY    += -0.007 * env2 * amp;
+        kneeDiff += dir * 0.065 * env2 * amp;
+        upperRz += -dir * 0.052 * env2 * amp;
+        upperRy += dir * 0.095 * env2 * amp;
+        upperRx += -0.048 * env2 * amp;
+        headRx  += (0.08 * env2 + 0.045 * pulse * env) * amp;
+        headRy  += -dir * 0.07 * env2 * amp;
+        armPitch += (-0.085 * env2 + 0.035 * pulse * env) * amp;
+        armLAdd  += -0.14 * env2 * amp;
+        elbowLAdd += -0.14 * env2 * amp;
+        gunRoll  += -dir * 0.06 * env2 * amp;
+      } else if (fType === 'deep_breath_alert') {
+        // 深呼吸蓄勢：緩吸挺胸微抬下巴環視，再自然吐氣沉肩
+        const inhale = _idleSmooth(u / 0.42) * (1 - _idleSmooth((u - 0.56) / 0.44));
+        upperRx += -0.062 * inhale * amp;
+        headRx  += -0.068 * inhale * amp;
+        headRy  += dir * 0.14 * Math.sin(u * Math.PI) * amp;
+        armPitch += -0.065 * inhale * amp;
+        armLAdd  += -0.05 * inhale * amp;
+        armRAdd  += -0.05 * inhale * amp;
+        hipY    += 0.005 * inhale * amp;
+      }
+    }
+
+    const w = weight;
+    return {
+      upperRx: upperRx * w, upperRy: upperRy * w, upperRz: upperRz * w,
+      headRx: headRx * w,   headRy: headRy * w,   headRz: headRz * w,
+      armPitch: armPitch * w, armLAdd: armLAdd * w, armRAdd: armRAdd * w,
+      elbowLAdd: elbowLAdd * w, elbowRAdd: elbowRAdd * w,
+      gunRoll: gunRoll * w, gunYaw: gunYaw * w,
+      hipX: hipX * w, hipY: hipY * w, kneeDiff: kneeDiff * w,
+      activeFidget
+    };
+  }
+
+  function updateCharacterIdleMotion(mesh, opts = {}) {
+    if (!mesh || !mesh.userData) return null;
+    const ap = mesh.userData.animParts;
+    if (!ap) return null;
+    const d = computeCharacterIdleOffsets(mesh, { ...opts, isLobby: opts.isLobby !== false });
+    mesh.userData._idleLast = d;
+
+    const rootChild = mesh.children && mesh.children[0];
+    if (rootChild && rootChild.userData) {
+      if (rootChild.userData._idleBaseX == null) {
+        rootChild.userData._idleBaseX = rootChild.position.x;
+        rootChild.userData._idleBaseY = rootChild.position.y;
+      }
+      rootChild.position.x = rootChild.userData._idleBaseX + d.hipX;
+      rootChild.position.y = rootChild.userData._idleBaseY + d.hipY;
+    }
+
+    if (ap.upper && ap.upper.obj) {
+      ap.upper.obj.rotation.set(ap.upper.rx + d.upperRx, ap.upper.ry + d.upperRy, ap.upper.rz + d.upperRz);
+    }
+    if (ap.head && ap.head.obj) {
+      ap.head.obj.rotation.set(ap.head.rx + d.headRx, ap.head.ry + d.headRy, ap.head.rz + d.headRz);
+    }
+    if (ap.legL && ap.legL.obj) {
+      ap.legL.obj.rotation.set(ap.legL.rx + d.kneeDiff * 0.45, ap.legL.ry, ap.legL.rz - d.hipX * 0.55);
+    }
+    if (ap.legR && ap.legR.obj) {
+      ap.legR.obj.rotation.set(ap.legR.rx - d.kneeDiff * 0.45, ap.legR.ry, ap.legR.rz - d.hipX * 0.55);
+    }
+
+    const twoHanded = !!mesh.userData.twoHandedGun && !!(ap.gunRig && ap.gunRig.obj);
+    if (twoHanded) {
+      if (ap.armL && ap.armL.obj) ap.armL.obj.rotation.set(ap.armL.rx + d.armPitch, ap.armL.ry, ap.armL.rz);
+      if (ap.armR && ap.armR.obj) ap.armR.obj.rotation.set(ap.armR.rx + d.armPitch, ap.armR.ry, ap.armR.rz);
+      if (ap.elbowL && ap.elbowL.obj) ap.elbowL.obj.rotation.x = ap.elbowL.rx;
+      if (ap.elbowR && ap.elbowR.obj) ap.elbowR.obj.rotation.x = ap.elbowR.rx;
+      const rig = ap.gunRig;
+      rig.obj.rotation.set(rig.rx + d.armPitch, rig.ry + d.gunYaw, rig.rz + d.gunRoll);
+      if (rig.palm && ap.elbowR && ap.elbowR.obj && ap.upper && ap.upper.obj) {
+        ap.upper.obj.updateWorldMatrix(true, true);
+        ap.upper.obj.worldToLocal(ap.elbowR.obj.localToWorld(rig.obj.position.copy(rig.palm)));
+      }
+    } else {
+      if (ap.armL && ap.armL.obj) ap.armL.obj.rotation.set(ap.armL.rx + d.armLAdd, ap.armL.ry, ap.armL.rz);
+      if (ap.armR && ap.armR.obj) ap.armR.obj.rotation.set(ap.armR.rx + d.armRAdd, ap.armR.ry, ap.armR.rz);
+      if (ap.elbowL && ap.elbowL.obj) ap.elbowL.obj.rotation.x = ap.elbowL.rx + d.elbowLAdd;
+      if (ap.elbowR && ap.elbowR.obj) ap.elbowR.obj.rotation.x = ap.elbowR.rx + d.elbowRAdd;
+    }
+    return d;
+  }
+
   function updateCharacterSecondaryMotion(mesh, opts = {}) {
     if (!mesh || !mesh.userData) return;
     const nowT = opts.time != null ? opts.time : (typeof performance !== 'undefined' ? performance.now() * 0.001 : 0);
@@ -5653,18 +5912,31 @@ window.GameModels = (function () {
       }
     }
 
-    // Subtle upper-torso & head follow-through in Lobby/Stash/Skins preview
+    // Subtle upper-torso & head follow-through in Lobby/Stash/Skins preview (composes cleanly with idle micro-motion!)
     const ap = mesh.userData.animParts;
     if (isLobby && ap) {
       const targetLag = Math.max(-0.18, Math.min(0.18, -yv * 0.026));
       st.upperLag += (targetLag - st.upperLag) * Math.min(1, dt * 10);
+      const idl = mesh.userData._idleLast;
       if (ap.upper && ap.upper.obj) {
-        ap.upper.obj.rotation.y = ap.upper.ry + st.upperLag;
-        ap.upper.obj.rotation.x = ap.upper.rx + Math.sin(nowT * 2.1) * 0.018;
+        if (idl) {
+          ap.upper.obj.rotation.y = ap.upper.ry + idl.upperRy + st.upperLag;
+          ap.upper.obj.rotation.x = ap.upper.rx + idl.upperRx;
+          ap.upper.obj.rotation.z = ap.upper.rz + idl.upperRz;
+        } else {
+          ap.upper.obj.rotation.y = ap.upper.ry + st.upperLag;
+          ap.upper.obj.rotation.x = ap.upper.rx + Math.sin(nowT * 2.1) * 0.018;
+        }
       }
       if (ap.head && ap.head.obj) {
-        ap.head.obj.rotation.y = ap.head.ry + st.upperLag * 0.7;
-        ap.head.obj.rotation.z = ap.head.rz - st.upperLag * 0.25;
+        if (idl) {
+          ap.head.obj.rotation.x = ap.head.rx + idl.headRx;
+          ap.head.obj.rotation.y = ap.head.ry + idl.headRy + st.upperLag * 0.7;
+          ap.head.obj.rotation.z = ap.head.rz + idl.headRz - st.upperLag * 0.25;
+        } else {
+          ap.head.obj.rotation.y = ap.head.ry + st.upperLag * 0.7;
+          ap.head.obj.rotation.z = ap.head.rz - st.upperLag * 0.25;
+        }
       }
     }
 
@@ -8480,5 +8752,5 @@ window.GameModels = (function () {
     return g;
   }
 
-  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, configureRendererColorSpace, convertSceneColorsToLinear, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, updateCharacterSecondaryMotion, updateThirdPersonKnifeMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createCollectionShowcase, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
+  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, configureRendererColorSpace, convertSceneColorsToLinear, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, computeCharacterIdleOffsets, updateCharacterIdleMotion, updateCharacterSecondaryMotion, updateThirdPersonKnifeMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createCollectionShowcase, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
 })();

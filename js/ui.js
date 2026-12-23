@@ -171,9 +171,11 @@ window.GameUI = (function () {
         document.body.appendChild(stack);
       }
       let resolvedTone = tone;
+      if (resolvedTone === 'warning') resolvedTone = 'warn';
+      else if (resolvedTone === 'danger') resolvedTone = 'error';
       if (!resolvedTone) {
-        if (/失败|失敗|无法|無法|错误|錯誤|屏蔽|失效|非法|封禁|异常|異常/.test(text)) resolvedTone = 'error';
-        else if (/⚠️|🚨|不足|不够|不夠|钱不够|錢不夠|缺少|缺失|暂无|暫無|请先|請先|请输入|請輸入|仅限|僅限|已满|已滿|上限|未配备|未配備|未装备|未裝備|没有|沒有|至少|不可|不能|禁止/.test(text)) resolvedTone = 'warn';
+        if (/失败|失敗|无法|無法|错误|錯誤|屏蔽|失效|非法|封禁|异常|異常|无效|無效|超时|超時|断开|斷開|拒绝|拒絕|崩溃|崩潰/.test(text)) resolvedTone = 'error';
+        else if (/⚠️|🚨|不足|不够|不夠|钱不够|錢不夠|缺少|缺失|暂无|暫無|请先|請先|请输入|請輸入|仅限|僅限|已满|已滿|上限|未配备|未配備|未装备|未裝備|未解锁|未解鎖|未拥有|未擁有|尚未|无权|無權|未登录|未登入|超重|超限|冷却中|冷卻中|已过期|已過期|没有|沒有|至少|不可|不能|禁止/.test(text)) resolvedTone = 'warn';
         else if (/✅|🎉|👑|📥|📮|成功|已装备|已复制|已开启|已保存|已发放|已解锁|恭喜|升级/.test(text)) resolvedTone = 'success';
         else resolvedTone = 'info';
       }
@@ -4164,14 +4166,16 @@ window.GameUI = (function () {
           hero3dYawVel *= Math.exp(-5.2 * dt);
           if (Math.abs(hero3dYawVel) < 0.01) hero3dYawVel = 0;
         }
-        // Calm heroic 3/4 stance with subtle living idle sway (user can still drag 360° freely!)
-        const idleYaw = hero3dUserRotated ? hero3dYaw : (-0.26 + Math.sin(t * 0.65) * 0.16);
+        // Calm heroic 3/4 stance + autonomous living idle animations (head scan, weapon check, shoulder roll, weight shift)
+        const idleYaw = hero3dUserRotated ? hero3dYaw : (-0.24 + Math.sin(t * 0.42) * 0.07);
         const frameYawVel = (idleYaw - hero3dPrevYaw) / dt;
         hero3dPrevYaw = idleYaw;
         hero3dModel.rotation.y = idleYaw;
         hero3dModel.position.y = -0.60;
-        // Subtle living breathing scale on Y without lifting boots off pedestal
-        hero3dModel.scale.set(0.56, 0.56 * (1 + Math.sin(t * 2.1) * 0.004), 0.56);
+        hero3dModel.scale.setScalar(0.56);
+        if (window.GameModels && GameModels.updateCharacterIdleMotion) {
+          GameModels.updateCharacterIdleMotion(hero3dModel, { dt, time: t, isLobby: true, seed: 0 });
+        }
         if (window.GameModels && GameModels.updateCharacterSecondaryMotion) {
           GameModels.updateCharacterSecondaryMotion(hero3dModel, { dt, yawVel: frameYawVel, moveSpeed: 0, velY: 0, time: t, isLobby: true });
         }
@@ -4217,7 +4221,13 @@ window.GameUI = (function () {
           const tmM = hero3dTeammates[ti];
           tmM.visible = !isCompactHero;
           if (!isCompactHero) {
-            tmM.scale.set(0.48, 0.48 * (1 + Math.sin(t * 2.0 + ti * 1.4) * 0.004), 0.48);
+            tmM.scale.setScalar(0.48);
+            if (window.GameModels && GameModels.updateCharacterIdleMotion) {
+              GameModels.updateCharacterIdleMotion(tmM, { dt, time: t, isLobby: true, seed: ti + 1 });
+            }
+            if (window.GameModels && GameModels.updateCharacterSecondaryMotion) {
+              GameModels.updateCharacterSecondaryMotion(tmM, { dt, yawVel: 0, moveSpeed: 0, velY: 0, time: t, isLobby: true });
+            }
           }
         }
       }
@@ -9206,8 +9216,13 @@ window.GameUI = (function () {
           skinPrevYaw = skinRotY;
           skinModel.rotation.y = skinRotY;
           skinModel.rotation.x = skinRotX;
-          if (workshopSubtab === 'opskins' && window.GameModels && GameModels.updateCharacterSecondaryMotion) {
-            GameModels.updateCharacterSecondaryMotion(skinModel, { dt: skinDt, yawVel: skinYawVel, moveSpeed: 0, velY: 0, time: nowT, isLobby: true });
+          if (workshopSubtab === 'opskins' && window.GameModels) {
+            if (GameModels.updateCharacterIdleMotion) {
+              GameModels.updateCharacterIdleMotion(skinModel, { dt: skinDt, time: nowT, isLobby: true, seed: 7 });
+            }
+            if (GameModels.updateCharacterSecondaryMotion) {
+              GameModels.updateCharacterSecondaryMotion(skinModel, { dt: skinDt, yawVel: skinYawVel, moveSpeed: 0, velY: 0, time: nowT, isLobby: true });
+            }
           }
           if (skinModel.userData) {
             if (skinModel.userData.flowTex) {

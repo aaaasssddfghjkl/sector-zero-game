@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 303,
+  "build": 308,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "Build 303: SW弱網逾時與MIME防毒化強化、全站資源與APK重封裝對齊、Build 299~303五連更新正式上線"
+  "notes": "Build 308：八行者自發性待機小動作動畫系統（呼吸起伏、重心微移、左右張望、檢視槍械、舒展肩頸、整理裝備換重心，8行者相位與節奏獨立錯開，大廳主角色/隊友/工坊預覽與局內第三人稱/AI/遠端全生效，雙手持槍右掌0mm零脫手）＋全16份行者本體與皮膚＋8份五階頭盔＋8份五階護甲身體比例校正（7.42~7.94頭身→6.50~6.83黃金動漫頭身比，去長頸鹿頸與衣架巨肩，六關節與掌心0.0mm零漂移，80/120組掛點、40組穿戴、400組戰鬥與32組頭盔全過）；六檔對齊308與eclipse-echo-v308，累計5/5觸發正式上線"
 }
