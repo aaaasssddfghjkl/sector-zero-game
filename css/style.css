@@ -16459,3 +16459,47 @@ html body.virtual-landscape #tab-stash #stash-items-grid .stash-bg-cell {
     max-width: 160px;
   }
 }
+
+/* ==================== v312: 新手体验 ==================== */
+html body .lobby-nav .nav-btn.nav-locked:not(.hidden),
+html body:not(.mobile-mode):not(.virtual-landscape) .lobby-nav .nav-btn.nav-locked,
+.nav-locked { display: none !important; }
+.deploy-prep-content .multi-panel { overflow: visible !important; }
+.deploy-prep-content .zone-top-cta-row {
+  position: sticky !important;
+  bottom: 0;
+  z-index: 6;
+  padding: 8px 0 10px !important;
+  background: #0d1016;
+  box-shadow: 0 -10px 14px -4px #0d1016;
+}
+html body .auth-guest-link {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 11px 14px;
+  border: 1px solid rgba(44, 244, 255, 0.55);
+  border-radius: 8px;
+  background: rgba(44, 244, 255, 0.08);
+  font-size: 14px;
+  font-weight: 700;
+}
+html body .auth-guest-link:hover { background: rgba(44, 244, 255, 0.18); }
+#hud-spawn-guard {
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid rgba(54, 246, 176, 0.6);
+  background: rgba(4, 18, 20, 0.82);
+  color: #7dffd2;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#hud-spawn-guard.hidden { display: none; }
+body:not(.mobile-mode):not(.virtual-landscape) #mm-place-pill { display: none; }
+.res-stat-box.long b { font-size: 13px; line-height: 1.5; }

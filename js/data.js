@@ -1,7 +1,7 @@
 // Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 308,
+  APP_BUILD: 313,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -555,9 +555,9 @@ window.GameData = {
     // —— 第二梯隊四行者（依 uploads/四人臉部原稿.png 擴編）——
     nova: { name: '星瀾', hair: '#e4e8f2', hairDark: '#b8c0d4', hairTip: '#f8faff', iris: '#3cc8ff', skin: '#fff1ea', skinShade: '#f6ddd2', body: '#1f3a7a', glow: '#3ee0ff',
       marks: '銀白雙馬尾＋碎瀏海、青粉雙色耳機（粉色天線）、額前青色四芒星髮飾、水藍大圓瞳、靛藍立領外套＋青色滾邊與四芒星徽、白色內高領' },
-    umbra: { name: '月絨', hair: '#d4c4e8', hairDark: '#a894c4', hairTip: '#ebe4f5', iris: '#7b68ee', skin: '#fff1ea', skinShade: '#f6ddd2', body: '#f5f0fa', glow: '#b8a0e0',
+    umbra: { name: '月绒', hair: '#d4c4e8', hairDark: '#a894c4', hairTip: '#ebe4f5', iris: '#7b68ee', skin: '#fff1ea', skinShade: '#f6ddd2', body: '#f5f0fa', glow: '#b8a0e0',
       marks: '柔霧紫蓬鬆短髮＋微翹呆毛、大圓紫羅蘭眼＋溫順下垂眉、淺粉唇溫和笑、奶白高領戰術衣＋淡紫導線、右耳絨毛通訊件' },
-    solis: { name: '陽絨', hair: '#f5e3a9', hairDark: '#d9c070', hairTip: '#fff5d0', iris: '#5ac8fa', skin: '#fff2ea', skinShade: '#f5dfd3', body: '#fffdf5', glow: '#ffd96a',
+    solis: { name: '阳绒', hair: '#f5e3a9', hairDark: '#d9c070', hairTip: '#fff5d0', iris: '#5ac8fa', skin: '#fff2ea', skinShade: '#f5dfd3', body: '#fffdf5', glow: '#ffd96a',
       marks: '蜂蜜金蓬鬆短髮＋微翹呆毛、大圓水藍眼＋溫暖彎眉、淺橘腮紅開朗笑、米白立領戰服＋淡金肩帶、左耳絨毛通訊件' },
     vulcan: { name: '玄燼', hair: '#1c1c24', hairDark: '#0e0e14', hairTip: '#3a3a48', iris: '#ffc21e', skin: '#f4d6c0', skinShade: '#e4c0a8', body: '#1a1a22', glow: '#ff4a3a',
       marks: '黑色刺蝟短髮＋一縷赤紅挑染、雙側赤紅彎角飾、黑金額帶（金鉚釘＋中央四芒星）、金色銳瞳＋下壓濃眉、黑金重裝高領＋肩甲' }
@@ -1583,39 +1583,39 @@ window.GameData = {
     },
     umbra: {
       id: 'umbra',
-      name: '月絨',
+      name: '月绒',
       codename: 'VIOLET-PUP',
       role: '潜袭',
       icon: '🐾',
       color: '#b8a0e0',
-      personality: '寡言絨耳 · 黏人潛行',
+      personality: '寡言绒耳 · 黏人潜行',
       quotes: {
-        start: '「……我會悄悄跟在後面，別走太快哦。」',
-        kill: ['「……結束了。」', '「腳步太輕，你聽不見的。」', '「安靜點，乖。」'],
-        skill: '「絨影潛伏——你碰不到我。」'
+        start: '「……我会悄悄跟在后面，别走太快哦。」',
+        kill: ['「……结束了。」', '「脚步太轻，你听不见的。」', '「安静点，乖。」'],
+        skill: '「绒影潜伏——你碰不到我。」'
       },
-      passiveDesc: '近戰傷害 +30%，擊敗目標後 2 秒移速 +15%',
-      skillName: '絨影潛伏',
+      passiveDesc: '近战伤害 +30%，击败目标后 2 秒移速 +15%',
+      skillName: '绒影潜伏',
       skillCd: 16,
-      skillDesc: '5 秒進入相位虛化：受到傷害 -50%、移速 +20%！'
+      skillDesc: '5 秒进入相位虚化：受到伤害 -50%、移速 +20%！'
     },
     solis: {
       id: 'solis',
-      name: '陽絨',
+      name: '阳绒',
       codename: 'HONEY-PUP',
       role: '复苏',
       icon: '🐾',
       color: '#ffd96a',
-      personality: '暖陽絨毛 · 撒嬌守護',
+      personality: '暖阳绒毛 · 撒娇守护',
       quotes: {
-        start: '「陽光剛好，我們一起出發吧！」',
-        kill: ['「對不起哦，要守護大家才行。」', '「好好休息一下吧。」', '「下次再一起玩？」'],
-        skill: '「陽絨療癒——再堅持一下！」'
+        start: '「阳光刚好，我们一起出发吧！」',
+        kill: ['「对不起哦，要守护大家才行。」', '「好好休息一下吧。」', '「下次再一起玩？」'],
+        skill: '「阳绒疗愈——再坚持一下！」'
       },
-      passiveDesc: '脫離戰鬥 4 秒後，每秒自動回復 3 生命',
-      skillName: '陽絨療癒',
+      passiveDesc: '脱离战斗 4 秒后，每秒自动回复 3 生命',
+      skillName: '阳绒疗愈',
       skillCd: 17,
-      skillDesc: '8 秒內每秒回復 8 生命與 5 護盾，並同步治療附近隊友！'
+      skillDesc: '8 秒内每秒回复 8 生命与 5 护盾，并同步治疗附近队友！'
     },
     vulcan: {
       id: 'vulcan',
@@ -2471,7 +2471,8 @@ window.GameData = {
       val += save.rigItems.reduce((sum, it) => sum + Math.max(0, Number(it && it.value) || 0), 0);
     }
     if (am && ammoCount > 0) val += Math.round((am.price / (am.packSize || 60)) * Math.min(300, ammoCount));
-    const sup = save.supplies || {};
+    // 没有主武器时补给品不计入，避免空手也显示达标
+    const sup = w ? (save.supplies || {}) : {};
     val += Math.min(6, sup.medkit || 0) * 900 + Math.min(6, sup.shield_cell || 0) * 1100;
     val += (Math.min(4, sup.frag || 0) + Math.min(4, sup.flash || 0) + Math.min(4, sup.smoke || 0)) * 700;
 
@@ -2479,6 +2480,7 @@ window.GameData = {
     for (const t of this.READINESS_TIERS) {
       if (val >= t.minVal) tier = t;
     }
+    if (!w) tier = { ...this.READINESS_TIERS[0], lv: 0, name: '未达标 · 缺主武器', color: '#f87171' };
     const unlockedMaps = Object.values(this.MAPS || {}).filter(mp => mp.minReadiness !== undefined && val >= mp.minReadiness).map(mp => mp.id);
     return {
       value: Math.round(val),

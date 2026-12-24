@@ -2488,6 +2488,7 @@ function kickUserSessions(username, reason) {
     'Content-Length': stat.size,
     'Access-Control-Allow-Origin': '*'
   };
+  if (rel === 'version.json') headers['X-Eclipse-Server'] = '1'; // 供 js/net.js 判斷本機是否為遊戲伺服器
   if (ext === '.apk') {
     headers['Content-Disposition'] = 'attachment; filename="SectorZero.apk"';
     headers['Cache-Control'] = 'no-cache';

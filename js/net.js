@@ -154,15 +154,29 @@ window.GameNet = (function () {
     send({ type: 'ping', t: Date.now() });
   }
 
+  // 电脑版与安卓版客户端也跑在 localhost，不能只看网址；本机真的是游戏服务器（version.json 带专用标头）才改连本机
+  let localDevServer = false;
+  if (typeof location !== 'undefined' && typeof fetch === 'function' && location.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname || '')) {
+    fetch(location.origin + '/version.json', { cache: 'no-store' })
+      .then(r => {
+        if (r.headers.get('X-Eclipse-Server') !== '1') return;
+        localDevServer = true;
+        if (connected && ws && ws.url && !ws.url.includes(location.host) && !currentRoom) connect(getFastestWsUrl());
+      })
+      .catch(() => {});
+  }
+  const useOwnOrigin = () => localDevServer
+    || (location.protocol === 'http:' && /^(192\.168\.|10\.|172\.)/.test(location.hostname || ''));
+
   function getFastestHttpOrigin() {
-    if (location.protocol === 'http:' && /^(192\.168\.|10\.|172\.)/.test(location.hostname || '')) {
+    if (useOwnOrigin()) {
       return location.origin;
     }
     return (bestNode && bestNode.http) || CLOUD_NODES[0].http;
   }
 
   function getFastestWsUrl() {
-    if (location.protocol === 'http:' && /^(192\.168\.|10\.|172\.)/.test(location.hostname || '')) {
+    if (useOwnOrigin()) {
       return 'ws://' + location.host;
     }
     return (bestNode && bestNode.ws) || CLOUD_NODES[0].ws;

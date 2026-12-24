@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eclipse-echo-v308';
+const CACHE_NAME = 'eclipse-echo-v313';
 const BUILD_VER = (CACHE_NAME.match(/(\d+)$/) || [])[1] || '307';
 const CORE_ASSETS = [
   `./manifest.json?v=${BUILD_VER}`,

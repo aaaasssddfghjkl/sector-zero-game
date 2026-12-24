@@ -959,7 +959,7 @@ window.GameGLB = (function () {
     modelStates[key] = 'loading';
     window.dispatchEvent(new CustomEvent('glbAssetLoading', { detail: { key, fileName, pending: getActiveLoadCount() } }));
     const fastOrigin = window.GameNet?.getFastestHttpOrigin?.() || 'https://eclipse-echo-cn.ryanuu46.workers.dev';
-    const buildVer = window.GameData?.APP_BUILD || 308;
+    const buildVer = window.GameData?.APP_BUILD || 311;
     const retrySuffix = bustCache ? ('&r=' + Date.now()) : '';
     const assetPath = 'models/' + fileName + '?v=' + buildVer + retrySuffix;
     // 直開檔案也先使用專案內模型，避免載入雲端舊版。

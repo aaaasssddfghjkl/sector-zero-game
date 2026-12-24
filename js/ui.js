@@ -796,7 +796,7 @@ window.GameUI = (function () {
         lastZone = mapName;
         zone.textContent = mapName ? '◈ ' + mapName : '';
         zone.title = mapName;
-        zone.classList.toggle('show', !!mapName);
+        zone.classList.remove('show'); // 地图名已在小地图标题列，不再叠在图上
       }
       if (placeName !== lastPlace) {
         lastPlace = placeName;
@@ -810,66 +810,36 @@ window.GameUI = (function () {
   }
 
   // 小地圖 callouts 地名／建築標籤疊繪：由 engine.js 的 drawMinimap 逐幀呼叫，ui.js 僅負責樣式與版面。
+  // 只标撤离点；当前区域由小地图下方的位置标签显示。视野内没有撤离点时，把最近的一个贴在边缘指方向。
   window.GameUIOverlayDrawMinimapLabels = function (info) {
     const ctx = info && info.ctx;
-    const mapData = info && info.mapData;
-    if (!ctx || !mapData || typeof info.toMX !== 'function' || typeof info.toMZ !== 'function') return;
+    const pts = info && info.mapData && info.mapData.extractPoints;
+    if (!ctx || !Array.isArray(pts) || !pts.length) return;
     const W = info.W || ctx.canvas.width;
     const H = info.H || ctx.canvas.height;
-    const list = Array.isArray(mapData.callouts) ? mapData.callouts : [];
-    if (!list.length) return;
-
+    const list = pts.map(ex => ({
+      ex, x: info.toMX(ex.x), y: info.toMZ(ex.z),
+      d: Math.hypot(ex.x - info.playerX, ex.z - info.playerZ)
+    })).sort((a, b) => a.d - b.d);
+    let show = list.filter(p => p.x >= 4 && p.x <= W - 4 && p.y >= 4 && p.y <= H - 4);
+    if (!show.length) show = [list[0]];
+    const kind = { paid: '付费', lever: '拉闸' };
+    const placed = [];
     ctx.save();
-    ctx.font = 'bold 9px system-ui, "Microsoft JhengHei", sans-serif';
+    ctx.font = 'bold 10px system-ui, "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const placed = [];
-    const PAD = 3;
-    const BH = 15;
-    const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-
-    for (const c of list) {
-      if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
-      const name = String(c.name || '').trim();
-      if (!name) continue;
-      const cx = info.toMX(c.x);
-      const cy = info.toMZ(c.z);
-      if (cx < -40 || cx > W + 40 || cy < -40 || cy > H + 40) continue;
-      let tw = name.length * 9;
-      try { tw = ctx.measureText(name).width; } catch (_) { /* 保留估算值 */ }
-      const bw = Math.min(Math.max(30, W - 8), tw + PAD * 2);
-      const bx = cx - bw / 2;
-      const by = cy - BH / 2;
-      // 簡易防重疊：原位 → 下 → 上 → 右 → 左，取第一個不碰撞位置。
-      const cands = [[bx, by], [bx, by + BH + 2], [bx, by - BH - 2], [bx + bw / 2 + 4, by], [bx - bw / 2 - 4, by]];
-      let box = null;
-      for (const p of cands) {
-        const r = {
-          x: Math.max(3, Math.min(W - bw - 3, p[0])),
-          y: Math.max(3, Math.min(H - BH - 3, p[1])),
-          w: bw, h: BH
-        };
-        if (!placed.some(q => hit(r, q))) { box = r; break; }
-      }
-      if (!box) continue;
-      placed.push(box);
-
-      ctx.beginPath();
-      if (typeof ctx.roundRect === 'function') ctx.roundRect(box.x, box.y, box.w, box.h, 3);
-      else ctx.rect(box.x, box.y, box.w, box.h);
-      ctx.fillStyle = 'rgba(4, 12, 24, 0.68)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(44, 244, 255, 0.55)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      const tx = box.x + PAD;
-      const ty = box.y + BH / 2;
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
-      ctx.strokeText(name, tx, ty);
-      ctx.fillStyle = '#dffbff';
-      ctx.fillText(name, tx, ty);
+    for (const p of show) {
+      const text = `${kind[p.ex.exType] || '撤离'} ${Math.round(p.d)}m`;
+      const w = ctx.measureText(text).width + 6, h = 14;
+      const x = Math.max(3, Math.min(W - w - 3, p.x - w / 2));
+      const y = Math.max(24, Math.min(H - h - 24, p.y + 8));
+      if (placed.some(q => x < q.x + q.w && x + w > q.x && y < q.y + h && y + h > q.y)) continue;
+      placed.push({ x, y, w });
+      ctx.fillStyle = 'rgba(4, 12, 24, 0.78)';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = p.ex.exType === 'paid' ? '#ffd038' : (p.ex.exType === 'lever' ? '#d59aff' : '#36f6b0');
+      ctx.fillText(text, x + 3, y + h / 2);
     }
     ctx.restore();
   };
@@ -990,7 +960,7 @@ window.GameUI = (function () {
 
     const initTabsDoneHook = () => initFriendsSystem();
     setTimeout(initTabsDoneHook, 0);
-    document.querySelectorAll('.nav-btn').forEach(btn => {
+    document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         if (GameAudio.uiTabSwitch) GameAudio.uiTabSwitch(); else GameAudio.uiClick();
         document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -1204,6 +1174,85 @@ window.GameUI = (function () {
     const gtCloseBtn = document.getElementById('btn-gt-close');
     if (gtCloseBtn && gtModal) gtCloseBtn.addEventListener('click', () => { GameAudio.uiClick(); gtModal.classList.add('hidden'); });
 
+    // 把一套战备方案穿到身上（战备券与首局新手装共用），原装备退回仓库
+    function applyGearKit(opt, cfg, tier) {
+      const curS = GameStorage.get();
+      // Return currently worn gear (including rig & its items) safely to unlimited warehouse!
+      ['weapon', 'magazine', 'helmet', 'armor', 'backpack', 'rig'].forEach(gt => unequipSlotToStash(gt));
+      curS.equippedWeapon = opt.weapon;
+      curS.equippedMag = opt.mag;
+      curS.equippedRig = opt.rig || (cfg.kit && cfg.kit.rig) || 'rig_lv1';
+      curS.equippedArmor = opt.armor;
+      curS.equippedHelmet = opt.helmet;
+      curS.equippedBackpack = opt.backpack;
+      curS.equippedAmmo = opt.ammo;
+      if (!Array.isArray(curS.rigItems)) curS.rigItems = [];
+      const nextMods = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none', ...(opt.mods || {}) };
+      if (opt.mods) {
+        if (!curS.weaponMods) curS.weaponMods = {};
+        GameStorage.detachMods(GameStorage.getWeaponMods(opt.weapon)); // 改槍台上自購的配件先退回倉庫
+        curS.weaponMods[opt.weapon] = nextMods;
+      }
+      // 直接將滿彈備用彈匣與散裝子彈裝入胸掛，胸掛滿格時餘量安全轉入倉庫
+      const spareMags = Math.max(1, Number(opt.spareMags) || (tier === 'legend' ? 3 : 2));
+      const magCap = GameData.getMagCapacityForWeapon
+        ? GameData.getMagCapacityForWeapon(opt.mag, opt.weapon, nextMods)
+        : 30;
+      const caliber = GameData.getWeaponCaliber ? GameData.getWeaponCaliber(opt.weapon) : '5.56×45mm 通用标准口径';
+      let rigMagsPlaced = 0;
+      let rigAmmoPlaced = 0;
+      let overflowAmmo = 0;
+      for (let mi = 0; mi < spareMags; mi++) {
+        const magItem = GameData.makeLoadedMagItem
+          ? GameData.makeLoadedMagItem(opt.mag, opt.ammo, magCap, magCap, { caliber })
+          : {
+              id: 'gear_' + opt.mag, gearType: 'magazine', gearId: opt.mag,
+              name: (GameData.MAGAZINES && GameData.MAGAZINES[opt.mag] && GameData.MAGAZINES[opt.mag].name) || '标准弹匣',
+              w: 1, h: 2, rounds: magCap, maxRounds: magCap, ammoId: opt.ammo, caliber
+            };
+        const putRes = GameStorage.autoPlaceItemInRig ? GameStorage.autoPlaceItemInRig(magItem) : { ok: false };
+        if (putRes && putRes.ok) {
+          rigMagsPlaced++;
+        } else if (GameStorage.addItemToStash) {
+          GameStorage.addItemToStash(magItem);
+        }
+      }
+      const totalLooseAmmo = Math.max(0, Number(opt.ammoAmt) || 90);
+      const ammoStacks = GameData.makeAmmoStacks ? GameData.makeAmmoStacks(opt.ammo, totalLooseAmmo) : [];
+      if (ammoStacks.length) {
+        ammoStacks.forEach(st => {
+          st.ammoAmt = st.ammoCount;
+          const putRes = GameStorage.autoPlaceItemInRig ? GameStorage.autoPlaceItemInRig(st) : { ok: false };
+          if (putRes && putRes.ok) {
+            rigAmmoPlaced += Math.max(0, Number(st.ammoCount) || 0);
+          } else {
+            overflowAmmo += Math.max(0, Number(st.ammoCount) || 0);
+          }
+        });
+      } else {
+        overflowAmmo = totalLooseAmmo;
+      }
+      if (overflowAmmo > 0) {
+        GameStorage.addAmmoToStash(opt.ammo, overflowAmmo, { forceEquip: true });
+      }
+      if (!curS.supplies) curS.supplies = {};
+      curS.supplies.medkit = (curS.supplies.medkit || 0) + (opt.medkit || 2);
+      curS.supplies.shield_cell = (curS.supplies.shield_cell || 0) + (opt.shield_cell || 2);
+      return { rigMagsPlaced, rigAmmoPlaced, overflowAmmo };
+    }
+
+    // 首局新手装：没有主武器的新玩家免费领一次，不消耗战备券
+    function grantStarterKit() {
+      const s = GameStorage.get();
+      if (s.starterKitGranted || s.equippedWeapon) return;
+      s.starterKitGranted = true;
+      const cfg = GameData.GEAR_TICKETS.basic;
+      applyGearKit({ ...cfg.kit, weapon: 'm4a1', armor: 'armor_lv2', helmet: 'helmet_lv2', mods: { optic: 'red_dot' }, ammoAmt: 120 }, cfg, 'basic');
+      GameStorage.save();
+      refreshLobby();
+      showToast('已免费配好新手装备：步枪、护甲、头盔和 120 发子弹');
+    }
+
     function useGearTicket(tier) {
       const cfg = GameData.GEAR_TICKETS && GameData.GEAR_TICKETS[tier];
       if (!cfg || !gtModal || !gtGrid) return;
@@ -1285,67 +1334,7 @@ window.GameUI = (function () {
           const prevFull = curS.gearTickets.basic >= ((GameData.GEAR_TICKETS.basic && GameData.GEAR_TICKETS.basic.maxHold) || 5);
           curS.gearTickets[tier]--;
           if (tier === 'basic' && prevFull) curS.gearTickets.lastBasicRefillAt = Date.now();
-          // Return currently worn gear (including rig & its items) safely to unlimited warehouse!
-          ['weapon', 'magazine', 'helmet', 'armor', 'backpack', 'rig'].forEach(gt => unequipSlotToStash(gt));
-          curS.equippedWeapon = opt.weapon;
-          curS.equippedMag = opt.mag;
-          curS.equippedRig = opt.rig || (cfg.kit && cfg.kit.rig) || 'rig_lv1';
-          curS.equippedArmor = opt.armor;
-          curS.equippedHelmet = opt.helmet;
-          curS.equippedBackpack = opt.backpack;
-          curS.equippedAmmo = opt.ammo;
-          if (!Array.isArray(curS.rigItems)) curS.rigItems = [];
-          const nextMods = { optic: 'none', muzzle: 'none', barrel: 'none', rail: 'none', grip: 'none', mag: 'none', stock: 'none', ...(opt.mods || {}) };
-          if (opt.mods) {
-            if (!curS.weaponMods) curS.weaponMods = {};
-            GameStorage.detachMods(GameStorage.getWeaponMods(opt.weapon)); // 改槍台上自購的配件先退回倉庫
-            curS.weaponMods[opt.weapon] = nextMods;
-          }
-          // 直接將滿彈備用彈匣與散裝子彈裝入胸掛，胸掛滿格時餘量安全轉入倉庫
-          const spareMags = Math.max(1, Number(opt.spareMags) || (tier === 'legend' ? 3 : 2));
-          const magCap = GameData.getMagCapacityForWeapon
-            ? GameData.getMagCapacityForWeapon(opt.mag, opt.weapon, nextMods)
-            : 30;
-          const caliber = GameData.getWeaponCaliber ? GameData.getWeaponCaliber(opt.weapon) : '5.56×45mm 通用标准口径';
-          let rigMagsPlaced = 0;
-          let rigAmmoPlaced = 0;
-          let overflowAmmo = 0;
-          for (let mi = 0; mi < spareMags; mi++) {
-            const magItem = GameData.makeLoadedMagItem
-              ? GameData.makeLoadedMagItem(opt.mag, opt.ammo, magCap, magCap, { caliber })
-              : {
-                  id: 'gear_' + opt.mag, gearType: 'magazine', gearId: opt.mag,
-                  name: (GameData.MAGAZINES && GameData.MAGAZINES[opt.mag] && GameData.MAGAZINES[opt.mag].name) || '标准弹匣',
-                  w: 1, h: 2, rounds: magCap, maxRounds: magCap, ammoId: opt.ammo, caliber
-                };
-            const putRes = GameStorage.autoPlaceItemInRig ? GameStorage.autoPlaceItemInRig(magItem) : { ok: false };
-            if (putRes && putRes.ok) {
-              rigMagsPlaced++;
-            } else if (GameStorage.addItemToStash) {
-              GameStorage.addItemToStash(magItem);
-            }
-          }
-          const totalLooseAmmo = Math.max(0, Number(opt.ammoAmt) || 90);
-          const ammoStacks = GameData.makeAmmoStacks ? GameData.makeAmmoStacks(opt.ammo, totalLooseAmmo) : [];
-          if (ammoStacks.length) {
-            ammoStacks.forEach(st => {
-              st.ammoAmt = st.ammoCount;
-              const putRes = GameStorage.autoPlaceItemInRig ? GameStorage.autoPlaceItemInRig(st) : { ok: false };
-              if (putRes && putRes.ok) {
-                rigAmmoPlaced += Math.max(0, Number(st.ammoCount) || 0);
-              } else {
-                overflowAmmo += Math.max(0, Number(st.ammoCount) || 0);
-              }
-            });
-          } else {
-            overflowAmmo = totalLooseAmmo;
-          }
-          if (overflowAmmo > 0) {
-            GameStorage.addAmmoToStash(opt.ammo, overflowAmmo, { forceEquip: true });
-          }
-          if (!curS.supplies) curS.supplies = {};
-          curS.supplies.medkit = (curS.supplies.medkit || 0) + (opt.medkit || 2);
-          curS.supplies.shield_cell = (curS.supplies.shield_cell || 0) + (opt.shield_cell || 2);
+          const { rigMagsPlaced, rigAmmoPlaced, overflowAmmo } = applyGearKit(opt, cfg, tier);
           // Roll fresh options for next ticket use!
           curS.gearTickets.rolledPools[tier] = GameData.rollGearTicketOptions ? GameData.rollGearTicketOptions(tier) : [cfg.kit];
           GameStorage.save();
@@ -1362,6 +1351,7 @@ window.GameUI = (function () {
 
     window.__ensureAndRefillGearTickets = ensureAndRefillGearTickets;
     window.__useGearTicket = useGearTicket;
+    window.__grantStarterKit = grantStarterKit;
 
     // Reusable Quick-Buy Modal for Stash & Extraction Lobby (Weapons / Helmets / Armors / Backpacks / Magazines / Ammo / Supplies)
     const qbModal = document.getElementById('quick-buy-modal');
@@ -3533,14 +3523,47 @@ window.GameUI = (function () {
   }
 
   // ==================== LOBBY RENDERING ====================
+  // 新玩家先看到核心页签，打过几局再逐步开放；点「更多」可立即全部显示
+  const NAV_UNLOCK_AT = { skins: 1, leaderboard: 1, collection: 3, exchange: 3 };
+  const FINANCE_UNLOCK_AT = 5;
+  function syncNavProgression(save) {
+    const ms = (save.stats && save.stats.modeStats) || {};
+    const played = Math.max((save.career && save.career.raids) || 0, (ms.extraction && ms.extraction.matches) || 0)
+      + ((ms.arena && ms.arena.matches) || 0) + ((ms.bomb && ms.bomb.matches) || 0);
+    const locked = n => !save.navShowAll && played < n;
+    let any = false;
+    Object.entries(NAV_UNLOCK_AT).forEach(([tab, n]) => {
+      const lock = locked(n);
+      any = any || lock;
+      document.querySelectorAll(`.nav-btn[data-tab="${tab}"], [data-mhub-tab="${tab}"], [data-jump-tab="${tab}"]`)
+        .forEach(el => el.classList.toggle('nav-locked', lock));
+    });
+    const fin = document.getElementById('btn-ex-toggle-finance');
+    if (fin) fin.classList.toggle('nav-locked', locked(FINANCE_UNLOCK_AT));
+    const more = document.getElementById('btn-nav-more');
+    if (!more) return;
+    more.classList.toggle('nav-locked', !any);
+    if (!more._bound) {
+      more._bound = true;
+      more.addEventListener('click', e => {
+        e.stopPropagation();
+        GameAudio.uiClick();
+        GameStorage.get().navShowAll = true;
+        GameStorage.save();
+        refreshLobby();
+      });
+    }
+  }
+
   function refreshLobby() {
     const save = GameStorage.get();
+    syncNavProgression(save);
     if (!(window.GameEngine && GameEngine.isRunning && GameEngine.isRunning())) GameStorage.settleAfterRaid();
     syncGmPortalVisibility();
-    document.getElementById('ui-credits').textContent = '¥' + save.credits.toLocaleString();
+    document.getElementById('ui-credits').textContent = '✦' + save.credits.toLocaleString();
     const diaEl = document.getElementById('ui-diamonds');
     if (diaEl) diaEl.textContent = (save.diamonds || 0).toLocaleString();
-    document.getElementById('ui-stash-value').textContent = '¥' + GameStorage.getStashValue().toLocaleString();
+    document.getElementById('ui-stash-value').textContent = '✦' + GameStorage.getStashValue().toLocaleString();
     document.getElementById('ui-career').textContent = `${save.stats.extractions || 0} / ${save.stats.kills || 0}`;
     const rankEl = document.getElementById('ui-rank-val');
     updateMailBadge();
@@ -13871,7 +13894,7 @@ window.GameUI = (function () {
     document.getElementById('result-title').textContent = data.title;
 
     document.getElementById('result-stats').innerHTML = data.stats.map(s => `
-      <div class="res-stat-box"><span>${s.label}</span><b>${s.value}</b></div>
+      <div class="res-stat-box${String(s.value).length > 22 ? ' long' : ''}"><span>${s.label}</span><b>${s.value}</b></div>
     `).join('');
 
     // 結算成長感知：段位升階差距＋S1手冊升階差距＋可領取獎勵直達入口
@@ -13938,7 +13961,7 @@ window.GameUI = (function () {
     const lootList = document.getElementById('result-loot-list');
     if (data.items && data.items.length > 0) {
       lootList.innerHTML = data.items.map(it =>
-        `<span class="res-loot-chip rarity-${it.rarity}">${it.icon} ${it.name} (¥${it.value.toLocaleString()})</span>`
+        `<span class="res-loot-chip rarity-${it.rarity}">${it.icon} ${it.name} (✦${it.value.toLocaleString()})</span>`
       ).join('');
     } else {
       lootList.innerHTML = '';
@@ -13953,6 +13976,7 @@ window.GameUI = (function () {
   }
 
   function closeRaidInventoryUI() {
+    hideZeroTextTooltip();
     cancelActiveSpatialDrag();
     stopSearchTimer();
     selectedRaidRef = null;
@@ -14835,6 +14859,7 @@ window.GameUI = (function () {
           tutModal.classList.add('hidden');
           if (activeHubZone === 'duel') applyLockedMode('extraction');
           refreshLobby();
+          if (window.__grantStarterKit) window.__grantStarterKit();
           const quickBtn = document.getElementById('btn-quick-solo-home');
           if (quickBtn) quickBtn.click();
         });

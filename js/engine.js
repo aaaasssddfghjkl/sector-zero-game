@@ -323,7 +323,8 @@ window.GameEngine = (function () {
     deaths: 0,
     killStreak: 0,
     lastKillTime: 0,
-    respawnTimer: 0
+    respawnTimer: 0,
+    spawnGuard: 0 // 断层突袭开局保护剩余秒数
   };
 
   // In-Raid Tactical Contract ("挑战搜索搞定就撤")
@@ -852,7 +853,7 @@ window.GameEngine = (function () {
       } else if (nearbyVehicle && !invOpen) {
         enterVehicle(nearbyVehicle);
       } else if (nearbyTerminal && !nearbyTerminal.used) operateBuildingTerminal(nearbyTerminal);
-      else if ((mode === 'extraction' || mode === 'br') && nearbyCrate) openInventory(nearbyCrate);
+      else if ((mode === 'extraction' || mode === 'br' || tutRaid()) && nearbyCrate) openInventory(nearbyCrate);
       else if ((mode === 'arena' || mode === 'duel' || mode === 'bomb') && nearbyArenaDrop) pickupArenaDrop(nearbyArenaDrop);
       else if (mode === 'bomb') tryStartPlantBomb();
     }
@@ -895,7 +896,7 @@ window.GameEngine = (function () {
 
       if (code === kb('inventory')) {
         e.preventDefault();
-        if (!e.repeat && (mode === 'extraction' || mode === 'br') && !paused && !mapOpen && !chatOpen && player.hp > 0) {
+        if (!e.repeat && (mode === 'extraction' || mode === 'br' || tutRaid()) && !paused && !mapOpen && !chatOpen && player.hp > 0) {
           if (invOpen) closeInventory();
           else openInventory(null);
         }
@@ -1430,7 +1431,7 @@ window.GameEngine = (function () {
       } else if (nearbyVehicle && !invOpen) {
         enterVehicle(nearbyVehicle);
       } else if (nearbyTerminal && !nearbyTerminal.used && !invOpen) operateBuildingTerminal(nearbyTerminal);
-      else if ((mode === 'extraction' || mode === 'br') && nearbyCrate && !invOpen) openInventory(nearbyCrate);
+      else if ((mode === 'extraction' || mode === 'br' || tutRaid()) && nearbyCrate && !invOpen) openInventory(nearbyCrate);
       else if ((mode === 'arena' || mode === 'duel') && nearbyArenaDrop) pickupArenaDrop(nearbyArenaDrop);
       else if (mode === 'bomb') tryStartPlantBomb();
     });
@@ -1560,7 +1561,7 @@ window.GameEngine = (function () {
       });
     }
     bindTap('m-btn-bag', () => {
-      if ((mode === 'extraction' || mode === 'br') && !paused && player.hp > 0) {
+      if ((mode === 'extraction' || mode === 'br' || tutRaid()) && !paused && player.hp > 0) {
         if (invOpen) closeInventory();
         else openInventory(null);
       }
@@ -2580,7 +2581,7 @@ window.GameEngine = (function () {
           blueScore++;
           GameStorage.get().credits += 1000;
           GameStorage.save();
-          showToast('+¥1,000 真人击杀赏金！');
+          showToast('+✦1,000 真人击杀赏金！');
           checkArenaWin();
         }
       }
@@ -3291,6 +3292,9 @@ window.GameEngine = (function () {
     baseSkyColor = scene.background ? scene.background.clone() : new THREE.Color(0x162b4d);
     scanRing = null;
 
+    player.spawnGuard = mode === 'extraction' ? SPAWN_GUARD_SEC : 0;
+    renderSpawnGuard();
+    lastHit = null;
     spawnBots();
     if (mode === 'extraction') {
       const _dCfgToast = getExtractDiffCfg();
@@ -3639,6 +3643,61 @@ window.GameEngine = (function () {
     return { x: tx, z: tz };
   }
 
+  // 断层突袭出生点：离所有敌人至少 SPAWN_SAFE_DIST 米；原定点太近时向外圈找空地，全都不够远则取最远者
+  const SPAWN_SAFE_DIST = 90;
+  const SPAWN_GUARD_SEC = 8;
+  function relocatePlayerToSafeSpawn() {
+    const foes = bots.filter(b => b.alive && b.team !== 'ally');
+    const spawns = (mapData && Array.isArray(mapData.playerSpawns)) ? mapData.playerSpawns.slice() : [];
+    if (!foes.length || !spawns.length) return;
+    for (let i = spawns.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [spawns[i], spawns[j]] = [spawns[j], spawns[i]];
+    }
+    const foeDist = (x, z) => foes.reduce((m, b) => Math.min(m, Math.hypot(b.pos.x - x, b.pos.z - z)), Infinity);
+    let best = null;
+    search:
+    for (const [sx, sz] of spawns) {
+      for (const ring of [0, 15, 30, 45, 60, 75]) {
+        const steps = ring ? 12 : 1;
+        for (let i = 0; i < steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const x = sx + Math.cos(a) * ring, z = sz + Math.sin(a) * ring;
+          if (mapData.isInsidePlayable && !mapData.isInsidePlayable(x, z, 8)) continue;
+          if (isPointBlocked(x, z, 1.1)) continue;
+          if ((mapData.extractPoints || []).some(ex => Math.hypot(ex.x - x, ex.z - z) < 25)) continue;
+          const d = foeDist(x, z);
+          if (!best || d > best.d) best = { x, z, d };
+          if (d >= SPAWN_SAFE_DIST) { best = { x, z, d }; break search; }
+        }
+      }
+    }
+    if (!best) return;
+    player.pos.set(best.x, 1.7, best.z);
+    player.yaw = Math.atan2(best.x, best.z);
+  }
+
+  function renderSpawnGuard() {
+    let el = document.getElementById('hud-spawn-guard');
+    const on = running && player.spawnGuard > 0;
+    if (!el) {
+      if (!on) return;
+      el = document.createElement('div');
+      el.id = 'hud-spawn-guard';
+      document.getElementById('hud-screen').appendChild(el);
+    }
+    el.classList.toggle('hidden', !on);
+    if (!on) return;
+    const txt = `开局保护 ${Math.ceil(player.spawnGuard)} 秒 · 开火即解除`;
+    if (el.textContent !== txt) el.textContent = txt;
+  }
+
+  function endSpawnGuard() {
+    if (player.spawnGuard <= 0) return;
+    player.spawnGuard = 0;
+    renderSpawnGuard();
+  }
+
   function isRayClear(x, z, dirX, dirZ, dist, r = 0.70) {
     return !isPointBlocked(x + dirX * dist * 0.38, z + dirZ * dist * 0.38, r) &&
            !isPointBlocked(x + dirX * dist * 0.72, z + dirZ * dist * 0.72, r) &&
@@ -3917,6 +3976,7 @@ window.GameEngine = (function () {
           tagText: `🛡️ 首领亲卫 · Lv${guardArmor.lv}甲`
         });
       });
+      relocatePlayerToSafeSpawn();
       spawnMatchBackfillAllies();
       if (rivalSquadCount === 0) {
         showToast(`👑 断层突袭 · ${extPol.tierIcon}${extPol.tierName}(${extPol.rp}RP) · 纯净真人局（0 人机敌队，仅保留地图守卫与首领）`);
@@ -4067,7 +4127,7 @@ window.GameEngine = (function () {
   }
 
   const BOT_WALKERS = ((window.GameData && GameData.WALKER_IDS) || ['vanguard', 'phantom', 'aegis', 'bastion']).slice();
-  const BOT_WALKER_NAMES = { vanguard: '⚡炽弧', phantom: '📡聆渊', aegis: '💉织光', bastion: '🛡️穹盾', nova: '🎧星澜', umbra: '🐾月絨', solis: '🐾阳絨', vulcan: '🔥玄烬' };
+  const BOT_WALKER_NAMES = { vanguard: '⚡炽弧', phantom: '📡聆渊', aegis: '💉织光', bastion: '🛡️穹盾', nova: '🎧星澜', umbra: '🐾月绒', solis: '🐾阳绒', vulcan: '🔥玄烬' };
 
   // 敌方人机强度调校（队友不受影响）。回退原版：倍率全改 1、reaction 全改 0、sight 改 0。
   const BOT_TUNE = {
@@ -4083,6 +4143,9 @@ window.GameEngine = (function () {
     sight: 4,        // 索敌距离缩减（米）
     reaction: { normal: 0.55, elite: 0.40, boss: 0.28 } // 发现目标后的开火延迟（秒）
   };
+
+  // 4v4 演武里人机互打的伤害倍率：压低后胜负更取决于玩家
+  const ARENA_BOT_VS_BOT = { ally: 0.18, foe: 0.42 };
 
   function createBot(team, isBoss, name, x, z, loadout = null) {
     if (mode === 'hall' || currentMapId === 'collection_hall') return null;
@@ -4217,15 +4280,79 @@ window.GameEngine = (function () {
   let tutLastLiveSyncAt = 0;
 
   const TUT_STEPS = [
-    { badge: '实战教学 · 1/6', title: '先动起来', desc: '按 W A S D 走 5 米', mDesc: '拖动左摇杆走 5 米', pct: 16 },
-    { badge: '实战教学 · 2/6', title: '开镜瞄准', desc: '点右键开镜', mDesc: '点开镜键', pct: 32 },
-    { badge: '实战教学 · 3/6', title: '击倒一名红方', desc: '左键开火，打倒 1 个红色目标', mDesc: '按住开火键，打倒 1 个红色目标', pct: 50 },
-    { badge: '实战教学 · 4/6', title: '换弹', desc: '按 R，等装填走完', mDesc: '点换弹键，等装填走完', pct: 68 },
-    { badge: '实战教学 · 5/6', title: '放技能', desc: '按 Q 放出角色技能', mDesc: '点技能键放出角色技能', pct: 84 },
-    { badge: '实战教学 · 6/6', title: '最后一个', desc: '再打倒 1 个红方，特训就结束了', mDesc: '再打倒 1 个红方，特训就结束了', pct: 96 }
+    { badge: '实战教学 · 1/9', title: '先动起来', desc: '按 W A S D 走 5 米', mDesc: '拖动左摇杆走 5 米', pct: 11 },
+    { badge: '实战教学 · 2/9', title: '开镜瞄准', desc: '点右键开镜', mDesc: '点开镜键', pct: 22 },
+    { badge: '实战教学 · 3/9', title: '击倒一名红方', desc: '左键开火，打倒 1 个红色目标', mDesc: '按住开火键，打倒 1 个红色目标', pct: 33 },
+    { badge: '实战教学 · 4/9', title: '换弹', desc: '按 R，等装填走完', mDesc: '点换弹键，等装填走完', pct: 44 },
+    { badge: '实战教学 · 5/9', title: '放技能', desc: '按 Q 放出角色技能', mDesc: '点技能键放出角色技能', pct: 55 },
+    { badge: '实战教学 · 6/9', title: '再来一个', desc: '再打倒 1 个红方，接着学搜物资', mDesc: '再打倒 1 个红方，接着学搜物资', pct: 66 },
+    { badge: '实战教学 · 7/9', title: '搜物资箱', desc: '走到金色光柱下，按 E 打开箱子，点「全拾」', mDesc: '走到金色光柱下，打开箱子，点「全拾」', pct: 77 },
+    { badge: '实战教学 · 8/9', title: '放进安全箱', desc: '按 Tab 打开背包，点战利品，再点「存安全箱」。里面的东西阵亡也不丢', mDesc: '打开背包，点战利品，再点「存安全箱」。里面的东西阵亡也不丢', pct: 88 },
+    { badge: '实战教学 · 9/9', title: '撤离', desc: '走进绿色光柱，站满 3 秒。撤出去，东西才算你的', mDesc: '走进绿色光柱，站满 3 秒。撤出去，东西才算你的', pct: 97 }
   ];
 
+  // 特训后三步（搜箱→安全箱→撤离）在演武场内进行，物品只属于特训，不进存档
+  const tutRaid = () => tutorialActive && tutorialStep >= 6;
+  let tutCrate = null, tutExtract = null;
+  function tutBeam(x, z, col, r) {
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(r, r, 40, 24, 1, true),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
+    );
+    beam.position.set(x, 20, z);
+    scene.add(beam);
+    return beam;
+  }
+  // 在玩家附近找一块看得到、走得到的空地
+  function tutSpot(dist) {
+    let fallback = null;
+    for (const d of [dist, dist * 0.7, dist * 1.4]) {
+      for (let i = 0; i < 16; i++) {
+        const a = player.yaw + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8);
+        const x = player.pos.x - Math.sin(a) * d, z = player.pos.z - Math.cos(a) * d;
+        if (Math.abs(x) > 90 || Math.abs(z) > 90 || isPointBlocked(x, z, 1.6)) continue;
+        if (!fallback) fallback = { x, z };
+        if (!wallBetween(player.pos, new THREE.Vector3(x, 0.8, z))) return { x, z };
+      }
+    }
+    return fallback || findClearPos(player.pos.x, player.pos.z, 1.2);
+  }
+  function tutLootItem() {
+    let it = null;
+    for (let i = 0; i < 40 && !(it && it.w === 1 && it.h === 1); i++) it = GameData.pickRandomLoot(0, 1);
+    return { ...it, w: 1, h: 1, gx: 0, gy: 0, uid: 'tut_loot', searched: false, searchProgress: 0 };
+  }
+  function beginTutorialRaid() {
+    bots.forEach(b => { b.alive = false; b.respawnTimer = Infinity; b.deathAnim = null; b.mesh.visible = false; });
+    rigGrid = { cols: 0, rows: 0, rigId: '', pockets: [], items: [] };
+    bagGrid = { cols: 4, rows: 4, items: [] };
+    safeGrid = { cols: 2, rows: 2, items: [] };
+    const p = tutSpot(9);
+    const mesh = GameModels.createCrateModel(1, '特训补给箱');
+    mesh.position.set(p.x, 0, p.z);
+    scene.add(mesh);
+    tutCrate = { id: 'tut_crate', name: '特训补给箱', tier: 1, cols: 4, rows: 4, x: p.x, z: p.z, mesh, items: [tutLootItem()], beam: tutBeam(p.x, p.z, 0xffd038, 0.9) };
+    mapData.crates.push(tutCrate);
+    mapWaypoint = { x: p.x, z: p.z };
+    const bagBtn = document.getElementById('m-btn-bag');
+    if (bagBtn) bagBtn.classList.remove('hidden');
+  }
+  function beginTutorialExtract() {
+    if (tutCrate && tutCrate.beam) { scene.remove(tutCrate.beam); disposeTransientObject(tutCrate.beam); tutCrate.beam = null; }
+    const p = tutSpot(16);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3.6, 4.2, 40), new THREE.MeshBasicMaterial({ color: 0x18ffa8, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, 0.08, p.z);
+    scene.add(ring);
+    tutExtract = { name: '特训撤离点', x: p.x, z: p.z, exType: 'free', duration: 3, radius: 4.2, paidDone: false, ring, beam: tutBeam(p.x, p.z, 0x18ffa8, 4) };
+    mapData.extractPoints.push(tutExtract);
+    mapWaypoint = { x: p.x, z: p.z };
+  }
+
   function computeTutLiveText() {
+    if (tutorialStep === 6) return bagGrid.items.length + safeGrid.items.length ? '已拿到战利品' : '还没拿到战利品';
+    if (tutorialStep === 7) return safeGrid.items.length ? '已放进安全箱' : '安全箱 0 件';
+    if (tutorialStep === 8 && tutExtract) return `距离撤离点 ${Math.round(Math.hypot(player.pos.x - tutExtract.x, player.pos.z - tutExtract.z))} 米`;
     if (tutorialStep === 0) return `已移动 ${Math.min(5, tutMovedDist).toFixed(1)} / 5.0 米`;
     if (tutorialStep === 1) return tutAdsDone ? '已开启瞄准镜！' : '请按右键 / 点击开镜按钮';
     if (tutorialStep === 3) return player.reloading ? '装填中，请稍候' : '请按 R / 点击换弹按钮';
@@ -4233,7 +4360,7 @@ window.GameEngine = (function () {
     return `本步击倒 ${Math.min(1, player.kills - tutKillBaseline)} / 1`;
   }
 
-  const TUT_PULSE_IDS = ['m-btn-ads', 'm-btn-fire', 'm-btn-reload', 'm-btn-scan', 'skill-scan', 'joy-zone'];
+  const TUT_PULSE_IDS = ['m-btn-bag', 'm-btn-ads', 'm-btn-fire', 'm-btn-reload', 'm-btn-scan', 'skill-scan', 'joy-zone'];
   function syncTutorialHighlights(active, step) {
     TUT_PULSE_IDS.forEach(id => {
       const el = document.getElementById(id);
@@ -4244,7 +4371,7 @@ window.GameEngine = (function () {
       : (step === 1 ? ['m-btn-ads']
       : ((step === 2 || step === 5) ? ['m-btn-fire']
       : (step === 3 ? ['m-btn-reload']
-      : (step === 4 ? ['m-btn-scan', 'skill-scan'] : []))));
+      : (step === 4 ? ['m-btn-scan', 'skill-scan'] : (step === 7 ? ['m-btn-bag'] : [])))));
     targets.forEach(id => {
       const el = document.getElementById(id);
       if (el) el.classList.add('tut-key-pulse');
@@ -4335,7 +4462,7 @@ window.GameEngine = (function () {
       skipBtn.textContent = GameStorage.get().tutorialRewardClaimed ? '结束重练' : '跳过（奖励照领）';
       skipBtn.onclick = () => completeTutorial(true);
     }
-    showToast('🎓 实战特训已开启！跟随上方 6 步操作指引完成特训');
+    showToast('🎓 实战特训已开启！跟随上方 9 步指引，从开枪学到撤离');
   }
 
   function updateTutorial() {
@@ -4394,12 +4521,40 @@ window.GameEngine = (function () {
         tutorialStep = 5;
         tutKillBaseline = player.kills;
         GameAudio.lootReveal('common');
-        showToast(GameStorage.get().tutorialRewardClaimed ? '✅ 再打倒一个就结束' : '✅ 再打倒一个就能领奖');
+        showToast('✅ 再打倒一个，接着学搜物资');
         renderTutorialHUD(true);
       }
     } else if (tutorialStep === 5) {
       if (player.kills > tutKillBaseline) {
-        completeTutorial();
+        tutorialStep = 6;
+        beginTutorialRaid();
+        GameAudio.lootReveal('common');
+        showToast('✅ 枪法过关。去金色光柱搜箱子');
+        renderTutorialHUD(true);
+      }
+    } else {
+      if (now - tutLastLiveSyncAt >= 120) {
+        tutLastLiveSyncAt = now;
+        const liveEl = document.getElementById('tut-step-live');
+        if (liveEl) liveEl.textContent = computeTutLiveText();
+      }
+      const got = bagGrid.items.length + safeGrid.items.length;
+      if (tutorialStep === 6 && got && !invOpen) {
+        tutorialStep = 7;
+        GameAudio.lootReveal('common');
+        showToast(safeGrid.items.length ? '✅ 拿到了' : '✅ 拿到了。把它放进安全箱');
+        renderTutorialHUD(true);
+      } else if (tutorialStep === 7 && safeGrid.items.length && !invOpen) {
+        tutorialStep = 8;
+        beginTutorialExtract();
+        GameAudio.lootReveal('common');
+        showToast('✅ 稳了。去绿色光柱撤离');
+        renderTutorialHUD(true);
+      } else if (tutorialStep === 7 && !got && !invOpen) {
+        // 战利品被丢掉或用掉：回到搜箱，避免卡关
+        tutorialStep = 6;
+        tutCrate.items = [tutLootItem()];
+        renderTutorialHUD(true);
       }
     }
   }
@@ -4728,6 +4883,7 @@ window.GameEngine = (function () {
 
   function tryAttack() {
     if (mode === 'hall' || player.hp <= 0) return;
+    endSpawnGuard();
     // Pressing fire during inspect immediately cancels inspect AND fires right away!
     if (gunInspectAnim > 0 || inspectAnim > 0) {
       gunInspectAnim = 0;
@@ -5010,21 +5166,33 @@ window.GameEngine = (function () {
     }
   }
 
+  function stickStrength() {
+    if (!joyInput.active) return 0;
+    return Math.max(0, Math.min(1, (Math.hypot(joyInput.x, joyInput.y) - 0.08) / 0.92));
+  }
+
+  function readMovement(move, forward, right) {
+    move.set(0, 0, 0);
+    if (keys[kb('moveForward')] || keys['ArrowUp']) move.add(forward);
+    if (keys[kb('moveBack')] || keys['ArrowDown']) move.sub(forward);
+    if (keys[kb('moveRight')] || keys['ArrowRight']) move.add(right);
+    if (keys[kb('moveLeft')] || keys['ArrowLeft']) move.sub(right);
+    const strength = stickStrength();
+    if (strength) {
+      const scale = strength / Math.hypot(joyInput.x, joyInput.y);
+      move.addScaledVector(forward, -joyInput.y * scale);
+      move.addScaledVector(right, joyInput.x * scale);
+    }
+    return move.lengthSq() > 1 ? move.normalize() : move;
+  }
+
   function triggerSlide() {
     if (!running || paused || invOpen || chatOpen || player.hp <= 0) return;
     if (!player.onGround || player.slideTimer > 0 || player.slideCd > 0) return;
     _vTmpA.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
     _vTmpB.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-    _vTmpC.set(0, 0, 0);
-    if (keys[kb('moveForward')]) _vTmpC.add(_vTmpA);
-    if (keys[kb('moveBack')]) _vTmpC.sub(_vTmpA);
-    if (keys[kb('moveRight')]) _vTmpC.add(_vTmpB);
-    if (keys[kb('moveLeft')]) _vTmpC.sub(_vTmpB);
-    if (joyInput.active) {
-      _vTmpC.addScaledVector(_vTmpA, -joyInput.y);
-      _vTmpC.addScaledVector(_vTmpB, joyInput.x);
-    }
-    if (_vTmpC.lengthSq() < 0.01) _vTmpC.copy(_vTmpA);
+    readMovement(_vTmpC, _vTmpA, _vTmpB);
+    if (_vTmpC.lengthSq() < 1e-10) _vTmpC.copy(_vTmpA);
     player.slideDir.copy(_vTmpC.normalize());
     player.slideTimer = 0.62;
     player.slideCd = 1.35;
@@ -5538,8 +5706,17 @@ window.GameEngine = (function () {
     return finalDmg;
   }
 
+  let lastHit = null; // 最近一次受击来源，供阵亡结算显示
   function damagePlayer(rawDmg, attackerName, attackerId = null, wasHead = false, srcPos = null) {
     if (mode === 'hall' || player.hp <= 0 || !running) return;
+    if (player.spawnGuard > 0 && !attackerId) return; // 保护只挡人机，不影响真人对战
+    const hitBot = attackerId ? null : bots.find(b => b.name === attackerName);
+    lastHit = {
+      name: String(attackerName || '未知敌人'),
+      weapon: (hitBot && hitBot.weaponCfg && hitBot.weaponCfg.name) || '',
+      dist: srcPos ? Math.round(Math.hypot(srcPos.x - player.pos.x, srcPos.z - player.pos.z)) : 0,
+      head: !!wasHead
+    };
     lastHurtTime = performance.now();
     camShake = Math.min(0.08, camShake + 0.025);
     if (srcPos) showDamageDirection(srcPos, rawDmg >= 28);
@@ -5683,13 +5860,13 @@ window.GameEngine = (function () {
       // 月絨 · 絨影潛伏：5 秒减伤 50% + 移速 20%
       player.phaseTimer = 5.0;
       GameAudio.scan();
-      showToast('🐾 【月絨 · 絨影潛伏】5秒受伤 -50%、移速 +20%！');
+      showToast('🐾 【月绒 · 绒影潜伏】5秒受伤 -50%、移速 +20%！');
     } else if (op.id === 'solis') {
       // 陽絨 · 陽絨療癒：8 秒持续回复 + 同步队友治疗
       player.regenTimer = 8.0;
       if (isMultiplayer) GameNet.sendSquadHeal();
       GameAudio.heal();
-      showToast('🐾 【陽絨 · 陽絨療癒】8秒每秒 +8 生命 / +5 护盾（已同步队友）！');
+      showToast('🐾 【阳绒 · 阳绒疗愈】8秒每秒 +8 生命 / +5 护盾（已同步队友）！');
     } else if (op.id === 'vulcan') {
       // 玄烬 · 烬核爆裂：8 米 AOE，最高 110 伤害
       const blastPos = player.pos.clone();
@@ -5773,13 +5950,13 @@ window.GameEngine = (function () {
             : { type: 'kills', title: '二阶契约：再消灭 4 名敌军', target: player.kills + 4, reward: 18000, stage: 2, progress: player.kills, done: false };
         } else {
           const valNow = getTotalRaidValue();
-          activeContract = { type: 'value', title: '终阶契约：携高价值物资突破', target: Math.max(valNow + 45000, 120000), reward: 35000, stage: 3, progress: valNow, done: false };
+          activeContract = { type: 'value', title: '终阶契约：携高价值物资突破', target: valNow + 45000, reward: 35000, stage: 3, progress: valNow, done: false };
         }
-        showToast(`✅ 第 ${stage} 阶契约完成 (+¥${doneReward.toLocaleString()} + 急救/护盾各+1)！已解锁【${activeContract.title}】！`);
+        showToast(`✅ 第 ${stage} 阶契约完成 (+✦${doneReward.toLocaleString()} + 急救/护盾各+1)！已解锁【${activeContract.title}】！`);
       } else {
         activeContract.done = true;
         spawnOrbitalAirdrop();
-        showToast(`🏆 终阶连环契约全部完成 (+¥${doneReward.toLocaleString()})！已呼叫专属轨道空投奖励！`);
+        showToast(`🏆 终阶连环契约全部完成 (+✦${doneReward.toLocaleString()})！已呼叫专属轨道空投奖励！`);
       }
     }
   }
@@ -5897,6 +6074,7 @@ window.GameEngine = (function () {
   // ==================== TACTICAL THROWABLES (FRAG / FLASH / SMOKE) ====================
   function throwGadget(type) {
     if (mode === 'hall' || !running || paused || invOpen || chatOpen || mapOpen || extractingAnim || player.hp <= 0) return;
+    endSpawnGuard();
     cancelInspect();
     const keyMap = { frag: 'frags', flash: 'flashes', smoke: 'smokes' };
     const prop = keyMap[type];
@@ -8035,6 +8213,10 @@ window.GameEngine = (function () {
     clearEspOverlay();
     exitLock();
     if (window.GameUI) GameUI.openRaidInventory(bagGrid, safeGrid, crate, rigGrid);
+    if (tutorialActive && tutorialStep === 7) {
+      // 手机上背包格在画面下方，教学时直接卷到眼前
+      setTimeout(() => { const g = document.getElementById('grid-backpack'); if (g) g.scrollIntoView({ block: 'center' }); }, 60);
+    }
     if (mode === 'extraction' && crate && !tutorialActive) {
       const s = GameStorage.get();
       if (!s.raidHintsSeen || typeof s.raidHintsSeen !== 'object') s.raidHintsSeen = {};
@@ -8067,9 +8249,11 @@ window.GameEngine = (function () {
 
   function getTotalRaidValue() {
     let sum = 0;
-    if (rigGrid && Array.isArray(rigGrid.items)) rigGrid.items.forEach(i => sum += (i.value || 0));
-    bagGrid.items.forEach(i => sum += (i.value || 0));
-    safeGrid.items.forEach(i => sum += (i.value || 0));
+    // 只计本局搜到的战利品，自己带进场的（carried）不算
+    const add = i => { if (i && !i.carried) sum += (i.value || 0); };
+    if (rigGrid && Array.isArray(rigGrid.items)) rigGrid.items.forEach(add);
+    bagGrid.items.forEach(add);
+    safeGrid.items.forEach(add);
     return sum;
   }
 
@@ -8229,22 +8413,27 @@ window.GameEngine = (function () {
       const banner = document.getElementById('extract-cinematic-banner');
       if (banner) banner.classList.add('hidden');
       if (wf) { wf.classList.remove('active'); wf.style.opacity = '0'; }
-      finishExtraction(true, '星穹跃迁成功 · 遗物已安全入库！');
+      if (tutorialActive) completeTutorial();
+      else finishExtraction(true, '星穹跃迁成功 · 遗物已安全入库！');
     }
   }
+
+  const escHudText = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
   // ==================== END RAID / MATCH ====================
   function finishExtraction(success, title) {
     // 撤離經濟：先快照本局出擊裝備（陣亡分支會清空 save.equipped*）
     const _econGear = { weaponId: player.weaponId || '', helmetId: player.helmetCfg ? player.helmetCfg.id : '', armorId: player.armorCfg ? player.armorCfg.id : '', backpackId: player.backpackCfg ? player.backpackCfg.id : '' };
     const _econEligible = mode === 'extraction' && !tutorialActive;
+    const lostGear = success ? [] : [player.weaponCfg, player.helmetCfg, player.armorCfg, player.backpackCfg, player.rigCfg].filter(Boolean).map(g => g.name);
+    const lostItems = success ? 0 : ((rigGrid && rigGrid.items) || []).length + bagGrid.items.length;
     const cSave = GameStorage.get();
     if (!cSave.career) cSave.career = { kills: 0, deaths: 0, raids: 0, extractions: 0, bestLootValue: 0 };
     cSave.career.raids = (cSave.career.raids || 0) + 1;
     const rigLoot = (rigGrid && Array.isArray(rigGrid.items)) ? rigGrid.items : [];
     if (success) {
       cSave.career.extractions = (cSave.career.extractions || 0) + 1;
-      const haul = rigLoot.concat(bagGrid.items, safeGrid.items).reduce((s, it) => s + (it.value || 0), 0);
+      const haul = getTotalRaidValue();
       if (haul > (cSave.career.bestLootValue || 0)) cSave.career.bestLootValue = haul;
     }
     endMatchInput();
@@ -8427,7 +8616,7 @@ window.GameEngine = (function () {
     if (_econEligible && GameStorage.settleExtractionEconomy) {
       try {
         const _d = getExtractDiffCfg();
-        _econRes = GameStorage.settleExtractionEconomy({ success, diffId: (_d && _d.id) || 'stable', gear: _econGear, haulValue: keptItems.reduce((s2, i) => s2 + (i.value || 0), 0) });
+        _econRes = GameStorage.settleExtractionEconomy({ success, diffId: (_d && _d.id) || 'stable', gear: _econGear, haulValue: keptItems.reduce((s2, i) => s2 + (i.carried ? 0 : (i.value || 0)), 0) });
       } catch (e) { console.warn('[撤離經濟] 結算失敗', e); }
     }
     GameStorage.settleAfterRaid(); // 結算頁可直接開一鍵整裝：先併回留庫彈藥
@@ -8442,7 +8631,7 @@ window.GameEngine = (function () {
       }
     } catch { }
 
-    const keptVal = keptItems.reduce((s, i) => s + i.value, 0);
+    const keptVal = keptItems.reduce((s, i) => s + (i.carried ? 0 : (i.value || 0)), 0);
     const stashDest = isMultiplayer ? '🌐 多人正式仓库 (已获局内认证可上架交易行)' : '🎯 单人专属仓库（与多人隔离）';
     const unlockNote = newlyUnlocked.length > 0 ? ` · 永久解锁：${newlyUnlocked.join('、')}` : '';
     if (window.GameUI) {
@@ -8451,8 +8640,13 @@ window.GameEngine = (function () {
         badge: success ? '跃迁撤离成功' : '断层阵亡（装备遗失）',
         title: title + unlockNote,
         stats: [
-          { label: '带出物品去向', value: stashDest },
-          { label: '带出遗物估值', value: '✦' + keptVal.toLocaleString() },
+          ...(success
+            ? [{ label: '带出物品去向', value: stashDest }]
+            : [
+              ...(lastHit && player.hp <= 0 ? [{ label: '击败你的敌人', value: [escHudText(lastHit.name), lastHit.weapon, lastHit.dist ? lastHit.dist + ' 米' : '', lastHit.head ? '爆头' : ''].filter(Boolean).join(' · ') }] : []),
+              { label: '损失装备', value: (lostGear.length ? lostGear.join('、') : '无') + (lostItems ? `，另有 ${lostItems} 件物品` : '') }
+            ]),
+          { label: success ? '带出战利品估值' : '安全箱保住的战利品', value: '✦' + keptVal.toLocaleString() },
           { label: '本局击败', value: player.kills },
           { label: rankedOn ? `断层突袭独立排位分 (×${+rankMult.toFixed(2)})` : '断层突袭排位 (未开排位)', value: `${rpDelta >= 0 ? '+' : ''}${rpDelta} 分 (${rankInfo.icon} ${rankInfo.name} · ${save.stats.rankByMode.extraction} 分)` },
           { label: '断层突袭累计战绩', value: `成功撤离 ${extMs.extractions} 次 · 击杀 ${extMs.kills} 人 · 出击 ${extMs.matches} 场` },
@@ -9097,6 +9291,7 @@ window.GameEngine = (function () {
     if (!paused) {
       if (extractingAnim) {
         updateExtractCinematic(dt);
+        if (!scene) return; // 特训撤离完成时场景已清空
       } else {
         if (rangeChallenge.active) {
           const tick = performance.now();
@@ -9749,17 +9944,7 @@ window.GameEngine = (function () {
       } else {
         const forward = moveForward.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
         const right = moveRight.set(-forward.z, 0, forward.x);
-        const move = movement.set(0, 0, 0);
-
-        if (keys[kb('moveForward')] || keys['ArrowUp']) move.add(forward);
-        if (keys[kb('moveBack')] || keys['ArrowDown']) move.sub(forward);
-        if (keys[kb('moveRight')] || keys['ArrowRight']) move.add(right);
-        if (keys[kb('moveLeft')] || keys['ArrowLeft']) move.sub(right);
-
-        if (joyInput.active) {
-          move.addScaledVector(forward, -joyInput.y);
-          move.addScaledVector(right, joyInput.x);
-        }
+        const move = readMovement(movement, forward, right);
 
         const sprinting = (keys[kb('sprint')] || joyInput.sprint) && !player.ads;
         let speed = sprinting ? 12.4 : (player.ads ? 5.2 : 8.2);
@@ -9774,9 +9959,10 @@ window.GameEngine = (function () {
         speed *= wInfo.speedMult;
 
         if (move.lengthSq() > 0) {
-          move.normalize().multiplyScalar(speed * dt);
+          const stride = move.length();
+          move.multiplyScalar(speed * dt);
           movePlayerWithSubsteps(move.x, move.z);
-          player.walkBob += dt * (sprinting ? 13 : 9) * wInfo.speedMult;
+          player.walkBob += dt * stride * (sprinting ? 13 : 9) * wInfo.speedMult;
         }
 
         if (keys[kb('jump')]) jumpOrClimb(wInfo.jumpMult);
@@ -9824,7 +10010,7 @@ window.GameEngine = (function () {
     player._lastHorizSpd = Math.hypot(player.vel.x, player.vel.z);
     const tryingMove = !invOpen && !paused && !player.climbing && player.slideTimer <= 0 &&
       (keys[kb('moveForward')] || keys['ArrowUp'] || keys[kb('moveBack')] || keys['ArrowDown'] ||
-       keys[kb('moveRight')] || keys['ArrowRight'] || keys[kb('moveLeft')] || keys['ArrowLeft'] || joyInput.active);
+       keys[kb('moveRight')] || keys['ArrowRight'] || keys[kb('moveLeft')] || keys['ArrowLeft'] || stickStrength() > 0);
     if (tryingMove && player._lastHorizSpd < 0.22) {
       stuckAccumSec += dt;
       if (stuckAccumSec >= 2.4) {
@@ -10031,7 +10217,7 @@ window.GameEngine = (function () {
     }
 
     // Kinetic Sprint FOV Rush & ADS FOV smoothing (frame-rate independent exponential curve, zero redundant matrix rebuilds!)
-    const isTacticalSprint = (keys[kb('sprint')] || joyInput.sprint) && !player.ads && !player.stealthWalk && (keys[kb('moveForward')] || keys['ArrowUp'] || joyInput.active);
+    const isTacticalSprint = (keys[kb('sprint')] || joyInput.sprint) && !player.ads && !player.stealthWalk && (keys[kb('moveForward')] || keys['ArrowUp'] || (joyInput.active && joyInput.sprint));
     const targetFov = (player.ads && player.slot === 1 && player.weaponCfg) ? player.weaponCfg.adsFov : (isTacticalSprint ? 82 : 75);
     if (Math.abs(targetFov - camera.fov) > 0.01) {
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-20 * dt));
@@ -10647,7 +10833,7 @@ window.GameEngine = (function () {
       if ((current === player ? player.hp > 0 : current.alive) &&
           bot.pos.distanceToSquared(current.pos) < limit) return current;
     }
-    const playerDist = bot.team !== 'ally' && player.hp > 0 ? bot.pos.distanceToSquared(player.pos) : Infinity;
+    const playerDist = bot.team !== 'ally' && player.hp > 0 && player.spawnGuard <= 0 ? bot.pos.distanceToSquared(player.pos) : Infinity;
     let first = playerDist < limit ? player : null;
     let firstDist = Math.min(limit, playerDist), second = null, secondDist = limit;
     for (let i = 0; i < bots.length; i++) {
@@ -10712,6 +10898,10 @@ window.GameEngine = (function () {
 
   function updateBots(dt) {
     if (mode === 'hall' || currentMapId === 'collection_hall') return;
+    if (player.spawnGuard > 0) {
+      player.spawnGuard = Math.max(0, player.spawnGuard - dt);
+      renderSpawnGuard();
+    }
     const nowSec = performance.now() / 1000;
     const px = player.pos.x, pz = player.pos.z;
     // 開鏡放大時等效距離縮短，遠處目標仍保留細節
@@ -11154,7 +11344,7 @@ window.GameEngine = (function () {
             const baseDmg = bot.isBoss ? (bot.enraged ? 28 : 24) : (bot.isElite ? 17.5 : 14.5);
             const dmg = Math.round(baseDmg * wScale * (isBotHead ? 1.45 : 1.0) * (bot.dmgMult || 1.0) * (isFoe ? BOT_TUNE.dmg : 1));
             if (targetObj === player) damagePlayer(dmg, bot.name, null, isBotHead, bot.pos);
-            else damageBot(targetObj, dmg * 1.8, isBotHead, bot.name);
+            else damageBot(targetObj, dmg * 1.8 * (mode === 'arena' ? (isFoe ? ARENA_BOT_VS_BOT.foe : ARENA_BOT_VS_BOT.ally) : 1), isBotHead, bot.name);
           }
         }
       } else if (bot.huntTimer > 0 && bot.lastKnownPos) {
@@ -11702,7 +11892,7 @@ window.GameEngine = (function () {
       if (hVis) hVis.textContent = `👥 ${1 + Object.keys(remotePlayers).length} 人参观`;
     }
 
-    if (mode === 'extraction' || mode === 'br') {
+    if (mode === 'extraction' || mode === 'br' || tutRaid()) {
       if (mode === 'extraction') {
         // 1) Swirling 3D Rift Portals: Walk in to teleport across the 220x220 map!
         if (portalCd > 0) portalCd -= dt;
@@ -11969,7 +12159,7 @@ window.GameEngine = (function () {
         }
       }
 
-      if (mode === 'extraction') updateExtractBeacons(dt);
+      if (mode === 'extraction' || tutRaid()) updateExtractBeacons(dt);
     }
   }
 
@@ -12212,13 +12402,13 @@ window.GameEngine = (function () {
         const ctHtml = mob
           ? (activeContract.done ? '✅ 挑战完成 · 快撤离' : `📋 ${activeContract.title} (${activeContract.progress}/${activeContract.target})`)
           : (activeContract.done
-            ? `✅ 挑战已完成 (+¥${activeContract.reward.toLocaleString()}) · 快前往撤离点！`
+            ? `✅ 挑战已完成 (+✦${activeContract.reward.toLocaleString()}) · 快前往撤离点！`
             : `📋 ${activeContract.title} (<b>${activeContract.progress}/${activeContract.target}</b>)`);
         if (_hudCache.ctH !== ctHtml) { _hudCache.ctH = ctHtml; E.contract.innerHTML = ctHtml; }
       }
 
       _hudTxt('tm', E.timer, formatTime(raidTimeLeft));
-      _hudTxt('rv', E.raidVal, '¥' + getTotalRaidValue().toLocaleString());
+      _hudTxt('rv', E.raidVal, '✦' + getTotalRaidValue().toLocaleString());
       _hudTxt('zn', E.zone, mapData.getZoneName(player.pos.x, player.pos.z));
 
       let nearEx = mapData.extractPoints[0];
