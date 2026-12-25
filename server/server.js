@@ -3,21 +3,54 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
 const GAME_ROOT = path.resolve(__dirname, '..');
 const GameSensitiveWord = require(path.join(GAME_ROOT, 'js', 'sensitive_word.js'));
+const ledger = require('./ledger.js');
+
+// 兑换码只存指纹，原文不进网页也不进仓库。
+// 新增：node -e "console.log(require('crypto').createHash('sha256').update('eclipse-echo:' + process.argv[1]).digest('hex'))" 新码
+const REDEEM_REWARDS = {
+  '010a3a12b85f0374083bfa641841189084ff1899a1a6fe3ca206d6dc204e343c': {"type":"gift","credits":15000,"diamonds":200},
+  '5431e2aa54314971ac276b92d89554ca5fe1e7b75d42de2c6e2bfa699394f856': {"type":"codm_pro"},
+  '633ae0c2148cf8e030f53dc560f486b956193a29cb6c00b7d29722bef7ea0248': {"type":"zero_track"},
+  'dbde8309fbf9449f34e241f181842a75647ae2c13ca3bd4dd377d108bcd0a1bf': {"type":"dev_unlock_all"},
+  '5fc125b94fba72d8f2cf96db75b6cd7d38fc3e79affe7c9cb0841865724e7a0c': {"type":"gm_backend"}
+};
+// 主机的环境变量 REDEEM_EXTRA 可以加新码或停用旧码，不用改代码：{"新码指纹":{"type":"gift","credits":1000},"旧码指纹":null}
+try {
+  Object.assign(REDEEM_REWARDS, JSON.parse(process.env.REDEEM_EXTRA || '{}'));
+} catch {
+  console.error('REDEEM_EXTRA 不是正确的 JSON，已忽略。');
+}
+const redeemKey = code => crypto.createHash('sha256').update('eclipse-echo:' + code).digest('hex');
+const redeemMisses = new Map(); // 谁 → 猜错的时间
+function redeemBlocked(who, miss) {
+  const now = Date.now(), list = (redeemMisses.get(who) || []).filter(t => now - t < 600000);
+  if (miss) list.push(now);
+  if (list.length) redeemMisses.set(who, list); else redeemMisses.delete(who);
+  return list.length > 12;
+}
+const relicPrice = id => (exchangeItems[id] && exchangeItems[id].basePrice) || 50000;
 const DB_FILE = process.env.SECTOR_DB_FILE || path.join(__dirname, 'users_db.json');
 
 // Lightweight persistent user store (Local JSON + Optional Supabase Cloud PostgreSQL Sync!)
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
+const cloudUsersUrl = SUPABASE_URL && SUPABASE_KEY ? SUPABASE_URL + '/rest/v1/eclipse_users' : '';
 // Null-prototype map: usernames like "constructor" / "__proto__" must never hit Object.prototype
 let usersDb = Object.create(null);
+const userWrites = new Map();
+const userMetadata = new Map();
+const localCommittedUsers = new Map();
 const sessions = new Map(); // token -> username
 const kickedTokens = new Map(); // token -> { reason, at } (must outlive a single request)
 const RESERVED_USERNAMES = new Set(Object.getOwnPropertyNames(Object.prototype));
+const RENAME_CARD_DIAMONDS = 15;
+let lastReservedUid = 0;
 
 // Strip markup characters from player-supplied names/text (clients render them with innerHTML)
 function cleanText(value) {
@@ -36,7 +69,7 @@ function persistLocalUsers() {
       dbPersistTimer = null;
       const waiters = dbPersistWaiters.splice(0);
       const tempFile = `${DB_FILE}.${process.pid}.tmp`;
-      const snapshot = JSON.stringify(usersDb);
+      const snapshot = JSON.stringify(cloudUsersUrl ? usersDb : Object.fromEntries(localCommittedUsers));
       dbPersistChain = dbPersistChain.then(async () => {
         await fs.promises.writeFile(tempFile, snapshot, 'utf8');
         await fs.promises.rename(tempFile, DB_FILE);
@@ -67,6 +100,19 @@ function resolveSession(token) {
   return null;
 }
 
+async function resolveCloudSession(token) {
+  const username = resolveSession(token);
+  if (username || !cloudUsersUrl || typeof token !== 'string' || !/^v2\.[0-9a-f]{48}$/.test(token)) return username;
+  const url = new URL(cloudUsersUrl);
+  url.searchParams.set('select', 'username,payload');
+  url.searchParams.set('payload->>authToken', 'eq.' + token);
+  const rows = await cloudUserRequest(url);
+  const row = rows?.[0];
+  if (!row?.username) return null;
+  sessions.set(token, row.username);
+  return row.username;
+}
+
 try {
   if (fs.existsSync(DB_FILE)) {
     Object.assign(usersDb, JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) || {});
@@ -75,6 +121,10 @@ try {
   console.error('[Local DB] Load failed:', e.message);
   // Keep the unreadable file for recovery instead of overwriting it on the next save
   try { fs.copyFileSync(DB_FILE, `${DB_FILE}.corrupt-${Date.now()}`); } catch { }
+}
+for (const [username, rec] of Object.entries(usersDb)) {
+  userMetadata.set(username, metadataOf(rec));
+  localCommittedUsers.set(username, structuredClone(rec));
 }
 
 let lastSupabaseError = '';
@@ -174,7 +224,10 @@ function ensureSafeUserNickname(uname, rec, shouldPersist = true) {
       changed = true;
     }
   }
-  if (changed && shouldPersist) persistUsers(uname);
+  if (changed && shouldPersist) {
+    mutateUser(uname, current => ensureSafeUserNickname(uname, current, false))
+      .catch(error => console.error('[Nickname cleanup]', error.message));
+  }
   return changed;
 }
 
@@ -217,7 +270,7 @@ async function loadFromSupabase() {
     const rows = await r.json();
     if (Array.isArray(rows)) {
       rows.forEach(row => {
-        if (row.username && row.payload) usersDb[row.username] = row.payload;
+        if (row.username && row.payload) cacheUser(row.username, row.payload);
       });
       lastSupabaseError = '';
       console.log(`[Supabase] Hydrated ${rows.length} accounts from cloud DB.`);
@@ -231,21 +284,7 @@ async function loadFromSupabase() {
 const supabaseReadyPromise = loadFromSupabase();
 
 async function fetchUserFromSupabase(username) {
-  if (!SUPABASE_URL || !SUPABASE_KEY || typeof fetch === 'undefined' || !username) return null;
-  try {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/eclipse_users?username=ilike.${encodeURIComponent(username)}&select=username,payload`, {
-      headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY }
-    });
-    if (!r.ok) return null;
-    const rows = await r.json();
-    if (Array.isArray(rows) && rows[0] && rows[0].payload) {
-      const key = String(rows[0].username || username).toLowerCase();
-      usersDb[key] = rows[0].payload;
-      ensureSafeUserNickname(key, usersDb[key], true);
-      return rows[0].payload;
-    }
-  } catch { }
-  return null;
+  return withUserWrite(username, async () => cacheUser(username, await readUser(username)));
 }
 
 // ==================== REAL-TIME GLOBAL EXCHANGE MARKET ENGINE ====================
@@ -810,32 +849,45 @@ function adjustExchangePrice(item, deltaRatio, newCandle = false) {
   }
 }
 
-function deliverExchangeSaleMail(listing, catItem) {
-  if (!listing.sellerUsername || !usersDb[listing.sellerUsername]) return;
-  const rec = usersDb[listing.sellerUsername];
-  if (!rec.saveData || typeof rec.saveData !== 'object') rec.saveData = {};
-  if (!Array.isArray(rec.saveData.mailbox)) rec.saveData.mailbox = [];
+function addServerMail(username, mail) {
+  return mutateUser(username, rec => {
+    if (rec.claimedMailIds?.includes(mail.id) || rec.saveData?.mailbox?.some(item => item?.id === mail.id)) return false;
+    rec.saveData ||= {};
+    const mailbox = Array.isArray(rec.saveData.mailbox) ? rec.saveData.mailbox : [];
+    ledger.shift(rec, ledger.mailWorth(mail), relicPrice);
+    rec.saveData.mailbox = [mail, ...mailbox].slice(0, 60);
+  });
+}
+
+// 从存档里拿走一件能对上这个商品的东西，回传它的估值；没有就回传 null
+function takeTradable(save, catItem) {
+  const idOf = it => exchangeItems[it.gearId] ? it.gearId : exchangeItems[it.id] ? it.id : (Object.values(exchangeItems).find(x => x.name === it.name) || {}).id;
+  const idx = Array.isArray(save.stash) ? save.stash.findIndex(it => it && !it.bound && idOf(it) === catItem.id) : -1;
+  if (idx !== -1) return Math.max(0, Number(save.stash.splice(idx, 1)[0].value) || 0);
+  const pack = catItem.ammoCount || 60;
+  if (save.ammoStock && save.ammoStock[catItem.id] >= pack) { save.ammoStock[catItem.id] -= pack; return 0; }
+  if (save.supplies && save.supplies[catItem.id] >= 1) { save.supplies[catItem.id] -= 1; return 0; }
+  return null;
+}
+
+async function deliverExchangeSaleMail(listing, catItem) {
+  if (!listing.sellerUsername) return;
   const fee = Math.round(listing.price * EXCHANGE_COMMISSION);
   const net = Math.max(1, listing.price - fee);
-  rec.saveData.mailbox.unshift({
-    id: 'mail_ex_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+  await addServerMail(listing.sellerUsername, {
+    id: 'mail_ex_' + listing.id,
     title: `📈 交易行售出结算：${catItem.name}`,
-    body: `您挂单的【${catItem.name}】已以 ✦${listing.price.toLocaleString()} 成交！扣除 8% 交易行佣金（✦${fee.toLocaleString()}），实得 ✦${net.toLocaleString()} 星尘币，请点击领取。`,
+    body: `您挂单的【${catItem.name}】已以 ✦${listing.price.toLocaleString()} 成交！扣除 8% 交易行佣金（✦${fee.toLocaleString()}），实得 ✦${net.toLocaleString()} 断层币，请点击领取。`,
     from: '断层交易行',
     credits: net,
     diamonds: 0,
     claimed: false,
     createdAt: Date.now()
   });
-  if (rec.saveData.mailbox.length > 60) rec.saveData.mailbox = rec.saveData.mailbox.slice(0, 60);
-  persistUsers(listing.sellerUsername);
 }
 
-function deliverExchangeExpiredMail(listing, catItem) {
-  if (!listing || !listing.sellerUsername || !usersDb[listing.sellerUsername]) return;
-  const rec = usersDb[listing.sellerUsername];
-  if (!rec.saveData || typeof rec.saveData !== 'object') rec.saveData = {};
-  if (!Array.isArray(rec.saveData.mailbox)) rec.saveData.mailbox = [];
+async function deliverExchangeExpiredMail(listing, catItem) {
+  if (!listing?.sellerUsername) return;
   const ci = catItem || { id: listing.itemId, name: listing.name || listing.itemId, icon: '📦', rarity: 'rare', currentPrice: listing.price || 1000, w: 1, h: 1 };
   const returnItem = {
     id: ci.id,
@@ -852,8 +904,8 @@ function deliverExchangeExpiredMail(listing, catItem) {
     h: ci.h || 1,
     firVerified: true
   };
-  rec.saveData.mailbox.unshift({
-    id: 'mail_ex_exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+  await addServerMail(listing.sellerUsername, {
+    id: 'mail_ex_exp_' + listing.id,
     title: `⏳ 交易行挂单过期退回：${ci.name}`,
     body: `您挂单的【${ci.name}】（挂单价 ✦${(listing.price || 0).toLocaleString()} · 时长 ${listing.durationHours || 24} 小时）已到期未售出，系统已自动将物品退回您的邮箱附件，请点击领取入库。`,
     from: '断层交易行',
@@ -863,8 +915,6 @@ function deliverExchangeExpiredMail(listing, catItem) {
     claimed: false,
     createdAt: Date.now()
   });
-  if (rec.saveData.mailbox.length > 60) rec.saveData.mailbox = rec.saveData.mailbox.slice(0, 60);
-  persistUsers(listing.sellerUsername);
 }
 
 function sweepExpiredExchangeListings() {
@@ -874,7 +924,12 @@ function sweepExpiredExchangeListings() {
     const l = exchangeListings[i];
     if (l && l.expiresAt && now >= l.expiresAt) {
       exchangeListings.splice(i, 1);
-      if (l.sellerUsername) deliverExchangeExpiredMail(l, exchangeItems[l.itemId]);
+      if (l.sellerUsername) {
+        deliverExchangeExpiredMail(l, exchangeItems[l.itemId]).catch(error => {
+          console.error('[Exchange expiry mail]', error.message);
+          if (error.status !== 404) exchangeListings.push(l);
+        });
+      }
       swept++;
     }
   }
@@ -1004,36 +1059,214 @@ setInterval(() => {
   seedExchangeListings();
 }, 2000);
 
-async function persistUsers(changedUsername = null, deleted = false) {
-  await persistLocalUsers();
-  if (!SUPABASE_URL || !SUPABASE_KEY || typeof fetch === 'undefined' || !changedUsername) return;
-  const headers = {
-    apikey: SUPABASE_KEY,
-    Authorization: 'Bearer ' + SUPABASE_KEY,
-    'Content-Type': 'application/json',
-    Prefer: 'resolution=merge-duplicates,return=minimal'
-  };
+function metadataOf(rec) {
+  const { saveData, rev, writeId, claimedMailIds, clearedMailIds, lastSaveId, ledger: _ledger, ...metadata } = rec || {};
+  return structuredClone(metadata);
+}
+
+function cacheUser(username, rec) {
+  if (rec) {
+    usersDb[username] = structuredClone(rec);
+    userMetadata.set(username, metadataOf(rec));
+    if (!cloudUsersUrl) localCommittedUsers.set(username, rec);
+  } else {
+    delete usersDb[username];
+    userMetadata.delete(username);
+    localCommittedUsers.delete(username);
+  }
+  return rec;
+}
+
+function withUserWrite(username, operation) {
+  const pending = (userWrites.get(username) || Promise.resolve()).catch(() => {}).then(operation);
+  userWrites.set(username, pending);
+  return pending.finally(() => {
+    if (userWrites.get(username) === pending) userWrites.delete(username);
+  });
+}
+
+function userUrl(username) {
+  const filter = 'eq.' + username;
+  return new URL(cloudUsersUrl + '?' + new URLSearchParams({ username: filter }));
+}
+
+class UserStoreError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function cloudUserRequest(url, method = 'GET', body) {
   try {
-    if (deleted) {
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/eclipse_users?username=eq.${encodeURIComponent(changedUsername)}`, {
-        method: 'DELETE', headers
-      });
-      if (!r.ok) lastSupabaseError = `Delete HTTP ${r.status}: ${await r.text().catch(() => '')}`;
-    } else if (usersDb[changedUsername]) {
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/eclipse_users?on_conflict=username`, {
-        method: 'POST', headers,
-        body: JSON.stringify({ username: changedUsername, payload: usersDb[changedUsername] })
-      });
-      if (!r.ok) {
-        lastSupabaseError = `Save HTTP ${r.status}: ${await r.text().catch(() => '')}`;
-        console.warn('[Supabase]', lastSupabaseError);
+    const response = await fetch(url, {
+      method,
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: 'Bearer ' + SUPABASE_KEY,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation'
+      },
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (response.status === 409) return null;
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const rows = await response.json();
+    if (!Array.isArray(rows)) throw new Error('Unexpected user store response');
+    lastSupabaseError = '';
+    return rows;
+  } catch (error) {
+    lastSupabaseError = error.message;
+    throw new UserStoreError(503, '云端存档暂时无法连接，请稍后重试。');
+  }
+}
+
+async function readUser(username) {
+  if (!cloudUsersUrl) return localCommittedUsers.get(username) || null;
+  const url = userUrl(username);
+  url.searchParams.set('select', 'payload');
+  const rows = await cloudUserRequest(url);
+  return rows?.[0]?.payload || null;
+}
+
+function validBaseRev(rev) {
+  return Number.isSafeInteger(rev) && rev >= 0;
+}
+
+function userRev(rec) {
+  return validBaseRev(rec.rev) ? rec.rev : 0;
+}
+
+function saveEnvelope(rec) {
+  let saveData = rec.saveData ?? null;
+  // 很早以前兑换过管理码的存档没有权限标记，按指纹认出来补上，网页里就不用写码
+  if (saveData && !saveData.gmBackendUnlocked && Array.isArray(saveData.redeemedCodes) &&
+    saveData.redeemedCodes.some(c => ['gm_backend', 'dev_unlock_all'].includes(REDEEM_REWARDS[redeemKey(String(c))]?.type))) {
+    saveData = { ...saveData, gmBackendUnlocked: true };
+  }
+  return { rev: userRev(rec), nickname: rec.nickname, saveData };
+}
+
+function sendSaveConflict(res, rec) {
+  return sendJson(res, 409, { ok: false, code: 'SAVE_CONFLICT', ...saveEnvelope(rec) });
+}
+
+function requireCurrentSession(rec, token) {
+  if (rec.authToken !== token) throw new UserStoreError(401, '登录已过期，请重新登录。');
+}
+
+// The row write ID covers metadata-only changes that leave the save revision unchanged.
+async function writeUser(username, current, next, targetUsername = username) {
+  if (!cloudUsersUrl) return true;
+  if (!current) {
+    const rows = await cloudUserRequest(cloudUsersUrl, 'POST', { username, payload: next });
+    return !!rows?.length;
+  }
+  const url = userUrl(username);
+  url.searchParams.set('payload->>rev', current.rev == null ? 'is.null' : 'eq.' + current.rev);
+  url.searchParams.set('payload->>writeId', current.writeId == null ? 'is.null' : 'eq.' + current.writeId);
+  url.searchParams.set('select', 'username');
+  const body = targetUsername === username ? { payload: next } : { username: targetUsername, payload: next };
+  const rows = await cloudUserRequest(url, next ? 'PATCH' : 'DELETE', next ? body : undefined);
+  if (rows === null && targetUsername !== username) throw new UserStoreError(409, '新登录账号已存在。');
+  return !!rows?.length;
+}
+
+function mutateUser(username, update, options = {}) {
+  const { baseRev, saveWrite = false, token, targetUsername = username, remove = false, saveId } = options;
+  return withUserWrite(username, async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const current = await readUser(username);
+      if (!current) throw new UserStoreError(token ? 401 : 404, '账号不存在或登录已过期。');
+      if (token) requireCurrentSession(current, token);
+      if (saveId && current.lastSaveId === saveId) return { rec: cacheUser(username, current) };
+      if (baseRev !== undefined && baseRev !== userRev(current)) {
+        cacheUser(username, current);
+        return { conflict: true, rec: current };
+      }
+      const next = remove ? null : structuredClone(current);
+      if (update(next, current) === false) return { rec: cacheUser(username, current) };
+      if (next) {
+        if (saveWrite || !isDeepStrictEqual(next.saveData, current.saveData)) next.rev = userRev(current) + 1;
+        next.writeId = crypto.randomUUID();
+        if (saveWrite) next.lastSaveId = saveId;
+        else if (next.rev !== current.rev) delete next.lastSaveId;
+      }
+      if (!await writeUser(username, current, next, targetUsername)) continue;
+      if (targetUsername !== username) cacheUser(username, null);
+      cacheUser(targetUsername, next);
+      if (!await persistLocalUsers() && !cloudUsersUrl) {
+        if (targetUsername !== username) cacheUser(targetUsername, null);
+        cacheUser(username, current);
+        throw new UserStoreError(503, '本机存档暂时无法写入，请稍后重试。');
+      }
+      return { rec: next };
+    }
+    throw new UserStoreError(503, '存档正在更新，请稍后重试。');
+  });
+}
+
+function insertUser(username, rec) {
+  return withUserWrite(username, async () => {
+    if (usersDb[username] || !await writeUser(username, null, rec)) return false;
+    cacheUser(username, rec);
+    if (!await persistLocalUsers() && !cloudUsersUrl) {
+      cacheUser(username, null);
+      throw new UserStoreError(503, '本机存档暂时无法写入，请稍后重试。');
+    }
+    return true;
+  });
+}
+
+function persistUsers(username) {
+  if (!usersDb[username]) return Promise.resolve();
+  const before = userMetadata.get(username) || {};
+  const metadata = metadataOf(usersDb[username]);
+  const fields = Object.keys(metadata).filter(key => !isDeepStrictEqual(metadata[key], before[key]));
+  if (!fields.length) return Promise.resolve();
+  userMetadata.set(username, metadata);
+  return mutateUser(username, rec => {
+    for (const key of fields) {
+      const value = metadata[key];
+      if (Array.isArray(value) && Array.isArray(rec[key])) {
+        const previous = Array.isArray(before[key]) ? before[key] : [];
+        const removed = previous.filter(item => !value.some(kept => isDeepStrictEqual(item, kept)));
+        const added = value.filter(item => !previous.some(old => isDeepStrictEqual(item, old)));
+        rec[key] = rec[key].filter(item => !removed.some(old => isDeepStrictEqual(item, old)));
+        for (const item of added) {
+          if (!rec[key].some(old => isDeepStrictEqual(item, old))) rec[key].push(item);
+        }
       } else {
-        lastSupabaseError = '';
+        rec[key] = value;
       }
     }
-  } catch (e) {
-    lastSupabaseError = e.message;
+  }).catch(error => console.error('[User metadata]', error.message));
+}
+
+function mergeSaveMailbox(rec, incomingMailbox, clearedIds) {
+  const existing = Array.isArray(rec.saveData?.mailbox) ? rec.saveData.mailbox : [];
+  const incoming = Array.isArray(incomingMailbox) ? incomingMailbox : [];
+  const claimed = new Set(rec.claimedMailIds || []);
+  const requestedClear = new Set(Array.isArray(clearedIds) ? clearedIds : []);
+  const cleared = new Set(rec.clearedMailIds || []);
+  for (const mail of existing) {
+    if (!mail?.id || !requestedClear.has(mail.id)) continue;
+    claimed.add(mail.id);
+    cleared.add(mail.id);
   }
+  const mailbox = new Map();
+  for (const mail of [...incoming, ...existing]) {
+    if (mail && typeof mail.id === 'string' && mail.id && mail.claimed) claimed.add(mail.id);
+  }
+  for (const mail of incoming) {
+    if (!mail || typeof mail.id !== 'string' || !mail.id || cleared.has(mail.id) || mailbox.has(mail.id)) continue;
+    mailbox.set(mail.id, { ...mail, claimed: claimed.has(mail.id) });
+  }
+  const unreadServerMail = existing.filter(mail => mail?.id && !mailbox.has(mail.id) && !claimed.has(mail.id));
+  rec.claimedMailIds = [...claimed].slice(-200);
+  rec.clearedMailIds = [...cleared].slice(-200);
+  return [...new Map(unreadServerMail.map(mail => [mail.id, mail])).values(), ...mailbox.values()].slice(0, 60);
 }
 
 function hashPass(password, salt) {
@@ -1119,6 +1352,11 @@ function ensureUserUid(username) {
   return rec.uid;
 }
 
+function reserveUserUid() {
+  lastReservedUid = Math.max(lastReservedUid, ensureAllUids()) + 1;
+  return lastReservedUid;
+}
+
 function normalizeUidQuery(q) {
   return String(q || '').trim().replace(/^uid\s*[:：#]?\s*/i, '').replace(/^#/, '').trim();
 }
@@ -1187,7 +1425,7 @@ function summarizeUserCard(uname, rec, viewerRec = null) {
   return {
     uid: ensureUserUid(uname),
     nickname: rec.nickname || uname,
-    rankPoints: Number(rec.saveData && rec.saveData.rankPoints) || 100,
+    rankPoints: rankNum(rec.saveData?.stats?.rankPoints ?? rec.saveData?.rankPoints),
     redCount: getUserRedCount(rec),
     online: livePlayers.length > 0,
     inHallRoomId,
@@ -1234,6 +1472,20 @@ function isPublicPath(rel) {
 }
 
 // Serve game static files + Account API + WebSocket on the same port
+// 排位分可以是 0；只有没填才算 100
+const rankNum = v => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? Math.max(0, Math.min(99999, Math.round(n))) : 100; };
+
+// 图片、模型的内容指纹：重新部署后文件时间会变、内容不变，指纹也就不变
+const staticTags = new Map();
+async function staticTag(file, stat) {
+  const key = stat.mtimeMs + ':' + stat.size;
+  const hit = staticTags.get(file);
+  if (hit && hit.key === key) return hit.tag;
+  const tag = '"' + crypto.createHash('sha1').update(await fs.promises.readFile(file)).digest('hex').slice(0, 20) + '"';
+  staticTags.set(file, { key, tag });
+  return tag;
+}
+
 const handleRequest = async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -1304,18 +1556,13 @@ function requireAdminKey(req, res, rejectMsg = 'GM 密钥错误，无权限访�
   return true;
 }
 
-function kickUserSessions(username, reason) {
+function kickUserSessions(username, reason, previousToken) {
   const low = String(username || '').trim().toLowerCase();
   const now = Date.now();
   for (const [k, v] of kickedTokens.entries()) {
     if (now - v.at > 24 * 3600 * 1000) kickedTokens.delete(k);
   }
-  const rec = usersDb[low];
-  if (rec && rec.authToken) {
-    kickedTokens.set(rec.authToken, { reason, at: now });
-    sessions.delete(rec.authToken);
-    rec.authToken = '';
-  }
+  if (previousToken) kickedTokens.set(previousToken, { reason, at: now });
   for (const [tok, uname] of sessions.entries()) {
     if (uname === low) {
       kickedTokens.set(tok, { reason, at: now });
@@ -1354,16 +1601,18 @@ function kickUserSessions(username, reason) {
     const salt = crypto.randomBytes(12).toString('hex');
     const hash = hashPass(password, salt);
     const token = newSessionToken();
-    const nextUid = ensureAllUids() + 1;
+    const nextUid = reserveUserUid();
     const clientIp = getClientIp(req);
     const nowMs = Date.now();
     // Always start fresh on register (never inherit old saveData from another account!)
-    usersDb[username] = {
+    const rec = {
       uid: nextUid,
       salt,
       hash,
       nickname,
       authToken: token,
+      rev: 0,
+      writeId: crypto.randomUUID(),
       saveData: null,
       friends: [],
       friendRequestsIn: [],
@@ -1374,9 +1623,11 @@ function kickUserSessions(username, reason) {
       createdAt: nowMs,
       lastLoginAt: nowMs
     };
-    await persistUsers(username);
+    if (!await insertUser(username, rec)) {
+      return sendJson(res, 409, { ok: false, message: '该账号已被注册，请直接登录或换一个账号名。' });
+    }
     sessions.set(token, username);
-    return sendJson(res, 200, { ok: true, token, username, uid: nextUid, nickname, saveData: null });
+    return sendJson(res, 200, { ok: true, token, username, uid: nextUid, ...saveEnvelope(rec) });
   }
 
   if (urlPath === '/api/login' && req.method === 'POST') {
@@ -1395,26 +1646,25 @@ function kickUserSessions(username, reason) {
     if (!rec) {
       return sendJson(res, 401, { ok: false, message: '该账号尚未注册，请先切换「注册新账号」或检查账号拼写。' });
     }
-    const passOk = (hashPass(rawPass, rec.salt) === rec.hash) || (trimPass !== rawPass && hashPass(trimPass, rec.salt) === rec.hash);
-    if (!passOk) {
-      return sendJson(res, 401, { ok: false, message: '密码错误，请检查大小写或是否多输入了空格。' });
-    }
-    const token = isCurrentToken(rec.authToken) ? rec.authToken : newSessionToken();
-    rec.authToken = token;
-    rec.lastLoginIp = getClientIp(req);
-    rec.lastLoginAt = Date.now();
-    const uid = ensureUserUid(username);
-    ensureSafeUserNickname(username, rec, true);
-    await persistUsers(username);
-    sessions.set(token, username);
-    return sendJson(res, 200, { ok: true, token, username, uid, nickname: rec.nickname, saveData: rec.saveData });
+    const { rec: updated } = await mutateUser(username, current => {
+      const passOk = hashPass(rawPass, current.salt) === current.hash ||
+        (trimPass !== rawPass && hashPass(trimPass, current.salt) === current.hash);
+      if (!passOk) throw new UserStoreError(401, '密码错误，请检查大小写或是否多输入了空格。');
+      if (!isCurrentToken(current.authToken)) current.authToken = newSessionToken();
+      current.lastLoginIp = getClientIp(req);
+      current.lastLoginAt = Date.now();
+      current.uid ||= reserveUserUid();
+      ensureSafeUserNickname(username, current, false);
+    });
+    sessions.set(updated.authToken, username);
+    return sendJson(res, 200, { ok: true, token: updated.authToken, username, uid: updated.uid, ...saveEnvelope(updated) });
   }
 
   if (urlPath === '/api/rename' && req.method === 'POST') {
     await supabaseReadyPromise;
     const body = await readJsonBody(req);
-    const uname = resolveSession(body.token);
-    if (!uname || !usersDb[uname]) {
+    const uname = await resolveCloudSession(body.token);
+    if (!uname) {
       return sendJson(res, 401, { ok: false, message: '请先登录后再修改全服唯一昵称。' });
     }
     const newNick = cleanText(body.nickname || '').trim().slice(0, 14);
@@ -1427,71 +1677,82 @@ function kickUserSessions(username, reason) {
     if (isNicknameTaken(newNick, uname)) {
       return sendJson(res, 409, { ok: false, message: '该昵称已被其他玩家使用，全服昵称不可重复！' });
     }
-    usersDb[uname].nickname = newNick;
-    if (usersDb[uname].saveData && typeof usersDb[uname].saveData === 'object') {
-      usersDb[uname].saveData.nickname = newNick;
-    }
+    const { conflict, rec } = await mutateUser(uname, current => {
+      if (body.payment === 'card' || body.payment === 'diamonds') {
+        if (body.payment === 'card' && (current.saveData?.renameCards || 0) >= 1) {
+          current.saveData.renameCards -= 1;
+        } else if (body.payment === 'diamonds' && (current.saveData?.diamonds || 0) >= RENAME_CARD_DIAMONDS) {
+          current.saveData.diamonds -= RENAME_CARD_DIAMONDS;
+        } else {
+          throw new UserStoreError(400, '改名卡或蚀晶不足，请确认当前余额。');
+        }
+      }
+      current.nickname = newNick;
+      if (current.saveData) current.saveData.nickname = newNick;
+    }, { token: body.token, baseRev: body.baseRev, saveWrite: true });
+    if (conflict) return sendSaveConflict(res, rec);
     for (const p of getOnlineSocketsForUser(uname)) {
       p.name = newNick;
     }
-    await persistUsers(uname);
-    return sendJson(res, 200, { ok: true, nickname: newNick });
+    return sendJson(res, 200, { ok: true, nickname: newNick, rev: userRev(rec) });
   }
 
   if (urlPath === '/api/save' && req.method === 'POST') {
     await supabaseReadyPromise;
     const body = await readJsonBody(req);
-    const uname = resolveSession(body.token);
-    if (!uname || !usersDb[uname]) {
+    const uname = await resolveCloudSession(body.token);
+    if (!uname) {
       const kick = kickedTokens.get(body.token);
       return sendJson(res, 401, { ok: false, kicked: !!kick, message: kick ? kick.reason : '登录已过期，请重新登录。' });
     }
-    if (body.saveData && typeof body.saveData === 'object') {
-      const existingMb = (usersDb[uname].saveData && Array.isArray(usersDb[uname].saveData.mailbox)) ? usersDb[uname].saveData.mailbox : [];
-      const incomingMb = Array.isArray(body.saveData.mailbox) ? body.saveData.mailbox : [];
-      const incomingIds = new Set(incomingMb.map(m => m && m.id));
-      const newServerMails = existingMb.filter(m => m && m.id && !incomingIds.has(m.id) && !m.claimed);
-      body.saveData.mailbox = [...newServerMails, ...incomingMb].slice(0, 60);
-      usersDb[uname].saveData = body.saveData;
-      if (body.saveData.nickname) {
-        const cleanNick = cleanText(body.saveData.nickname).trim().slice(0, 14);
-        if (!cleanNick || isBlockedNickname(cleanNick) || isNicknameTaken(cleanNick, uname)) {
-          const safeNick = (usersDb[uname].nickname && !isBlockedNickname(usersDb[uname].nickname) && !isNicknameTaken(usersDb[uname].nickname, uname))
-            ? usersDb[uname].nickname
-            : makeViolationNickname(uname);
-          body.saveData.nickname = safeNick;
-          usersDb[uname].nickname = safeNick;
-        } else {
-          body.saveData.nickname = cleanNick;
-          usersDb[uname].nickname = cleanNick;
-        }
-      }
-      if (body.saveData.weaponCustomNames && typeof body.saveData.weaponCustomNames === 'object') {
-        body.saveData.weaponCustomNames = sanitizeWeaponCustomNames(body.saveData.weaponCustomNames);
-      }
-      await persistUsers(uname);
+    if (!body.saveData || typeof body.saveData !== 'object' || Array.isArray(body.saveData)) {
+      return sendJson(res, 400, { ok: false, message: '存档格式无效。' });
     }
-    return sendJson(res, 200, { ok: true });
+    const baseRev = validBaseRev(body.baseRev) ? body.baseRev : -1;
+    const saveId = typeof body.saveId === 'string' && /^[\w-]{16,80}$/.test(body.saveId) ? body.saveId : undefined;
+    const { conflict, rec } = await mutateUser(uname, current => {
+      const save = structuredClone(body.saveData);
+      delete save.rev;
+      save.mailbox = mergeSaveMailbox(current, save.mailbox, save.clearedClaimedMailIds);
+      delete save.clearedClaimedMailIds;
+      save.nickname = current.nickname || uname;
+      const previousCodes = Array.isArray(current.saveData?.redeemedCodes) ? current.saveData.redeemedCodes : [];
+      const incomingCodes = Array.isArray(save.redeemedCodes) ? save.redeemedCodes : [];
+      save.redeemedCodes = [...new Set([...previousCodes, ...incomingCodes])];
+      if (save.weaponCustomNames && typeof save.weaponCustomNames === 'object') {
+        save.weaponCustomNames = sanitizeWeaponCustomNames(save.weaponCustomNames);
+      }
+      ledger.settle(current, save, relicPrice);
+      current.saveData = save;
+    }, { token: body.token, baseRev, saveWrite: true, saveId });
+    if (conflict) return sendSaveConflict(res, rec);
+    return sendJson(res, 200, { ok: true, ...saveEnvelope(rec) });
   }
 
   if (urlPath === '/api/me' && req.method === 'GET') {
     await supabaseReadyPromise;
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     const tok = q.get('token') || '';
-    const uname = resolveSession(tok);
-    if (!uname || !usersDb[uname]) {
+    const uname = await resolveCloudSession(tok);
+    if (!uname) {
       const kick = kickedTokens.get(tok);
       return sendJson(res, 401, { ok: false, kicked: !!kick, message: kick ? kick.reason : '登录已过期，请重新登录。' });
     }
-    const uid = ensureUserUid(uname);
-    ensureSafeUserNickname(uname, usersDb[uname], true);
     const curIp = getClientIp(req);
-    if (curIp && curIp !== 'unknown' && usersDb[uname].lastLoginIp !== curIp) {
-      usersDb[uname].lastLoginIp = curIp;
-      usersDb[uname].lastLoginAt = Date.now();
-      persistUsers(uname);
-    }
-    return sendJson(res, 200, { ok: true, username: uname, uid, nickname: usersDb[uname].nickname, saveData: usersDb[uname].saveData });
+    const { rec } = await mutateUser(uname, current => {
+      let changed = ensureSafeUserNickname(uname, current, false);
+      if (!current.uid) {
+        current.uid = reserveUserUid();
+        changed = true;
+      }
+      if (curIp && curIp !== 'unknown' && current.lastLoginIp !== curIp) {
+        current.lastLoginIp = curIp;
+        current.lastLoginAt = Date.now();
+        changed = true;
+      }
+      return changed;
+    }, { token: tok });
+    return sendJson(res, 200, { ok: true, username: uname, uid: rec.uid, ...saveEnvelope(rec) });
   }
 
   // ==================== FRIENDS SYSTEM & COLLECTION HALL INVITES ====================
@@ -1764,7 +2025,8 @@ function kickUserSessions(username, reason) {
           ownedWeaponsCount: Array.isArray(sd.ownedWeapons) ? sd.ownedWeapons.length : 0,
           stashCount: Array.isArray(sd.stash) ? sd.stash.length : 0,
           extractions: Number(career.extractions) || 0,
-          kills: Number(career.kills) || 0
+          kills: Number(career.kills) || 0,
+          overLimit: ledger.excess(rec) // 存档比正常对局多出来的资产，0 = 正常
         };
         if (filter) {
           const hay = `${row.uid} ${row.username} ${row.nickname} ${row.registerIp} ${row.lastLoginIp}`.toLowerCase();
@@ -1781,7 +2043,11 @@ function kickUserSessions(username, reason) {
         totalUsers: allEntries.length,
         onlinePlayers: clients.size,
         activeRooms: rooms.size,
-        supabaseConfigured: !!(SUPABASE_URL && SUPABASE_KEY)
+        supabaseConfigured: !!(SUPABASE_URL && SUPABASE_KEY),
+        novice: [0, 1, 2].map(i => {
+          const logs = allEntries.map(([, r]) => r?.saveData?.noviceLog?.[i]).filter(Boolean);
+          return { raids: logs.length, out: logs.filter(x => x.ok).length };
+        })
       },
       users: list
     });
@@ -1798,17 +2064,16 @@ function kickUserSessions(username, reason) {
     const hit = findUserByUidOrName(body.uid || '');
     if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 或账号对应的玩家。' });
 
-    const rec = hit.rec;
-    kickUserSessions(hit.username, '⚠️ 管理员已重置您的登录密码，请使用新密码重新登录！');
-    const oldToken = rec.authToken;
     const salt = crypto.randomBytes(12).toString('hex');
     const hash = hashPass(newPassword, salt);
-    rec.salt = salt;
-    rec.hash = hash;
-    rec.authToken = newSessionToken();
-    if (oldToken) sessions.delete(oldToken);
-    sessions.set(rec.authToken, hit.username);
-    await persistUsers(hit.username);
+    let oldToken;
+    const { rec } = await mutateUser(hit.username, current => {
+      oldToken = current.authToken;
+      current.salt = salt;
+      current.hash = hash;
+      current.authToken = newSessionToken();
+    });
+    kickUserSessions(hit.username, '⚠️ 管理员已重置您的登录密码，请使用新密码重新登录！', oldToken);
 
     return sendJson(res, 200, {
       ok: true,
@@ -1835,17 +2100,15 @@ function kickUserSessions(username, reason) {
       return sendJson(res, 409, { ok: false, message: '该昵称已被其他玩家使用，全服昵称不可重复！' });
     }
 
-    const rec = hit.rec;
-    const oldNickname = rec.nickname || hit.username;
-    rec.nickname = newNickname;
-    if (rec.saveData && typeof rec.saveData === 'object') {
-      rec.saveData.nickname = newNickname;
-    }
+    let oldNickname;
+    const { rec } = await mutateUser(hit.username, current => {
+      oldNickname = current.nickname || hit.username;
+      current.nickname = newNickname;
+      if (current.saveData) current.saveData.nickname = newNickname;
+    }, { saveWrite: true });
     for (const p of getOnlineSocketsForUser(hit.username)) {
       p.name = newNickname;
     }
-    await persistUsers(hit.username);
-
     return sendJson(res, 200, {
       ok: true,
       uid: rec.uid,
@@ -1901,16 +2164,13 @@ function kickUserSessions(username, reason) {
     if (rawNewUsername !== oldUsername) parts.push(`登录账号：${oldUsername} → ${rawNewUsername}`);
     const kickReason = `⚠️ 管理员已修改您的账号 ID（${parts.join('，')}），为保证账号安全请使用新 ID 重新登录！`;
 
-    kickUserSessions(oldUsername, kickReason);
-    rec.uid = rawNewUid;
-    if (rawNewUsername !== oldUsername) {
-      usersDb[rawNewUsername] = rec;
-      delete usersDb[oldUsername];
-      await persistUsers(oldUsername, true);
-      await persistUsers(rawNewUsername);
-    } else {
-      await persistUsers(oldUsername);
-    }
+    let oldToken;
+    await mutateUser(oldUsername, current => {
+      oldToken = current.authToken;
+      current.uid = rawNewUid;
+      current.authToken = '';
+    }, { targetUsername: rawNewUsername });
+    kickUserSessions(oldUsername, kickReason, oldToken);
 
     return sendJson(res, 200, {
       ok: true,
@@ -1929,9 +2189,6 @@ function kickUserSessions(username, reason) {
     const hit = findUserByUidOrName(body.uid || '');
     if (!hit) return sendJson(res, 404, { ok: false, message: '未找到该 UID 对应的玩家账号。' });
 
-    const rec = hit.rec;
-    if (!rec.saveData || typeof rec.saveData !== 'object') rec.saveData = {};
-    const sd = rec.saveData;
     const addCredits = Math.max(0, Math.round(Number(body.credits) || 0));
     const addDiamonds = Math.max(0, Math.round(Number(body.diamonds) || 0));
     const addXpCards = Math.max(0, Math.round(Number(body.weaponXpCards) || 0));
@@ -1939,64 +2196,72 @@ function kickUserSessions(username, reason) {
     const itemId = String(body.itemId || '').trim();
     const itemName = String(body.itemName || itemId || '').trim();
 
-    if (addCredits > 0) sd.credits = (Number(sd.credits) || 0) + addCredits;
-    if (addDiamonds > 0) sd.diamonds = (Number(sd.diamonds) || 0) + addDiamonds;
-    if (addXpCards > 0) sd.weaponXpCards = (Number(sd.weaponXpCards) || 0) + addXpCards;
+    let grantedParts;
+    const { rec } = await mutateUser(hit.username, current => {
+      current.saveData ||= {};
+      const sd = current.saveData;
+      ledger.ensure(current, relicPrice);
+      const stashBefore = Array.isArray(sd.stash) ? sd.stash.length : 0;
+      if (addCredits > 0) sd.credits = (Number(sd.credits) || 0) + addCredits;
+      if (addDiamonds > 0) sd.diamonds = (Number(sd.diamonds) || 0) + addDiamonds;
+      if (addXpCards > 0) sd.weaponXpCards = (Number(sd.weaponXpCards) || 0) + addXpCards;
 
-    const grantedParts = [];
-    if (addCredits > 0) grantedParts.push(`✦ ${addCredits.toLocaleString()} 断层币`);
-    if (addDiamonds > 0) grantedParts.push(`◈ ${addDiamonds.toLocaleString()} 蚀晶`);
-    if (addXpCards > 0) grantedParts.push(`🎫 ${addXpCards} 张武器经验卡`);
+      grantedParts = [];
+      if (addCredits > 0) grantedParts.push(`✦ ${addCredits.toLocaleString()} 断层币`);
+      if (addDiamonds > 0) grantedParts.push(`◈ ${addDiamonds.toLocaleString()} 蚀晶`);
+      if (addXpCards > 0) grantedParts.push(`🎫 ${addXpCards} 张武器经验卡`);
 
-    if (itemType && itemId) {
-      if (itemType === 'weapon') {
-        if (!Array.isArray(sd.ownedWeapons)) sd.ownedWeapons = [];
-        if (!sd.ownedWeapons.includes(itemId)) sd.ownedWeapons.push(itemId);
-        grantedParts.push(`🔫 武器：${itemName}`);
-      } else if (itemType === 'skin') {
-        if (!Array.isArray(sd.ownedSkins)) sd.ownedSkins = ['default'];
-        if (!sd.ownedSkins.includes(itemId)) sd.ownedSkins.push(itemId);
-        grantedParts.push(`🎨 枪皮：${itemName}`);
-      } else if (itemType === 'knife') {
-        if (!Array.isArray(sd.ownedKnives)) sd.ownedKnives = ['knife_default'];
-        if (!sd.ownedKnives.includes(itemId)) sd.ownedKnives.push(itemId);
-        grantedParts.push(`🗡️ 近战刀：${itemName}`);
-      } else if (itemType === 'operator_skin') {
-        if (!Array.isArray(sd.ownedOperatorSkins)) sd.ownedOperatorSkins = ['op_default'];
-        if (!sd.ownedOperatorSkins.includes(itemId)) sd.ownedOperatorSkins.push(itemId);
-        grantedParts.push(`🦾 行者涂装：${itemName}`);
-      } else if (itemType === 'loot') {
-        if (!Array.isArray(sd.stash)) sd.stash = [];
-        const exItem = exchangeItems[itemId];
-        sd.stash.push({
-          id: itemId,
-          name: itemName || (exItem && exItem.name) || itemId,
-          icon: (exItem && exItem.icon) || '💎',
-          rarity: (exItem && exItem.rarity) || 'gold',
-          value: (exItem && exItem.basePrice) || 50000,
-          w: (exItem && exItem.w) || 2,
-          h: (exItem && exItem.h) || 2,
-          uid: 'gm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
-        });
-        grantedParts.push(`💎 仓库物品：${itemName}`);
+      if (itemType && itemId) {
+        if (itemType === 'weapon') {
+          if (!Array.isArray(sd.ownedWeapons)) sd.ownedWeapons = [];
+          if (!sd.ownedWeapons.includes(itemId)) sd.ownedWeapons.push(itemId);
+          grantedParts.push(`🔫 武器：${itemName}`);
+        } else if (itemType === 'skin') {
+          if (!Array.isArray(sd.ownedSkins)) sd.ownedSkins = ['default'];
+          if (!sd.ownedSkins.includes(itemId)) sd.ownedSkins.push(itemId);
+          grantedParts.push(`🎨 枪皮：${itemName}`);
+        } else if (itemType === 'knife') {
+          if (!Array.isArray(sd.ownedKnives)) sd.ownedKnives = ['knife_default'];
+          if (!sd.ownedKnives.includes(itemId)) sd.ownedKnives.push(itemId);
+          grantedParts.push(`🗡️ 近战刀：${itemName}`);
+        } else if (itemType === 'operator_skin') {
+          if (!Array.isArray(sd.ownedOperatorSkins)) sd.ownedOperatorSkins = ['op_default'];
+          if (!sd.ownedOperatorSkins.includes(itemId)) sd.ownedOperatorSkins.push(itemId);
+          grantedParts.push(`🦾 行者涂装：${itemName}`);
+        } else if (itemType === 'loot') {
+          if (!Array.isArray(sd.stash)) sd.stash = [];
+          const exItem = exchangeItems[itemId];
+          sd.stash.push({
+            id: itemId,
+            name: itemName || (exItem && exItem.name) || itemId,
+            icon: (exItem && exItem.icon) || '💎',
+            rarity: (exItem && exItem.rarity) || 'gold',
+            value: (exItem && exItem.basePrice) || 50000,
+            w: (exItem && exItem.w) || 2,
+            h: (exItem && exItem.h) || 2,
+            uid: 'gm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
+          });
+          grantedParts.push(`💎 仓库物品：${itemName}`);
+        }
       }
-    }
 
-    if (grantedParts.length === 0) {
-      return sendJson(res, 400, { ok: false, message: '请至少填写一项要发放的货币或物品！' });
-    }
+      if (grantedParts.length === 0) {
+        throw new UserStoreError(400, '请至少填写一项要发放的货币或物品！');
+      }
 
-    if (!Array.isArray(sd.mailbox)) sd.mailbox = [];
-    sd.mailbox.unshift({
-      id: 'gm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-      title: String(body.title || '🎁 管理员定向补给发放').slice(0, 40),
-      body: (String(body.message || '司令部已向你的 UID 定向发放专属补给，已直接入账！') + '\n发放内容：' + grantedParts.join('、')).slice(0, 260),
-      at: Date.now(),
-      claimed: true,
-      rewards: {}
-    });
-    sd.mailbox = sd.mailbox.slice(0, 60);
-    await persistUsers(hit.username);
+      ledger.shift(current, addCredits + (Array.isArray(sd.stash) ? sd.stash.slice(stashBefore).reduce((n, it) => n + (Number(it.value) || 0), 0) : 0), relicPrice);
+      if (!Array.isArray(sd.mailbox)) sd.mailbox = [];
+      sd.mailbox.unshift({
+        id: 'gm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        title: String(body.title || '🎁 管理员定向补给发放').slice(0, 40),
+        body: (String(body.message || '司令部已向你的 UID 定向发放专属补给，已直接入账！') + '\n发放内容：' + grantedParts.join('、')).slice(0, 260),
+        at: Date.now(),
+        claimed: true,
+        rewards: {}
+      });
+      sd.mailbox = sd.mailbox.slice(0, 60);
+    }, { saveWrite: true });
+    const sd = rec.saveData;
 
     return sendJson(res, 200, {
       ok: true,
@@ -2013,31 +2278,45 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/delete_account' && req.method === 'POST') {
     const body = await readJsonBody(req);
-    const uname = resolveSession(body.token);
-    if (!uname || !usersDb[uname]) return sendJson(res, 401, { ok: false, message: '登录已过期，请重新登录后再试。' });
-    delete usersDb[uname];
+    const uname = await resolveCloudSession(body.token);
+    if (!uname) return sendJson(res, 401, { ok: false, message: '登录已过期，请重新登录后再试。' });
+    await mutateUser(uname, () => {}, { token: body.token, remove: true });
     sessions.delete(body.token);
-    persistUsers(uname, true);
     return sendJson(res, 200, { ok: true, message: '账号及所有云端存档已永久删除。' });
   }
 
   if (urlPath === '/api/redeem' && req.method === 'POST') {
     const body = await readJsonBody(req);
-    const uname = resolveSession(body.token);
+    const uname = await resolveCloudSession(body.token);
     const code = String(body.code || '').trim();
     if (!code) return sendJson(res, 400, { ok: false, message: '请输入兑换码。' });
-    if (!uname || !usersDb[uname]) {
+    const who = uname || getClientIp(req) || 'unknown';
+    if (redeemBlocked(who, false)) return sendJson(res, 429, { ok: false, message: '输错太多次了，请 10 分钟后再试。' });
+    const key = redeemKey(code), reward = Object.prototype.hasOwnProperty.call(REDEEM_REWARDS, key) ? REDEEM_REWARDS[key] : null;
+    if (!reward) {
+      redeemBlocked(who, true);
+      return sendJson(res, 404, { ok: false, message: '无效的口令码，请检查大小写与符号。' });
+    }
+    if (!uname) {
+      // 游客只能领普通礼包，每台设备一次由网页记
+      if (!body.token && reward.type === 'gift') return sendJson(res, 200, { ok: true, reward });
       return sendJson(res, 401, { ok: false, message: '请先登录账号后再领取兑换码（每人限领一次）。' });
     }
-    const rec = usersDb[uname];
-    if (!rec.saveData || typeof rec.saveData !== 'object') rec.saveData = {};
-    if (!Array.isArray(rec.saveData.redeemedCodes)) rec.saveData.redeemedCodes = [];
-    if (rec.saveData.redeemedCodes.includes(code)) {
-      return sendJson(res, 409, { ok: false, message: '该兑换码已领取过，每人限领一次！' });
-    }
-    rec.saveData.redeemedCodes.push(code);
-    persistUsers(uname);
-    return sendJson(res, 200, { ok: true });
+    const { conflict, rec } = await mutateUser(uname, current => {
+      const codes = Array.isArray(current.saveData?.redeemedCodes) ? current.saveData.redeemedCodes : [];
+      if (codes.includes(code)) {
+        throw new UserStoreError(409, '该兑换码已领取过，每人限领一次！');
+      }
+      // 奖励和兑换记录由网页一起写进存档；这里另记发过几次，删掉存档里的记录也不能一直领
+      const tag = key.slice(0, 12), issued = current.redeemIssued || {};
+      if ((issued[tag] || 0) >= 3) throw new UserStoreError(409, '该兑换码已领取过，每人限领一次！');
+      current.redeemIssued = { ...issued, [tag]: (issued[tag] || 0) + 1 };
+      if (body.prepareOnly === true) return;
+      current.saveData ||= {};
+      current.saveData.redeemedCodes = [...codes, code];
+    }, { token: body.token, baseRev: body.baseRev, saveWrite: body.prepareOnly !== true });
+    if (conflict) return sendSaveConflict(res, rec);
+    return sendJson(res, 200, { ok: true, rev: userRev(rec), reward });
   }
 
   // ==================== REAL-TIME EXCHANGE & MAILBOX SYNC ====================
@@ -2144,8 +2423,15 @@ function kickUserSessions(username, reason) {
       return sendJson(res, 400, { ok: false, message: getNicknameBlockReason(nick) || '收益榜昵称包含系统屏蔽词，请更换昵称。' });
     }
     const key = (body.token && resolveSession(body.token)) || ('nick_' + nick);
-    const delta = Math.round(Number(body.delta) || 0);
+    let delta = Math.round(Number(body.delta) || 0);
     if (!Number.isFinite(delta)) return sendJson(res, 400, { ok: false, message: '收益数值无效。' });
+    if (key.startsWith('nick_')) return sendJson(res, 200, { ok: true, profit: 0, guest: true }); // 游客的收益没法核对，不上榜
+    const gates = global.__profitGates || (global.__profitGates = new Map()), gate = gates.get(key) || { room: 2e6, at: Date.now() };
+    gate.room = Math.min(4e6, gate.room + (Date.now() - gate.at) / 60000 * 6e4);
+    gate.at = Date.now();
+    delta = Math.min(delta, Math.round(gate.room));
+    gate.room -= Math.max(0, delta);
+    gates.set(key, gate);
     if (!global.__dailyProfits[key]) global.__dailyProfits[key] = { nickname: nick, profit: 0, updatedAt: Date.now() };
     global.__dailyProfits[key].nickname = nick;
     global.__dailyProfits[key].profit += delta;
@@ -2262,9 +2548,9 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/exchange/list' && req.method === 'POST') {
     const body = await readJsonBody(req);
-    const uname = body.token ? resolveSession(body.token) : null;
-    if (!uname || !usersDb[uname]) {
-      return sendJson(res, 401, { ok: false, message: '請先登入再使用交易所' });
+    const uname = body.token ? await resolveCloudSession(body.token) : null;
+    if (!uname) {
+      return sendJson(res, 401, { ok: false, message: '请先登录再使用交易行' });
     }
     const itemId = String(body.itemId || '').trim();
     const askPrice = Math.round(Number(body.price) || 0);
@@ -2278,6 +2564,15 @@ function kickUserSessions(username, reason) {
         message: `定价超出交易行保护区间！当前允许定价：✦${minPrice.toLocaleString()} ~ ✦${maxPrice.toLocaleString()}（实时均价的 80%~125%）`
       });
     }
+    const synced = validBaseRev(body.baseRev); // 旧版网页不带版本号：只核对，不改它的存档
+    const { conflict, rec: seller } = await mutateUser(uname, current => {
+      const value = takeTradable(current.saveData ||= {}, catItem);
+      if (value === null) throw new UserStoreError(409, `云端存档里没有【${catItem.name}】，请等存档同步完成再上架。`);
+      if (ledger.excess(current) > 0) throw new UserStoreError(403, '这个存档的资产涨得比正常对局快太多，暂时不能上架，请联系管理员核对。');
+      if (!synced) return false;
+      ledger.shift(current, -value, relicPrice);
+    }, { token: body.token, baseRev: synced ? body.baseRev : undefined, saveWrite: true });
+    if (conflict) return sendSaveConflict(res, seller);
     const rawHours = Number(body.durationHours);
     const allowedHours = [6, 12, 24, 48, 72];
     const durationHours = allowedHours.includes(rawHours) ? rawHours : 24;
@@ -2290,7 +2585,7 @@ function kickUserSessions(username, reason) {
       durationHours,
       expiresAt: nowMs + durationHours * 3600 * 1000,
       sellerUsername: uname || null,
-      sellerName: cleanText(uname && usersDb[uname] ? usersDb[uname].nickname : (body.sellerName || '匿名行者')).slice(0, 14),
+      sellerName: cleanText(seller.nickname || '匿名行者').slice(0, 14),
       createdAt: nowMs
     };
     exchangeListings.push(listing);
@@ -2300,7 +2595,7 @@ function kickUserSessions(username, reason) {
     }
     const fee = Math.round(askPrice * EXCHANGE_COMMISSION);
     const net = askPrice - fee;
-    return sendJson(res, 200, { ok: true, listing, fee, net, currentPrice: catItem.currentPrice });
+    return sendJson(res, 200, { ok: true, rev: userRev(seller), listing, fee, net, currentPrice: catItem.currentPrice });
   }
 
   if (urlPath === '/api/exchange/buy' && req.method === 'POST') {
@@ -2309,6 +2604,8 @@ function kickUserSessions(username, reason) {
     const listingId = body.listingId ? String(body.listingId) : null;
     const catItem = exchangeItems[itemId];
     if (!catItem) return sendJson(res, 400, { ok: false, message: '未找到该商品。' });
+    const uname = body.token ? await resolveCloudSession(body.token) : null;
+    if (body.token && !uname) return sendJson(res, 401, { ok: false, message: '登录已过期，请重新登录。' });
 
     let chosenIdx = -1;
     if (listingId) {
@@ -2316,25 +2613,54 @@ function kickUserSessions(username, reason) {
     } else {
       let bestPrice = Infinity;
       exchangeListings.forEach((l, i) => {
-        if (l.itemId === itemId && l.price < bestPrice) { bestPrice = l.price; chosenIdx = i; }
+        if (l.itemId === itemId && l.price < bestPrice && (uname || !l.sellerUsername)) { bestPrice = l.price; chosenIdx = i; }
       });
     }
+    // 游客的余额只在浏览器里，服务器查不到
+    if (!uname && exchangeListings[chosenIdx]?.sellerUsername) return sendJson(res, 401, { ok: false, message: '这是玩家的挂单，请先登录账号再购买。' });
+    const askNow = chosenIdx !== -1 ? exchangeListings[chosenIdx].price : catItem.currentPrice;
+    if (Number(body.maxPrice) > 0 && askNow > Number(body.maxPrice) * 1.05) return sendJson(res, 409, { ok: false, message: `价格已变成 ✦${askNow.toLocaleString()}，请刷新后再买。` });
+    let buyerRev;
+    const charge = async sign => {
+      const { conflict, rec } = await mutateUser(uname, current => {
+        if (sign > 0 && ledger.trustedCredits((ledger.ensure(current, relicPrice), current)) < askNow) throw new UserStoreError(402, '✦ 断层币不足（以云端存档为准）。');
+        current.saveData.credits = (Number(current.saveData.credits) || 0) - sign * askNow;
+        ledger.shift(current, sign * (itemWorth - askNow), relicPrice); // 东西随后由网页放进仓库
+      }, { token: body.token, baseRev: sign > 0 && validBaseRev(body.baseRev) ? body.baseRev : undefined, saveWrite: true });
+      if (conflict) return rec;
+      buyerRev = userRev(rec);
+    };
+    const itemWorth = catItem.currentPrice;
 
     let paidPrice = catItem.currentPrice;
     if (chosenIdx !== -1) {
       const listing = exchangeListings.splice(chosenIdx, 1)[0];
       paidPrice = listing.price;
-      deliverExchangeSaleMail(listing, catItem);
+      try {
+        const stale = uname && await charge(1);
+        if (stale) {
+          exchangeListings.push(listing);
+          return sendSaveConflict(res, stale);
+        }
+        await deliverExchangeSaleMail(listing, catItem);
+      } catch (error) {
+        exchangeListings.push(listing);
+        if (buyerRev !== undefined) await charge(-1);
+        throw error;
+      }
       // Gradually push price up if bought at/above market, or nudge down if bargain
       if (paidPrice >= catItem.currentPrice * 0.97) adjustExchangePrice(catItem, 0.022);
       else adjustExchangePrice(catItem, -0.012);
     } else {
+      const stale = uname && await charge(1);
+      if (stale) return sendSaveConflict(res, stale);
       // Buy directly from live exchange liquidity -> slowly pushes market price UP!
       adjustExchangePrice(catItem, 0.025);
     }
     seedExchangeListings(); // Immediately replenish system orders if the item's book just emptied!
     return sendJson(res, 200, {
       ok: true,
+      ...(buyerRev !== undefined && { rev: buyerRev }),
       paidPrice,
       newPrice: catItem.currentPrice,
       item: {
@@ -2349,7 +2675,7 @@ function kickUserSessions(username, reason) {
 
   if (urlPath === '/api/exchange/cancel' && req.method === 'POST') {
     const body = await readJsonBody(req);
-    const uname = body.token ? resolveSession(body.token) : null;
+    const uname = body.token ? await resolveCloudSession(body.token) : null;
     const lid = String(body.listingId || '');
     // Owner only. Guest listings use the "ex_" prefix; system (NPC) listings can never be cancelled into free items.
     const idx = exchangeListings.findIndex(l => l.id === lid && !!uname && l.sellerUsername === uname);
@@ -2357,6 +2683,7 @@ function kickUserSessions(username, reason) {
     const removed = exchangeListings.splice(idx, 1)[0];
     const ci = exchangeItems[removed.itemId];
     seedExchangeListings();
+    if (ci) await mutateUser(uname, current => ledger.shift(current, ci.currentPrice || removed.price || 1000, relicPrice)).catch(() => {});
     const returnItem = ci ? {
       id: ci.id, name: ci.name, icon: ci.icon || '📦', rarity: ci.rarity || 'rare',
       value: ci.currentPrice || removed.price || 1000,
@@ -2372,13 +2699,14 @@ function kickUserSessions(username, reason) {
     sweepExpiredExchangeListings();
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     const tok = q.get('token') || '';
-    const uname = resolveSession(tok);
-    if (!uname || !usersDb[uname]) {
+    const uname = await resolveCloudSession(tok);
+    if (!uname) {
       const kick = kickedTokens.get(tok);
       return sendJson(res, 401, { ok: false, kicked: !!kick, message: kick ? kick.reason : '登录已过期，请重新登录。' });
     }
-    const mb = (usersDb[uname].saveData && Array.isArray(usersDb[uname].saveData.mailbox)) ? usersDb[uname].saveData.mailbox : [];
-    return sendJson(res, 200, { ok: true, mailbox: mb });
+    const { rec } = await mutateUser(uname, () => false, { token: tok });
+    const mb = Array.isArray(rec.saveData?.mailbox) ? rec.saveData.mailbox : [];
+    return sendJson(res, 200, { ok: true, rev: userRev(rec), mailbox: mb });
   }
 
   // ==================== NEW MULTI-BOARD GAME LEADERBOARD API (100% REAL PLAYERS + PER-WEAPON BOARDS!) ====================
@@ -2402,11 +2730,12 @@ function kickUserSessions(username, reason) {
       const wKills = sd.weaponKills || {};
       const wXp = sd.weaponXp || {};
       const wNames = sd.weaponCustomNames || {};
+      const ok = (key, v) => ledger.seen(u, key, v); // 存档写多少不算，服务器认的才算
 
       // Populate REAL per-weapon leaderboard entries (ONLY real players with kills or XP on that gun!)
       ALL_WEAPON_IDS.forEach(wid => {
-        const k = Number(wKills[wid]) || 0;
-        const xp = Number(wXp[wid]) || 0;
+        const k = ok('wk.' + wid, Number(wKills[wid]) || 0);
+        const xp = ok('wx.' + wid, Number(wXp[wid]) || 0);
         if (k > 0 || xp > 0) {
           const lv = Math.min(10, Math.floor(xp / 180) + 1);
           const score = Math.round(k * 18 + lv * 160 + xp * 0.6);
@@ -2426,24 +2755,24 @@ function kickUserSessions(username, reason) {
       return {
         uid: u.uid || 0,
         nickname: u.nickname || '行者',
-        extRank: Number(rbm.extraction != null ? rbm.extraction : st.rankPoints) || 100,
-        arenaRank: Number(rbm.arena) || 100,
-        bombRank: Number(rbm.bomb) || 100,
-        brRank: Number(rbm.br) || 100,
-        extractions: Number(extSt.extractions != null ? extSt.extractions : st.extractions) || 0,
-        extKills: Number(extSt.kills != null ? extSt.kills : st.kills) || 0,
-        extMatches: Number(extSt.matches != null ? extSt.matches : st.raids) || 0,
-        arenaWins: Number(arSt.wins != null ? arSt.wins : st.arenaWins) || 0,
-        arenaKills: Number(arSt.kills) || 0,
-        arenaMatches: Number(arSt.matches) || 0,
-        bombWins: Number(bmSt.wins) || 0,
-        bombKills: Number(bmSt.kills) || 0,
-        bombMatches: Number(bmSt.matches) || 0,
-        brWins: Number(brSt.wins) || 0,
-        brKills: Number(brSt.kills) || 0,
-        brMatches: Number(brSt.matches) || 0,
-        kills: Number(st.kills) || 0,
-        netWorth: Math.max(0, Math.round(credits + stashVal))
+        extRank: ok('rank.extraction', rankNum(rbm.extraction ?? st.rankPoints)),
+        arenaRank: ok('rank.arena', rankNum(rbm.arena)),
+        bombRank: ok('rank.bomb', rankNum(rbm.bomb)),
+        brRank: ok('rank.br', rankNum(rbm.br)),
+        extractions: ok('wins.extraction', Number(extSt.extractions != null ? extSt.extractions : st.extractions) || 0),
+        extKills: ok('kills.extraction', Number(extSt.kills != null ? extSt.kills : st.kills) || 0),
+        extMatches: ok('matches.extraction', Number(extSt.matches != null ? extSt.matches : st.raids) || 0),
+        arenaWins: ok('wins.arena', Number(arSt.wins != null ? arSt.wins : st.arenaWins) || 0),
+        arenaKills: ok('kills.arena', Number(arSt.kills) || 0),
+        arenaMatches: ok('matches.arena', Number(arSt.matches) || 0),
+        bombWins: ok('wins.bomb', Number(bmSt.wins) || 0),
+        bombKills: ok('kills.bomb', Number(bmSt.kills) || 0),
+        bombMatches: ok('matches.bomb', Number(bmSt.matches) || 0),
+        brWins: ok('wins.br', Number(brSt.wins) || 0),
+        brKills: ok('kills.br', Number(brSt.kills) || 0),
+        brMatches: ok('matches.br', Number(brSt.matches) || 0),
+        kills: ok('kills', Number(st.kills) || 0),
+        netWorth: Math.max(0, Math.round(credits + stashVal - ledger.excess(u)))
       };
     });
     ALL_WEAPON_IDS.forEach(wid => {
@@ -2488,6 +2817,16 @@ function kickUserSessions(username, reason) {
     'Content-Length': stat.size,
     'Access-Control-Allow-Origin': '*'
   };
+  const isMedia = /^\.(png|jpe?g|webp|svg|ico|glb|mp3|ogg|wav|woff2?)$/.test(ext);
+  if (isMedia) {
+    headers.ETag = await staticTag(fullPath, stat);
+    headers['Cache-Control'] = /[?&]v=/.test(req.url || '') ? 'public, max-age=2592000' : 'no-cache';
+    if (String(req.headers['if-none-match'] || '').replace(/W\//g, '').split(/\s*,\s*/).includes(headers.ETag)) {
+      delete headers['Content-Length'];
+      res.writeHead(304, headers);
+      return res.end();
+    }
+  }
   if (rel === 'version.json') headers['X-Eclipse-Server'] = '1'; // 供 js/net.js 判斷本機是否為遊戲伺服器
   if (ext === '.apk') {
     headers['Content-Disposition'] = 'attachment; filename="SectorZero.apk"';
@@ -2517,7 +2856,10 @@ function kickUserSessions(username, reason) {
 const server = http.createServer((req, res) => {
   handleRequest(req, res).catch(error => {
     console.error('[HTTP]', req.method, (req.url || '').split('?')[0], error);
-    if (!res.headersSent) sendJson(res, 500, { ok: false, message: '服务器内部错误。' });
+    if (!res.headersSent) {
+      const expected = error instanceof UserStoreError;
+      sendJson(res, expected ? error.status : 500, { ok: false, message: expected ? error.message : '服务器内部错误。' });
+    }
     else res.destroy();
   });
 });
@@ -2686,12 +3028,48 @@ function broadcastOnlineStats() {
   }
 }
 
-function leaveCurrentRoom(player) {
+// ---------- 断线重连 ----------
+// 断线不等于离开：座位留一分钟，凭 seat 回来还在原来的小队。改动要同步 cloudflare/worker.js
+const SEAT_HOLD_MS = 60000;
+const heldSeats = room => (room.seats = (room.seats || []).filter(s => s.until > Date.now()));
+const roomLoad = room => room.players.size + heldSeats(room).length;
+
+function resumeRoom(code, back, mode, mapId) {
+  const seed = Math.floor(Number(back.seed)), seat = String(back.seat || '');
+  let room = rooms.get(code);
+  if (room) {
+    if (room.seed !== seed) return null; // 同号的另一个房间
+    for (const p of [...room.players.values()]) {
+      if (p.seat !== seat) continue;
+      leaveCurrentRoom(p); // 旧连接还没发现自己断了，先请它离座
+      try { p.ws.terminate(); } catch { }
+    }
+    room.seats = heldSeats(room).filter(s => s.key !== seat);
+  } else {
+    // 人都掉光、或服务器重启过：按客户端记得的内容把房间原样重开，先后回来的人仍在一起
+    if (mode === 'hall' || !/^[A-HJ-NP-Z2-9]{4}$/.test(code) || !(seed > 0 && seed < 4294967296)) return null;
+    const squadSize = mode === 'duel' ? 1 : (mode === 'arena' ? 4 : (mode === 'bomb' ? 5 : Math.max(1, Math.min(4, Math.floor(Number(back.squadSize)) || 1))));
+    const squadCount = mode === 'br' ? Math.ceil(16 / squadSize) : (mode === 'extraction' ? (MAP_SQUAD_COUNTS[mapId] || 3) : 2);
+    room = {
+      id: code, name: '重连战局 #' + code, mode, mapId, squadSize, squadCount, maxPlayers: squadSize * squadCount,
+      aiBackfill: !!back.aiBackfill, matchedHumans: Math.max(0, Math.min(16, Math.floor(Number(back.matchedHumans)) || 0)),
+      difficulty: mode === 'extraction' && back.difficulty ? normExtractDiff(back.difficulty) : '',
+      seed, openedAt: Date.now() - Math.max(0, Math.min(3600, Number(back.elapsed) || 0)) * 1000,
+      hallData: null, players: new Map()
+    };
+  }
+  rooms.set(code, room);
+  return room;
+}
+
+function leaveCurrentRoom(player, dropped = false) {
   if (!player.roomId) return;
   const room = rooms.get(player.roomId);
   if (room) {
     room.players.delete(player.id);
-    broadcastRoom(room, { type: 'player_left', id: player.id, name: player.name });
+    const held = dropped && room.mode !== 'hall';
+    if (held) heldSeats(room).push({ key: player.seat, squadId: player.squadId, until: Date.now() + SEAT_HOLD_MS });
+    broadcastRoom(room, { type: 'player_left', id: player.id, name: player.name, dropped: held });
     if (room.players.size === 0) {
       rooms.delete(room.id);
     }
@@ -2770,7 +3148,7 @@ wss.on('connection', (ws, req) => {
         const allowMap = MAP_SQUAD_COUNTS[msg.mapId] || ((player.queueMode === 'br' || player.queueMode === 'arena' || player.queueMode === 'bomb') && typeof msg.mapId === 'string' && msg.mapId.length <= 32);
         player.queueMap = allowMap ? msg.mapId : 'cargo_bay';
         player.queueSquadSize = player.queueMode === 'duel' ? 1 : (player.queueMode === 'bomb' ? 5 : (player.queueMode === 'br' ? Math.max(1, Math.min(4, Number(msg.squadSize) || 1)) : Math.max(1, Math.min(4, Number(msg.squadSize) || 4))));
-        player.queueRank = Math.max(0, Number(msg.rankPoints) || 100);
+        player.queueRank = rankNum(msg.rankPoints);
         player.queueNoAi = !!msg.noAiBackfill;
         player.queueDiff = player.queueMode === 'extraction' ? normExtractDiff(msg.difficulty) : '';
         player.queueJoinedAt = Date.now();
@@ -2840,13 +3218,15 @@ wss.on('connection', (ws, req) => {
         const reqSquadSize = (reqMode === 'duel' || reqMode === 'br') ? 1 : (reqMode === 'arena' ? 4 : (reqMode === 'bomb' ? 5 : Math.max(1, Math.min(4, Number(msg.squadSize) || 4))));
         let room = null;
         let isByCode = false;
+        const back = msg.resume && typeof msg.resume === 'object' ? msg.resume : null;
         if (msg.roomId) {
-          room = rooms.get(String(msg.roomId).toUpperCase().trim());
+          const code = String(msg.roomId).toUpperCase().trim();
+          room = back ? resumeRoom(code, back, reqMode, reqMap) : rooms.get(code);
           isByCode = true;
         } else {
           for (const r of rooms.values()) {
             if (r.mode === 'hall') continue;
-            if (r.mode === reqMode && (reqMode !== 'extraction' || (r.mapId === reqMap && r.squadSize === reqSquadSize)) && r.players.size < r.maxPlayers) {
+            if (r.mode === reqMode && (reqMode !== 'extraction' || (r.mapId === reqMap && r.squadSize === reqSquadSize)) && roomLoad(r) < r.maxPlayers) {
               room = r;
               break;
             }
@@ -2873,11 +3253,11 @@ wss.on('connection', (ws, req) => {
           send(ws, { type: 'error', message: '找不到该房间号或对方收藏大厅已关闭，请检查后重试。' });
           return;
         }
-        if (room.players.size >= room.maxPlayers) {
+        if (roomLoad(room) >= room.maxPlayers) {
           send(ws, { type: 'error', message: '房间已满员。' });
           return;
         }
-        joinRoom(player, room, isByCode && (room.mode === 'extraction' || room.mode === 'hall'));
+        joinRoom(player, room, isByCode && (room.mode === 'extraction' || room.mode === 'hall'), back);
         if (room.mode !== 'hall') {
           const rMsg = JSON.stringify({ type: 'room_list', rooms: getRoomList() });
           for (const cws of clients.keys()) { if (cws.readyState === 1) try { cws.send(rMsg); } catch {} }
@@ -2901,6 +3281,7 @@ wss.on('connection', (ws, req) => {
         player.slot = msg.slot || 1;
         player.spd = Number(msg.spd) || 0;
         player.crouching = !!msg.crouching;
+        player.down = !!msg.down;
         player.ads = !!msg.ads;
         player.sliding = !!msg.sliding;
         player.inspecting = !!msg.inspecting;
@@ -2940,6 +3321,7 @@ wss.on('connection', (ws, req) => {
           alive: player.alive,
           spd: player.spd,
           crouching: player.crouching,
+          down: !!player.down,
           ads: player.ads,
           sliding: player.sliding,
           inspecting: player.inspecting,
@@ -2948,6 +3330,30 @@ wss.on('connection', (ws, req) => {
           slash: player.slash,
           velY: player.velY
         }, ws);
+        break;
+      }
+
+      case 'squad_revive': {
+        // 只能扶起同房同队、确实倒地而且就在身边的人
+        const room = rooms.get(player.roomId);
+        const mate = room && room.players.get(msg.targetId);
+        if (!mate || mate.id === player.id || mate.squadId !== player.squadId || !mate.down || !player.alive || player.down) return;
+        if (Math.hypot(mate.x - player.x, mate.z - player.z) > 6) return;
+        mate.down = false;
+        send(mate.ws, { type: 'receive_revive', fromName: player.name });
+        break;
+      }
+
+      // 突袭里的暴露信号：只转发给同房间的人，位置与频率都限制住
+      case 'raid_signal': {
+        const room = rooms.get(player.roomId);
+        const x = Number(msg.x), z = Number(msg.z), now = Date.now();
+        if (!room || room.mode !== 'extraction' || !player.alive || !(Math.abs(x) <= 700 && Math.abs(z) <= 700)) return;
+        const kind = msg.kind === 'portal' ? 'portal' : 'relic';
+        player.signalAt ||= {};
+        if (now - (player.signalAt[kind] || 0) < (kind === 'portal' ? 6000 : 15000)) return;
+        player.signalAt[kind] = now;
+        broadcastRoom(room, { type: 'raid_signal', kind, x: Math.round(x), z: Math.round(z), name: cleanText(msg.name).slice(0, 20), id: player.id, squadId: player.squadId }, ws);
         break;
       }
 
@@ -3099,23 +3505,26 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     removeFromQueue(player);
-    leaveCurrentRoom(player);
+    leaveCurrentRoom(player, true);
     clients.delete(ws);
     tryMatchQueue();
     broadcastOnlineStats();
   });
 });
 
-function joinRoom(player, room, preferFirstSquad = false) {
+function joinRoom(player, room, preferFirstSquad = false, back = null) {
   // Assign squadId (1..room.squadCount), max room.squadSize players per squad
   const counts = {};
   for (let s = 1; s <= room.squadCount; s++) counts[s] = 0;
   for (const p of room.players.values()) {
     counts[p.squadId] = (counts[p.squadId] || 0) + 1;
   }
+  for (const s of heldSeats(room)) counts[s.squadId]++;
 
   let assignedSquad = 1;
-  if (preferFirstSquad && counts[1] < room.squadSize) {
+  if (back && counts[Number(back.squadId)] < room.squadSize) {
+    assignedSquad = Number(back.squadId);
+  } else if (preferFirstSquad && counts[1] < room.squadSize) {
     assignedSquad = 1;
   } else {
     // Pick squad with fewest members (so solo/random players spread across rival squads)
@@ -3132,7 +3541,10 @@ function joinRoom(player, room, preferFirstSquad = false) {
   player.squadId = assignedSquad;
   player.team = 'squad_' + assignedSquad;
   player.roomId = room.id;
+  player.seat = crypto.randomBytes(12).toString('base64url');
   room.players.set(player.id, player);
+  room.openedAt ||= Date.now();
+  room.seed ||= crypto.randomInt(1, 4294967295); // 风暴与撤离点开关按它推算，全房一致
 
   const peers = [];
   for (const p of room.players.values()) {
@@ -3158,11 +3570,14 @@ function joinRoom(player, room, preferFirstSquad = false) {
       aiBackfill: !!room.aiBackfill,
       matchedHumans: room.matchedHumans || room.players.size,
       difficulty: room.difficulty || '',
+      seed: room.seed,
+      elapsed: Math.round((Date.now() - room.openedAt) / 100) / 10,
       hallData: room.hallData || null
     },
     yourId: player.id,
     yourSquadId: player.squadId,
     yourTeam: player.team,
+    seat: player.seat,
     peers
   });
 
@@ -3172,7 +3587,7 @@ function joinRoom(player, room, preferFirstSquad = false) {
       id: player.id, name: player.name, squadId: player.squadId, team: player.team, operatorId: player.operatorId,
       weaponId: player.weaponId, skinId: player.skinId,
       helmetId: player.helmetId || '', armorId: player.armorId || '', backpackId: player.backpackId || '',
-      x: player.x, y: player.y, z: player.z, yaw: player.yaw, hp: player.hp, alive: true
+      x: player.x, y: player.y, z: player.z, yaw: player.yaw, hp: player.hp, alive: true, back: !!back
     }
   }, player.ws);
 }

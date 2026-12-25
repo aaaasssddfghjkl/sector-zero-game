@@ -148,7 +148,7 @@ window.GameMap = (function () {
         gl_FragColor=vec4(sky,1.);
       `);
     }
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 16), mat);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(radius, 18, 12), mat);
     dome.renderOrder = -10;
     dome.frustumCulled = false;
     dome.userData.baseHorizonColor = horizonCol.clone();
@@ -569,7 +569,7 @@ window.GameMap = (function () {
     const css = n => '#' + n.toString(16).padStart(6,'0');
     const A = css(th.accentA), B = css(th.accentB);
     const palette = [A,B,'#ffce34','#0c0a1e','#29253e','#bbc6ef','#f9f6ff','#ff2b95'];
-    const labels = [district.sign,district.advert,'星蝕快線','斷層通訊'];
+    const labels = [district.sign,district.advert,'星蚀快线','断层通讯'];
     labels.forEach((label,i)=>{
       ctx.save();
       ctx.translate((i%2)*512,Math.floor(i/2)*256);
@@ -582,8 +582,8 @@ window.GameMap = (function () {
       ctx.fillStyle=ink;
       for(let k=0;k<8;k++) ctx.fillRect(33+k*15,29,9,13);
       ctx.font='bold 26px sans-serif';
-      ctx.fillText('第 '+district.number+' 區',164,46);
-      ctx.font='900 76px "Microsoft JhengHei",sans-serif';
+      ctx.fillText('第 '+district.number+' 区',164,46);
+      ctx.font='900 76px "Microsoft YaHei","Microsoft JhengHei",sans-serif';
       ctx.shadowColor=ink; ctx.shadowBlur=12;
       ctx.fillStyle='#ffffff'; ctx.fillText(label,26,142,310);
       ctx.shadowBlur=0; ctx.lineWidth=12;
@@ -591,8 +591,8 @@ window.GameMap = (function () {
       ctx.fillStyle='#0e0921';ctx.beginPath();ctx.arc(421,114,43,0,Math.PI*2);ctx.fill();
       ctx.fillStyle='#fff';ctx.font='bold 50px sans-serif';ctx.fillText(district.number,393,132);
       ctx.fillStyle=ink;ctx.fillRect(31,170,297,5);
-      ctx.font='bold 27px "Microsoft JhengHei",sans-serif';
-      ctx.fillText(['中央站  ▸  轉乘月台','新世代能源計畫','環城線  ▸  全日運行','連接城市每個角落'][i],30,221);
+      ctx.font='bold 27px "Microsoft YaHei","Microsoft JhengHei",sans-serif';
+      ctx.fillText(['中央站  ▸  转乘月台','新世代能源计划','环城线  ▸  全日运行','连接城市每个角落'][i],30,221);
       ctx.fillStyle='#ffffff';
       for(let k=0;k<18;k++)ctx.fillRect(353+k*7,194,1+(k*7)%5,28);
       ctx.fillStyle='rgba(4,3,26,.23)';
@@ -653,7 +653,7 @@ window.GameMap = (function () {
       put(geo,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,t);
     }
     function ring(x,y,z,r,thickness,t,tilt=0,yaw=0) {
-      put(new THREE.TorusGeometry(r,thickness,compact?5:7,compact?28:48)
+      put(new THREE.TorusGeometry(r,thickness,5,compact?16:22)
         .rotateX(tilt).rotateY(yaw),x,y,z,t);
     }
     function sign(x,y,z,w,h,t,angle=0,floating=false) {
@@ -1303,7 +1303,7 @@ window.GameMap = (function () {
     const isHall = mapId === 'collection_hall';
     const MEGA_SHAPE_SPECS = {
       cargo_bay: {
-        shapeLabel: '横向海港矩形 960×520m',
+        shapeLabel: '',
         halfX: 480,
         halfZ: 260,
         cutouts: [],
@@ -1313,7 +1313,7 @@ window.GameMap = (function () {
           { id: 'core', name: '⚡ 中央量子金库', x: 0, z: 0, color: '#ffd038', tier: 2 },
           { id: 'west_pier', name: '⚓ 西港区货柜码头', x: -355, z: 125, color: '#38d986', tier: 2 },
           { id: 'lab', name: '🧬 西北科研学院', x: -290, z: -155, color: '#38a8ff', tier: 2 },
-          { id: 'airfield', name: '✈️ 北翼航空跑道', x: 45, z: -185, color: '#2cf4ff', tier: 2 },
+          { id: 'airfield', name: '✈️ 北翼航空跑道', x: 75, z: -168, color: '#2cf4ff', tier: 2 },
           { id: 'datacenter', name: '💻 东北云端机房', x: 355, z: -135, color: '#c070ff', tier: 2 },
           { id: 'armory', name: '🔫 东区军械兵工厂', x: 385, z: 45, color: '#ff6b81', tier: 2 },
           { id: 'radar', name: '🛰️ 东南深空雷达站', x: 280, z: 185, color: '#ffd038', tier: 2 },
@@ -1323,7 +1323,7 @@ window.GameMap = (function () {
         extractPoints: [
           { name: '🟢 西湾渔港撤离点 (6s)', x: -442, z: 115, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
           { name: '🟢 东端海运撤离点 (6s)', x: 442, z: -115, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 北跑道拉闸撤离 (4s)', x: 15, z: -232, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '🔐 北跑道雷达撤离 (4s)', x: -18, z: -232, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
           { name: '💰 南堤付费专机撤离 (3s · ✦5,000)', x: 140, z: 232, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
           { name: '🟢 西北悬崖信标 (6s)', x: -435, z: -215, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
           { name: '💰 东南游艇快撤 (3s · ✦5,000)', x: 435, z: 215, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
@@ -1334,7 +1334,7 @@ window.GameMap = (function () {
         ]
       },
       frost_harbor: {
-        shapeLabel: 'L型极地半岛 860×760m',
+        shapeLabel: '',
         halfX: 430,
         halfZ: 380,
         cutouts: [
@@ -1356,7 +1356,7 @@ window.GameMap = (function () {
         extractPoints: [
           { name: '🟢 北岬破冰艇撤离 (6s)', x: -215, z: -342, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
           { name: '🟢 西南冰原缆车撤离 (6s)', x: -385, z: 335, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 东半岛拉闸雪橇撤离 (4s)', x: 385, z: 15, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '🔐 东半岛雷达雪橇撤离 (4s)', x: 385, z: 15, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
           { name: '💰 南极钻井付费直升机 (3s · ✦5,000)', x: 135, z: 342, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
           { name: '💰 东南极光站专机快撤 (3s · ✦5,000)', x: 385, z: 335, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
         ],
@@ -1366,7 +1366,7 @@ window.GameMap = (function () {
         ]
       },
       red_reactor: {
-        shapeLabel: '纵向工业峡谷 520×960m',
+        shapeLabel: '',
         halfX: 260,
         halfZ: 480,
         cutouts: [],
@@ -1386,7 +1386,7 @@ window.GameMap = (function () {
         extractPoints: [
           { name: '🟢 北大坝顶高速撤离 (6s)', x: -110, z: -442, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
           { name: '🟢 南峡谷货运撤离点 (6s)', x: 110, z: 442, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 西峡谷拉闸矿车撤离 (4s)', x: -222, z: 120, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '🔐 西峡谷雷达矿车撤离 (4s)', x: -222, z: 120, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
           { name: '💰 东崖付费货运索道 (3s · ✦5,000)', x: 222, z: -120, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
           { name: '🟢 东北炼油塔信标 (6s)', x: 210, z: -420, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
           { name: '💰 西南废料场快撤 (3s · ✦5,000)', x: -210, z: 420, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
@@ -1397,7 +1397,7 @@ window.GameMap = (function () {
         ]
       },
       sand_citadel: {
-        shapeLabel: 'T型断层要塞 880×740m',
+        shapeLabel: '',
         halfX: 440,
         halfZ: 370,
         cutouts: [
@@ -1420,7 +1420,7 @@ window.GameMap = (function () {
         extractPoints: [
           { name: '🟢 西绿洲沙丘撤离 (6s)', x: -395, z: -135, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
           { name: '🟢 东泵站沙海撤离 (6s)', x: 395, z: -135, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 南峡谷T口拉闸撤离 (4s)', x: 0, z: 332, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '🔐 南峡谷T口雷达撤离 (4s)', x: 0, z: 332, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
           { name: '💰 北空港付费运输机 (3s · ✦5,000)', x: 120, z: -332, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
           { name: '💰 东北崖边快撤信标 (3s · ✦5,000)', x: 385, z: -320, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
         ],
@@ -1430,7 +1430,7 @@ window.GameMap = (function () {
         ]
       },
       void_citadel: {
-        shapeLabel: '十字浮空裂隙岛 860×860m',
+        shapeLabel: '',
         halfX: 430,
         halfZ: 430,
         cutouts: [
@@ -1459,7 +1459,7 @@ window.GameMap = (function () {
         extractPoints: [
           { name: '🟢 北翼星门撤离台 (6s)', x: -65, z: -392, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
           { name: '🟢 南翼虚空滑翔撤离 (6s)', x: 65, z: 392, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 西翼基因库拉闸快撤 (4s)', x: -392, z: -55, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+          { name: '🔐 西翼基因库雷达撤离 (4s)', x: -392, z: -55, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
           { name: '💰 东翼要塞付费折跃机 (3s · ✦5,000)', x: 392, z: 55, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
         ],
         portals: [
@@ -2431,7 +2431,12 @@ window.GameMap = (function () {
       }
       addBox(cx, y, cz, spanW, 1.2, spanD, matRoof, false);
       addBox(cx, y + 0.70, cz, spanW + 0.24, 0.16, spanD + 0.24, trimMat, false);
-      addBox(cx, y - 0.68, cz, spanW + 0.24, 0.14, spanD + 0.24, trimMat, false);
+      // 底面只留两条灯带：整片发光板从下面看就是一块青色天花板
+      const along = spanW > spanD;
+      for (const s of [-1, 1]) {
+        addBox(cx + (along ? 0 : s * spanW / 2), y - 0.68, cz + (along ? s * spanD / 2 : 0),
+          along ? spanW + 0.24 : 0.3, 0.14, along ? 0.3 : spanD + 0.24, trimMat, false);
+      }
     }
 
     // Sleek Sci-Fi Cyber Streetlamp (solid pole so player cannot walk through it!)
@@ -2714,7 +2719,7 @@ window.GameMap = (function () {
       addBox(2.35, 0.03, 4.5, 0.10, 0.05, 17, matHallGold, false);
 
       // 主展台外圍的地面導引線。
-      const heroRing = new THREE.Mesh(new THREE.RingGeometry(1.89, 1.94, 48), new THREE.MeshBasicMaterial({ color: 0x2cf4ff, transparent: true, opacity: 0.34, depthWrite: false }));
+      const heroRing = new THREE.Mesh(new THREE.RingGeometry(1.89, 1.94, 28), new THREE.MeshBasicMaterial({ color: 0x2cf4ff, transparent: true, opacity: 0.34, depthWrite: false }));
       heroRing.rotation.x = -Math.PI / 2;
       heroRing.position.set(0, 0.05, -4);
       mapGroup.add(heroRing);
@@ -2774,7 +2779,7 @@ window.GameMap = (function () {
       bCtx.fillStyle = '#ffd038';
       bCtx.font = 'bold 26px Segoe UI, Microsoft YaHei, sans-serif';
       bCtx.textAlign = 'center';
-      bCtx.fillText('星蝕藝術展館 // 大紅藏品陳列廳', 512, 62);
+      bCtx.fillText('星蚀艺术展馆 // 大红藏品陈列厅', 512, 62);
       bCtx.fillStyle = '#ffffff';
       bCtx.font = 'bold 52px Segoe UI, Microsoft YaHei, sans-serif';
       bCtx.fillText(`🏛️ ${hostName} 的收藏展示室`, 512, 134);
@@ -2824,7 +2829,7 @@ window.GameMap = (function () {
           // 2) Illuminated LED rim ring + top display cap
           const rimColor = hasRelic ? 0xff4d66 : 0x5c4650;
           const topRim = new THREE.Mesh(
-            new THREE.TorusGeometry(slot.hero ? 0.52 : 0.36, 0.022, 8, 24),
+            new THREE.TorusGeometry(slot.hero ? 0.52 : 0.36, 0.022, 6, 18),
             new THREE.MeshBasicMaterial({ color: rimColor })
           );
           topRim.rotation.x = Math.PI / 2;
@@ -2942,14 +2947,14 @@ window.GameMap = (function () {
       // Giant Glowing Central Reactor Core + 4 Cooling Towers
       // 實體內核＋半透明能量罩，避免中央反應爐看起來像可穿過的空心透明柱
       const coreInner = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.2, 2.35, 16, 16),
+        new THREE.CylinderGeometry(2.2, 2.35, 16, 12),
         new THREE.MeshStandardMaterial({ color: 0x3b1208, emissive: 0xff4500, emissiveIntensity: 0.85, roughness: 0.35, metalness: 0.45 })
       );
       coreInner.position.set(0, 8, 0);
       addFixedMesh(coreInner);
       wallMeshes.push(coreInner);
       const coreMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(3.2, 3.2, 16, 16),
+        new THREE.CylinderGeometry(3.2, 3.2, 16, 12),
         new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide })
       );
       coreMesh.position.set(0, 8, 0);
@@ -2963,7 +2968,7 @@ window.GameMap = (function () {
 
       [[-24, -24], [24, -24], [-24, 24], [24, 24]].forEach(([tx, tz]) => {
         addCylinderPillar(tx, tz, 5.2, 14, matWall);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.35, 8, 20), matNeonA);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.35, 6, 16), matNeonA);
         ring.rotation.x = Math.PI / 2;
         ring.position.set(tx, 10, tz);
         mapGroup.add(ring);
@@ -3247,7 +3252,7 @@ window.GameMap = (function () {
 
         // 2 High-Value District Loot Crates (inside + exterior cover)
         crateDefs.push(
-          { x: d.x - 3.5, z: d.z, tier: dTier, name: `${d.name} · 核心保险箱` },
+          { x: d.x - 3.5, z: d.z, tier: dTier, name: `${d.name} · 核心保险柜` },
           { x: d.x + (isInsidePlayable(d.x + 22, d.z + 10, 4) ? 22 : 9), z: d.z + 10, tier: Math.max(0, dTier - 1), name: `${d.name} · 战术补给箱` }
         );
 
@@ -3276,6 +3281,68 @@ window.GameMap = (function () {
           terminals.push({ id: `term_poi_${idx}`, type: tt.type, name: tt.name, label: tt.name, x: d.x + 6, z: d.z - 5, used: false, screen: scr, beacon, mesh: tGrp });
         }
       });
+
+      // Spawn Mid-Ground Tactical Cover Clusters: shipping containers, low barricades & lane markers in forward sightlines
+      if (activeSpec && Array.isArray(activeSpec.playerSpawns)) {
+        const clearOfPoiAndSpawn = (x, z, pad = 10) => {
+          if (!isInsidePlayable(x, z, pad)) return false;
+          for (const sp of activeSpec.playerSpawns) {
+            if (Math.hypot(x - sp[0], z - sp[1]) < 11) return false;
+          }
+          for (const pz of poiZones) {
+            if (Math.hypot(x - pz.x, z - pz.z) < 28) return false;
+          }
+          return true;
+        };
+        activeSpec.playerSpawns.forEach((sp, spIdx) => {
+          const sx = sp[0], sz = sp[1];
+          const len = Math.hypot(sx, sz) || 1;
+          const fx = -sx / len, fz = -sz / len; // forward toward map center
+          const rx = -fz, rz = fx;              // perpendicular flank axis
+          const alongX = Math.abs(fx) >= Math.abs(fz);
+          const cMat = spIdx % 2 === 0 ? matSubA : matSubB;
+          const nMat = spIdx % 2 === 0 ? matNeonA : matNeonB;
+
+          // 1. Mid-ground shipping container (left-forward ~24m)
+          const c1x = sx + fx * 24 + rx * -9;
+          const c1z = sz + fz * 24 + rz * -9;
+          if (clearOfPoiAndSpawn(c1x, c1z, 8)) {
+            const cw = alongX ? 2.8 : 6.4, cd = alongX ? 6.4 : 2.8;
+            addBox(c1x, 1.5, c1z, cw, 3.0, cd, cMat);
+            addBox(c1x, 3.08, c1z, cw + 0.08, 0.14, cd + 0.08, nMat, false);
+          }
+
+          // 2. Right-forward concrete jersey barricade + tactical flank crate (~18m)
+          const b1x = sx + fx * 18 + rx * 7.5;
+          const b1z = sz + fz * 18 + rz * 7.5;
+          if (clearOfPoiAndSpawn(b1x, b1z, 6)) {
+            const bw = alongX ? 1.5 : 4.8, bd = alongX ? 4.8 : 1.5;
+            addBox(b1x, 0.72, b1z, bw, 1.44, bd, matCover);
+            addBox(b1x, 1.49, b1z, bw + 0.05, 0.1, bd + 0.05, nMat, false);
+          }
+
+          // 3. Farther mid-range stacked container checkpoint (~36m)
+          const c2x = sx + fx * 36 + rx * 5.5;
+          const c2z = sz + fz * 36 + rz * 5.5;
+          if (clearOfPoiAndSpawn(c2x, c2z, 8)) {
+            const cw2 = alongX ? 6.2 : 2.8, cd2 = alongX ? 2.8 : 6.2;
+            addBox(c2x, 1.45, c2z, cw2, 2.9, cd2, matVault);
+            addBox(c2x, 4.1, c2z, cw2 * 0.84, 2.4, cd2 * 0.92, cMat);
+          }
+
+          // 4. Low tactical waist cover & glowing ground lane strips (~14m forward)
+          const l1x = sx + fx * 13.5 + rx * -2.2;
+          const l1z = sz + fz * 13.5 + rz * -2.2;
+          if (clearOfPoiAndSpawn(l1x, l1z, 5)) {
+            const lw = alongX ? 1.2 : 3.6, ld = alongX ? 3.6 : 1.2;
+            addBox(l1x, 0.62, l1z, lw, 1.24, ld, matCover);
+          }
+          const stripX = sx + fx * 22, stripZ = sz + fz * 22;
+          if (isInsidePlayable(stripX, stripZ, 6)) {
+            addBox(stripX, 0.05, stripZ, alongX ? 14 : 0.45, 0.06, alongX ? 0.45 : 14, nMat, false);
+          }
+        });
+      }
 
     } else if (isMegaBr) {
       const brPoiRoster = [
@@ -3453,12 +3520,12 @@ window.GameMap = (function () {
       const exLocs = (activeSpec && activeSpec.extractPoints) ? activeSpec.extractPoints : [
         { name: '🟢 北穹免费撤离信标 (6s)', x: 0, z: -138, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
         { name: '🟢 南港免费撤离信标 (6s)', x: 0, z: 138,  exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-        { name: '🔐 西翼拉闸快撤点 (4s · 需启动建筑雷达)', x: -138, z: 0, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+        { name: '🔐 西翼雷达撤离 (4s · 先启动雷达终端)', x: -138, z: 0, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
         { name: '💰 东翼付费极速撤离 (3s · ✦5,000)', x: 138, z: 0, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
       ];
       exLocs.forEach(ex => {
         const ring = new THREE.Mesh(
-          new THREE.RingGeometry(3.8, 4.7, 36),
+          new THREE.RingGeometry(3.8, 4.7, 24),
           new THREE.MeshBasicMaterial({ color: ex.ringCol, side: THREE.DoubleSide })
         );
         ring.rotation.x = -Math.PI / 2;
@@ -3466,7 +3533,7 @@ window.GameMap = (function () {
         mapGroup.add(ring);
 
         const beam = new THREE.Mesh(
-          new THREE.CylinderGeometry(4.0, 4.0, 40, 24, 1, true),
+          new THREE.CylinderGeometry(4.0, 4.0, 40, 16, 1, true),
           new THREE.MeshBasicMaterial({ color: ex.beamCol, transparent: true, opacity: 0.17, side: THREE.DoubleSide })
         );
         beam.position.set(ex.x, 20, ex.z);
@@ -3483,7 +3550,7 @@ window.GameMap = (function () {
         { id: 'β', name: 'β 裂隙塔 · 东翼枢纽', x: 42, z: -28, color: 0xffc42e }
       ].forEach(site => {
         const ring = new THREE.Mesh(
-          new THREE.RingGeometry(4.2, 5.2, 36),
+          new THREE.RingGeometry(4.2, 5.2, 24),
           new THREE.MeshBasicMaterial({ color: site.color, side: THREE.DoubleSide })
         );
         ring.rotation.x = -Math.PI / 2;
@@ -3491,7 +3558,7 @@ window.GameMap = (function () {
         mapGroup.add(ring);
 
         const beam = new THREE.Mesh(
-          new THREE.CylinderGeometry(4.4, 4.4, 28, 20, 1, true),
+          new THREE.CylinderGeometry(4.4, 4.4, 28, 14, 1, true),
           new THREE.MeshBasicMaterial({ color: site.color, transparent: true, opacity: 0.14, side: THREE.DoubleSide })
         );
         beam.position.set(site.x, 14, site.z);
@@ -3535,12 +3602,12 @@ window.GameMap = (function () {
         const makeGate = (pos, target) => {
           const g = new THREE.Group();
           const torus = new THREE.Mesh(
-            new THREE.TorusGeometry(2.2, 0.22, 12, 32),
+            new THREE.TorusGeometry(2.2, 0.22, 8, 22),
             new THREE.MeshBasicMaterial({ color: pr.color })
           );
           torus.position.y = 2.4;
           const disc = new THREE.Mesh(
-            new THREE.CircleGeometry(2.05, 24),
+            new THREE.CircleGeometry(2.05, 18),
             new THREE.MeshBasicMaterial({ color: pr.color, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
           );
           disc.position.y = 2.4;
@@ -3605,7 +3672,7 @@ window.GameMap = (function () {
         new THREE.MeshBasicMaterial({ color: 0xffd038 })
       );
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(1.8, 0.12, 10, 28),
+        new THREE.TorusGeometry(1.8, 0.12, 6, 18),
         new THREE.MeshBasicMaterial({ color: 0x2cf4ff })
       );
       cg.add(oct, ring);
@@ -3615,7 +3682,7 @@ window.GameMap = (function () {
     } else if (mode === 'duel') {
       // Shrinking 3D Crimson Forcefield Arena Ring (48m -> 12m!)
       const rMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(48, 48, 12, 48, 1, true),
+        new THREE.CylinderGeometry(48, 48, 12, 32, 1, true),
         new THREE.MeshBasicMaterial({ color: 0xff2a55, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
       );
       rMesh.position.set(0, 6, 0);
@@ -3631,13 +3698,13 @@ window.GameMap = (function () {
       const nextCx = Math.max(-520, Math.min(520, cx + Math.cos(angNext) * distNext));
       const nextCz = Math.max(-520, Math.min(520, cz + Math.sin(angNext) * distNext));
       const brMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(initR, initR, 140, 64, 1, true),
+        new THREE.CylinderGeometry(initR, initR, 140, 40, 1, true),
         new THREE.MeshBasicMaterial({ color: 0x10ff88, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
       );
       brMesh.position.set(cx, 70, cz);
       mapGroup.add(brMesh);
       const brGround = new THREE.Mesh(
-        new THREE.RingGeometry(initR - 2.4, initR + 2.4, 64),
+        new THREE.RingGeometry(initR - 2.4, initR + 2.4, 40),
         new THREE.MeshBasicMaterial({ color: 0x10ff88, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
       );
       brGround.rotation.x = -Math.PI / 2;
@@ -3919,7 +3986,7 @@ window.GameMap = (function () {
       mapHalfSize: mapHalf,
       mapHalfX,
       mapHalfZ,
-      shapeLabel: isMegaBr ? '1800×1800m 超巨型正方形吃鸡战区' : (activeSpec ? activeSpec.shapeLabel : (isRange ? '战术靶场' : '标准战区')),
+      shapeLabel: '',
       cutouts: mapCutouts,
       outlinePoly,
       playerSpawns: activeSpec ? activeSpec.playerSpawns : null,

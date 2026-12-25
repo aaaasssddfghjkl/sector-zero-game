@@ -3,10 +3,15 @@ window.GameI18n = (function () {
   let currentLang = 'zh-CN';
   let mathMode = false;
   let observer = null;
-  let applying = false;
 
   // 1. Traditional Chinese Phrase Overrides (zh-CN -> zh-TW, compiled longest-match-first single-pass)
   const TW_PHRASES = [
+    // 一字多用：逐字转会选错的词
+    ['公里', '公里'], ['里程', '里程'], ['英里', '英里'], ['海里', '海里'], ['邻里', '鄰里'], ['千里', '千里'], ['万里', '萬里'], ['里长', '里長'],
+    ['复制', '複製'], ['重复', '重複'], ['复合', '複合'], ['复用', '複用'], ['关系', '關係'], ['联系', '聯繫'], ['系数', '係數'], ['家伙', '傢伙'], ['一只', '一隻'],
+    ['注意', '注意'], ['关注', '關注'], ['专注', '專注'], ['注入', '注入'], ['规划', '規劃'], ['计划', '計劃'], ['划线', '劃線'], ['佣金', '佣金'], ['尽管', '儘管'],
+    ['抵御', '抵禦'], ['松手', '鬆手'], ['松开', '鬆開'], ['放松', '放鬆'], ['折叠', '摺疊'], ['折', '折'],
+    ['小周', '小周'], ['周围', '周圍'], ['制品', '製品'], ['重制', '重製'], ['日志', '日誌'], ['尽快', '儘快'],
     // 電腦／行動裝置（含最長短語保護紙本筆記本，筆電類轉為台灣慣用「筆電／筆記型電腦」）
     ['笔记本电脑', '筆記型電腦'], ['军用战术笔记本', '軍用戰術筆電'], ['战术笔记本', '戰術筆電'],
     ['纸质笔记本', '紙質筆記本'], ['实验笔记本', '實驗筆記本'], ['手写笔记本', '手寫筆記本'],
@@ -138,6 +143,9 @@ window.GameI18n = (function () {
      '廢舊電路板銅芯線束鋰電池壓縮糧光學鏡片高能容組醫用納米凝膠備用芯加密據神經口便攜示波微型雷達陣列軍硬盤賽博義眼原型算力卡陀螺儀黃金芯片機密藍圖聚變反應天網矩陣高強鈦螺栓盒軍規絕緣膠卷對講核充電寶氫燃料罐偵察飛控熱成像星軌機械腕表磁軌加速線圈筆記本純度星金錠液氮提純瓶刀片服務器典藏陳釀鎏金獅雕像量子處理器皇冠奇點容器回收商交易行行情買賣掛單撤單成交歷史持倉槓桿強平保證金利息破產'],
     ['枪管握把枪托弹鼓制退消焰补偿反射全息红点棱镜热感锁敌穿甲虚空零噪碳纤维竞赛电磁超频折叠轻量重型狙击步枪冲锋霰弹左轮轻机枪太刀武士苦无镰刀皮肤涂装外观饰品商城特惠礼包免费领取邮寄附件未读已读清空发送广播全服公告频道昵称密码注册账号同步云端登出切换账号语言简体繁体英文画面质量低中高极清目标帧率不限显示实时帧数恢复默认教程新手引导跳过上一步下一步靶场练习生涯统计总击杀总撤离最高价值带出响与',
      '槍管握把槍托彈鼓制退消焰補償反射全息紅點稜鏡熱感鎖敵穿甲虛空零噪碳纖維競賽電磁超頻摺疊輕量重型狙擊步槍衝鋒霰彈左輪輕機槍太刀武士苦無鐮刀皮膚塗裝外觀飾品商城特惠禮包免費領取郵寄附件未讀已讀清空發送廣播全服公告頻道暱稱密碼註冊帳號同步雲端登出切換帳號語言簡體繁體英文畫面質量低中高極清目標幀率不限顯示實時幀數恢復默認教程新手引導跳過上一步下一步靶場練習生涯統計總擊殺總撤離最高價值帶出響與'],
+    ['邻惯拨忆昼儿赶里', '鄰慣撥憶晝兒趕裡'],
+    ['储纽译溃签桥坞舰钻坝栈垄鲸拦绍罗驻评碍砺辐颈耸宫娇脏浆渔缆驼铃贸惩汉濒台搜峰镟',
+     '儲紐譯潰簽橋塢艦鑽壩棧壟鯨攔紹羅駐評礙礪輻頸聳宮嬌髒漿漁纜駝鈴貿懲漢瀕台搜峰鏇'],
     ['阁库剑锋阵归览阅辞诸戏荡宝锻筹账币赏斩颅尽寻罢阖枢灵铠枪铳劲载军营义驿敌师书蛰阙澜鸮蝎枭钴',
      '閣庫劍鋒陣歸覽閱辭諸戲蕩寶鍛籌帳幣賞斬顱盡尋罷闔樞靈鎧槍銃勁載軍營義驛敵師書蟄闕瀾鴞蠍梟鈷'],
     ['纳务质检优节横档脑资阶抢悬拟隐内终谁挡齐麦关听扩渊躯贴访车输财监异块约赚赔掷择长详势岛纵峡奖驾驶陆亚国际围结远视静张绪闪雾滚摇剂调项畅锐弃饮来钢辅踪轴滤见墙迟条侧预颜细边户页觉销该询赠类训欢丛从础讯盖为济竖错够没净写样驱减职鸣络词华阴晓圣会这烧织马烬弯腾毕违坏镭洁则杂烁矿业冻剧担挤争庄跻题颗径亿许吗较闸环坚状残刚绑综铁乱侠让脚抬丝拢锚绕释构顺东涡泽绯亲鸦岚鸿猫楼鹰阳顿却钮问阔舱伞浏垒声呐灭贯缠坠寿馈话虽犹温两颂轰临纪严粪妈猪贝戋贱呕衮粤庞纱鲨厦哔鸟恼蚕惨瘫滞痴鸡肿趋玛秃驴谐唇们顾莺齿难峰钨谕绽镀扬识么灯嘱撑气钩骜逻飙湾陨宾脸倾泻宽锤举窝笼镂缓浓晋秘哑镶樱渐厉艺贵纹罚龙鳞缄烫壳铭谱胆玺浑浇梦窥铸尔缕涟鸭抛阀喷洒斗准别后参钟荐万并范烟占钥链苹个摆适筑针于厂团闲佣毁几虫尸卤丑腊种炼伙迹苏弥着',
@@ -158,6 +166,92 @@ window.GameI18n = (function () {
 
   // 3. Comprehensive English Phrase Dictionary (auto-sorted longest-first!)
   const EN_PHRASES = [
+    ['点击画面重新捕获鼠标', 'Click the screen to capture the mouse again'], ['没有成功，请再点一次游戏画面', 'That did not work. Click the game screen once more'],
+    ['捕获后才能转动视角和开火', 'You can look around and fire once it is captured'], ['鼠标捕获不可用', 'Mouse capture is unavailable'],
+    ['找物资箱，靠近按 E 搜索', 'Find a supply crate, walk up and press E'], ['找物资箱，靠近点「打开物资箱」搜索', 'Find a supply crate, walk up and tap Open'],
+    ['断层清扫：击败 3 名敌方行者/守卫', 'Rift sweep: defeat 3 enemy operators or guards'], ['高能采集：背包遗物估值达到', 'Rich haul: carry loot worth'], ['遗物回收：开启 3 个星核补给箱', 'Relic recovery: open 3 star core crates'],
+    ['还能撑 ', 'You can hold on '], ['等队友过来', 'waiting for a teammate'], ['别走开，也别开火', 'Stay close and hold fire'], [' 把你扶起来了', ' got you back up'], [' 正在扶你', ' is reviving you'], ['正在扶起 ', 'Reviving '],
+    ['你倒地了，等队友救援', 'You are down. Hold on for a teammate'], ['你倒地了', 'You are down'], ['部署就绪 · 祝你行动顺利', 'Ready to deploy · Good luck'],
+    // Raid features (js/rift_events.js): whole sentences first, so later short entries cannot split them
+    ['这张图还有没听过的断层档案：先去', 'There is an unheard Rift Archive here: head to '],
+    ['找记录仪，地图上已标出', ' to find the recorder, marked on your map'],
+    ['撤离点会随时间开放和关闭，按地图可以看每个点的时间', 'Extraction points open and close over time; the map shows when'],
+    ['撤离点会随时间开关，地图上写着时间，免费的至少留一个。', 'Extraction points open and close over time. The map shows when, and at least one free point stays open.'],
+    ['风暴区会改变重力或视线：可以绕开，也可以拿来躲人。', 'Storms change gravity or visibility. Go around them, or hide in them.'],
+    ['用传送门会留下信号，带着红色遗物会定时暴露大致位置。', 'Portals leave a signal, and carrying a red relic reveals your rough position at intervals.'],
+    ['网络波动 · 正在无损重连回战局...', 'Connection dropped. Rejoining your match...'],
+    ['已无损重连回战局 · 装备与进度已保留！', 'Rejoined the match. Gear and progress kept.'],
+    ['原来的房间已满员或结束，这一局改为单机继续，进度照常结算', 'Your room is full or closed. This match continues offline and still counts.'],
+    ['断线了，位置保留一分钟', 'lost connection, seat held for one minute'], ['重新连上了', 'reconnected'],
+    ['离开了战局', 'left the match'], ['加入了战局', 'joined the match'],
+    ['失重风暴', 'Weightless Storm'],
+    ['浓雾风暴', 'Fog Storm'],
+    ['重压风暴', 'Crushing Storm'],
+    ['混沌风暴', 'Chaos Storm'],
+    ['重力减半，跳得更高', 'half gravity, higher jumps'],
+    ['三十米外谁也看不见谁', 'no one can see past 30 m'],
+    ['重力加倍，跳不高', 'double gravity, low jumps'],
+    ['失重，而且看不远', 'low gravity and poor visibility'],
+    ['你进入了', 'You entered '],
+    ['正刮着', ' is under a '],
+    ['秒后落在', 's until it hits '], ['后开始', 'to start'],
+    ['秒后关闭，要从那里撤离就快去', 's until it closes, hurry if you plan to leave there'],
+    ['已关闭，本局不再开放', ' has closed for the rest of the raid'],
+    ['后重新开放', 'until it reopens'],
+    ['已关闭，', ' has closed, '],
+    ['本局已关闭', 'Closed this raid'],
+    ['已开放', ' is open'],
+    ['撤离点关闭中', 'Extraction closed'],
+    ['后开放', 'to open'],
+    ['后关闭', 'to close'], ['已关 ', 'Closed '],
+    ['出口信号会亮', 'the exit signal glows for'],
+    ['秒，附近的敌人看得到（冷却 8 秒）', 's and nearby enemies can see it (8s cooldown)'],
+    ['已穿过', 'Went through '],
+    ['你取得了', 'You picked up '],
+    ['大致位置每 ', 'your rough position is broadcast every '],
+    ['秒向全图广播一次，尽快撤离', 's, extract soon'],
+    ['队友取得了', 'A teammate picked up '],
+    ['一起掩护撤离', 'cover the extraction'],
+    ['米外有人用了传送门，出口已标在地图上', 'm away someone used a portal; the exit is marked on your map'],
+    ['有人带着', 'Someone is carrying '],
+    ['大致位置已标在地图上（约 ', 'rough position marked on your map (about '],
+    ['位置暴露中', 'Position exposed'],
+    ['秒后再次广播', 's to next broadcast'],
+    ['我的传送信号', 'My portal signal'],
+    ['我的星核信号', 'My relic signal'],
+    ['传送信号', 'Portal signal'],
+    ['星核信号', 'Relic signal'],
+    ['还会亮', 'glows for'],
+    ['收录 1 段档案', 'Archive entry saved'],
+    ['听完了，奖励已寄到邮箱', ' complete, reward sent to your mail'],
+    ['下一段：', 'Next entry: '],
+    ['下一段在', 'next entry at '],
+    ['的记录仪', ' recorder'],
+    ['听完前一段才知道在哪', 'Hear the previous entry to learn where'],
+    ['每段 ✦3,000', '✦3,000 each'],
+    ['听完 ✦15,000', 'Complete: ✦15,000'],
+    ['已寄出 ✦15,000', 'Sent: ✦15,000'],
+    ['播放', 'Play '],
+    ['断层档案', 'Rift Archive'],
+    ['第一章', 'Chapter 1'],
+    ['第二章', 'Chapter 2'],
+    ['第三章', 'Chapter 3'],
+    ['第四章', 'Chapter 4'],
+    ['第五章', 'Chapter 5'],
+    ['靠岸的货', 'Cargo Ashore'],
+    ['停不下来的心跳', 'The Heart That Won\'t Stop'],
+    ['烧不掉的回响', 'Echoes That Won\'t Burn'],
+    ['出价的人', 'The Buyer'],
+    ['这一章的三段档案都找齐了，辛苦费请收好。', 'You found all three entries in this chapter. Here is your pay.'],
+    ['……那段录音你也听过了？别告诉别人。', '...So you heard that recording too? Don\'t tell anyone.'],
+    ['死亡复盘', 'Death Recap'],
+    ['击败你的人', 'Killed by'],
+    ['最后一击来自', 'Last hit from '],
+    ['对手当时在', 'Enemy was at'],
+    ['你受到的伤害', 'Damage taken'],
+    ['秒内共', 's, total'],
+    ['爆炸与技能', 'Explosives & skills'],
+    ['突袭还没打完，现在离开会丢装备。结束后到「好友 → 大厅邀请」进入', 'Your raid is still running and leaving now loses your gear. Join from Friends → Hall Invites afterwards'],
     // Brand & Titles
     ['星蚀回响：断层协议', 'Eclipse Echo: Rift Protocol'],
     ['星蚀回响', 'Eclipse Echo'],
@@ -200,6 +294,10 @@ window.GameI18n = (function () {
     ['实时在线', 'Online'],
     ['排位段位', 'Rank Tier'],
     ['断层币', 'Rift Credits'],
+    ['单人演习', 'Solo Drills'], ['进入靶场', 'Enter Range'], ['单人仓', 'Solo Stash'], ['雷达终端', 'Radar Terminal'], ['雷达撤离', 'Radar Exit'],
+    ['转运枢纽', 'TRANSIT HUB'], ['浮空货运', 'SKY CARGO'], ['极光中继', 'AURORA RELAY'], ['低温研究', 'CRYO LAB'], ['聚变炉心', 'FUSION CORE'],
+    ['热能输送', 'HEAT LINE'], ['日冕阵列', 'CORONA ARRAY'], ['储光电站', 'SOLAR STORE'], ['裂隙观测', 'RIFT WATCH'], ['深空讯号', 'DEEP SIGNAL'],
+    ['星蚀快线', 'ECLIPSE LINE'], ['断层通讯', 'RIFT COMMS'], ['转乘月台', 'Transfer'], ['新世代能源计划', 'Next-gen Energy'], ['环城线', 'Loop Line'], ['全日运行', '24H'], ['连接城市每个角落', 'Every block linked'],
     ['星尘币', 'Credits'],
     ['信用点', 'Credits'],
     ['蚀晶', 'Shards'],
@@ -454,7 +552,21 @@ window.GameI18n = (function () {
     ['移动', 'Move'], ['冲刺', 'Sprint'], ['跳跃', 'Jump'], ['射击/挥刀', 'Fire / Melee'],
     ['精确瞄准', 'ADS'], ['换弹', 'Reload'], ['主枪 / 太刀', 'Gun / Blade'],
     ['搜索宝箱', 'Loot Box'], ['脉冲扫描', 'Pulse Scan'], ['急救包 / 护盾', 'Medkit / Shield'],
-    ['紧急脱困', 'Unstuck'], ['暂停菜单', 'Pause']
+    ['紧急脱困', 'Unstuck'], ['暂停菜单', 'Pause'],
+    ['开局保护 ', 'Spawn shield '], ['起身保护 ', 'Revive shield '], [' 秒 · 开火即解除', 's · ends when you fire'],
+    ['伤害 ', 'Damage '], ['撤离点【', 'Extraction 【'], ['暂时无法撤离', 'Cannot extract yet'], ['米）', ' m)'], ['，rough', ', rough'], ['，cover', ', cover'],
+    ['身体', 'Body'], ['爆头', 'Headshot'], ['毒圈', 'Zone'],
+    ['左前', 'front-left'], ['右前', 'front-right'], ['左后', 'rear-left'], ['右后', 'rear-right'], ['左侧', 'left'], ['右侧', 'right'], ['身后', 'behind'], ['正前', 'ahead'],
+    ['悬赏委托', 'Bounties'], ['主线', 'Main'], ['每日', 'Daily'], ['每周', 'Weekly'],
+    // 对局里常驻的短词，排在最后才换，免得拆坏上面的长句
+    ['护甲击碎 · 迅速掩蔽', 'Armor broken · Take cover'], ['治疗 / 护盾', 'Heal / Shield'], ['暂停 / 返回', 'Pause / Leave'], ['本局战利品', 'Raid loot'],
+    ['按键功能', 'Controls'], ['搜索物资', 'Search'], ['打开背包', 'Open bag'], ['释放技能', 'Use skill'], ['战术地图', 'Tactical map'],
+    ['局部雷达', 'Radar'], ['切换全图', 'Full map'], ['制式标准弹匣', 'Standard mag'], ['星穹声呐', 'Star Sonar'], ['护盾充能', 'Shield cell'],
+    ['急救包', 'Medkit'], ['脉冲太刀', 'Pulse Katana'], ['主武器', 'Primary'], ['最近撤离', 'Nearest exit'], ['听筒开', 'Sound on'], ['听筒关', 'Sound off'],
+    ['闭麦', 'Mic off'], ['开麦', 'Mic on'], ['局部', 'Local '], ['击败了', 'defeated'], ['号敌队', ' enemy squad'], ['行者-', 'Operator-'], ['巡卫-', ' Guard-'], ['精锐-', ' Elite-'],
+    ['协战体·', 'Ally '], [' 离你 ', ' is '], ['按 E 放弃', 'press E to give up'], ['按 E放弃', 'press E to give up'], [' 米', ' m'], ['危急', 'Critical'],
+    ['手雷', 'Grenade'], ['闪光', 'Flash'], ['烟雾', 'Smoke'], ['就绪', 'Ready'], ['待命', 'Standby'], ['超清', 'Ultra'], ['高清', 'High'], ['流畅', 'Smooth'], ['极低', 'Minimum'], ['温控', 'Cooling'],
+    ['放大', 'Zoom'], ['高危', 'Danger'], ['敌方', 'Enemy'], ['队伍', 'Team'], ['文字', 'Chat'], ['展开', 'More'], ['收起', 'Less'], ['暂停', 'Pause'], ['撤离', 'Exit']
   ];
 
   // Sort longest Chinese phrase first so shorter substrings never shadow longer phrases!
@@ -666,14 +778,14 @@ window.GameI18n = (function () {
   }
 
   function toTraditional(str) {
-    const out = TW_REPLACER.re
-      ? str.replace(TW_REPLACER.re, m => TW_REPLACER.map[m])
-      : str;
-    let res = '';
-    for (let i = 0; i < out.length; i++) {
-      res += S2T_MAP[out[i]] || out[i];
+    // 词组换好就定案，剩下的才逐字转；不然「小周」会再被换成「小週」
+    const chars = s => { let r = ''; for (const c of s) r += S2T_MAP[c] || c; return r; };
+    let res = '', last = 0;
+    if (TW_REPLACER.re) for (const m of str.matchAll(TW_REPLACER.re)) {
+      res += chars(str.slice(last, m.index)) + TW_REPLACER.map[m[0]];
+      last = m.index + m[0].length;
     }
-    return res;
+    return res + chars(str.slice(last));
   }
 
   function toSimplified(str) {
@@ -714,65 +826,76 @@ window.GameI18n = (function () {
     return useMath ? toMathExpr(out) : out;
   }
 
+  function translateNode(node, stamp) {
+    const val = node.nodeValue;
+    if (!val || (val === node._lastApplied && node._langStamp === stamp) || !val.trim()) return;
+    const parent = node.parentElement;
+    if (!parent || parent.tagName === 'SCRIPT' || parent.tagName === 'STYLE' || parent.tagName === 'KBD' || parent.id === 'set-lang-select') return;
+    if (parent.closest('#set-lang-select, #set-lang-math-row')) return;
+    // 和上次翻好的不一样，就是程序刚写进来的新原文
+    if (node._origZh == null || val !== node._lastApplied) node._origZh = val;
+    const next = translateText(node._origZh, currentLang, mathMode);
+    if (val !== next) node.nodeValue = next;
+    node._lastApplied = next;
+    node._langStamp = stamp;
+  }
+
+  function translateAttrs(el) {
+    if (el.id === 'set-lang-select' || el.closest('#set-lang-math-row')) return;
+    for (const [name, orig, last] of [['title', '_origTitle', '_lastTitle'], ['placeholder', '_origPh', '_lastPh']]) {
+      const val = el.getAttribute(name);
+      if (!val) continue;
+      if (el[orig] == null || val !== el[last]) el[orig] = val;
+      const next = translateText(el[orig], currentLang, mathMode);
+      if (val !== next) el.setAttribute(name, next);
+      el[last] = next;
+    }
+  }
+
   function walkAndTranslate(root) {
     if (!root) return;
+    const stamp = currentLang + mathMode;
+    if (root.nodeType === 3) return translateNode(root, stamp);
+    if (root.nodeType !== 1) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
     let node;
-    while ((node = walker.nextNode())) {
-      const parent = node.parentElement;
-      if (!parent || parent.tagName === 'SCRIPT' || parent.tagName === 'STYLE' || parent.tagName === 'KBD' || parent.id === 'set-lang-select') continue;
-      if (parent.closest && (parent.closest('#set-lang-select') || parent.closest('#set-lang-math-row'))) continue;
-      const val = node.nodeValue;
-      if (!val || !val.trim()) continue;
-      if (node._origZh == null) {
-        node._origZh = val;
-      } else if (val !== node._lastApplied) {
-        // Dynamic JS updated this node with fresh Simplified Chinese text
-        node._origZh = val;
-      }
-      const next = translateText(node._origZh, currentLang, mathMode);
-      if (node.nodeValue !== next) {
-        node.nodeValue = next;
-      }
-      node._lastApplied = next;
-    }
+    while ((node = walker.nextNode())) translateNode(node, stamp);
 
-    if (root.querySelectorAll) {
-      root.querySelectorAll('input[placeholder], textarea[placeholder]').forEach(el => {
-        if (el.closest && el.closest('#set-lang-math-row')) return;
-        if (el._origPh == null) el._origPh = el.placeholder;
-        else if (el.placeholder !== el._lastPh) el._origPh = el.placeholder;
-        const nextPh = translateText(el._origPh, currentLang, mathMode);
-        if (el.placeholder !== nextPh) el.placeholder = nextPh;
-        el._lastPh = nextPh;
-      });
-      root.querySelectorAll('[title]').forEach(el => {
-        if (el.id === 'set-lang-select' || (el.closest && el.closest('#set-lang-math-row'))) return;
-        if (el._origTitle == null) el._origTitle = el.title;
-        else if (el.title !== el._lastTitle) el._origTitle = el.title;
-        const nextTitle = translateText(el._origTitle, currentLang, mathMode);
-        if (el.title !== nextTitle) el.title = nextTitle;
-        el._lastTitle = nextTitle;
-      });
-    }
+    if (root.matches('[title], [placeholder]')) translateAttrs(root);
+    root.querySelectorAll('[title], [placeholder]').forEach(translateAttrs);
   }
 
   const VALID_LANGS = ['zh-CN', 'zh-TW', 'lzh-CN', 'lzh-TW', 'en'];
   function apply(lang, nextMath) {
     currentLang = VALID_LANGS.includes(lang) ? lang : 'zh-CN';
+    canvasCache.clear();
     if (typeof nextMath === 'boolean') mathMode = nextMath;
     document.documentElement.lang = currentLang.startsWith('lzh') ? (currentLang === 'lzh-TW' ? 'zh-TW' : 'zh-CN') : currentLang;
-    applying = true;
-    try {
-      walkAndTranslate(document.body);
-      document.title = translateText('星蚀回响：断层协议 | 3D 科幻断层夺宝 FPS', currentLang, mathMode);
-    } finally {
-      applying = false;
-    }
+    walkAndTranslate(document.body);
+    document.title = translateText('星蚀回响：断层协议 | 3D 科幻断层夺宝 FPS', currentLang, mathMode);
+    if (observer) observer.takeRecords();
   }
 
   function setMathMode(val) {
     apply(currentLang, !!val);
+  }
+
+  // 画布上的字（场景招牌、小地图、名牌）也跟着语言走
+  const canvasCache = new Map();
+  function canvasText(t) {
+    if (typeof t !== 'string' || !/[\u3400-\u9fff]/.test(t)) return t;
+    let out = canvasCache.get(t);
+    if (out === undefined) {
+      if (canvasCache.size > 1500) canvasCache.clear();
+      canvasCache.set(t, out = translateText(t, currentLang, false));
+    }
+    return out;
+  }
+  if (typeof CanvasRenderingContext2D !== 'undefined') {
+    for (const fn of ['fillText', 'strokeText', 'measureText']) {
+      const raw = CanvasRenderingContext2D.prototype[fn];
+      CanvasRenderingContext2D.prototype[fn] = function (t, ...rest) { return raw.call(this, canvasText(t), ...rest); };
+    }
   }
 
   function init() {
@@ -782,16 +905,17 @@ window.GameI18n = (function () {
     apply(currentLang, mathMode);
 
     if (!observer && typeof MutationObserver !== 'undefined') {
-      let timer = null;
-      observer = new MutationObserver(() => {
-        if (applying) return;
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          applying = true;
-          try { walkAndTranslate(document.body); } finally { applying = false; }
-        }, 40);
+      // 只翻有变动的地方，而且赶在画面更新之前：不必重扫整页，也不会先闪一下简体
+      observer = new MutationObserver(list => {
+        const changed = new Set();
+        for (const m of list) {
+          if (m.type === 'childList') m.addedNodes.forEach(n => changed.add(n));
+          else changed.add(m.target);
+        }
+        for (const n of changed) if (n.isConnected) walkAndTranslate(n);
+        observer.takeRecords();
       });
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'placeholder'] });
     }
   }
 

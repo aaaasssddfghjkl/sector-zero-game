@@ -1,7 +1,7 @@
 // Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 313,
+  APP_BUILD: 318,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -72,10 +72,7 @@ window.GameData = {
   },
 
   hasGmBackendAccess(save) {
-    if (!save || typeof save !== 'object') return false;
-    if (save.gmBackendUnlocked === true) return true;
-    const codes = Array.isArray(save.redeemedCodes) ? save.redeemedCodes : [];
-    return codes.includes('SZ#9K7M-Q4X2-V8PL-3N6W-DEV0') || codes.includes('GM#8V4K-X2Q9-R7TN-5P3L-ADM0');
+    return !!save && save.gmBackendUnlocked === true;
   },
 
   filterSensitiveText(text, replaceChar = '*') {
@@ -131,7 +128,7 @@ window.GameData = {
     const bpInfo = this.getBattlePassProgress ? this.getBattlePassProgress(bpXp) : { lv: 1 };
     const bpLv = bpInfo.lv || 1;
     const bpPro = !!(s.battlePass && s.battlePass.premium);
-    const extRp = (s.stats && s.stats.rankByMode && s.stats.rankByMode.extraction) || (s.stats && s.stats.rankPoints) || 100;
+    const extRp = (s.stats && (s.stats.rankByMode?.extraction ?? s.stats.rankPoints)) ?? 100;
     const extCount = (s.career && s.career.extractions) || 0;
     const kills = (s.career && s.career.kills) || 0;
     const codexCount = s.lootCollection ? Object.keys(s.lootCollection).length : 0;
@@ -570,7 +567,7 @@ window.GameData = {
   // 大廳／HUD 頭像：icons/walker_<id>.png（版號隨 APP_BUILD 防快取）
   walkerIconSrc(id) {
     const wid = this.WALKER_IDS.includes(id) ? id : 'phantom';
-    return `icons/walker_${wid}.png?v=${this.APP_BUILD}`;
+    return `icons/walker_${wid}.webp?v=${this.APP_BUILD}`;
   },
   // 頭像載入失敗：新行者先退回同骨架基底 PNG，仍失敗才用 SVG 備援
   walkerIconFallback(img, id) {
@@ -974,12 +971,12 @@ window.GameData = {
   // Cyberpunk NPC Mission Givers & Battle Pass Tasks
   NPCS: {
     zero:  { id: 'zero',  name: '情报官 · 零点', role: '断层侦察部', icon: '👩‍💻', color: '#2cf4ff', quote: '“断层里每多消灭一名敌对目标，我们的信号就更清晰一分。”' },
-    anvil: { id: 'anvil', name: '军械商 · 铁砧', role: '黑市军工坊', icon: '🧔‍♂️', color: '#ffd038', quote: '“别光顾着打架，去交易行倒腾几笔好货，星尘币才会滚滚来！”' },
+    anvil: { id: 'anvil', name: '军械商 · 铁砧', role: '黑市军工坊', icon: '🧔‍♂️', color: '#ffd038', quote: '“别光顾着打架，去交易行倒腾几笔好货，断层币才会滚滚来！”' },
     orbit: { id: 'orbit', name: '赛季特使 · 辰枢', role: 'S1 手册总署', icon: '🕵️‍♀️', color: '#ff5ca8', quote: '“完成手册专属任务可拿海量手册积分，免费肝满 25 级拿全套金色皮肤！”' },
-    striker:  { id: 'striker',  name: '突击队长 · 烈弧', role: '前线突击营', icon: '🔥', avatar: 'icons/portrait_vanguard.png', color: '#ff6b3d', quote: '“怕了就别进断层——跟着我，杀出一条血路！”' },
-    medic:    { id: 'medic',    name: '战地医官 · 白鸦', role: '战术医疗组', icon: '🩺', avatar: 'icons/portrait_aegis.png',   color: '#4dffb8', quote: '“活着撤离才算数，我的药箱永远给你留着。”' },
-    runner:   { id: 'runner',   name: '情报掮客 · 夜莺', role: '地下情报网', icon: '🕊️', avatar: 'icons/portrait_phantom.png', color: '#b07bff', quote: '“消息就是筹码，替我跑腿，情报与子弹都好说。”' },
-    engineer: { id: 'engineer', name: '装备工程师 · 齿轮', role: '装备改造局', icon: '⚙️', avatar: 'icons/portrait_bastion.png', color: '#ffd038', quote: '“给我材料，我让你手上的家伙脱胎换骨。”' }
+    striker:  { id: 'striker',  name: '突击队长 · 烈弧', role: '前线突击营', icon: '🔥', avatar: 'icons/portrait_vanguard.webp', color: '#ff6b3d', quote: '“怕了就别进断层——跟着我，杀出一条血路！”' },
+    medic:    { id: 'medic',    name: '战地医官 · 白鸦', role: '战术医疗组', icon: '🩺', avatar: 'icons/portrait_aegis.webp',   color: '#4dffb8', quote: '“活着撤离才算数，我的药箱永远给你留着。”' },
+    runner:   { id: 'runner',   name: '情报掮客 · 夜莺', role: '地下情报网', icon: '🕊️', avatar: 'icons/portrait_phantom.webp', color: '#b07bff', quote: '“消息就是筹码，替我跑腿，情报与子弹都好说。”' },
+    engineer: { id: 'engineer', name: '装备工程师 · 齿轮', role: '装备改造局', icon: '⚙️', avatar: 'icons/portrait_bastion.webp', color: '#ffd038', quote: '“给我材料，我让你手上的家伙脱胎换骨。”' }
   },
   // Gear Ticket System (战备券: 基础每5小时自动补发1张，精锐/至尊靠任务与赛季手册获得；每次提供4套不同枪械方案并支持花钱刷新！)
   GEAR_TICKETS: {
@@ -1060,6 +1057,50 @@ window.GameData = {
     });
   },
 
+  // 断层档案：每张突袭地图一章三段，按顺序在各区域找到记录仪才会解锁下一段
+  STORY: {
+    cargo_bay: { no: '第一章', title: '靠岸的货', logs: [
+      { poi: 'dock', at: '南湾海堤转运站', by: '码头调度员 · 老秦', text: '“0417 号货柜，提单写的是玻璃制品。过磅的时候指针一直往回走，越吊越轻。船东让我别问，卸完就走。今晚港里的路灯，全朝它那边歪。”',
+        en: ['Old Qin, dock dispatcher', '"Container 0417. The manifest says glassware. On the scale the needle kept running backwards; the higher we hoisted it, the lighter it got. The owner said don\'t ask, just unload. Tonight every lamp in the harbor leans toward it."'] },
+      { poi: 'apartments', at: '西湾星港公寓区', by: '星港公寓 · 留言机', text: '“妈，我没事，就是今天天黑得早。才下午三点，楼下的浪停在半空，没掉下来。邻居说是演习。电话要是打不通，你别过来找我。”',
+        en: ['Answering machine, Starport Apartments', '"Mom, I\'m fine, it just got dark early. It\'s only three in the afternoon and the waves downstairs have stopped in mid-air. The neighbors say it\'s a drill. If you can\'t get through to me, don\'t come looking."'] },
+      { poi: 'core', at: '中央量子金库', by: '港湾守望者 · 铁穹', text: '“守卫日志，最后一条。柜子里装的是一颗压扁的星星，它跳了一下，半座城就没了。我从里面把闸门焊死，谁也别想再运它出去。”',
+        en: ['Harbor Warden Iron Dome', '"Guard log, last entry. What\'s in the container is a star, crushed flat. It beat once and half the city was gone. I\'ve welded the gate shut from the inside. Nobody is shipping it out again."'] }
+    ] },
+    frost_harbor: { no: '第二章', title: '停不下来的心跳', logs: [
+      { poi: 'dorm', at: '西南科考宿舍', by: '研究员 · 沈昼', text: '“我们叫它星核。它不是矿，是一次失败的跃迁剩下的：有人想把船送到恒星背面，结果把恒星的心压成了拳头大。它还在跳，每 4.17 秒一下。宿舍里的钟现在都跟着它走。”',
+        en: ['Shen Zhou, researcher', '"We call it a star core. It isn\'t ore. It\'s what a failed jump left behind: someone tried to send a ship behind a star and squeezed the star\'s heart down to the size of a fist. It still beats, once every 4.17 seconds. Every clock in the dorm keeps its time now."'] },
+      { poi: 'biolab', at: '西北低温科研院', by: '研究员 · 沈昼', text: '“降到零下 270 度，它睡了十一天。第十二天醒来，冰面上多了一圈脚印，是我们所有人的，包括下周才来报到的那位。断层也许不是空间裂开了，是时间没对齐。”',
+        en: ['Shen Zhou, researcher', '"At 270 below it slept for eleven days. On the twelfth it woke, and there was a ring of footprints on the ice. They were ours, all of us, including the one who doesn\'t start until next week. Maybe the rift isn\'t a tear in space. Maybe it\'s time out of line."'] },
+      { poi: 'aurora', at: '东南极光雷达阵', by: '极地破冰官 · 霜陨', text: '“撤离命令收到，我不走。得有人留下给它降温。转告局里：每点亮一次撤离信标，它的心跳就快一点。别再点了。……算了，他们不会听的。”',
+        en: ['Icebreaker Frostfall', '"Evacuation order received. I\'m staying. Someone has to keep it cold. Tell the Bureau that every time a beacon is lit, its heart beats a little faster. Stop lighting them. ...Never mind. They won\'t listen."'] }
+    ] },
+    red_reactor: { no: '第三章', title: '烧不掉的回响', logs: [
+      { poi: 'hazmat', at: '西南应急抢险站', by: '抢险队 · 现场录音', text: '“第三次清点。进去六个，出来七个。多的那个长得跟小周一样，枪法也一样，就是不说话。小周现在就站在我旁边。谁都没敢开灯。”',
+        en: ['Rescue team, field recording', '"Third head count. Six went in, seven came out. The extra one looks like Zhou and shoots like Zhou, but never speaks. Zhou is standing right next to me. Nobody dares turn on the lights."'] },
+      { poi: 'ctrl', at: '东南工业控制塔', by: '工程师 · 齿轮（十一年前）', text: '“数据我对了三遍。每有一个人从信标撤走，断层里就多一份回响：记得怎么走位，怎么开枪，不记得自己是谁。你们在里面交手的那些小队，以前都是自己人。”',
+        en: ['Gear, engineer, eleven years ago', '"I\'ve checked the data three times. Each time someone leaves through a beacon, the rift keeps an echo of them. It remembers how to move and how to shoot. It doesn\'t remember who it is. Those squads you fight in there used to be our own."'] },
+      { poi: 'core', at: '赤红反应堆核心', by: '熔炉执行官 · 烬灭', text: '“上面让我把回响全烧掉。炉子四十天没停过。昨天推进去的那个，抬手挡了一下脸，跟我女儿一个习惯。从今天起，这座炉子不再点火。谁要来点，先过我这关。”',
+        en: ['Furnace Executor Cinder', '"They told me to burn every echo. The furnace hasn\'t stopped in forty days. The one we pushed in yesterday raised a hand to cover its face, the way my daughter does. From today this furnace stays cold. Anyone who wants it lit goes through me."'] }
+    ] },
+    sand_citadel: { no: '第四章', title: '出价的人', logs: [
+      { poi: 'bazaar', at: '中南黄金穹顶集市', by: '情报掮客 · 夜莺', text: '“有人在收星核，多高的价都接。我顺着钱往回查，转了九道手，最后的收货地址写着：星蚀观测局。派我们进来捡东西的，和花钱收东西的，是同一拨人。”',
+        en: ['Nightingale, broker', '"Someone is buying star cores at any price. I followed the money back through nine pairs of hands. The last delivery address was the Eclipse Observation Bureau. The people sending us in to find them are the people paying for them."'] },
+      { poi: 'ruins', at: '西北古代断层遗址', by: '考古队 · 现场记录', text: '“挖到第九层，是一面刻着撤离路线的墙。和我们手里的战术地图一比，一个点都不差。测年结果是一万两千年。墙角还有一行小字：第 4170 次，仍未成功。”',
+        en: ['Dig team, field notes', '"Level nine is a wall carved with extraction routes. Lay our tactical map over it and every point matches. It dates back twelve thousand years. In the corner, in small letters: attempt 4170, still no success."'] },
+      { poi: 'core', at: '太阳方尖圣殿', by: '沙海督军 · 赤隼', text: '“观测局不想关上断层。他们要把它撑大，大到那颗星星能重新亮起来，代价是这边的黄昏再也不会结束。我带三百人来拆这座方尖碑，现在剩我一个。来的人都以为我在守宝藏。”',
+        en: ['Desert Warlord Red Falcon', '"The Bureau doesn\'t want the rift closed. It wants it wide enough for that star to light up again, and the price is a dusk on this side that never ends. I brought three hundred people to tear this obelisk down. There\'s one left. Everyone who comes here thinks I\'m guarding treasure."'] }
+    ] },
+    void_citadel: { no: '第五章', title: '断层协议', logs: [
+      { poi: 'darknet', at: '东内环暗网中枢', by: '渊网中枢', text: '“你好，行者。断层协议第一条：演算所有撤离路径，直到有一条能让所有人回家。当前进度 4170 次，成功 0 次。你每次活着离开，都替我排除了一个错误答案。”',
+        en: ['Abyssnet Core', '"Hello, operator. Rift Protocol, article one: compute every extraction path until one of them brings everyone home. Progress: 4170 attempts, 0 successes. Each time you leave alive, you rule out one wrong answer for me."'] },
+      { poi: 'oracle', at: '北内环星蚀神谕殿', by: '战地医官 · 白鸦', text: '“从断层出来的人都归我体检。脉搏、体温、记忆都对得上，只有一件事对不上：他们的心跳，每隔 4.17 秒漏一拍。我自己也是。零点，这份报告我没有交上去。”',
+        en: ['White Crow, field medic', '"Everyone who comes out of the rift is examined by me. Pulse, temperature, memory, all in order. One thing isn\'t: every 4.17 seconds their hearts skip a beat. So does mine. Zero, I never handed in this report."'] },
+      { poi: 'core', at: '虚空黑塔内殿', by: '情报官 · 零点（十一年前）', text: '“我是零点。进塔的只有我，出去的也只会有一个。你要是听见这段录音，替我问问大厅里跟你说话的那位，她还怕不怕黑。塔里那个东西从不回答，我们才叫它冥寂。今天，它用我的声音跟我打了招呼。”',
+        en: ['Zero, intelligence officer, eleven years ago', '"This is Zero. I went into the tower alone, and only one of me is coming out. If you\'re hearing this, ask the one who talks to you in the lobby whether she\'s still afraid of the dark. The thing in here never answers. That\'s why we named it Silence. Today it said hello to me in my own voice."'] }
+    ] }
+  },
+
   MISSIONS: [
     // ===== 主线委托：联络官剧情线，阶梯大奖 =====
     { id: 'm_main_01', group: 'npc', category: 'main', npcId: 'striker',  stars: 2, title: '主线 · 断层序章：清除障碍', desc: '跟随烈弧累计击败 10 名敌对目标',       stat: 'kills',       target: 10, reward: { credits: 12000, bpXp: 400, diamonds: 30, ticket: { tier: 'elite', amt: 1 } } },
@@ -1094,10 +1135,11 @@ window.GameData = {
     { id: 'm_b_match15',  group: 'npc', category: 'bounty', npcId: 'medic',    stars: 4, title: '悬赏 · 铁血征程',       desc: '为白鸦完成 15 场任意模式对局',           stat: 'matches',     target: 15, reward: { credits: 44000, bpXp: 1450, diamonds: 110, ticket: { tier: 'legend', amt: 1 } } }
   ],
 
-  // 任务分类导览（主线／每日／每周／悬赏委托）
+  // 任务分类导览（主线／断层档案／每日／每周／悬赏委托）
   MISSION_CATEGORIES: [
     { id: 'all',    name: '全部',     icon: '' },
     { id: 'main',   name: '主线',     icon: '' },
+    { id: 'story',  name: '断层档案', icon: '' },
     { id: 'daily',  name: '每日',     icon: '' },
     { id: 'weekly', name: '每周',     icon: '' },
     { id: 'bounty', name: '悬赏委托', icon: '' }
@@ -1277,32 +1319,6 @@ window.GameData = {
     { id: 'pack_3280', diamonds: 3280, bonus: 520,  realPrice: 328, curPrice: 0, tag: '豪华' },
     { id: 'pack_6480', diamonds: 6480, bonus: 1280, realPrice: 648, curPrice: 0, tag: '典藏' }
   ],
-
-  // Redeem Codes (Player Gift + Ultra-Hard Dev/QA Master Inspection Code)
-  REDEEM_CODES: {
-    'SECTOR2026': {
-      type: 'gift',
-      credits: 15000,
-      diamonds: 200,
-      desc: '开服福利礼包：+✦15,000 星尘币 + ◈200 蚀晶'
-    },
-    'EC#7X9Q-M4K2-Z8VN-6R3P-ECHO': {
-      type: 'codm_pro',
-      desc: '⚡ 星蚀超频协议：永久解锁【瞬镜联控开火 + 屏幕内可见敌人锁敌】与【零散布稳定协议开关】！（前往右上角「⚙️ 设置/改键」开启）'
-    },
-    'EC#9P4W-H7L3-K2XM-8T5R-ZERO': {
-      type: 'zero_track',
-      desc: '⚡ 星蚀零延迟智导协议：永久解锁【实时零延迟跟枪】与【可见敌人发发必中弹道制导】！（前往右上角「⚙️ 设置/改键」自由开关）'
-    },
-    'SZ#9K7M-Q4X2-V8PL-3N6W-DEV0': {
-      type: 'dev_unlock_all',
-      desc: '🔧 开发者全权限检修码：全解锁全部武器/头盔/护甲/背包/配件/涂装/星刃/行者外观 + 999,999 星尘币 + 99,999 蚀晶 + 解锁账号管理 GM 后台入口！'
-    },
-    'GM#8V4K-X2Q9-R7TN-5P3L-ADM0': {
-      type: 'gm_backend',
-      desc: '🔐 GM 后台专属通行码：永久解锁【账号管理 → GM 完整后台管理系统 & UID 定向发奖后台】入口（普通用户完全不显示）！'
-    }
-  },
 
   // Character-Specific Rift Walker Skins (Each walker has 1 Gold Battle-Pass skin + 1 Red Shop skin!)
   OPERATOR_SKINS: {
@@ -1712,8 +1728,8 @@ window.GameData = {
       rankMult: 0.4,
       lootLabel: '低爆率 (白/绿/蓝)',
       rankLabel: '段位分 ×0.4 (极少)',
-      desc: '東西長港的雙臂吊機橫跨中央金庫。沿青色高架軌可前往轉運站與海堤。',
-      district: { number: '01', sign: '轉運樞紐', advert: '浮空貨運' },
+      desc: '东西长港的双臂吊机横跨中央金库。沿青色高架轨可前往转运站与海堤。',
+      district: { number: '01', sign: '转运枢纽', advert: '浮空货运' },
       soldierArmor: 'armor_lv1',
       soldierWeapons: ['mp5', 'ak47'],
       soldierSkins: ['default', 'green_jungle'],
@@ -1743,8 +1759,8 @@ window.GameData = {
       rankMult: 0.75,
       lootLabel: '中低爆率 (绿/蓝/紫)',
       rankLabel: '段位分 ×0.75',
-      desc: '極光下的冰晶陣列標示破冰核心館。沿半島前往船塢時留意東北冰裂谷。',
-      district: { number: '02', sign: '極光中繼', advert: '低溫研究' },
+      desc: '极光下的冰晶阵列标示破冰核心馆。沿半岛前往船坞时留意东北冰裂谷。',
+      district: { number: '02', sign: '极光中继', advert: '低温研究' },
       soldierArmor: 'armor_lv2',
       soldierWeapons: ['mp5', 'ak47', 'm4a1'],
       soldierSkins: ['blue_arc', 'green_jungle'],
@@ -1774,8 +1790,8 @@ window.GameData = {
       rankMult: 1.0,
       lootLabel: '中爆率 (蓝/紫/少量金)',
       rankLabel: '段位分 ×1.0 (标准)',
-      desc: '熔爐磁環懸在四座冷卻塔之間。穿過縱向工業峽谷，可抵達變電站和精煉廠。',
-      district: { number: '03', sign: '聚變爐心', advert: '熱能輸送' },
+      desc: '熔炉磁环悬在四座冷却塔之间。穿过纵向工业峡谷，可抵达变电站和精炼厂。',
+      district: { number: '03', sign: '聚变炉心', advert: '热能输送' },
       soldierArmor: 'armor_lv2',
       soldierWeapons: ['ak47', 'm4a1', 'm870'],
       soldierSkins: ['blue_arc', 'purple_neon'],
@@ -1805,8 +1821,8 @@ window.GameData = {
       rankMult: 1.4,
       lootLabel: '高爆率 (紫/金频出)',
       rankLabel: '段位分 ×1.4',
-      desc: '日輪與階梯塔俯瞰方尖聖殿。北部高台向南收窄，通往綠洲和荒漠空港。',
-      district: { number: '04', sign: '日冕陣列', advert: '儲光電站' },
+      desc: '日轮与阶梯塔俯瞰方尖圣殿。北部高台向南收窄，通往绿洲和荒漠空港。',
+      district: { number: '04', sign: '日冕阵列', advert: '储光电站' },
       soldierArmor: 'armor_lv3',
       soldierWeapons: ['m4a1', 'scar', 'm870'],
       soldierSkins: ['gold_protocol', 'purple_amethyst'],
@@ -1836,8 +1852,8 @@ window.GameData = {
       rankMult: 1.8,
       lootLabel: '超高爆率 (紫/金/红频出)',
       rankLabel: '段位分 ×1.8 (暴涨)',
-      desc: '觀測塔的懸空黑晶連接四翼平台。穿過洋紅光門可抵達中央金庫，四角為深淵。',
-      district: { number: '05', sign: '裂隙觀測', advert: '深空訊號' },
+      desc: '观测塔的悬空黑晶连接四翼平台。穿过洋红光门可抵达中央金库，四角为深渊。',
+      district: { number: '05', sign: '裂隙观测', advert: '深空讯号' },
       soldierArmor: 'armor_lv3',
       soldierWeapons: ['m4a1', 'm870', 'm24'],
       soldierSkins: ['purple_amethyst', 'purple_neon'],
@@ -2283,29 +2299,22 @@ window.GameData = {
 
   // Compute 6-axis Hexagon Radar stats (0..100) for any weapon + equipped attachments (7 Slots!)
   getWeaponRadarStats(weaponId, mods = {}) {
-    const w = this.WEAPONS[weaponId] || this.WEAPONS.m4a1;
-    const muzzle = this.ATTACHMENTS.muzzle[mods.muzzle || 'none'] || {};
-    const barrel = this.ATTACHMENTS.barrel[mods.barrel || 'none'] || {};
-    const rail = this.ATTACHMENTS.rail[mods.rail || 'none'] || {};
-    const grip = this.ATTACHMENTS.grip[mods.grip || 'none'] || {};
-    const mag = this.ATTACHMENTS.mag[mods.mag || 'none'] || {};
-    const optic = this.ATTACHMENTS.optic[mods.optic || 'none'] || {};
-    const stock = this.ATTACHMENTS.stock[mods.stock || 'none'] || {};
+    const w = this.getModifiedWeapon(weaponId, mods);
+    const barrel = this.ATTACHMENTS.barrel[w.mods.barrel];
+    const rail = this.ATTACHMENTS.rail[w.mods.rail];
+    const grip = this.ATTACHMENTS.grip[w.mods.grip];
+    const mag = this.ATTACHMENTS.mag[w.mods.mag];
+    const stock = this.ATTACHMENTS.stock[w.mods.stock];
 
-    const effDmg = w.damage * (w.pellets || 1) * (muzzle.dmgMult || 1) * (barrel.dmgMult || 1);
-    const effRecoil = w.recoil * (muzzle.recoilMult || 1) * (barrel.recoilMult || 1) * (rail.recoilMult || 1) * (grip.recoilMult || 1) * (stock.recoilMult || 1);
-    const effMag = Math.round(w.magSize * (mag.magMult || 1));
-    const effRange = w.range * (muzzle.rangeMult || 1) * (barrel.rangeMult || 1) + (optic.adsFovDelta ? Math.abs(optic.adsFovDelta) * 0.9 : 0);
     const mobDelta = (barrel.mobilityDelta || 0) + (rail.mobilityDelta || 0) + (stock.mobilityDelta || 0) + (grip.mobilityDelta || 0) - (mag.magMult > 1.3 ? 4 : 0);
-
     const clamp = v => Math.max(12, Math.min(100, Math.round(v)));
     return {
-      damage: clamp((effDmg / 115) * 100),
+      damage: clamp((w.damage * (w.pellets || 1) / 115) * 100),
       fireRate: clamp((w.rpm / 960) * 100),
-      stability: clamp(100 - (effRecoil / 0.062) * 82),
-      range: clamp((effRange / 250) * 100),
+      stability: clamp(100 - (w.recoil / 0.062) * 82),
+      range: clamp((w.range / 250) * 100),
       mobility: clamp((w.mobility || 75) + mobDelta),
-      capacity: clamp((effMag / 46) * 100)
+      capacity: clamp((w.magSize / 46) * 100)
     };
   },
 
@@ -2313,14 +2322,14 @@ window.GameData = {
   ATTACHMENTS: {
     optic: {
       none: { id: 'none', name: '原厂机械瞄具', price: 0, adsSpreadMult: 1.0, adsFovDelta: 0, desc: '标准机械照门准星。' },
-      reflex_coyote: { id: 'reflex_coyote', name: '鹰眼开放式反射镜', price: 2600, adsSpreadMult: 0.78, adsFovDelta: -3, desc: '超宽无框视野，开镜散射 -22%。' },
-      red_dot: { id: 'red_dot', name: '全息红点瞄具', price: 3200, adsSpreadMult: 0.72, adsFovDelta: -5, desc: '开镜散射 -28%，近战视野清晰。' },
-      holo_2x: { id: 'holo_2x', name: '2倍衍射全息镜', price: 4800, adsSpreadMult: 0.60, adsFovDelta: -10, desc: '开镜散射 -40%，中距点射稳健。' },
-      acog_4x: { id: 'acog_4x', name: '4倍星穹光学镜', price: 6800, adsSpreadMult: 0.48, adsFovDelta: -16, hasScope: true, desc: '高倍精准缩放，开镜散射 -52%。' },
-      lpvo_6x: { id: 'lpvo_6x', name: '1-6x 可变倍战术镜', price: 8900, adsSpreadMult: 0.40, adsFovDelta: -21, hasScope: true, desc: '中远距通吃光学管，开镜散射 -60%。' },
-      thermal_8x: { id: 'thermal_8x', name: '8倍星蚀热感镜', price: 11500, adsSpreadMult: 0.32, adsFovDelta: -26, hasScope: true, desc: '顶级远距高倍镜，开镜散射 -68%！' },
-      holo_prism_3x: { id: 'holo_prism_3x', name: '3倍晶格全息镜', price: 7600, reqLv: 3, adsSpreadMult: 0.44, adsFovDelta: -13, desc: '【枪械 Lv.3 解锁】广角晶格红点，开镜散射 -56%！' },
-      smart_target_6x: { id: 'smart_target_6x', name: '智能锁敌热感镜', price: 14800, reqLv: 6, adsSpreadMult: 0.28, adsFovDelta: -24, hasScope: true, desc: '【枪械 Lv.6 解锁】AI 辅助热成像，开镜散射 -72%！' }
+      reflex_coyote: { id: 'reflex_coyote', magnification: '1×', name: '鹰眼开放式反射镜', price: 2600, adsSpreadMult: 0.78, adsFovDelta: -3, desc: '超宽无框视野，开镜散射 -22%。' },
+      red_dot: { id: 'red_dot', magnification: '1×', name: '全息红点瞄具', price: 3200, adsSpreadMult: 0.72, adsFovDelta: -5, desc: '开镜散射 -28%，近战视野清晰。' },
+      holo_2x: { id: 'holo_2x', magnification: '2×', name: '2倍衍射全息镜', price: 4800, adsSpreadMult: 0.60, adsFovDelta: -10, desc: '开镜散射 -40%，中距点射稳健。' },
+      acog_4x: { id: 'acog_4x', magnification: '4×', name: '4倍星穹光学镜', price: 6800, adsSpreadMult: 0.48, adsFovDelta: -16, hasScope: true, desc: '高倍精准缩放，开镜散射 -52%。' },
+      lpvo_6x: { id: 'lpvo_6x', magnification: '1–6×', name: '1-6x 可变倍战术镜', price: 8900, adsSpreadMult: 0.40, adsFovDelta: -21, hasScope: true, desc: '中远距通吃光学管，开镜散射 -60%。' },
+      thermal_8x: { id: 'thermal_8x', magnification: '8×', name: '8倍星蚀热感镜', price: 11500, adsSpreadMult: 0.32, adsFovDelta: -26, hasScope: true, desc: '顶级远距高倍镜，开镜散射 -68%！' },
+      holo_prism_3x: { id: 'holo_prism_3x', magnification: '3×', name: '3倍晶格全息镜', price: 7600, reqLv: 3, adsSpreadMult: 0.44, adsFovDelta: -13, desc: '【枪械 Lv.3 解锁】广角晶格红点，开镜散射 -56%！' },
+      smart_target_6x: { id: 'smart_target_6x', magnification: '6×', name: '智能锁敌热感镜', price: 14800, reqLv: 6, adsSpreadMult: 0.28, adsFovDelta: -24, hasScope: true, desc: '【枪械 Lv.6 解锁】AI 辅助热成像，开镜散射 -72%！' }
     },
     muzzle: {
       none: { id: 'none', name: '标准枪口', price: 0, recoilMult: 1.0, dmgMult: 1.0, silenced: false, desc: '原厂枪口配置。' },
@@ -2532,8 +2541,12 @@ window.GameData = {
     return Math.min(ads ? adsCap : 0.28, Math.max(0.0015, total));
   },
 
+  damageFalloffStart(weapon) {
+    return weapon.range * 0.28;
+  },
+
   distanceMultiplier(weapon, dist) {
-    const dropStart = weapon.range * 0.28;
+    const dropStart = this.damageFalloffStart(weapon);
     if (dist <= dropStart) return 1;
     const min = weapon.type === 'SNIPER' ? 0.75 : (weapon.type === 'SHOTGUN' ? 0.30 : 0.45);
     const t = Math.min(1, (dist - dropStart) / Math.max(1, weapon.range - dropStart));

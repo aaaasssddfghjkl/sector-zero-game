@@ -502,7 +502,6 @@ body.compact-landscape #pause-overlay .modal-actions button { font-size: 13px !i
   #hud-screen #hud-veh-hp,
   #hud-screen #range-challenge-status { font-size: 12px !important; }
   #hud-screen #hud-extraction-bar #hud-zone-name,
-  #hud-screen #hud-arena-bar .arena-goal,
   #hud-screen #hud-vehicle-bar > span:last-child { display: none !important; }
   #hud-screen #hud-br-bar #hud-br-radius {
     max-width: 120px !important;
@@ -513,3 +512,62 @@ body.compact-landscape #pause-overlay .modal-actions button { font-size: 13px !i
   #hud-screen #range-challenge-bar { flex-wrap: nowrap !important; }
   #hud-screen #range-challenge-bar button { padding: 2px 5px !important; font-size: 10px !important; }
 }
+
+/* ---------- 手机撤离指引：费用、雷达要求与合约进度要完整看得到 ---------- */
+body:is(.mobile-mode,.virtual-landscape) #hud-screen #hud-compass {
+  max-width: none !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  font-size: 11px !important;
+}
+body:is(.mobile-mode,.virtual-landscape) #hud-screen #hud-contract-box {
+  max-width: none !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  font-size: 11px !important;
+}
+
+/* 顶列空间不够时只缩罗盘刻度，各模式的战况列、撤离与合约都不裁切、不换行，也不钻到小地图底下 */
+body:is(.mobile-mode,.virtual-landscape) #hud-screen #hud-top > :is(#hud-extraction-bar, #hud-arena-bar, #hud-br-bar, #hud-vehicle-bar, #hud-compass, #hud-contract-box, .stitch-cam-btn) { flex: 0 0 auto; white-space: nowrap; }
+/* 罗盘那格已写着缩圈距离，这里只留人数 */
+body:is(.mobile-mode,.virtual-landscape) #hud-screen #hud-br-bar :is(.tag, #hud-br-radius) { display: none !important; }
+body:is(.mobile-mode,.virtual-landscape) #hud-screen #hud-top > #hud-compass-tape { flex: 0 1 200px; min-width: 0; }
+body:is(.mobile-mode,.virtual-landscape) #hud-screen #hud-extraction-bar .loot-val { font-size: 0 !important; white-space: nowrap; }
+body:is(.mobile-mode,.virtual-landscape) #hud-screen:has(#tutorial-hud-banner:not(.hidden)) #hud-top { visibility: hidden; }
+
+/* 竖屏：战况列独占一行，地图、背包、脱困、暂停四个键排到它下面。爆破的点位较长，会折成两行 */
+@media (orientation: portrait) {
+  html body.mobile-mode:not(.virtual-landscape) #hud-screen #hud-top { flex-wrap: wrap !important; justify-content: center; row-gap: 2px; }
+  html body.mobile-mode:not(.virtual-landscape) #hud-screen #hud-top > #hud-compass-tape { flex: 1 1 40px; max-width: 200px; }
+  html body.mobile-mode:not(.virtual-landscape) #hud-screen #mobile-controls .mobile-top-actions { top: calc(202px + env(safe-area-inset-top)) !important; }
+  html body.mobile-mode:not(.virtual-landscape) #hud-screen:has(#hud-arena-bar:not(.hidden)) #mobile-controls .mobile-top-actions { top: calc(226px + env(safe-area-inset-top)) !important; }
+  html body.mobile-mode:not(.virtual-landscape) #hud-screen:has(#range-quick-bar:not(.hidden)) #mobile-controls .mobile-top-actions { top: calc(254px + env(safe-area-inset-top)) !important; }
+  html body.mobile-mode:not(.virtual-landscape) #hud-screen #extract-progress-box { top: calc(284px + env(safe-area-inset-top)); }
+}
+
+/* 靶场切枪列横向滑动即可，右边让出地图、脱困、暂停三个键 */
+html body.compact-landscape.mobile-mode:not(.virtual-landscape) #hud-screen #range-quick-bar { right: calc(276px + env(safe-area-inset-right)) !important; max-width: none !important; }
+
+/* 撤离说明有两行，互动键往下让一格 */
+body.compact-landscape.mobile-mode:has(#extract-progress-box:not(.hidden)) #mobile-controls .m-btn.interact { bottom: min(156px, calc(100% - 204px)) !important; }
+
+/* ---------- 特训：手机一行说完当前动作，还没教到的按键先调暗 ---------- */
+.tutorial-hud-banner.tut-touch .tut-hud-top { margin-bottom: 2px; }
+.tutorial-hud-banner.tut-touch { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+.tutorial-hud-banner.tut-touch .tut-hud-top,
+.tutorial-hud-banner.tut-touch .tut-hud-left,
+.tutorial-hud-banner.tut-touch .tut-hud-main { display: contents; }
+.tutorial-hud-banner.tut-touch :is(.tut-step-dots, .tut-step-desc, .tut-step-live) { display: none !important; }
+.tutorial-hud-banner.tut-touch .tut-step-badge { order: 1; font-size: 13px; letter-spacing: 0; }
+.tutorial-hud-banner.tut-touch .tut-step-title { order: 2; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tutorial-hud-banner.tut-touch .tut-skip-btn { order: 3; min-height: 30px; padding: 4px 12px; font-size: 12px; white-space: nowrap; }
+.tutorial-hud-banner.tut-touch .tut-prog-track { order: 4; grid-column: 1 / -1; margin-top: 5px; }
+body[data-tut-step]:not([data-tut-step=""]) :is(#m-btn-med, #m-btn-shield, #m-btn-frag, #m-btn-flash, #m-btn-smoke, #m-btn-inspect, #m-btn-slide, #m-btn-unstuck, #m-btn-map, #m-btn-jump),
+body[data-tut-step="0"] :is(#m-btn-ads, #m-btn-fire, #m-btn-reload, #m-btn-scan),
+body[data-tut-step="1"] :is(#m-btn-fire, #m-btn-reload, #m-btn-scan),
+body[data-tut-step="2"] :is(#m-btn-reload, #m-btn-scan),
+body[data-tut-step="3"] #m-btn-scan { opacity: 0.26 !important; }
+
+.pause-leave-note { grid-column: 1 / -1; margin: 8px 0; text-align: center; font-size: 13px; font-weight: 700; color: #7ff0c4; }
+.pause-leave-note.lost { color: #ff9a9a; }
+.pause-leave-note.hidden { display: none; }

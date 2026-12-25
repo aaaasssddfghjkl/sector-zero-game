@@ -169,14 +169,13 @@ html body .hero-quote { color: var(--cp-yellow) !important; text-shadow: 0 0 10p
 
 /* 主按鈕：警示黃斜切＋流光 */
 html body .btn-primary-glow {
-  position: relative; overflow: hidden;
+  position: relative; overflow: clip !important;
   background: linear-gradient(100deg, var(--cp-yellow), #ffb800) !important;
   color: #0a0510 !important;
   font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
   font-weight: 900 !important;
   letter-spacing: 0.14em;
   border: 0 !important;
-  border-radius: 0 !important;
   clip-path: none;
   border-radius: 14px !important;
   -webkit-backdrop-filter: blur(8px);
@@ -185,11 +184,13 @@ html body .btn-primary-glow {
   text-shadow: none !important;
 }
 html body .btn-primary-glow::after {
-  content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%;
+  content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: 0;
   background: linear-gradient(100deg, transparent, rgba(255,255,255,0.65), transparent);
+  transform: translateX(-140%);
   animation: cp-sweep 3.2s infinite;
+  pointer-events: none;
 }
-@keyframes cp-sweep { 0%{left:-60%} 55%,100%{left:130%} }
+@keyframes cp-sweep { 0%{transform:translateX(-140%)} 55%,100%{transform:translateX(320%)} }
 html body .btn-primary-glow:hover { filter: brightness(1.12) saturate(1.2); transform: translateY(-1px); }
 
 /* 通用輸入／次要按鈕 */
@@ -279,6 +280,12 @@ html body .aaa-hero-pedestal-box::after {
   border: 1px solid #364454 !important;
   border-radius: 8px !important;
   box-shadow: 0 6px 16px rgba(0,0,0,.35) !important;
+  overflow: clip !important;
+}
+
+:is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card)
+  > :is(.aaa-card-scrim, .lobby-qd-scrim, .gw-card-scrim, .ee-mc-scrim) {
+  overflow: clip !important;
 }
 
 :is(.aaa-rail-card.ee-art-card, .lobby-qd-card, .gw-mode-card, #tab-deploy .mode-card)
@@ -362,7 +369,7 @@ html body .btn-deploy-hero,
 html body #btn-open-deploy-hub,
 html body .lobby-deploy-corner .btn-primary-glow,
 html body #lobby-deploy-corner .btn-primary-glow {
-  position: relative; overflow: hidden;
+  position: relative; overflow: clip !important;
   background: linear-gradient(100deg, #fff04d 0%, var(--cp-yellow) 45%, #ffbe00 100%) !important;
   color: #090412 !important;
   font-family: 'Orbitron', 'Rajdhani', 'Microsoft YaHei UI', sans-serif !important;
@@ -370,7 +377,6 @@ html body #lobby-deploy-corner .btn-primary-glow {
   font-size: 20px !important;
   letter-spacing: 0.16em !important;
   border: 0 !important;
-  border-radius: 0 !important;
   clip-path: none !important;
   border-radius: 14px !important;
   -webkit-backdrop-filter: blur(8px);
@@ -383,8 +389,9 @@ html body #lobby-deploy-corner .btn-primary-glow {
 }
 html body .btn-deploy-hero::after,
 html body #btn-open-deploy-hub::after {
-  content: ""; position: absolute; top: 0; bottom: 0; width: 38%; left: -60%;
+  content: ""; position: absolute; top: 0; bottom: 0; width: 38%; left: 0;
   background: linear-gradient(100deg, transparent, rgba(255,255,255,0.75), transparent);
+  transform: translateX(-140%);
   animation: cp-sweep 2.8s infinite;
   pointer-events: none;
 }
@@ -1027,6 +1034,16 @@ html body #kill-banner-wrap {
 /* 桌機版戰局提示條下移，與擊殺橫幅（含被擊殺者名字）分層零重疊 */
 html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-toast {
   top: 214px !important;
+}
+/* 視窗夠高時，擊殺徽章整組再往下，不蓋住契約與撤離方向；提示條與保護倒數跟著順移 */
+@media (min-height: 800px) {
+  html body:not(.mobile-mode):not(.virtual-landscape) #kill-banner-wrap { top: 134px; }
+  html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-toast { top: 246px !important; }
+  html body:not(.mobile-mode):not(.virtual-landscape) #hud-spawn-guard { top: max(36%, 288px); }
+}
+/* 撤離讀條出現時，提示條讓到它下面，不再蓋住「撤离中」標題 */
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen:has(#extract-progress-box:not(.hidden)) #hud-toast {
+  top: calc(max(22%, 164px) + 94px) !important;
 }
 html body #kill-banner-wrap.tier-green { --kill-accent: #38e89e; }
 html body #kill-banner-wrap.tier-blue { --kill-accent: #2cf4ff; }

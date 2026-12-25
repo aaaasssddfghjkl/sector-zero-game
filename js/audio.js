@@ -38,11 +38,19 @@ window.GameAudio = (function () {
     return buf;
   }
 
-  function ensure() {
+  let userGestureUnlocked = false;
+
+  function ensure(fromGesture = false) {
+    if (fromGesture) userGestureUnlocked = true;
     if (!ctx) {
+      if (!userGestureUnlocked) return null;
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) {
-        ctx = new AC();
+        try {
+          ctx = new AC();
+        } catch {
+          return null;
+        }
         // Master warm low-pass + soft limiter so audio is ALWAYS punchy, clean, and never harsh or clipping!
         const warmLp = ctx.createBiquadFilter();
         warmLp.type = 'lowpass';
@@ -62,15 +70,30 @@ window.GameAudio = (function () {
         masterOut = warmLp;
       }
     }
-    if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) { // interrupted: iOS 来电/切后台
+    if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted') && userGestureUnlocked) { // interrupted: iOS 来电/切后台
       ctx.resume().catch(() => {});
     }
     return ctx;
   }
 
-  // Unlock audio cleanly in WeChat, LINE, iOS Safari, and Android WebViews
-  window.addEventListener('touchstart', () => ensure(), { once: true, passive: true });
-  document.addEventListener('WeixinJSBridgeReady', () => ensure(), false);
+  // Defer AudioContext creation/resume strictly until the first real user gesture (zero autoplay console warnings)
+  function unlockFromGesture() {
+    userGestureUnlocked = true;
+    ensure(true);
+    if (ctx && ctx.state === 'running') {
+      window.removeEventListener('pointerdown', unlockFromGesture, true);
+      window.removeEventListener('touchstart', unlockFromGesture, true);
+      window.removeEventListener('mousedown', unlockFromGesture, true);
+      window.removeEventListener('keydown', unlockFromGesture, true);
+      window.removeEventListener('click', unlockFromGesture, true);
+    }
+  }
+  window.addEventListener('pointerdown', unlockFromGesture, { capture: true, passive: true });
+  window.addEventListener('touchstart', unlockFromGesture, { capture: true, passive: true });
+  window.addEventListener('mousedown', unlockFromGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', unlockFromGesture, { capture: true, passive: true });
+  window.addEventListener('click', unlockFromGesture, { capture: true, passive: true });
+  document.addEventListener('WeixinJSBridgeReady', () => unlockFromGesture(), false);
 
   function playNoise(duration, filterFreq, gainVal, type = 'bandpass', delay = 0, qVal = 0.9) {
     const c = ensure();

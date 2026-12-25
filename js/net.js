@@ -22,6 +22,7 @@ window.GameNet = (function () {
   let lastRoomSession = null;
   let rejoiningMatch = false;
   const RECONNECT_DELAYS = [1500, 3000, 5000, 8000, 12000];
+  let silentPings = 0;
 
   function clearReconnectTimer() {
     if (reconnectTimer) {
@@ -32,7 +33,8 @@ window.GameNet = (function () {
 
   function scheduleReconnect() {
     if (manualDisconnect || !lastConnectUrl || connected || reconnectTimer) return;
-    const delay = RECONNECT_DELAYS[Math.min(reconnectAttempt, RECONNECT_DELAYS.length - 1)];
+    // 对局进行中一直保持三秒内重试，回到大厅才逐渐放慢
+    const delay = RECONNECT_DELAYS[Math.min(reconnectAttempt, rejoiningMatch ? 1 : RECONNECT_DELAYS.length - 1)];
     reconnectAttempt++;
     const secLabel = (delay / 1000).toFixed(1).replace(/\.0$/, '');
     emit('status', { state: 'connecting', text: `连接断开，${secLabel}秒后自动重连...` });
@@ -51,6 +53,7 @@ window.GameNet = (function () {
     lastEmittedPing = -1;
     pendingPingPerf = 0;
     highPingFailCount = 0;
+    silentPings = 0;
   }
 
   const handlers = {};
@@ -82,7 +85,7 @@ window.GameNet = (function () {
     if (!el || !bestNode) return;
     const msTxt = bestNode.rtt > 0 ? ` ${bestNode.rtt}ms` : '';
     el.textContent = `● ${bestNode.name}${msTxt}`;
-    el.title = `当前自动优选最快节点：${bestNode.http}（点击重新测速）`;
+    el.title = `当前自动优选最快节点：${bestNode.name}（点击重新测速）`;
   }
 
   async function measureNodeRtt(node) {
@@ -148,8 +151,19 @@ window.GameNet = (function () {
     return bestNode;
   }
 
+  // 网络无声中断时浏览器要很久才发现：连续十二秒没有任何回音就当作断线，马上开始重连
+  function dropDeadSocket() {
+    const dead = ws;
+    if (!dead) return;
+    const lost = dead.onclose;
+    dead.onclose = dead.onmessage = dead.onerror = null;
+    try { dead.close(); } catch { }
+    lost();
+  }
+
   function sendWsPing() {
     if (!connected || document.hidden) return;
+    if (++silentPings > 6) return dropDeadSocket();
     pendingPingPerf = performance.now();
     send({ type: 'ping', t: Date.now() });
   }
@@ -268,6 +282,7 @@ window.GameNet = (function () {
     };
 
     ws.onmessage = evt => {
+      silentPings = 0;
       let msg;
       try { msg = JSON.parse(evt.data); } catch { return; }
       if (window.GameData && GameData.sanitizePayload) GameData.sanitizePayload(msg);
@@ -279,7 +294,8 @@ window.GameNet = (function () {
           emit('rooms', msg.rooms || []);
           if (msg.online != null) emit('online_stats', msg);
           if (rejoiningMatch && lastRoomSession && window.GameEngine && GameEngine.isRunning && GameEngine.isRunning()) {
-            joinRoom(lastRoomSession.id, lastRoomSession.mode, lastRoomSession.mapId, lastRoomSession.squadSize);
+            const { id, mode, mapId, squadSize, openedAt, ...resume } = lastRoomSession;
+            joinRoom(id, mode, mapId, squadSize, { ...resume, squadSize, elapsed: Math.round((performance.now() - openedAt) / 100) / 10 });
           }
           break;
         case 'pong': {
@@ -331,6 +347,7 @@ window.GameNet = (function () {
           break;
         case 'joined_room':
           currentRoom = msg.room;
+          if (currentRoom) currentRoom.at = performance.now(); // 与 elapsed 搭配，推算这个房间开了多久
           selfId = msg.yourId;
           selfSquadId = msg.yourSquadId || 1;
           selfTeam = msg.yourTeam || ('squad_' + selfSquadId);
@@ -339,7 +356,11 @@ window.GameNet = (function () {
               id: msg.room.id,
               mode: msg.room.mode,
               mapId: msg.room.mapId,
-              squadSize: msg.room.squadSize
+              squadSize: msg.room.squadSize,
+              // 重连用：座位凭证，以及房间已经不在时原样重开需要的内容
+              seat: msg.seat, squadId: selfSquadId, seed: msg.room.seed, difficulty: msg.room.difficulty,
+              aiBackfill: msg.room.aiBackfill, matchedHumans: msg.room.matchedHumans,
+              openedAt: performance.now() - (Number(msg.room.elapsed) || 0) * 1000
             };
           }
           if (rejoiningMatch && window.GameEngine && GameEngine.isRunning && GameEngine.isRunning()) {
@@ -349,6 +370,12 @@ window.GameNet = (function () {
             rejoiningMatch = false;
             emit('joined', msg);
           }
+          break;
+        case 'receive_revive':
+          emit('receive_revive', msg);
+          break;
+        case 'raid_signal':
+          emit('raid_signal', msg);
           break;
         case 'receive_heal':
           emit('receive_heal', msg);
@@ -395,10 +422,13 @@ window.GameNet = (function () {
         case 'hall_invite':
           emit('hall_invite', msg);
           break;
-        case 'error':
+        case 'error': {
+          const lost = rejoiningMatch && window.GameEngine && GameEngine.isRunning && GameEngine.isRunning();
           rejoiningMatch = false;
-          emit('error', msg.message || '联机操作失败');
+          if (lost) { lastRoomSession = null; emit('in_match_lost'); } // 对局中不弹窗，交给引擎转单机继续
+          else emit('error', msg.message || '联机操作失败');
           break;
+        }
       }
     };
 
@@ -413,12 +443,6 @@ window.GameNet = (function () {
       ws = null;
       if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
       if (!manualDisconnect && wasInRoom && window.GameEngine && GameEngine.isRunning && GameEngine.isRunning()) {
-        lastRoomSession = {
-          id: wasInRoom.id,
-          mode: wasInRoom.mode,
-          mapId: wasInRoom.mapId,
-          squadSize: wasInRoom.squadSize
-        };
         rejoiningMatch = true;
         emit('in_match_reconnecting', { roomId: wasInRoom.id });
       }
@@ -475,10 +499,11 @@ window.GameNet = (function () {
     });
   }
 
-  function joinRoom(roomId, mode, mapId = 'cargo_bay', squadSize = 4) {
+  function joinRoom(roomId, mode, mapId = 'cargo_bay', squadSize = 4, resume = undefined) {
     const save = GameStorage.get();
     send({
       type: 'join_room',
+      resume,
       roomId: roomId || '',
       mode: mode || 'extraction',
       mapId,
@@ -515,6 +540,17 @@ window.GameNet = (function () {
 
   function cancelQueue() {
     send({ type: 'cancel_queue' });
+  }
+
+  function sendRevive(targetId) {
+    if (!connected || !currentRoom) return;
+    send({ type: 'squad_revive', targetId });
+  }
+
+  // 突袭里的暴露信号：传送门出口、随身星核的大致位置
+  function sendRaidSignal(kind, x, z, name) {
+    if (!connected || !currentRoom) return;
+    send({ type: 'raid_signal', kind, x: Math.round(x), z: Math.round(z), name });
   }
 
   function sendSquadHeal() {
@@ -604,7 +640,9 @@ window.GameNet = (function () {
     sendShoot,
     sendHitPlayer,
     sendKilled,
+    sendRevive,
     sendSquadHeal,
+    sendRaidSignal,
     sendChat,
     sendVoiceChunk,
     sendVoiceState,

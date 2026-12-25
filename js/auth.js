@@ -12,6 +12,46 @@ window.GameAuth = (function () {
   let syncInFlight = false;
   let syncDirty = false;
   let syncAttempts = 0;
+  let cloudVerified = false;
+  let baseRev = null;
+  let pendingUpload = null;
+
+  function syncKey() {
+    return 'sector_zero_cloud_sync:' + username;
+  }
+
+  function readSyncState() {
+    try { return JSON.parse(localStorage.getItem(syncKey())); } catch { return null; }
+  }
+
+  function rememberSyncState() {
+    try {
+      localStorage.setItem(syncKey(), JSON.stringify({ baseRev, dirty: syncDirty, pendingUpload }));
+    } catch {
+      // Preserve the revision even when storage cannot fit a second copy of the save.
+      try { localStorage.setItem(syncKey(), JSON.stringify({ baseRev, dirty: syncDirty || !!pendingUpload })); } catch { }
+    }
+  }
+
+  function applyCloudSnapshot(data) {
+    if (data.saveData) GameStorage.applyCloudSave(data.saveData);
+    else GameStorage.resetForNewAccount(data.nickname || username);
+    baseRev = Number.isSafeInteger(data.rev) && data.rev >= 0 ? data.rev : null;
+    rememberSyncState();
+  }
+
+  function acceptConflict(data) {
+    try {
+      localStorage.setItem(syncKey() + ':conflict_backup', JSON.stringify(GameStorage.get()));
+    } catch { }
+    syncDirty = false;
+    pendingUpload = null;
+    syncAttempts = 0;
+    applyCloudSnapshot(data);
+    updateAccountPill();
+    if (window.GameUI && GameUI.refreshLobby) GameUI.refreshLobby();
+    if (window.showUiToast) window.showUiToast('云端已有较新的进度，已载入云端存档。', 'warn');
+  }
 
   function apiBase() {
     if (window.GameNet && GameNet.getFastestHttpOrigin) {
@@ -138,6 +178,7 @@ window.GameAuth = (function () {
       }
 
       token = data.token;
+      cloudVerified = true;
       username = data.username;
       uid = Number(data.uid) || 0;
       localStorage.setItem(TOKEN_KEY, token);
@@ -145,13 +186,12 @@ window.GameAuth = (function () {
       if (uid) localStorage.setItem(UID_KEY, String(uid));
       localStorage.removeItem(GUEST_KEY);
 
+      syncDirty = false;
+      pendingUpload = null;
+      syncAttempts = 0;
+      applyCloudSnapshot(data);
       if (mode === 'register') {
-        if (GameStorage.resetForNewAccount) GameStorage.resetForNewAccount(data.nickname || username);
         scheduleCloudSync();
-      } else if (data.saveData && typeof data.saveData === 'object') {
-        GameStorage.applyCloudSave(data.saveData);
-      } else if (GameStorage.resetForNewAccount) {
-        GameStorage.resetForNewAccount(data.nickname || username);
       }
 
       updateAccountPill();
@@ -161,8 +201,7 @@ window.GameAuth = (function () {
         if (GameUI.syncGmPortalVisibility) GameUI.syncGmPortalVisibility();
         GameUI.refreshLobby();
         if (GameUI.refreshFriendsBadge) GameUI.refreshFriendsBadge();
-        if (GameUI.openModeGateway) GameUI.openModeGateway(true);
-        if (GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding();
+        if (GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding({ showModeGateway: true, force: true });
       }
       const nickInput = document.getElementById('mp-nickname');
       if (nickInput) nickInput.value = GameStorage.get().nickname || username;
@@ -173,10 +212,13 @@ window.GameAuth = (function () {
   }
 
   function logout() {
+    cloudVerified = false;
     clearTimeout(syncTimer);
     syncTimer = null;
     syncDirty = false;
     syncAttempts = 0;
+    baseRev = null;
+    pendingUpload = null;
     token = '';
     username = '';
     uid = 0;
@@ -204,76 +246,154 @@ window.GameAuth = (function () {
   function scheduleCloudSync(delay = 800) {
     if (!token) return;
     syncDirty = true;
+    rememberSyncState();
+    queueCloudSync(delay);
+  }
+
+  function queueCloudSync(delay = 800) {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(flushCloudSync, delay);
   }
 
   async function flushCloudSync() {
-    if (!token || !syncDirty || syncInFlight) return;
+    if (!token || (!syncDirty && !pendingUpload) || syncInFlight) return;
+    const session = token;
     syncInFlight = true;
-    syncDirty = false;
     try {
+      if (!cloudVerified) {
+        const data = await verifyCachedSession(session);
+        if (!data || token !== session) return;
+        if (baseRev === null) {
+          acceptConflict(data);
+          return;
+        }
+      }
+      if (!pendingUpload) {
+        const saveId = globalThis.crypto?.randomUUID?.() || ('save_' + Date.now() + '_' + Math.random().toString(36).slice(2));
+        pendingUpload = { baseRev, saveId, saveData: structuredClone(GameStorage.get()) };
+        syncDirty = false;
+        rememberSyncState();
+      }
       const resp = await fetch(apiBase() + '/api/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, saveData: GameStorage.get() })
+        body: JSON.stringify({ ...pendingUpload, token: session }),
+        signal: AbortSignal.timeout(15000)
       });
+      const data = await resp.json().catch(() => ({}));
+      if (session !== token) return;
       if (resp.status === 401) {
-        const d = await resp.json().catch(() => ({}));
-        if (d && d.kicked) handleForceLogout(d.message);
-        syncDirty = false;
-      } else if (!resp.ok) {
+        handleForceLogout(data.message);
+      } else if (resp.status === 409 && data.code === 'SAVE_CONFLICT') {
+        acceptConflict(data);
+      } else if (!resp.ok || !data.ok || !Number.isSafeInteger(data.rev)) {
         throw new Error(`Cloud save failed (HTTP ${resp.status})`);
       } else {
+        baseRev = data.rev;
+        pendingUpload = null;
         syncAttempts = 0;
+        if (!syncDirty && data.saveData) {
+          const local = GameStorage.get();
+          local.mailbox = data.saveData.mailbox;
+          delete local.clearedClaimedMailIds;
+          GameStorage.save(false);
+        }
+        rememberSyncState();
       }
     } catch (error) {
-      syncDirty = true;
-      syncAttempts++;
-      if (syncAttempts === 3 && window.showUiToast) {
-        window.showUiToast('云端存档暂时无法同步，正在自动重试。', 'warn');
+      if (session === token) {
+        syncAttempts++;
+        if (syncAttempts === 3 && window.showUiToast) {
+          window.showUiToast('云端存档暂时无法同步，正在自动重试。', 'warn');
+        }
       }
     } finally {
       syncInFlight = false;
-      if (syncDirty) {
+      if (token && (syncDirty || pendingUpload)) {
         const retryDelay = Math.min(30000, 1000 * (2 ** Math.min(syncAttempts, 5)));
-        scheduleCloudSync(syncAttempts ? retryDelay : 800);
+        queueCloudSync(syncAttempts ? retryDelay : 800);
       }
+    }
+  }
+
+  async function verifyCachedSession(session) {
+    const resp = await fetch(apiBase() + '/api/me?token=' + encodeURIComponent(session), { signal: AbortSignal.timeout(15000) });
+    const data = await resp.json().catch(() => ({}));
+    if (session !== token) return null;
+    if (resp.status === 401) {
+      handleForceLogout(data.message);
+      return null;
+    }
+    if (!resp.ok || !data.ok) throw new Error('Cloud session unavailable');
+    cloudVerified = true;
+    return data;
+  }
+
+  // 等正在进行的同步结束，再把本机改动送上去；服务器核对余额和物品时看到的才是最新存档
+  async function settleSync() {
+    for (let i = 0; i < 60 && syncInFlight; i++) await new Promise(done => setTimeout(done, 100));
+    if (!syncInFlight && (syncDirty || pendingUpload)) await flushCloudSync();
+  }
+
+  async function mutateCloudSave(endpoint, payload) {
+    if (token && (syncDirty || pendingUpload || syncInFlight)) {
+      const session = token;
+      const local = GameStorage.get();
+      await settleSync();
+      if (session !== token || local !== GameStorage.get()) {
+        return { ok: false, message: '云端存档已更新，请重新操作。' };
+      }
+    }
+    if (!token || !cloudVerified || baseRev === null || syncInFlight || pendingUpload) {
+      return { ok: false, message: '云端正在同步，请稍后重试。' };
+    }
+    const session = token;
+    syncInFlight = true;
+    try {
+      const resp = await fetch(apiBase() + endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, token: session, baseRev }),
+        signal: AbortSignal.timeout(15000)
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (session !== token) return { ok: false };
+      if (resp.status === 409 && data.code === 'SAVE_CONFLICT') {
+        acceptConflict(data);
+        return { ok: false, message: '已载入较新的云端存档，请重新操作。' };
+      }
+      if (resp.status === 401) handleForceLogout(data.message);
+      if (!resp.ok || !data.ok || !Number.isSafeInteger(data.rev)) return { ok: false, message: data.message };
+      baseRev = data.rev;
+      rememberSyncState();
+      return data;
+    } finally {
+      syncInFlight = false;
+      if (syncDirty || pendingUpload) queueCloudSync();
+    }
+  }
+
+  async function refreshCloudSave() {
+    if (!token || syncInFlight) return;
+    const session = token;
+    const data = await verifyCachedSession(session);
+    if (!data || syncInFlight || session !== token) return;
+    if (data.uid && Number(data.uid) !== uid) {
+      uid = Number(data.uid) || 0;
+      localStorage.setItem(UID_KEY, String(uid));
+      updateAccountPill();
+    }
+    if (!syncDirty && !pendingUpload && Number.isSafeInteger(data.rev) && (baseRev === null || data.rev > baseRev)) {
+      applyCloudSnapshot(data);
+      updateAccountPill();
+      if (window.GameUI && GameUI.refreshLobby) GameUI.refreshLobby();
     }
   }
 
   function startSessionWatchdog() {
     if (startSessionWatchdog._started) return;
     startSessionWatchdog._started = true;
-    setInterval(async () => {
-      if (!token) return;
-      try {
-        const resp = await fetch(apiBase() + '/api/me?token=' + encodeURIComponent(token));
-        if (resp.status === 401) {
-          const d = await resp.json().catch(() => ({}));
-          handleForceLogout((d && d.message) || '⚠️ 您的账号 ID 或密码已被管理员修改，请重新登录！');
-        } else if (resp.ok) {
-          const d = await resp.json().catch(() => null);
-          if (d && d.ok) {
-            if (d.uid && Number(d.uid) !== uid) {
-              uid = Number(d.uid) || 0;
-              localStorage.setItem(UID_KEY, String(uid));
-              updateAccountPill();
-            }
-            if (d.nickname) {
-              const safeD = (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(d.nickname))
-                ? (GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000)))
-                : d.nickname;
-              if (GameStorage.get().nickname !== safeD) {
-                GameStorage.get().nickname = safeD;
-                GameStorage.save();
-                updateAccountPill();
-              }
-            }
-          }
-        }
-      } catch { }
-    }, 15000);
+    setInterval(() => refreshCloudSave().catch(() => {}), 15000);
   }
 
   async function init() {
@@ -356,6 +476,7 @@ window.GameAuth = (function () {
     if (tLogin) tLogin.addEventListener('click', () => switchAuthTab('login'));
     if (tReg) tReg.addEventListener('click', () => switchAuthTab('register'));
 
+    const err = document.getElementById('auth-error');
     const authNickInp = document.getElementById('auth-nickname');
     if (authNickInp) {
       authNickInp.addEventListener('input', () => {
@@ -393,18 +514,26 @@ window.GameAuth = (function () {
     }
 
     startSessionWatchdog();
+    window.addEventListener('online', flushCloudSync);
     // Commercial-game launch flow:
     // - If previously logged in / registered (saved token): auto-verify & jump straight into account!
     // - If never logged in / logged out / token expired: immediately show Login / Register launch screen!
     if (token) {
+      const remembered = readSyncState();
+      baseRev = Number.isSafeInteger(remembered?.baseRev) ? remembered.baseRev : null;
+      syncDirty = remembered?.dirty === true;
+      pendingUpload = remembered?.pendingUpload || null;
       try {
-        const resp = await fetch(apiBase() + '/api/me?token=' + encodeURIComponent(token));
+        const resp = await fetch(apiBase() + '/api/me?token=' + encodeURIComponent(token), { signal: AbortSignal.timeout(15000) });
         const data = await resp.json();
         if (resp.ok && data.ok) {
+          cloudVerified = true;
           username = data.username;
           if (data.uid) { uid = Number(data.uid) || 0; localStorage.setItem(UID_KEY, String(uid)); }
           localStorage.setItem(USER_KEY, username);
-          if (data.saveData) GameStorage.applyCloudSave(data.saveData);
+          if ((syncDirty || pendingUpload) && baseRev === null) acceptConflict(data);
+          else if (syncDirty || pendingUpload) queueCloudSync();
+          else applyCloudSnapshot(data);
           const localNick = GameStorage.get().nickname;
           if (localNick && window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(localNick)) {
             GameStorage.get().nickname = GameData.makeViolationNickname ? GameData.makeViolationNickname() : ('违规昵称' + Math.floor(10000 + Math.random() * 90000));
@@ -425,8 +554,7 @@ window.GameAuth = (function () {
             if (GameUI.syncGmPortalVisibility) GameUI.syncGmPortalVisibility();
             GameUI.refreshLobby();
             if (GameUI.refreshFriendsBadge) GameUI.refreshFriendsBadge();
-            if (GameUI.openModeGateway) GameUI.openModeGateway(false);
-            if (GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding();
+            if (GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding({ showModeGateway: true });
           }
           return;
         } else if (resp.status === 401) {
@@ -445,9 +573,12 @@ window.GameAuth = (function () {
           }
           return;
         }
+        throw new Error('Cloud session unavailable');
       } catch {
         // Offline / server cold-start with cached account -> allow direct entry into cached account
         if (username) {
+          if (syncDirty || pendingUpload) queueCloudSync();
+          if (window.showUiToast) window.showUiToast('暂时连不上云端，本次进度先存在这台设备。', 'warn');
           updateAccountPill();
           hideAuthModal();
           if (window.GameNet && GameNet.identifyAuth) GameNet.identifyAuth();
@@ -455,16 +586,22 @@ window.GameAuth = (function () {
             if (GameUI.syncGmPortalVisibility) GameUI.syncGmPortalVisibility();
             GameUI.refreshLobby();
             if (GameUI.refreshFriendsBadge) GameUI.refreshFriendsBadge();
-            if (GameUI.openModeGateway) GameUI.openModeGateway(false);
-            if (GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding();
+            if (GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding({ showModeGateway: true });
           }
           return;
         }
       }
     }
+    // 上次选了游客：直接进大厅，想登录点右上角「登录」
+    if (!token && localStorage.getItem(GUEST_KEY) === '1') {
+      updateAccountPill();
+      hideAuthModal();
+      if (window.GameUI && GameUI.promptFirstTimeOnboarding) GameUI.promptFirstTimeOnboarding({ showModeGateway: true });
+      return;
+    }
     // No saved account -> always open Login / Register launch screen
     showAuthModal('login');
   }
 
-  return { init, showAuthModal, scheduleCloudSync, updateAccountPill, getToken: () => token, isLoggedIn: () => !!token, getUsername: () => username, getUid: () => uid, getDisplayName };
+  return { init, showAuthModal, scheduleCloudSync, mutateCloudSave, refreshCloudSave, updateAccountPill, getCloudRev: () => baseRev, getToken: () => token, isLoggedIn: () => !!token, getUsername: () => username, getUid: () => uid, getDisplayName };
 })();

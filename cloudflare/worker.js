@@ -300,6 +300,8 @@ function safeJsonSend(ws, payload) {
   } catch { }
 }
 
+const SEAT_HOLD_MS = 60000;
+
 export class EclipseGameHub extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -355,6 +357,7 @@ export class EclipseGameHub extends DurableObject {
         name: p.name,
         roomId: p.roomId,
         roomMeta: p.roomMeta,
+        seat: p.seat,
         squadId: p.squadId,
         team: p.team,
         operatorId: p.operatorId,
@@ -449,12 +452,51 @@ export class EclipseGameHub extends DurableObject {
     return sc * sq;
   }
 
-  leaveCurrentRoom(player) {
+  // 断线不等于离开：座位留一分钟，凭 seat 回来还在原来的小队。改动要同步 server/server.js
+  heldSeats(room) {
+    return (room.seats = (room.seats || []).filter(s => s.until > Date.now()));
+  }
+
+  roomLoad(room) {
+    return room.players.size + this.heldSeats(room).length;
+  }
+
+  resumeRoom(code, back, mode, mapId) {
+    const seed = Math.floor(Number(back.seed)), seat = String(back.seat || '');
+    let room = this.rooms.get(code);
+    if (room) {
+      if (room.seed !== seed) return null; // 同号的另一个房间
+      for (const p of [...room.players.values()]) {
+        if (p.seat !== seat) continue;
+        this.leaveCurrentRoom(p); // 旧连接还没发现自己断了，先请它离座
+        try { p.ws.close(1000, 'resumed'); } catch { }
+      }
+      room.seats = this.heldSeats(room).filter(s => s.key !== seat);
+    } else {
+      // 人都掉光、或节点重启过：按客户端记得的内容把房间原样重开，先后回来的人仍在一起
+      if (mode === 'hall' || !/^[A-HJ-NP-Z2-9]{4}$/.test(code) || !(seed > 0 && seed < 4294967296)) return null;
+      const squadSize = mode === 'duel' ? 1 : (mode === 'arena' ? 4 : (mode === 'bomb' ? 5 : Math.max(1, Math.min(4, Math.floor(Number(back.squadSize)) || 1))));
+      const squadCount = mode === 'br' ? Math.ceil(16 / squadSize) : (mode === 'extraction' ? (MAP_SQUAD_COUNTS[mapId] || 3) : 2);
+      room = {
+        id: code, name: '重连战局 #' + code, mode, mapId, squadSize, squadCount, maxPlayers: squadSize * squadCount,
+        aiBackfill: !!back.aiBackfill, matchedHumans: Math.max(0, Math.min(16, Math.floor(Number(back.matchedHumans)) || 0)),
+        difficulty: mode === 'extraction' && back.difficulty ? normExtractDiff(back.difficulty) : '',
+        seed, openedAt: Date.now() - Math.max(0, Math.min(3600, Number(back.elapsed) || 0)) * 1000,
+        hallData: null, players: new Map()
+      };
+    }
+    this.rooms.set(code, room);
+    return room;
+  }
+
+  leaveCurrentRoom(player, dropped = false) {
     if (!player.roomId) return;
     const room = this.rooms.get(player.roomId);
     if (room) {
       room.players.delete(player.id);
-      this.broadcastRoom(room, { type: 'player_left', id: player.id, name: player.name });
+      const held = dropped && room.mode !== 'hall';
+      if (held) this.heldSeats(room).push({ key: player.seat, squadId: player.squadId, until: Date.now() + SEAT_HOLD_MS });
+      this.broadcastRoom(room, { type: 'player_left', id: player.id, name: player.name, dropped: held });
       if (room.players.size === 0) this.rooms.delete(room.id);
     }
     player.roomId = null;
@@ -463,13 +505,16 @@ export class EclipseGameHub extends DurableObject {
     this.broadcastOnlineStats();
   }
 
-  joinRoom(player, room, preferFirstSquad = false) {
+  joinRoom(player, room, preferFirstSquad = false, back = null) {
     const counts = {};
     for (let s = 1; s <= room.squadCount; s++) counts[s] = 0;
     for (const p of room.players.values()) counts[p.squadId] = (counts[p.squadId] || 0) + 1;
+    for (const s of this.heldSeats(room)) counts[s.squadId]++;
 
     let assignedSquad = 1;
-    if (preferFirstSquad && counts[1] < room.squadSize) {
+    if (back && counts[Number(back.squadId)] < room.squadSize) {
+      assignedSquad = Number(back.squadId);
+    } else if (preferFirstSquad && counts[1] < room.squadSize) {
       assignedSquad = 1;
     } else {
       let bestSq = 1, bestCnt = Infinity;
@@ -485,12 +530,16 @@ export class EclipseGameHub extends DurableObject {
     player.squadId = assignedSquad;
     player.team = 'squad_' + assignedSquad;
     player.roomId = room.id;
+    player.seat = crypto.randomUUID();
+    room.openedAt ||= Date.now();
+    room.seed ||= crypto.getRandomValues(new Uint32Array(1))[0] || 1; // 风暴与撤离点开关按它推算，全房一致
     player.roomMeta = {
       id: room.id, name: room.name, mode: room.mode,
       mapId: room.mapId, squadSize: room.squadSize,
       squadCount: room.squadCount, maxPlayers: room.maxPlayers,
       ranked: !!room.ranked, aiBackfill: !!room.aiBackfill,
-      matchedHumans: room.matchedHumans || 0, difficulty: room.difficulty || ''
+      matchedHumans: room.matchedHumans || 0, difficulty: room.difficulty || '',
+      seed: room.seed, openedAt: room.openedAt
     };
     room.players.set(player.id, player);
     this.persistPlayer(player);
@@ -519,11 +568,14 @@ export class EclipseGameHub extends DurableObject {
         aiBackfill: !!room.aiBackfill,
         matchedHumans: room.matchedHumans || room.players.size,
         difficulty: room.difficulty || '',
+        seed: room.seed,
+        elapsed: Math.round((Date.now() - room.openedAt) / 100) / 10,
         hallData: room.hallData || null
       },
       yourId: player.id,
       yourSquadId: player.squadId,
       yourTeam: player.team,
+      seat: player.seat,
       peers
     });
 
@@ -533,7 +585,7 @@ export class EclipseGameHub extends DurableObject {
         id: player.id, name: player.name, squadId: player.squadId, team: player.team, operatorId: player.operatorId,
         weaponId: player.weaponId, skinId: player.skinId,
         helmetId: player.helmetId || '', armorId: player.armorId || '', backpackId: player.backpackId || '',
-        x: player.x, y: player.y, z: player.z, yaw: player.yaw, hp: player.hp, alive: true
+        x: player.x, y: player.y, z: player.z, yaw: player.yaw, hp: player.hp, alive: true, back: !!back
       }
     }, player.ws);
   }
@@ -659,7 +711,7 @@ export class EclipseGameHub extends DurableObject {
         const allowMap = MAP_SQUAD_COUNTS[msg.mapId] || ((player.queueMode === 'br' || player.queueMode === 'arena' || player.queueMode === 'bomb') && typeof msg.mapId === 'string' && msg.mapId.length <= 32);
         player.queueMap = allowMap ? safeText(msg.mapId, 32, 'cargo_bay') : 'cargo_bay';
         player.queueSquadSize = player.queueMode === 'duel' ? 1 : (player.queueMode === 'bomb' ? 5 : (player.queueMode === 'br' ? Math.max(1, Math.min(4, Number(msg.squadSize) || 1)) : Math.max(1, Math.min(4, Number(msg.squadSize) || 4))));
-        player.queueRank = Math.max(0, Number(msg.rankPoints) || 100);
+        player.queueRank = Math.max(0, Number(msg.rankPoints ?? 100) || 0);
         player.queueNoAi = !!msg.noAiBackfill;
         player.queueDiff = player.queueMode === 'extraction' ? normExtractDiff(msg.difficulty) : '';
         player.queueJoinedAt = Date.now();
@@ -726,13 +778,14 @@ export class EclipseGameHub extends DurableObject {
         let room = null;
         let isByCode = false;
         const reqRoomId = safeText(msg.roomId, 16).toUpperCase();
+        const back = msg.resume && typeof msg.resume === 'object' ? msg.resume : null;
         if (reqRoomId) {
-          room = this.rooms.get(reqRoomId);
+          room = back ? this.resumeRoom(reqRoomId, back, reqMode, reqMap) : this.rooms.get(reqRoomId);
           isByCode = true;
         } else {
           for (const r of this.rooms.values()) {
             if (r.mode === 'hall') continue;
-            if (r.mode === reqMode && (reqMode !== 'extraction' || (r.mapId === reqMap && r.squadSize === reqSquadSize)) && r.players.size < r.maxPlayers) {
+            if (r.mode === reqMode && (reqMode !== 'extraction' || (r.mapId === reqMap && r.squadSize === reqSquadSize)) && this.roomLoad(r) < r.maxPlayers) {
               room = r;
               break;
             }
@@ -758,11 +811,11 @@ export class EclipseGameHub extends DurableObject {
           safeJsonSend(ws, { type: 'error', message: '找不到该房间号，请检查后重试。' });
           return;
         }
-        if (room.players.size >= room.maxPlayers) {
+        if (this.roomLoad(room) >= room.maxPlayers) {
           safeJsonSend(ws, { type: 'error', message: '房间已满员。' });
           return;
         }
-        this.joinRoom(player, room, isByCode && (room.mode === 'extraction' || room.mode === 'hall'));
+        this.joinRoom(player, room, isByCode && (room.mode === 'extraction' || room.mode === 'hall'), back);
         if (room.mode !== 'hall') {
           const rMsg = JSON.stringify({ type: 'room_list', rooms: this.getRoomList() });
           for (const cws of this.clients.keys()) { if (cws.readyState === 1) try { cws.send(rMsg); } catch {} }
@@ -786,6 +839,7 @@ export class EclipseGameHub extends DurableObject {
         player.slot = msg.slot || 1;
         player.spd = Number(msg.spd) || 0;
         player.crouching = !!msg.crouching;
+        player.down = !!msg.down;
         player.ads = !!msg.ads;
         player.sliding = !!msg.sliding;
         player.inspecting = !!msg.inspecting;
@@ -825,6 +879,7 @@ export class EclipseGameHub extends DurableObject {
           alive: player.alive,
           spd: player.spd,
           crouching: player.crouching,
+          down: !!player.down,
           ads: player.ads,
           sliding: player.sliding,
           inspecting: player.inspecting,
@@ -833,6 +888,30 @@ export class EclipseGameHub extends DurableObject {
           slash: player.slash,
           velY: player.velY
         }, ws);
+        break;
+      }
+
+      case 'squad_revive': {
+        // 只能扶起同房同队、确实倒地而且就在身边的人
+        const room = this.rooms.get(player.roomId);
+        const mate = room && room.players.get(msg.targetId);
+        if (!mate || mate.id === player.id || mate.squadId !== player.squadId || !mate.down || !player.alive || player.down) return;
+        if (Math.hypot(mate.x - player.x, mate.z - player.z) > 6) return;
+        mate.down = false;
+        safeJsonSend(mate.ws, { type: 'receive_revive', fromName: player.name });
+        break;
+      }
+
+      // 突袭里的暴露信号：只转发给同房间的人，位置与频率都限制住
+      case 'raid_signal': {
+        const room = this.rooms.get(player.roomId);
+        const x = Number(msg.x), z = Number(msg.z), now = Date.now();
+        if (!room || room.mode !== 'extraction' || !player.alive || !(Math.abs(x) <= 700 && Math.abs(z) <= 700)) return;
+        const kind = msg.kind === 'portal' ? 'portal' : 'relic';
+        player.signalAt ||= {};
+        if (now - (player.signalAt[kind] || 0) < (kind === 'portal' ? 6000 : 15000)) return;
+        player.signalAt[kind] = now;
+        this.broadcastRoom(room, { type: 'raid_signal', kind, x: Math.round(x), z: Math.round(z), name: censorWorkerText(safeText(msg.name, 20)), id: player.id, squadId: player.squadId }, ws);
         break;
       }
 
@@ -987,7 +1066,7 @@ export class EclipseGameHub extends DurableObject {
     const player = this.clients.get(ws);
     if (!player) return;
     this.removeFromQueue(player);
-    this.leaveCurrentRoom(player);
+    this.leaveCurrentRoom(player, true);
     this.clients.delete(ws);
     await this.tryMatchQueue();
     this.broadcastOnlineStats();
@@ -1095,7 +1174,7 @@ export default {
     const respHeaders = new Headers(upstreamResp.headers);
     respHeaders.set('access-control-allow-origin', '*');
     respHeaders.set('x-eclipse-edge', cf.colo || 'CF');
-    if (isStaticAsset && upstreamResp.ok) {
+    if (isStaticAsset && (upstreamResp.ok || upstreamResp.status === 304)) {
       respHeaders.set('cache-control', 'public, max-age=' + ttl + ', stale-while-revalidate=3600');
     } else if (request.method === 'GET' && !url.pathname.startsWith('/api/')) {
       respHeaders.set('cache-control', 'no-store, no-cache, must-revalidate, max-age=0');

@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#e8a838" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="admin-manifest.json?v=313" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=313" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=313" />
+  <link rel="manifest" href="admin-manifest.json?v=318" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=318" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=318" />
   <title>星蚀回响 · GM 后台管理 App</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -477,6 +477,10 @@
         <div id="st-rooms" class="stat-val mono">0</div>
       </div>
       <div class="stat-card">
+        <div class="stat-lbl">新玩家前三局撤离率（注册账号）</div>
+        <div id="st-novice" class="stat-val green mono" style="font-size:15px;line-height:1.5;">暂无数据</div>
+      </div>
+      <div class="stat-card">
         <div class="stat-lbl">云端持久化状态</div>
         <div id="st-supa" class="stat-val green" style="font-size:16px;padding-top:4px;">--</div>
       </div>
@@ -685,6 +689,7 @@
           <td><span class="pwd-badge">🔒 scrypt 不可逆加密</span></td>
           <td class="mono" style="font-size:11.5px;">
             <div>✦ ${Number(u.credits).toLocaleString()} · <span style="color:var(--cyan);">◈ ${Number(u.diamonds).toLocaleString()}</span></div>
+            ${u.overLimit > 0 ? `<div style="color:#ff6b81;" title="存档里的资产涨得比正常对局快，这部分不计入排行，也不能上架">⚠️ 异常资产 ${Number(u.overLimit).toLocaleString()}</div>` : ''}
             <div style="color:var(--muted);">武器 ${u.ownedWeaponsCount} · 仓库 ${u.stashCount} 件</div>
           </td>
           <td class="mono" style="font-size:11px;color:var(--muted);">
@@ -782,6 +787,8 @@
       el('st-online').textContent = st.onlinePlayers || 0;
       el('st-rooms').textContent = st.activeRooms || 0;
       el('st-supa').textContent = st.supabaseConfigured ? '已接入 Supabase' : '本地内存/文件';
+      const nv = (st.novice || []).filter(x => x.raids);
+      el('st-novice').textContent = nv.length ? (st.novice || []).map((x, i) => `第${i + 1}局 ${x.raids ? Math.round(x.out / x.raids * 100) + '%（' + x.out + '/' + x.raids + '）' : '—'}`).join('　') : '暂无数据';
       el('dash-node-tag').textContent = activeBase.replace(/^https?:\/\//, '');
       activeUsers = data.users || [];
       renderUsers(activeUsers);
@@ -795,7 +802,7 @@
         el('gate-err').textContent = '请输入 GM 管理员密钥。';
         return;
       }
-      if (/^(?:GM#|SZ#|EC#|SECTOR2026)/i.test(activeKey)) {
+      if (/^(?:GM|SZ|EC)#/i.test(activeKey)) {
         el('gate-err').textContent = '⚠️ 这是游戏内兑换码（仅用于在游戏内解锁后台入口），此处请输入 Render 环境变量 ADMIN_SECRET！';
         return;
       }

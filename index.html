@@ -2,23 +2,23 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
   <meta name="theme-color" content="#00f0ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="manifest.json?v=313" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=313" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=313" />
+  <link rel="manifest" href="manifest.json?v=318" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=318" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=318" />
   <title>星蚀回响：断层协议 | 3D 科幻断层夺宝 FPS</title>
-  <link rel="stylesheet" href="css/ui_tokens.css?v=313" />
-  <link rel="stylesheet" href="css/style.css?v=313" />
-  <link rel="stylesheet" href="css/tactical_v212.css?v=313" />
-  <link rel="stylesheet" href="css/stitch_tabs_v213.css?v=313" />
-  <link rel="stylesheet" href="css/cyberpunk_v226.css?v=313" />
-  <link rel="stylesheet" href="css/mobile_buttons.css?v=313" />
-  <link rel="stylesheet" href="assets/戰術胸掛美術/胸掛格網與拖曳.css?v=313" />
-  <link rel="stylesheet" href="css/laptop_responsive_v304.css?v=313" />
-  <script src="js/three.min.js?v=313"></script>
+  <link rel="stylesheet" href="css/ui_tokens.css?v=318" />
+  <link rel="stylesheet" href="css/style.css?v=318" />
+  <link rel="stylesheet" href="css/tactical_v212.css?v=318" />
+  <link rel="stylesheet" href="css/stitch_tabs_v213.css?v=318" />
+  <link rel="stylesheet" href="css/cyberpunk_v226.css?v=318" />
+  <link rel="stylesheet" href="css/mobile_buttons.css?v=318" />
+  <link rel="stylesheet" href="assets/戰術胸掛美術/胸掛格網與拖曳.css?v=318" />
+  <link rel="stylesheet" href="css/laptop_responsive_v304.css?v=318" />
+  <script src="js/three.min.js?v=318"></script>
 </head>
 <body>
   <!-- Minimalist Cinematic Opening Splash (Auto-dismisses cleanly & click-to-skip) -->
@@ -171,9 +171,10 @@
       <button class="nav-btn" data-tab="skins">改枪涂装</button>
       <button class="nav-btn" data-tab="leaderboard">排行</button>
       <button class="nav-btn" data-tab="topup">手册补给</button>
-      <button class="nav-btn" data-tab="deploy">3D 靶场</button>
-      <button class="nav-btn nav-more-btn nav-locked" id="btn-nav-more" type="button">更多</button>
+      <button class="nav-btn" data-tab="deploy">单人演习</button>
+      <button class="nav-btn nav-more-btn nav-locked" id="btn-nav-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="nav-more-dropdown">更多 ▾</button>
     </nav>
+    <div id="nav-more-dropdown" class="nav-more-dropdown hidden" role="menu" aria-label="更多功能"></div>
 
     <!-- Stitch Mobile Contextual Return Bar (Shown on secondary tabs on mobile/touch/virtual-landscape) -->
     <div id="mobile-subtab-backbar" class="mobile-subtab-backbar hidden">
@@ -186,12 +187,12 @@
       <!-- TAB: SOLO PRACTICE (Secondary) -->
       <section id="tab-deploy" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_intro_hero.jpg?v=313')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_intro_hero.webp?v=318')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
-              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-09 // SIM-DECK ONLINE</div>
-              <div class="ee-tab-hero-kicker">SOLO PRACTICE // 3D RANGE</div>
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>模拟演习 · 在线</div>
+              <div class="ee-tab-hero-kicker">靶场试枪 · 单人对战人机</div>
               <h2 class="ee-tab-hero-title">单人演习</h2>
             </div>
             <div class="ee-tab-hero-actions">
@@ -205,7 +206,7 @@
         <div class="deploy-grid">
           <div class="mode-cards">
             <div class="mode-card selected" data-mode="extraction">
-              <div class="ee-mc-art" style="background-image:url('icons/art_extraction.jpg?v=313')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_extraction.webp?v=318')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag hot">搜打撤离</div>
@@ -215,7 +216,7 @@
             </div>
 
             <div class="mode-card" data-mode="arena">
-              <div class="ee-mc-art" style="background-image:url('icons/art_arena.jpg?v=313')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_arena.webp?v=318')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag">超频演武</div>
@@ -225,7 +226,7 @@
             </div>
 
             <div class="mode-card" data-mode="duel">
-              <div class="ee-mc-art" style="background-image:url('icons/art_duel.jpg?v=313')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_duel.webp?v=318')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag hot">武器进化</div>
@@ -235,7 +236,7 @@
             </div>
 
             <div class="mode-card" data-mode="bomb">
-              <div class="ee-mc-art" style="background-image:url('icons/art_bomb.jpg?v=313')"></div>
+              <div class="ee-mc-art" style="background-image:url('icons/art_bomb.webp?v=318')"></div>
               <div class="ee-mc-scrim"></div>
               <div class="ee-mc-body">
                 <div class="mode-tag hot">加速引爆</div>
@@ -265,12 +266,11 @@
                 <span><kbd>P</kbd> 暂停</span>
               </div>
             </details>
-            <button id="btn-start-game" class="btn-primary-glow">
-              <span>▶ 启动部署</span>
+            <button id="btn-enter-range" class="btn-primary-glow">
+              <span>🎯 进入靶场</span>
             </button>
-            <button id="btn-enter-range" class="btn-amber" style="width:100%;margin-top:6px;">
-              <svg class="ui-ico" aria-hidden="true"><use href="#ico-target"/></svg> 3D 靶场
-            </button>
+            <button id="btn-start-game" class="btn-outline" style="width:100%;margin-top:6px;">开始单人突袭</button>
+            <p id="solo-start-note" style="margin:6px 0 0;font-size:11.5px;color:#ffd38a;text-align:center;"></p>
           </div>
         </div>
       </section>
@@ -279,8 +279,8 @@
       <section id="tab-multi" class="tab-panel active">
         <div class="aaa-lobby-stage">
           <div class="lobby-dynamic-bg" aria-hidden="true">
-            <div id="ldb-art-a" class="ldb-art-layer ldb-art-a is-visible" style="background-image:url('icons/art_intro_hero.jpg?v=313')"></div>
-            <div id="ldb-art-b" class="ldb-art-layer ldb-art-b" style="background-image:url('icons/art_extraction.jpg?v=313')"></div>
+            <div id="ldb-art-a" class="ldb-art-layer ldb-art-a is-visible" style="background-image:url('icons/art_intro_hero.webp?v=318')"></div>
+            <div id="ldb-art-b" class="ldb-art-layer ldb-art-b" style="background-image:url('icons/art_extraction.webp?v=318')"></div>
             <canvas id="ldb-live-canvas" class="ldb-live-canvas"></canvas>
             <div class="ldb-light-sweep"></div>
             <div class="ldb-vignette"></div>
@@ -288,7 +288,7 @@
           <!-- LEFT RAIL: Image-Led Minimalist Cards -->
           <aside class="aaa-left-rail">
             <div class="aaa-rail-card aaa-bp-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
-              <div class="aaa-card-art" style="background-image:url('icons/art_battlepass.jpg?v=313')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_battlepass.webp?v=318')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">S1 赛季手册</div>
@@ -297,7 +297,7 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-event-card ee-art-card" data-ext-only="1" data-jump-tab="topup">
-              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=313')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.webp?v=318')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">限时特惠</div>
@@ -306,16 +306,16 @@
               </div>
             </div>
             <div class="aaa-rail-card aaa-price-card ee-art-card" data-ext-only="1" data-jump-tab="exchange">
-              <div class="aaa-card-art" style="background-image:url('icons/art_market.jpg?v=313')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_market.webp?v=318')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">24小时行情</div>
-                <div class="aaa-card-title">实时行情</div>
+                <div class="aaa-card-title">交易行</div>
                 <div id="lobby-left-prices" class="aaa-price-list">同步中...</div>
               </div>
             </div>
             <div class="aaa-rail-card aaa-mission-card ee-art-card" data-ext-only="1" data-jump-tab="missions">
-              <div class="aaa-card-art" style="background-image:url('icons/art_missions.jpg?v=313')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_missions.webp?v=318')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">每日悬赏</div>
@@ -324,20 +324,20 @@
               </div>
             </div>
             <div id="lobby-cod-loadout-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="cod-loadout">
-              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.jpg?v=313')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_skins_promo.webp?v=318')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div id="lobby-cod-loadout-tag" class="aaa-card-tag">配装方案 · 01</div>
-                <div id="lobby-cod-loadout-title" class="aaa-card-title">爆破背包 · 仓库</div>
+                <div id="lobby-cod-loadout-title" class="aaa-card-title">仓库</div>
                 <div id="lobby-cod-loadout-sub" class="aaa-card-sub">背包 1 · 碎星-07</div>
               </div>
             </div>
             <div id="lobby-cod-range-card" class="aaa-rail-card ee-art-card cod-rail-card hidden" data-comp-only="1" data-jump-tab="deploy">
-              <div class="aaa-card-art" style="background-image:url('icons/art_intro_hero.jpg?v=313')"></div>
+              <div class="aaa-card-art" style="background-image:url('icons/art_intro_hero.webp?v=318')"></div>
               <div class="aaa-card-scrim"></div>
               <div class="aaa-card-body">
                 <div class="aaa-card-tag">模拟靶场</div>
-                <div class="aaa-card-title">3D 战术靶场</div>
+                <div class="aaa-card-title">单人演习</div>
                 <div id="lobby-cod-range-sub" class="aaa-card-sub">零损耗试枪 · 检验压枪</div>
               </div>
             </div>
@@ -403,7 +403,7 @@
           <!-- BOTTOM-RIGHT AAA DEPLOY CORNER (Delta Force × Arena Breakout × CODM Fusion) -->
           <div id="lobby-deploy-corner" class="lobby-deploy-corner">
             <div id="lobby-qd-card" class="lobby-qd-card" role="button" tabindex="0" title="点击打开战前整备与地图配置">
-              <img id="lobby-qd-img" class="lobby-qd-img" src="icons/art_extraction.jpg?v=313" alt="当前模式" />
+              <img id="lobby-qd-img" class="lobby-qd-img" src="icons/art_extraction.webp?v=318" alt="当前模式" />
               <div class="lobby-qd-scrim"></div>
               <div class="lobby-qd-body">
                 <div class="lobby-qd-top">
@@ -432,12 +432,12 @@
       <!-- TAB: COD-STYLE MODE LOADOUT & BACKPACKS (Bomb / Arena / Duel) -->
       <section id="tab-cod-loadout" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div id="cod-hero-art" class="ee-tab-hero-art" style="background-image:url('icons/art_bomb.jpg?v=313')"></div>
+          <div id="cod-hero-art" class="ee-tab-hero-art" style="background-image:url('icons/art_bomb.webp?v=318')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
-              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-00 // TACTICAL ARMORY</div>
-              <div id="cod-loadout-kicker" class="ee-tab-hero-kicker">TACTICAL ARMORY // 5V5 STARCORE BOMB</div>
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>战术军械库</div>
+              <div id="cod-loadout-kicker" class="ee-tab-hero-kicker">5V5 星核爆破 · 免费配装</div>
               <h2 id="cod-loadout-title" class="ee-tab-hero-title">爆破背包</h2>
             </div>
             <div class="ee-tab-hero-actions">
@@ -453,12 +453,12 @@
       <!-- TAB: STASH & LOADOUT (Tactical Paper-Doll + Leader Lines) -->
       <section id="tab-stash" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_extraction.jpg?v=313')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_extraction.webp?v=318')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
-              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-01 // ORBITAL ARMORY</div>
-              <div class="ee-tab-hero-kicker">ARMORY // LOADOUT</div>
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>轨道军械库</div>
+              <div class="ee-tab-hero-kicker">装备穿戴 · 空间整理</div>
               <h2 class="ee-tab-hero-title">战术仓库</h2>
             </div>
             <div class="ee-tab-hero-actions">
@@ -581,7 +581,7 @@
               <div id="stash-backpack-box" class="bag-cyber-box zt-container-panel">
                 <div class="zt-container-head">
                   <span class="zt-head-icon-wrap">
-                    <img class="zt-svg-mark" src="icons/戰術物資/背包.svg?v=313" alt="" data-icon-fallback="ico-bag" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" />
+                    <img class="zt-svg-mark" src="icons/戰術物資/背包.svg?v=318" alt="" data-icon-fallback="ico-bag" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" />
                     <span class="df-container-lbl">背包</span>
                     <b id="stash-backpack-cap" class="zt-cap-num">0/4</b>
                   </span>
@@ -634,12 +634,12 @@
       <section id="tab-collection" class="tab-panel">
         <div class="collection-shell">
           <div class="collection-header-banner ee-tab-hero ee-tab-hero-collection">
-            <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=313')"></div>
+            <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.webp?v=318')"></div>
             <div class="ee-tab-hero-scrim"></div>
             <div class="ee-tab-hero-inner ee-tab-hero-col-inner">
               <div class="collection-title-block">
-                <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-02 // RED RELIC HALL</div>
-                <div class="ee-tab-hero-kicker">SUPREME RED GALLERY // MYTHIC RELICS ONLY</div>
+                <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>传说红品展馆</div>
+                <div class="ee-tab-hero-kicker">至尊红品陈列 · 仅收录大红</div>
                 <h2>星蚀红色收藏大厅 <span class="col-sub-badge">仅收录最高级大红 · 12 件传说典藏</span></h2>
                 <div class="collection-progress-wrap">
                   <div class="collection-progress-meta">
@@ -688,12 +688,12 @@
       <!-- TAB: GLOBAL LEADERBOARD & INDEPENDENT MODE RANKS -->
       <section id="tab-leaderboard" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim" style="max-width:980px;margin:0 auto 10px;">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_arena.jpg?v=313')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_arena.webp?v=318')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
-              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-03 // APEX TELEMETRY</div>
-              <div class="ee-tab-hero-kicker">GLOBAL RANKINGS // S1</div>
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>全服巅峰榜</div>
+              <div class="ee-tab-hero-kicker">S1 赛季排位榜单</div>
               <h2 class="ee-tab-hero-title">全服排位与战绩殿堂</h2>
             </div>
             <div class="ee-tab-hero-actions">
@@ -710,7 +710,7 @@
             <button class="subtab-btn" data-lb="br">星蚀猎场排位</button>
             <button class="subtab-btn" data-lb="kills">全模式总击杀</button>
             <button class="subtab-btn" data-lb="weapons">枪械战力榜</button>
-            <button class="subtab-btn" data-lb="wealth">星尘财富榜</button>
+            <button class="subtab-btn" data-lb="wealth">财富榜</button>
           </div>
           <div id="lb-my-rank-bar" style="margin-bottom:10px;"></div>
           <div id="lb-podium-wrap" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px;"></div>
@@ -723,12 +723,12 @@
       <!-- TAB: BLACK MARKET (SELL-ONLY RECYCLE COUNTER) -->
       <section id="tab-market" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim bm-hero">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=313')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.webp?v=318')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
-              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-04 // ENCRYPTED BLACKNET</div>
-              <div class="ee-tab-hero-kicker">BLACK MARKET // INSTANT LIQUIDATION</div>
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>加密暗网回收</div>
+              <div class="ee-tab-hero-kicker">黑市直收 · 即时到账</div>
               <h2 class="ee-tab-hero-title">黑市极速回收柜台</h2>
             </div>
             <div class="bm-kpi-strip" id="bm-kpi-strip">
@@ -772,12 +772,12 @@
       <!-- TAB: REAL-TIME EXCHANGE / K-LINE / FUTURES / AUCTION HOUSE -->
       <section id="tab-exchange" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.jpg?v=313')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_market.webp?v=318')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
-              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-05 // QUANTUM EXCHANGE</div>
-              <div class="ee-tab-hero-kicker">24H LIVE EXCHANGE // K-LINE &amp; DERIVATIVES</div>
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>量子自由市场</div>
+              <div class="ee-tab-hero-kicker">24 小时实时行情 · 自由挂单</div>
               <h2 class="ee-tab-hero-title">交易行</h2>
             </div>
             <div class="ee-tab-hero-actions">
@@ -976,12 +976,12 @@
       <!-- TAB: NPC MISSIONS, BATTLE PASS TASKS & CYBERPUNK STATIC MEGAPHONE -->
       <section id="tab-missions" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_missions.jpg?v=313')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_missions.webp?v=318')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
-              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-06 // COMMAND CONTRACTS</div>
-              <div class="ee-tab-hero-kicker">CONTRACTS // BATTLE PASS</div>
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>司令部悬赏</div>
+              <div class="ee-tab-hero-kicker">每日委托 · 赛季手册</div>
               <h2 class="ee-tab-hero-title">每日委托与赛季悬赏</h2>
             </div>
             <div class="ee-tab-hero-actions">
@@ -1010,12 +1010,12 @@
       <!-- TAB: GUNSMITH & 5-TIER SKINS WORKSHOP -->
       <section id="tab-skins" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim sf-skins-hero">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_skins_promo.jpg?v=313')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_skins_promo.webp?v=318')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
-              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-07 // NANO-FORGE LAB</div>
-              <div class="ee-tab-hero-kicker">GUNSMITH // 3D HOLOGRAPHIC BAY</div>
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>纳米军工实验室</div>
+              <div class="ee-tab-hero-kicker">3D 实时改枪 · 全息工坊</div>
               <h2 class="ee-tab-hero-title">纳米军工坊与五级涂装殿堂</h2>
             </div>
             <div class="ee-tab-hero-actions">
@@ -1079,12 +1079,12 @@
       <!-- TAB: EVENT REWARDS, REDEEM CODE & SEASON BATTLE PASS (100% Store-Compliant, No Unofficial IAP!) -->
       <section id="tab-topup" class="tab-panel">
         <div class="ee-tab-hero ee-tab-hero-slim">
-          <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.jpg?v=313')"></div>
+          <div class="ee-tab-hero-art" style="background-image:url('icons/art_battlepass.webp?v=318')"></div>
           <div class="ee-tab-hero-scrim"></div>
           <div class="ee-tab-hero-inner">
             <div class="ee-tab-hero-copy">
-              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>SEC-08 // HYPER-SUPPLY CORE</div>
-              <div class="ee-tab-hero-kicker">SEASON 01 // SUPPLY VAULT</div>
+              <div class="sf-telemetry-strip"><span class="sf-telemetry-dot"></span>超维补给中心</div>
+              <div class="ee-tab-hero-kicker">S1 赛季 · 补给金库</div>
               <h2 class="ee-tab-hero-title">蚀晶补给站与赛季手册</h2>
             </div>
             <div class="ee-tab-hero-actions">
@@ -1160,7 +1160,7 @@
         <div class="deploy-prep-content">
           <div class="aaa-right-rail">
             <div id="zone-visual-hero" class="zone-visual-hero" data-zone="extraction">
-              <img id="zone-visual-img" class="zone-visual-img" src="icons/art_extraction.jpg?v=313" alt="Mode Artwork" />
+              <img id="zone-visual-img" class="zone-visual-img" src="icons/art_extraction.webp?v=318" alt="Mode Artwork" />
               <div class="zone-visual-scrim"></div>
               <div class="zone-visual-overlay">
                 <span id="zone-visual-tag" class="zone-visual-tag">RIFT EXTRACTION</span>
@@ -1280,7 +1280,7 @@
                     </div>
                   </div>
                   <div id="rank-card-bomb" class="mode-rank-banner"></div>
-                  <p class="ee-hide-prose" style="font-size:11.5px;color:var(--muted);margin:0;">A/B 双点护盾攻防 + 击杀加速引爆，BO9 先赢 5 回合获胜。</p>
+                  <p class="ee-hide-prose" style="font-size:11.5px;color:var(--muted);margin:0;">α/β 双点护盾攻防 + 击杀加速引爆，BO9 先赢 5 回合获胜。</p>
                   <div id="comp-loadout-bomb" class="comp-loadout-bar"></div>
                   <div class="zone-top-cta-row">
                     <button id="btn-mp-quick-bomb" class="btn-primary-glow">▶ 确认匹配</button>
@@ -1401,11 +1401,11 @@
       </div>
       <div id="hud-arena-bar" class="hud-banner hidden">
         <span class="team-blue">我方 <b id="hud-blue-score">0</b></span>
-        <span class="arena-goal">星穹演武 / 单挑</span>
+        <span class="arena-goal" id="hud-arena-goal"></span>
         <span class="team-red"><b id="hud-red-score">0</b> 敌方</span>
       </div>
       <div id="hud-br-bar" class="hud-banner hidden">
-        <span class="tag" style="color:#10ff88;">🪂 星蚀猎场</span>
+        <span class="tag">🪂 星蚀猎场</span>
         <span class="sep">|</span>
         <span>存活 <b id="hud-br-alive" style="color:#34d399;">25/25</b></span>
         <span class="sep">|</span>
@@ -1509,7 +1509,7 @@
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <span id="tmap-waypoint-info" style="font-size:12px;color:var(--cyan);font-weight:700;"></span>
-            <button id="btn-tmap-radar" type="button" class="btn-outline hidden" style="padding:4px 9px;font-size:12px;color:#d59aff;">标记最近雷达</button>
+            <button id="btn-tmap-radar" type="button" class="btn-outline hidden" style="padding:4px 9px;font-size:12px;color:#d59aff;">标记最近雷达终端</button>
             <button id="btn-tmap-zoom-out" class="btn-outline" style="padding:4px 9px;font-size:13px;font-weight:900;">－</button>
             <span id="tmap-zoom-lbl" style="font-size:11.5px;min-width:36px;text-align:center;color:#fff;font-weight:800;">1.0×</span>
             <button id="btn-tmap-zoom-in" class="btn-outline" style="padding:4px 9px;font-size:13px;font-weight:900;">＋</button>
@@ -1523,7 +1523,7 @@
           <div class="tactical-map-legend">
             <span><i class="tleg-dot" style="background:#ffffff;"></i> 自己与视野</span>
             <span><i class="tleg-dot" style="background:#00f0ff;"></i> 战术航点 / 队友</span>
-            <span id="tmap-extract-legend"><b style="color:#36f6b0">● 可撤离</b>　<b style="color:#ffd038">■ 付费</b>　<b style="color:#d59aff">◆ 需雷达</b></span>
+            <span id="tmap-extract-legend"><b style="color:#36f6b0">● 可撤离</b>　<b style="color:#ffd038">■ 付费</b>　<b style="color:#d59aff">◆ 雷达撤离</b></span>
             <span><i class="tleg-dot" style="background:#b86bff;"></i> 断层传送门</span>
             <span><i class="tleg-dot" style="background:#ffd038;"></i> 高危物资箱 / 星核</span>
             <span><i class="tleg-dot" style="background:#ff3855;"></i> 侦测敌方 / BOSS</span>
@@ -1601,11 +1601,6 @@
     </div>
 
     <!-- 3D Warp Extraction Cinematic Overlay -->
-    <div id="extract-cinematic-banner" class="extract-cinematic-banner hidden">
-      <div class="warp-badge">星穹跃迁协议已启动</div>
-      <h2>🌌 星穹跃迁启动 · 正在脱离断层</h2>
-      <p>相位护盾已锁定 · 所有携带遗物正在安全折跃回港</p>
-    </div>
     <div id="warp-flash-overlay" class="warp-flash-overlay"></div>
 
     <!-- Toast Notifications -->
@@ -1685,7 +1680,7 @@
             <i class="tut-dot"></i><i class="tut-dot"></i><i class="tut-dot"></i>
           </div>
         </div>
-        <button id="btn-tut-skip" class="tut-skip-btn" type="button">跳过（奖励照领）</button>
+        <button id="btn-tut-skip" class="tut-skip-btn" type="button">跳过（见面礼照领）</button>
       </div>
       <div class="tut-hud-main">
         <div id="tut-step-title" class="tut-step-title">战术移动走位</div>
@@ -1695,15 +1690,17 @@
       <div class="tut-prog-track"><div id="tut-prog-fill" class="tut-prog-fill"></div></div>
     </div>
 
-    <!-- Bottom Right: Scrollable Keybind Guide Mini-Window + Weapon & Ammo -->
-    <div id="hud-bottom-right" class="hud-bottom-right">
-      <div id="hud-keyguide-box" class="hud-keyguide-box collapsed">
-        <div class="hud-keyguide-head">
-          <span>⌨️ 按键功能</span>
-          <button id="btn-toggle-keyguide" class="hud-keyguide-toggle" type="button" title="收起/展开按键指南">展开</button>
-        </div>
-        <div id="hud-keyguide-list" class="hud-keyguide-list"></div>
+    <!-- Independent Keybind Guide Mini-Window (Separated from #hud-bottom-right for zero overlap) -->
+    <div id="hud-keyguide-box" class="hud-keyguide-box collapsed">
+      <div class="hud-keyguide-head">
+        <span>⌨️ 按键功能</span>
+        <button id="btn-toggle-keyguide" class="hud-keyguide-toggle" type="button" title="收起/展开按键指南">展开</button>
       </div>
+      <div id="hud-keyguide-list" class="hud-keyguide-list"></div>
+    </div>
+
+    <!-- Bottom Right: Weapon & Ammo -->
+    <div id="hud-bottom-right" class="hud-bottom-right">
       <div class="weapon-slots-mini">
         <span id="slot-ind-1" class="active">[1] 主武器</span>
         <span id="slot-ind-2">[2] 脉冲太刀</span>
@@ -1851,7 +1848,7 @@
       <div class="modal-card compact" style="position:relative;">
         <button id="btn-pause-close-x" type="button" aria-label="关闭暂停" style="position:absolute;top:12px;right:12px;width:32px;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,0.22);background:rgba(10,18,34,0.82);color:#e6f4ff;font-size:16px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;">✕</button>
         <h2>行动暂停</h2>
-        <p>可随时调节三档灵敏度，或自定义手机触控键位。</p>
+        <p class="pause-sub-desktop">可随时调节常规与开镜灵敏度、画质与帧率。</p>
         <div class="setting-row">
           <label>常规镜头灵敏度：<span id="sens-val">1.0</span></label>
           <input id="sens-slider" type="range" min="0.10" max="3.00" step="0.05" value="1.00" />
@@ -1860,7 +1857,7 @@
           <label>开镜 / 狙击灵敏度：<span id="ads-sens-val">0.5</span></label>
           <input id="ads-sens-slider" type="range" min="0.10" max="2.00" step="0.05" value="0.55" />
         </div>
-        <div class="setting-row">
+        <div class="setting-row touch-only-setting">
           <label>手机触控转向灵敏度：<span id="touch-sens-val">1.0</span></label>
           <input id="touch-sens-slider" type="range" min="0.3" max="3.0" step="0.1" value="1.0" />
         </div>
@@ -1868,10 +1865,11 @@
           <div style="flex:1;">
             <label>📺 画面清晰度：</label>
             <select id="pause-quality-select" class="cyber-select" style="margin-top:4px;padding:5px 8px;font-size:12px;">
-              <option value="low">流畅 (0.75× 省电)</option>
-              <option value="medium">高清 (1.0× 标准)</option>
-              <option value="high">超清 (1.5× 锐利)</option>
-              <option value="ultra">极致原画 (2.0×)</option>
+              <option value="min">极低</option>
+              <option value="low">流畅</option>
+              <option value="medium">高清</option>
+              <option value="high">超清</option>
+              <option value="ultra">极致原画</option>
             </select>
           </div>
           <div style="flex:1;">
@@ -1885,8 +1883,9 @@
             </select>
           </div>
         </div>
+        <div id="pause-leave-note" class="pause-leave-note hidden" aria-live="polite"></div>
         <div class="modal-actions">
-          <button id="btn-pause-edit-layout" class="btn-outline" style="white-space:nowrap;">📱 自定义手机键位</button>
+          <button id="btn-pause-edit-layout" class="btn-outline touch-only-setting" style="white-space:nowrap;">📱 自定义手机键位</button>
           <button id="btn-resume-game" class="btn-primary-glow" style="white-space:nowrap;">继续战斗</button>
           <button id="btn-abort-raid" class="btn-danger" style="white-space:nowrap;">撤退回大厅</button>
         </div>
@@ -1898,8 +1897,8 @@
       <div class="inv-window zt-inv-window">
         <div class="inv-header zt-inv-header">
           <div class="zt-inv-brand">
-            <img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=313" alt="" data-icon-fallback="ico-rig" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" />
-            <img class="zt-svg-mark" src="icons/戰術物資/背包.svg?v=313" alt="" data-icon-fallback="ico-bag" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" />
+            <img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=318" alt="" data-icon-fallback="ico-rig" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" />
+            <img class="zt-svg-mark" src="icons/戰術物資/背包.svg?v=318" alt="" data-icon-fallback="ico-bag" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" />
             <span class="inv-brand-title">战术背包</span>
             <span class="inv-brand-hint">拖曳装备/整理 · R 旋转 · 拖入丢弃区丢地</span>
           </div>
@@ -1920,7 +1919,7 @@
             <div class="zt-raid-dual-grids">
               <div class="inv-section zt-inv-sec" id="inv-rig-sec">
                 <div class="inv-sec-title zt-sec-head">
-                  <span class="zt-head-icon-wrap"><img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=313" alt="" data-icon-fallback="ico-rig" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" /><span class="zt-sec-label">胸挂</span><b id="inv-rig-cap" class="zt-cap-num">0/0</b></span>
+                  <span class="zt-head-icon-wrap"><img class="zt-svg-mark" src="icons/戰術物資/胸掛.svg?v=318" alt="" data-icon-fallback="ico-rig" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" /><span class="zt-sec-label">胸挂</span><b id="inv-rig-cap" class="zt-cap-num">0/0</b></span>
                   <b id="inv-rig-size" class="zt-dim-badge">0×0</b>
                 </div>
                 <div id="grid-rig" class="item-grid zt-raid-rig-grid"></div>
@@ -1928,7 +1927,7 @@
 
               <div class="inv-section zt-inv-sec">
                 <div class="inv-sec-title zt-sec-head">
-                  <span class="zt-head-icon-wrap"><img class="zt-svg-mark" src="icons/戰術物資/背包.svg?v=313" alt="" data-icon-fallback="ico-bag" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" /><span class="zt-sec-label">背包</span><b id="inv-bag-cap" class="zt-cap-num">0/4</b></span>
+                  <span class="zt-head-icon-wrap"><img class="zt-svg-mark" src="icons/戰術物資/背包.svg?v=318" alt="" data-icon-fallback="ico-bag" onerror="window.GameAssetUI&&GameAssetUI.onError(this)" /><span class="zt-sec-label">背包</span><b id="inv-bag-cap" class="zt-cap-num">0/4</b></span>
                   <b id="inv-bag-size" class="zt-dim-badge">2×2</b>
                 </div>
                 <div id="grid-backpack" class="item-grid zt-raid-bag-grid"></div>
@@ -1965,18 +1964,26 @@
       </div>
     </div>
 
-    <!-- ==================== RAID / MATCH RESULT MODAL ==================== -->
-    <div id="result-overlay" class="modal-overlay hidden">
-      <div class="modal-card result-card">
+  </div>
+
+  <!-- ==================== RAID / MATCH RESULT MODAL ==================== -->
+  <div id="result-overlay" class="modal-overlay hidden">
+    <div class="modal-card result-card">
+      <div class="result-head">
         <div id="result-badge" class="result-badge success">撤离成功</div>
         <h2 id="result-title">行动完成 · 物资已入库</h2>
-        <div id="result-stats" class="result-stats"></div>
-        <div id="result-progression-box" class="result-progression-box hidden"></div>
-        <div id="result-loot-list" class="result-loot-list"></div>
+      </div>
+      <div id="result-recap" class="result-recap hidden"></div>
+      <div id="result-stats" class="result-stats"></div>
+      <div id="result-progression-box" class="result-progression-box hidden"></div>
+      <div id="result-loot-list" class="result-loot-list"></div>
+      <div class="result-foot">
+        <div id="result-rearm" class="result-rearm hidden"></div>
         <div class="modal-actions">
-          <button id="btn-result-lobby" class="btn-primary-glow">返回基地大厅</button>
-          <button id="btn-result-kit" data-open-kit class="btn-amber hidden">⚡ 快速整装</button>
-          <button id="btn-result-again" class="btn-amber">再来一局</button>
+          <button id="btn-result-claim-jump" type="button" class="res-prog-claim-btn hidden"></button>
+          <button id="btn-result-lobby" class="btn-outline">返回基地大厅</button>
+          <button id="btn-result-kit" data-open-kit class="btn-outline hidden">更多整装方案</button>
+          <button id="btn-result-again" class="btn-primary-glow">再来一局</button>
         </div>
       </div>
     </div>
@@ -1990,7 +1997,7 @@
         <button class="set-tab-btn active" data-set-tab="general">🎮 灵敏度/画面</button>
         <button class="set-tab-btn" data-set-tab="keybinds">⌨️ 键鼠改键</button>
         <button class="set-tab-btn" data-set-tab="crosshair">🎯 准星自定义</button>
-        <button class="set-tab-btn" data-set-tab="mobile">📱 手机触控</button>
+        <button class="set-tab-btn touch-only-setting" data-set-tab="mobile">📱 手机触控</button>
       </div>
 
       <!-- TAB 1: SENSITIVITY & GRAPHICS -->
@@ -2015,10 +2022,11 @@
           <div style="flex:1;">
             <label>📺 画面清晰度：</label>
             <select id="set-quality-select" class="cyber-select" style="margin-top:4px;">
-              <option value="low">流畅 (0.75× 省电)</option>
-              <option value="medium">高清 (1.0× 标准)</option>
-              <option value="high">超清 (1.5× 锐利)</option>
-              <option value="ultra">极致原画 (2.0×)</option>
+              <option value="min">极低</option>
+              <option value="low">流畅</option>
+              <option value="medium">高清</option>
+              <option value="high">超清</option>
+              <option value="ultra">极致原画</option>
             </select>
           </div>
           <div style="flex:1;">
@@ -2056,6 +2064,20 @@
             <span>📊 局内左上角实时显示帧率 (FPS) 与画质</span>
           </label>
         </div>
+        <div class="setting-row" style="display:flex;gap:14px;flex-wrap:wrap;">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+            <input data-hud-toggle="hudCompass" type="checkbox" checked style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>🧭 顶部罗盘与航点</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+            <input data-hud-toggle="hudGoal" type="checkbox" checked style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>📋 任务目标</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+            <input data-hud-toggle="hudKeys" type="checkbox" checked style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>⌨️ 常驻按键提示</span>
+          </label>
+        </div>
         <div class="setting-row">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <label style="margin:0;">🖱️ 鼠标镜头灵敏度：<span id="set-sens-val" style="color:var(--cyan);font-weight:800;">1.00</span></label>
@@ -2073,8 +2095,8 @@
         </div>
         <div class="setting-row" style="display:flex;gap:14px;flex-wrap:wrap;">
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
-            <input id="set-ads-aim-assist" type="checkbox" checked style="width:15px;height:15px;accent-color:var(--cyan);" />
-            <span>🎯 开镜自动跟枪辅助（ADS 瞄准敌人自动追踪）</span>
+            <input id="set-ads-aim-assist" type="checkbox" style="width:15px;height:15px;accent-color:var(--cyan);" />
+            <span>🎯 开镜自动跟枪（电脑默认关；电脑排位局、手机真人排位局不生效）</span>
           </label>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
             <input id="set-invert-y" type="checkbox" style="width:15px;height:15px;accent-color:var(--cyan);" />
@@ -2295,13 +2317,13 @@
     <div class="modal-card" style="position:relative;max-width:760px;width:94%;padding:22px 20px;border:1px solid rgba(44,244,255,0.45);box-shadow:0 0 40px rgba(0,220,255,0.18);">
       <button id="btn-mode-gateway-close" type="button" aria-label="关闭模式选择" class="gw-close-x">✕</button>
       <div style="text-align:center;margin-bottom:14px;">
-        <div style="font-size:11px;letter-spacing:2px;color:var(--cyan);font-weight:800;">ECLIPSE ECHO · RIFT PROTOCOL</div>
+        <div style="font-size:11px;letter-spacing:2px;color:var(--cyan);font-weight:800;">星蚀回响 · 断层协议</div>
         <h2 style="margin:4px 0 2px;font-size:21px;">选择作战模式</h2>
         <p class="ee-gw-sub" style="font-size:11.5px;color:var(--muted);margin:0;">点击视觉卡片即刻进入对应大厅</p>
       </div>
       <div class="gw-mode-grid">
         <button class="gw-mode-card" data-gw-mode="extraction">
-          <img class="gw-card-bg" src="icons/art_extraction.jpg?v=313" alt="断层突袭" />
+          <img class="gw-card-bg" src="icons/art_extraction.webp?v=318" alt="断层突袭" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill amber">独立排位</span>
@@ -2310,7 +2332,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="bomb">
-          <img class="gw-card-bg" src="icons/art_bomb.jpg?v=313" alt="5v5 星核爆破" />
+          <img class="gw-card-bg" src="icons/art_bomb.webp?v=318" alt="5v5 星核爆破" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill pink">独立排位</span>
@@ -2319,7 +2341,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="arena">
-          <img class="gw-card-bg" src="icons/art_arena.jpg?v=313" alt="4v4 星穹演武" />
+          <img class="gw-card-bg" src="icons/art_arena.webp?v=318" alt="4v4 星穹演武" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill cyan">独立排位</span>
@@ -2328,7 +2350,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="br">
-          <img class="gw-card-bg" src="icons/art_arena.jpg?v=313" alt="星蚀猎场" />
+          <img class="gw-card-bg" src="icons/art_arena.webp?v=318" alt="星蚀猎场" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill amber">21区域·6载具</span>
@@ -2337,7 +2359,7 @@
           </div>
         </button>
         <button class="gw-mode-card" data-gw-mode="duel">
-          <img class="gw-card-bg" src="icons/art_duel.jpg?v=313" alt="1v1 宿命单挑" />
+          <img class="gw-card-bg" src="icons/art_duel.webp?v=318" alt="1v1 宿命单挑" />
           <div class="gw-card-scrim"></div>
           <div class="gw-card-body">
             <span class="gw-card-pill violet">娱乐切磋</span>
@@ -2367,7 +2389,7 @@
         <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="missions">📋 任务与喇叭</button>
         <button class="btn-outline mhub-item" id="mhub-btn-leaderboard" data-mhub-tab="leaderboard">🏆 全服排行</button>
         <button class="btn-outline mhub-item" data-ext-only="1" data-mhub-tab="topup">🎁 手册与补给</button>
-        <button class="btn-outline mhub-item" data-mhub-tab="deploy">🎯 3D 靶场</button>
+        <button class="btn-outline mhub-item" data-mhub-tab="deploy">🎯 单人演习</button>
       </div>
       <div class="mhub-utils-row">
         <button id="mhub-btn-account" class="btn-outline sm" type="button">账号登录</button>
@@ -2385,7 +2407,7 @@
   <div id="auth-modal" class="modal-overlay auth-launch-screen hidden" style="z-index:80;">
     <div class="auth-hero-bg"></div>
     <div class="modal-card auth-card">
-      <div class="auth-crest-top">ECLIPSE ECHO // RIFT PROTOCOL</div>
+      <div class="auth-crest-top">星蚀断层协议 · 01</div>
       <div class="brand" style="justify-content:center;margin-bottom:4px;">
         <div class="brand-badge">RIFT-01</div>
         <h2 style="margin:0;font-size:22px;letter-spacing:1.5px;">星蚀回响：断层协议</h2>
@@ -2404,7 +2426,7 @@
       </div>
       <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:#c8dcf5;margin:4px 0 6px;cursor:pointer;">
         <input id="auth-privacy-check" type="checkbox" style="width:15px;height:15px;accent-color:var(--cyan);cursor:pointer;" />
-        <span>我已阅读并同意 <a href="privacy.html" target="_blank" style="color:var(--cyan);text-decoration:underline;">《隐私政策 / Privacy Policy》</a></span>
+        <span>我已阅读并同意 <a href="privacy.html" target="_blank" style="color:var(--cyan);text-decoration:underline;">《隐私政策》</a></span>
       </label>
       <div id="auth-error" style="font-size:12px;min-height:16px;color:var(--red);text-align:center;"></div>
       <button id="btn-auth-submit" class="btn-primary-glow aaa-cta" data-mode="login">▶ 登录进入星蚀断层</button>
@@ -2462,7 +2484,7 @@
         <button id="btn-open-gm-grant" class="btn-outline hidden" style="width:100%;border-color:rgba(255,208,56,0.55);color:#ffd038;">🛠️ GM UID 定向发奖后台</button>
         <button id="btn-acc-logout" class="btn-outline" style="width:100%;">🚪 退出 / 切换账号</button>
         <button id="btn-acc-delete" class="btn-danger" style="width:100%;">🗑️ 永久注销并删除账号</button>
-        <a href="privacy.html" target="_blank" style="font-size:12px;color:var(--cyan);text-decoration:underline;">📄 查看隐私政策 / Privacy Policy</a>
+        <a href="privacy.html" target="_blank" style="font-size:12px;color:var(--cyan);text-decoration:underline;">📄 查看隐私政策</a>
         <button id="btn-acc-close" class="btn-outline" style="width:100%;">关闭</button>
       </div>
     </div>
@@ -2572,12 +2594,12 @@
     <div class="modal-card compact" style="max-width:460px;border:1.5px solid rgba(44,244,255,0.65);text-align:center;">
       <div class="result-badge success" style="margin:0 auto 8px;">🎓 新手实战特训邀请</div>
       <h2 style="color:#2cf4ff;margin-bottom:8px;">欢迎上线，行者</h2>
-      <p style="font-size:13px;color:#d6e8ff;line-height:1.65;margin:0 0 14px;">花两分钟跑一遍实战特训：开枪、搜箱、撤离。完成可领 <b>25,000 断层币</b>、<b>丛林迷彩</b>和<b>三张战备券</b>。</p>
+      <p style="font-size:13px;color:#d6e8ff;line-height:1.65;margin:0 0 14px;">花两分钟跑一遍实战特训：开枪、搜箱、撤离。见面礼含 <b>25,000 断层币</b>和<b>三张战备券</b>。首次完成特训可带出<b>金辉密钥芯片</b>，还没拿到<b>丛林迷彩</b>的行者也会解锁这款涂装。</p>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:8px;">
         <button id="btn-onboard-start" class="btn-primary-glow" style="flex:1.4;min-width:150px;padding:10px 14px;">🎓 开始特训</button>
         <button id="btn-onboard-later" class="btn-outline" style="flex:1;min-width:110px;padding:10px 12px;">以后再说</button>
       </div>
-      <div style="font-size:11.5px;color:#8cb2d8;">随时可从大厅「新手教程」重练。</div>
+      <div style="font-size:11.5px;color:#8cb2d8;">选「以后再说」也能先领见面礼，之后从大厅「继续特训」回来。</div>
     </div>
   </div>
 
@@ -2860,22 +2882,25 @@
     </div>
   </div>
 
-  <!-- Scripts (classic order, works via file:// and http://; cache-busted ?v=313 for iOS Safari) -->
-  <script src="js/sensitive_word.js?v=313"></script>
-  <script src="js/data.js?v=313"></script>
-  <script src="js/equipment_visual_map.js?v=313"></script>
-  <script src="js/storage.js?v=313"></script>
-  <script src="js/i18n.js?v=313"></script>
-  <script src="js/auth.js?v=313"></script>
-  <script src="js/audio.js?v=313"></script>
-  <script src="js/net.js?v=313"></script>
-  <script src="js/glb_loader.js?v=313"></script>
-  <script src="js/models.js?v=313"></script>
-  <script src="js/map.js?v=313"></script>
-  <script src="js/combat_fx.js?v=313"></script>
-  <script src="js/engine.js?v=313"></script>
-  <script src="js/ui.js?v=313"></script>
-  <script src="js/main.js?v=313"></script>
+  <!-- Scripts (classic order, works via file:// and http://; cache-busted ?v=318 for iOS Safari) -->
+  <script src="js/sensitive_word.js?v=318"></script>
+  <script src="js/data.js?v=318"></script>
+  <script src="js/equipment_visual_map.js?v=318"></script>
+  <script src="js/storage.js?v=318"></script>
+  <script src="js/i18n.js?v=318"></script>
+  <script src="js/auth.js?v=318"></script>
+  <script src="js/audio.js?v=318"></script>
+  <script src="js/net.js?v=318"></script>
+  <script src="js/glb_loader.js?v=318"></script>
+  <script src="js/models.js?v=318"></script>
+  <script src="js/map.js?v=318"></script>
+  <script src="js/combat_fx.js?v=318"></script>
+  <script src="js/cinematics.js?v=318"></script>
+  <script src="js/nav_hud.js?v=318"></script>
+  <script src="js/rift_events.js?v=318"></script>
+  <script src="js/engine.js?v=318"></script>
+  <script src="js/ui.js?v=318"></script>
+  <script src="js/main.js?v=318"></script>
   <script>
   (function () {
     var slider = document.getElementById('set-master-vol-slider');
@@ -2909,6 +2934,416 @@
     });
     window.addEventListener('DOMContentLoaded', sync);
     window.addEventListener('load', sync);
+  })();
+  </script>
+  <script>
+  (function () {
+    // 1. Exchange Detail Modal Focus Trap & Restore (#ex-detail-modal)
+    function initExchangeDetailFocusTrap() {
+      var modal = document.getElementById('ex-detail-modal');
+      if (!modal) return;
+      var dialog = modal.querySelector('.ex-detail-dialog');
+      var lastTrigger = null;
+      var wasOpen = !modal.classList.contains('hidden');
+
+      function getFocusables() {
+        if (!dialog) return [];
+        return Array.prototype.slice.call(
+          dialog.querySelectorAll('button:not([disabled]):not(.hidden), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        ).filter(function (el) {
+          return el.offsetParent !== null || el === document.activeElement;
+        });
+      }
+
+      document.addEventListener('keydown', function (e) {
+        if (modal.classList.contains('hidden') || e.key !== 'Tab') return;
+        var list = getFocusables();
+        if (!list.length) return;
+        var first = list[0];
+        var last = list[list.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !dialog.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last || !dialog.contains(document.activeElement)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }, true);
+
+      function syncModalState() {
+        var isOpen = !modal.classList.contains('hidden');
+        if (isOpen === wasOpen) return;
+        wasOpen = isOpen;
+        if (isOpen) {
+          lastTrigger = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+          setTimeout(function () {
+            var closeBtn = document.getElementById('btn-ex-detail-close');
+            var list = getFocusables();
+            var target = (closeBtn && closeBtn.offsetParent !== null) ? closeBtn : list[0];
+            if (target && typeof target.focus === 'function') target.focus();
+          }, 0);
+        } else {
+          setTimeout(function () {
+            var fallback = document.querySelector('#exchange-items-list .ex-item-card, #exchange-items-list [tabindex="0"], #ex-search-input');
+            var target = (lastTrigger && document.contains(lastTrigger) && lastTrigger.offsetParent !== null) ? lastTrigger : fallback;
+            if (target && typeof target.focus === 'function') target.focus();
+            lastTrigger = null;
+          }, 0);
+        }
+      }
+
+      new MutationObserver(syncModalState).observe(modal, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    // 2. Tactical Map Instance-Scoped Label Collision Avoidance & Translucent Pill Backdrop
+    function initTacticalMapLabelLayer() {
+      var canvas = document.getElementById('tactical-map-canvas');
+      if (!canvas || canvas._tmapCollisionPatched) return;
+      canvas._tmapCollisionPatched = true;
+      var origGetContext = canvas.getContext.bind(canvas);
+      canvas.getContext = function (type, attrs) {
+        var ctx = origGetContext(type, attrs);
+        if (type !== '2d' || !ctx || ctx._tmapLabelWrapped) return ctx;
+        ctx._tmapLabelWrapped = true;
+        var origFillRect = ctx.fillRect.bind(ctx);
+        var origFillText = ctx.fillText.bind(ctx);
+        var placed = [];
+
+        function overlaps(a, b) {
+          return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+        }
+
+        ctx.fillRect = function (x, y, w, h) {
+          if (x === 0 && y === 0 && w >= canvas.width - 1 && h >= canvas.height - 1) {
+            placed.length = 0;
+          }
+          return origFillRect(x, y, w, h);
+        };
+
+        ctx.fillText = function (text, x, y, maxWidth) {
+          var s = String(text == null ? '' : text);
+          var trimmed = s.trim();
+          var W = canvas.width || 520;
+          var H = canvas.height || 520;
+          // Single-char grid coordinates (A-F / 1-6) get subtle inner padding so they never hug the border
+          if (/^[A-F1-6]$/.test(trimmed)) {
+            var gx = x < 12 ? 10 : Math.min(W - 14, x);
+            var gy = y < 18 ? 16 : Math.min(H - 8, y);
+            return maxWidth !== undefined ? origFillText(s, gx, gy, maxWidth) : origFillText(s, gx, gy);
+          }
+          // Bomb site single symbol (α / β / A / B) stays centered on circle
+          if (trimmed.length <= 1) {
+            return maxWidth !== undefined ? origFillText(s, x, y, maxWidth) : origFillText(s, x, y);
+          }
+
+          var tw = ctx.measureText(s).width;
+          var padX = 5;
+          var boxW = tw + padX * 2;
+          var boxH = 15;
+          var align = ctx.textAlign || 'left';
+          var calcBox = function (cx, cy) {
+            var bx = align === 'center' ? cx - boxW / 2 : (align === 'right' ? cx - boxW + padX : cx - padX);
+            return { x: bx, y: cy - 11, w: boxW, h: boxH };
+          };
+
+          var bestX = x;
+          var bestY = y;
+          var offsets = [
+            [0, 0], [0, -16], [0, 16], [0, -32], [0, 32],
+            [28, -16], [-28, -16], [28, 16], [-28, 16],
+            [0, -48], [0, 48]
+          ];
+          for (var i = 0; i < offsets.length; i++) {
+            var tx = x + offsets[i][0];
+            var ty = y + offsets[i][1];
+            var box = calcBox(tx, ty);
+            if (box.x < 6) tx += (6 - box.x);
+            if (box.x + box.w > W - 6) tx -= (box.x + box.w - (W - 6));
+            if (box.y < 18) ty += (18 - box.y);
+            if (box.y + box.h > H - 6) ty -= (box.y + box.h - (H - 6));
+            box = calcBox(tx, ty);
+            var hit = false;
+            for (var j = 0; j < placed.length; j++) {
+              if (overlaps(box, placed[j])) { hit = true; break; }
+            }
+            if (!hit) {
+              bestX = tx;
+              bestY = ty;
+              placed.push({ x: box.x - 2, y: box.y - 1, w: box.w + 4, h: box.h + 2 });
+              break;
+            }
+            if (i === offsets.length - 1) {
+              bestX = tx;
+              bestY = ty;
+              placed.push({ x: box.x - 2, y: box.y - 1, w: box.w + 4, h: box.h + 2 });
+            }
+          }
+
+          var finalBox = calcBox(bestX, bestY);
+          var prevFill = ctx.fillStyle;
+          var prevStroke = ctx.strokeStyle;
+          var prevAlpha = ctx.globalAlpha;
+          var prevLw = ctx.lineWidth;
+          ctx.globalAlpha = Math.min(1, Math.max(0.82, prevAlpha || 1));
+          ctx.fillStyle = 'rgba(5, 11, 22, 0.84)';
+          origFillRect(finalBox.x, finalBox.y, finalBox.w, finalBox.h);
+          ctx.strokeStyle = 'rgba(44, 244, 255, 0.24)';
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(finalBox.x, finalBox.y, finalBox.w, finalBox.h);
+          ctx.fillStyle = prevFill;
+          ctx.strokeStyle = prevStroke;
+          ctx.lineWidth = prevLw;
+          ctx.globalAlpha = prevAlpha;
+
+          return maxWidth !== undefined ? origFillText(s, bestX, bestY, maxWidth) : origFillText(s, bestX, bestY);
+        };
+        return ctx;
+      };
+    }
+
+    // 3. First-Match Top Nav Convergence (模式大厅 / 仓库 / 任务 / 更多) + Popover Dropdown
+    function initNavConvergenceAndPopover() {
+      var nav = document.querySelector('.lobby-nav');
+      var moreBtn = document.getElementById('btn-nav-more');
+      var dropdown = document.getElementById('nav-more-dropdown');
+      if (!nav || !moreBtn || !dropdown) return;
+
+      var CORE_TABS = { multi: 1, stash: 1, missions: 1 };
+      var EXTRA_FIRST_MATCH_TABS = ['market', 'topup', 'deploy'];
+
+      function getPlayedMatches() {
+        try {
+          var sv = window.GameStorage && window.GameStorage.get && window.GameStorage.get();
+          if (!sv) return 0;
+          var ms = (sv.stats && sv.stats.modeStats) || {};
+          return Math.max((sv.career && sv.career.raids) || 0, (ms.extraction && ms.extraction.matches) || 0)
+            + ((ms.arena && ms.arena.matches) || 0)
+            + ((ms.bomb && ms.bomb.matches) || 0)
+            + ((ms.br && ms.br.matches) || 0);
+        } catch (e) {
+          return 0;
+        }
+      }
+
+      function syncFirstMatchNav() {
+        var played = getPlayedMatches();
+        var compact = played < 1;
+        EXTRA_FIRST_MATCH_TABS.forEach(function (tab) {
+          var btn = nav.querySelector('.nav-btn[data-tab="' + tab + '"]');
+          if (btn) btn.classList.toggle('nav-first-match-hide', compact);
+        });
+        var hasOverflow = !!nav.querySelector('.nav-btn.nav-locked, .nav-btn.nav-first-match-hide');
+        if (compact || hasOverflow) {
+          // 必须先判断：classList.remove 即使没有变化也会触发下方 MutationObserver，造成无限循环
+          if (moreBtn.classList.contains('nav-locked')) moreBtn.classList.remove('nav-locked');
+          moreBtn.style.display = '';
+        }
+      }
+
+      function buildDropdown() {
+        dropdown.innerHTML = '';
+        var btns = nav.querySelectorAll('.nav-btn[data-tab]');
+        var count = 0;
+        btns.forEach(function (btn) {
+          var tab = btn.getAttribute('data-tab');
+          if (!tab || tab === 'cod-loadout') return;
+          var isHiddenTab = btn.classList.contains('nav-locked') || btn.classList.contains('nav-first-match-hide');
+          if (!isHiddenTab && CORE_TABS[tab]) return;
+          if (!isHiddenTab && !nav.querySelector('.nav-btn.nav-locked, .nav-btn.nav-first-match-hide')) return;
+          var item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'nav-more-item' + (btn.classList.contains('active') ? ' active' : '');
+          item.setAttribute('role', 'menuitem');
+          item.setAttribute('data-more-tab', tab);
+          item.textContent = btn.textContent.trim();
+          item.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            closeDropdown();
+            btn.classList.remove('nav-locked');
+            btn.click();
+          });
+          dropdown.appendChild(item);
+          count++;
+        });
+        return count;
+      }
+
+      function positionDropdown() {
+        var r = moreBtn.getBoundingClientRect();
+        var vw = window.innerWidth || 1280;
+        var dw = Math.max(152, Math.min(220, vw - 16));
+        var left = Math.max(8, Math.min(vw - dw - 8, r.right - dw));
+        var openAbove = r.bottom > (window.innerHeight || 720) - 180;
+        dropdown.style.width = dw + 'px';
+        dropdown.style.left = left + 'px';
+        if (openAbove) {
+          dropdown.style.top = 'auto';
+          dropdown.style.bottom = Math.max(8, (window.innerHeight || 720) - r.top + 6) + 'px';
+        } else {
+          dropdown.style.bottom = 'auto';
+          dropdown.style.top = (r.bottom + 6) + 'px';
+        }
+      }
+
+      function closeDropdown() {
+        dropdown.classList.add('hidden');
+        moreBtn.setAttribute('aria-expanded', 'false');
+      }
+
+      moreBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (window.GameAudio && typeof window.GameAudio.uiClick === 'function') window.GameAudio.uiClick();
+        if (!dropdown.classList.contains('hidden')) {
+          closeDropdown();
+          return;
+        }
+        syncFirstMatchNav();
+        if (buildDropdown() > 0) {
+          dropdown.classList.remove('hidden');
+          positionDropdown();
+          moreBtn.setAttribute('aria-expanded', 'true');
+        }
+      }, true);
+
+      document.addEventListener('click', function (e) {
+        if (!dropdown.classList.contains('hidden') && !dropdown.contains(e.target) && e.target !== moreBtn) {
+          closeDropdown();
+        }
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && !dropdown.classList.contains('hidden')) closeDropdown();
+      });
+      window.addEventListener('resize', closeDropdown);
+
+      new MutationObserver(syncFirstMatchNav).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
+      window.addEventListener('DOMContentLoaded', syncFirstMatchNav);
+      window.addEventListener('load', syncFirstMatchNav);
+      setTimeout(syncFirstMatchNav, 600);
+    }
+
+    // 4. Lightweight Dynamic Copy, Stash Labels & Predeploy Cleanup
+    function initDynamicUiPolish() {
+      var SLOT_EN_RE = /\s*·\s*(OPTIC|MUZZLE|BARREL|UNDERBARREL|GRIP|MAG|MAGAZINE|STOCK|LASER|REARGRIP)\b/gi;
+
+      function polishNode(root) {
+        if (!root) return;
+        // Gunsmith: clean PRESETS // and · OPTIC English suffixes
+        var wsMods = document.getElementById('workshop-mods-panel');
+        if (wsMods && (root === document.body || root === wsMods || wsMods.contains(root))) {
+          var walker = document.createTreeWalker(wsMods, NodeFilter.SHOW_TEXT, null);
+          var n;
+          while ((n = walker.nextNode())) {
+            var v = n.nodeValue;
+            if (!v) continue;
+            var next = v.replace(/PRESETS\s*\/\/\s*/g, '').replace(SLOT_EN_RE, '');
+            if (next !== v) n.nodeValue = next;
+          }
+        }
+
+        // Raid inventory: HP/SH -> 生命/护甲; 右侧红色丢弃区 -> 右下角红色丢弃区
+        var invOv = document.getElementById('inventory-overlay');
+        if (invOv && !invOv.classList.contains('hidden')) {
+          var pd = document.getElementById('inv-self-paperdoll');
+          if (pd) {
+            var w2 = document.createTreeWalker(pd, NodeFilter.SHOW_TEXT, null);
+            var n2;
+            while ((n2 = w2.nextNode())) {
+              if (n2.nodeValue && /HP\s*\d+\s*·\s*SH\s*\d+/.test(n2.nodeValue)) {
+                n2.nodeValue = n2.nodeValue.replace(/HP\s*(\d+)\s*·\s*SH\s*(\d+)/, '生命 $1 · 护甲 $2');
+              }
+            }
+          }
+          var det = document.getElementById('inv-item-detail');
+          if (det && det.textContent && det.textContent.indexOf('拖入右侧红色丢弃区') !== -1) {
+            det.innerHTML = det.innerHTML.replace(/拖入右侧红色丢弃区/g, '拖入右下角红色丢弃区');
+          }
+        }
+
+        // Predeploy warnings: trim extra space after "当前为" & avoid duplicating readiness summary line
+        var preModal = document.getElementById('predeploy-modal');
+        if (preModal && !preModal.classList.contains('hidden')) {
+          var sumEl = document.getElementById('predeploy-readiness-summary');
+          var listEl = document.getElementById('predeploy-warnings-list');
+          var sumTxt = sumEl ? sumEl.textContent || '' : '';
+          if (listEl) {
+            Array.prototype.forEach.call(listEl.children, function (row) {
+              var txt = row.textContent || '';
+              var cleaned = txt.replace(/当前为\s+/g, '当前为');
+              if (sumTxt.indexOf('当前战备：') !== -1 && cleaned.indexOf('战备等级不足！') !== -1 && cleaned.indexOf('你当前为') !== -1) {
+                cleaned = cleaned.replace(/，你当前为[^。]+。?/, '。');
+              }
+              if (cleaned !== txt) row.textContent = cleaned;
+            });
+          }
+        }
+
+        // Stash left-bottom numbers: add clear Chinese tooltips & concise prefix labels
+        var rdBox = document.getElementById('stash-readiness-box');
+        if (rdBox) {
+          var chip = rdBox.querySelector('.zt-num-chip');
+          if (chip && !chip.getAttribute('data-lbl-ok')) {
+            chip.setAttribute('data-lbl-ok', '1');
+            chip.title = '当前战备值（影响战区达标评级）';
+            var tag = document.createElement('span');
+            tag.className = 'zt-inline-lbl';
+            tag.textContent = '战备';
+            chip.insertBefore(tag, chip.firstChild);
+          }
+          rdBox.querySelectorAll('button[data-use-ticket]').forEach(function (btn) {
+            if (!btn.title) btn.title = (btn.getAttribute('aria-label') || '战备券') + '（点击免费整装）';
+          });
+        }
+        var sbRow = document.getElementById('stash-safebox-row');
+        if (sbRow) {
+          var sbChip = sbRow.querySelector('.zt-num-chip');
+          if (sbChip && !sbChip.getAttribute('data-lbl-ok')) {
+            sbChip.setAttribute('data-lbl-ok', '1');
+            sbChip.title = '安全箱容量（阵亡不掉落）';
+            var sbTag = document.createElement('span');
+            sbTag.className = 'zt-inline-lbl';
+            sbTag.textContent = '安全箱';
+            sbChip.insertBefore(sbTag, sbChip.firstChild);
+          }
+        }
+        var magBox = document.getElementById('mag-stats-box');
+        if (magBox && magBox.innerHTML && !magBox.getAttribute('data-lbl-ok')) {
+          magBox.setAttribute('data-lbl-ok', '1');
+          magBox.title = '弹匣属性：弹容倍率 · 换弹速度 · 额外备匣数';
+        }
+      }
+
+      var scheduled = false;
+      function schedulePolish() {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(function () {
+          scheduled = false;
+          polishNode(document.body);
+        });
+      }
+
+      window.addEventListener('DOMContentLoaded', function () {
+        polishNode(document.body);
+        new MutationObserver(schedulePolish).observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class']
+        });
+      });
+    }
+
+    initTacticalMapLabelLayer();
+    window.addEventListener('DOMContentLoaded', function () {
+      initExchangeDetailFocusTrap();
+      initNavConvergenceAndPopover();
+    });
+    initDynamicUiPolish();
   })();
   </script>
 </body>

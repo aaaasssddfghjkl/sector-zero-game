@@ -222,7 +222,7 @@ window.GameModels = (function () {
     for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     return Math.max(1e-4, Math.min(x1 - x0, y1 - y0));
   }
-  function hsFacetCount(n) { return n <= 8 ? Math.max(3, n) : (n <= 10 ? 8 : 12); }
+  function hsFacetCount(n) { return n <= 6 ? Math.max(3, n) : (n <= 10 ? n : (n <= 14 ? 10 : 12)); }
   function hsIsHardMaterial(m) {
     if (!m || Array.isArray(m) || !m.isMeshStandardMaterial || m.transparent) return false;
     if (m.userData && (m.userData.szAnime || m.userData.keepSmooth)) return false;
@@ -236,51 +236,63 @@ window.GameModels = (function () {
     m.roughness = hsClamp(m.roughness, z.rMin, z.rMax);
     return m;
   }
-  // 回傳切面化後的新幾何；不需處理（盒、擠出、合批、管線）回傳 null。
+  // 回傳精簡且自然平滑（保留索引與曲面法線，僅低邊螺帽／晶體維持硬切面）的新幾何；不需處理者回傳 null。
   function hsFacetGeometry(geo, organic) {
     const p = geo.parameters || {};
     let g = null;
+    let keepFlat = false;
     switch (geo.type) {
       case 'SphereGeometry': case 'SphereBufferGeometry': {
         if (organic) return null;
         const pl = p.phiLength != null ? p.phiLength : Math.PI * 2, tl = p.thetaLength != null ? p.thetaLength : Math.PI;
-        g = new THREE.SphereGeometry(p.radius, Math.max(3, Math.min(p.widthSegments || 8, Math.ceil(8 * pl / (Math.PI * 2)))),
-          Math.max(2, Math.min(p.heightSegments || 6, Math.ceil(6 * tl / Math.PI))), p.phiStart || 0, pl, p.thetaStart || 0, tl);
+        const ws = Math.max(6, Math.min(p.widthSegments || 10, Math.ceil(10 * pl / (Math.PI * 2))));
+        const hs = Math.max(4, Math.min(p.heightSegments || 8, Math.ceil(8 * tl / Math.PI)));
+        g = new THREE.SphereGeometry(p.radius, ws, hs, p.phiStart || 0, pl, p.thetaStart || 0, tl);
         break;
       }
-      case 'CylinderGeometry': case 'CylinderBufferGeometry':
-        g = new THREE.CylinderGeometry(p.radiusTop, p.radiusBottom, p.height, hsFacetCount(p.radialSegments || 8), 1, !!p.openEnded,
+      case 'CylinderGeometry': case 'CylinderBufferGeometry': {
+        const rs = p.radialSegments || 8;
+        keepFlat = rs <= 6;
+        g = new THREE.CylinderGeometry(p.radiusTop, p.radiusBottom, p.height, hsFacetCount(rs), 1, !!p.openEnded,
           p.thetaStart || 0, p.thetaLength != null ? p.thetaLength : Math.PI * 2);
         break;
-      case 'ConeGeometry': case 'ConeBufferGeometry':
-        g = new THREE.ConeGeometry(p.radius, p.height, hsFacetCount(p.radialSegments || 8), 1, !!p.openEnded,
+      }
+      case 'ConeGeometry': case 'ConeBufferGeometry': {
+        const rs = p.radialSegments || 8;
+        keepFlat = rs <= 6;
+        g = new THREE.ConeGeometry(p.radius, p.height, hsFacetCount(rs), 1, !!p.openEnded,
           p.thetaStart || 0, p.thetaLength != null ? p.thetaLength : Math.PI * 2);
         break;
+      }
       case 'TorusGeometry': case 'TorusBufferGeometry':
-        // 4 段截面＝菱形稜脊（機加工環），管向最多 16 折。
-        g = new THREE.TorusGeometry(p.radius, p.tube, 4, Math.min(16, p.tubularSegments || 16), p.arc != null ? p.arc : Math.PI * 2);
+        g = new THREE.TorusGeometry(p.radius, p.tube, Math.min(6, p.radialSegments || 6), Math.min(14, p.tubularSegments || 14), p.arc != null ? p.arc : Math.PI * 2);
         break;
       case 'LatheGeometry': case 'LatheBufferGeometry':
         if (organic) return null;
         g = new THREE.LatheGeometry(p.points, Math.min(12, p.segments || 12), p.phiStart || 0, p.phiLength != null ? p.phiLength : Math.PI * 2);
         break;
       case 'TubeGeometry': case 'TubeBufferGeometry':
-        // 線纜：保留 6 角截面、逐面硬邊（與機甲管線同調）。
         g = geo.clone();
         break;
       case 'IcosahedronGeometry': case 'OctahedronGeometry': case 'DodecahedronGeometry': case 'TetrahedronGeometry':
       case 'IcosahedronBufferGeometry': case 'OctahedronBufferGeometry':
         if (organic && p.detail > 0) return null;
+        keepFlat = (p.detail || 0) === 0;
         g = geo.clone();
         break;
       default:
         return null;
     }
-    const flat = g.index ? g.toNonIndexed() : g;
-    if (flat !== g) g.dispose();
-    flat.computeVertexNormals();
-    flat.userData = Object.assign({}, geo.userData, { hsFaceted: true });
-    return flat;
+    if (keepFlat && g.index) {
+      const flat = g.toNonIndexed();
+      g.dispose();
+      flat.computeVertexNormals();
+      g = flat;
+    } else if (!g.attributes.normal) {
+      g.computeVertexNormals();
+    }
+    g.userData = Object.assign({}, geo.userData, { hsFaceted: true });
+    return g;
   }
   const _hsV = new THREE.Vector3(), _hsN = new THREE.Vector3(), _hsNM = new THREE.Matrix3();
   // 以 root 空間（toRoot 矩陣）判斷整體高度與朝向，寫入灰階頂點色。wear＝是否對 45° 斜切面做磨損提亮（切面化圓體不做，避免雜點）。
@@ -462,53 +474,159 @@ window.GameModels = (function () {
     };
   }
 
-  // Build 246 去抱枕：45° 直線微倒角（≤ 最短邊 4.5%、單段 bevelSegments:1），取代二次曲線圓角＋三段倒角的肥皂邊。
+  // 三維索引微倒角盒（24 頂點／44 三角面＋面積加權硬表面法線；微小件自動退化為 12 三角面 BoxGeometry，較舊版 ExtrudeGeometry 省 86% 頂點與 27%–80% 面數且無抱枕陰影）。
+  function buildChamferBoxGeo(w, h, d, c) {
+    const hx = w * 0.5, hy = h * 0.5, hz = d * 0.5;
+    const ix = Math.max(1e-4, hx - c), iy = Math.max(1e-4, hy - c), iz = Math.max(1e-4, hz - c);
+    const sx = Math.max(1e-4, w), sy = Math.max(1e-4, h), sz = Math.max(1e-4, d);
+    const pos = new Float32Array(24 * 3);
+    const nor = new Float32Array(24 * 3);
+    const uv = new Float32Array(24 * 2);
+    const idxMap = new Int16Array(6 * 4);
+    let vi = 0;
+    const k = 0.135; // 面積加權倒角微傾角：主平面保持平整不鼓包，稜線自然捕捉高光
+    const addV = (f, su, sv, px, py, pz, nx, ny, nz, u, v) => {
+      const len = Math.hypot(nx, ny, nz) || 1;
+      pos[vi * 3] = px; pos[vi * 3 + 1] = py; pos[vi * 3 + 2] = pz;
+      nor[vi * 3] = nx / len; nor[vi * 3 + 1] = ny / len; nor[vi * 3 + 2] = nz / len;
+      uv[vi * 2] = u; uv[vi * 2 + 1] = v;
+      idxMap[f * 4 + (su > 0 ? 2 : 0) + (sv > 0 ? 1 : 0)] = vi;
+      vi++;
+    };
+    for (const su of [-1, 1]) {
+      for (const sv of [-1, 1]) {
+        // 0: -X, 1: +X (su -> y, sv -> z)
+        addV(0, su, sv, -hx, su * iy, sv * iz, -1, su * k, sv * k, (sv * iz + hz) / sz, (su * iy + hy) / sy);
+        addV(1, su, sv,  hx, su * iy, sv * iz,  1, su * k, sv * k, (sv * iz + hz) / sz, (su * iy + hy) / sy);
+        // 2: -Y, 3: +Y (su -> x, sv -> z)
+        addV(2, su, sv, su * ix, -hy, sv * iz, su * k, -1, sv * k, (su * ix + hx) / sx, (sv * iz + hz) / sz);
+        addV(3, su, sv, su * ix,  hy, sv * iz, su * k,  1, sv * k, (su * ix + hx) / sx, (sv * iz + hz) / sz);
+        // 4: -Z, 5: +Z (su -> x, sv -> y)
+        addV(4, su, sv, su * ix, sv * iy, -hz, su * k, sv * k, -1, (su * ix + hx) / sx, (sv * iy + hy) / sy);
+        addV(5, su, sv, su * ix, sv * iy,  hz, su * k, sv * k,  1, (su * ix + hx) / sx, (sv * iy + hy) / sy);
+      }
+    }
+    const vOf = (f, su, sv) => idxMap[f * 4 + (su > 0 ? 2 : 0) + (sv > 0 ? 1 : 0)];
+    const indices = [];
+    const emitTri = (a, b, cIdx) => {
+      const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+      const bx = pos[b * 3] - ax, by = pos[b * 3 + 1] - ay, bz = pos[b * 3 + 2] - az;
+      const cx = pos[cIdx * 3] - ax, cy = pos[cIdx * 3 + 1] - ay, cz = pos[cIdx * 3 + 2] - az;
+      const nx = by * cz - bz * cy, ny = bz * cx - bx * cz, nz = bx * cy - by * cx;
+      const mx = ax + pos[b * 3] + pos[cIdx * 3], my = ay + pos[b * 3 + 1] + pos[cIdx * 3 + 1], mz = az + pos[b * 3 + 2] + pos[cIdx * 3 + 2];
+      if (nx * mx + ny * my + nz * mz >= 0) indices.push(a, b, cIdx);
+      else indices.push(a, cIdx, b);
+    };
+    const emitQuad = (a, b, cIdx, dIdx) => { emitTri(a, b, cIdx); emitTri(a, cIdx, dIdx); };
+    // 6 主平面
+    for (let f = 0; f < 6; f++) emitQuad(vOf(f, -1, -1), vOf(f, 1, -1), vOf(f, 1, 1), vOf(f, -1, 1));
+    // 12 稜線斜切面
+    for (const s1 of [-1, 1]) {
+      for (const s2 of [-1, 1]) {
+        const fx = s1 > 0 ? 1 : 0, fy = s2 > 0 ? 3 : 2;
+        emitQuad(vOf(fx, s2, -1), vOf(fx, s2, 1), vOf(fy, s1, 1), vOf(fy, s1, -1));
+        const fxz = s1 > 0 ? 1 : 0, fz = s2 > 0 ? 5 : 4;
+        emitQuad(vOf(fxz, -1, s2), vOf(fxz, 1, s2), vOf(fz, s1, 1), vOf(fz, s1, -1));
+        const fyz = s1 > 0 ? 3 : 2, fzy = s2 > 0 ? 5 : 4;
+        emitQuad(vOf(fyz, -1, s2), vOf(fyz, 1, s2), vOf(fzy, 1, s1), vOf(fzy, -1, s1));
+      }
+    }
+    // 8 頂角三角面
+    for (const sxSign of [-1, 1]) {
+      for (const sySign of [-1, 1]) {
+        for (const szSign of [-1, 1]) {
+          emitTri(
+            vOf(sxSign > 0 ? 1 : 0, sySign, szSign),
+            vOf(sySign > 0 ? 3 : 2, sxSign, szSign),
+            vOf(szSign > 0 ? 5 : 4, sxSign, sySign)
+          );
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(indices);
+    return geo;
+  }
+
+  // 將非索引 ExtrudeGeometry 焊接為緊湊索引 BufferGeometry，並按摺線夾角計算面積加權平滑法線（省 55%~65% 頂點且弧面過渡自然無條紋）。
+  function indexAndSmoothExtrude(geo, creaseCos = 0.58) {
+    if (!geo || geo.index || !geo.attributes || !geo.attributes.position) return geo;
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    const triCount = Math.floor(pos.count / 3);
+    if (triCount < 2) return geo;
+    const fnx = new Float32Array(triCount), fny = new Float32Array(triCount), fnz = new Float32Array(triCount), fw = new Float32Array(triCount);
+    const groups = new Map();
+    for (let t = 0; t < triCount; t++) {
+      const i0 = t * 3, i1 = i0 + 1, i2 = i0 + 2;
+      const ax = pos.getX(i0), ay = pos.getY(i0), az = pos.getZ(i0);
+      const bx = pos.getX(i1) - ax, by = pos.getY(i1) - ay, bz = pos.getZ(i1) - az;
+      const cx = pos.getX(i2) - ax, cy = pos.getY(i2) - ay, cz = pos.getZ(i2) - az;
+      const rx = by * cz - bz * cy, ry = bz * cx - bx * cz, rz = bx * cy - by * cx;
+      const area2 = Math.hypot(rx, ry, rz);
+      if (area2 > 1e-10) {
+        fnx[t] = rx / area2; fny[t] = ry / area2; fnz[t] = rz / area2; fw[t] = area2;
+      } else {
+        fnz[t] = 1; fw[t] = 1e-10;
+      }
+      for (let k = 0; k < 3; k++) {
+        const idx = i0 + k;
+        const pk = `${Math.round(pos.getX(idx) * 20000)},${Math.round(pos.getY(idx) * 20000)},${Math.round(pos.getZ(idx) * 20000)}`;
+        let arr = groups.get(pk);
+        if (!arr) { arr = []; groups.set(pk, arr); }
+        arr.push(idx);
+      }
+    }
+    const outPos = [], outNor = [], outUv = uv ? [] : null, indices = new Array(triCount * 3);
+    const vmap = new Map();
+    for (let idx = 0; idx < triCount * 3; idx++) {
+      const t = (idx / 3) | 0;
+      const nx0 = fnx[t], ny0 = fny[t], nz0 = fnz[t];
+      const px = pos.getX(idx), py = pos.getY(idx), pz = pos.getZ(idx);
+      const pk = `${Math.round(px * 20000)},${Math.round(py * 20000)},${Math.round(pz * 20000)}`;
+      const peers = groups.get(pk);
+      let sx = 0, sy = 0, sz = 0;
+      for (let p = 0; p < peers.length; p++) {
+        const pt = (peers[p] / 3) | 0;
+        if (nx0 * fnx[pt] + ny0 * fny[pt] + nz0 * fnz[pt] >= creaseCos) {
+          const w = fw[pt];
+          sx += fnx[pt] * w; sy += fny[pt] * w; sz += fnz[pt] * w;
+        }
+      }
+      const nl = Math.hypot(sx, sy, sz) || 1;
+      sx /= nl; sy /= nl; sz /= nl;
+      const u = uv ? uv.getX(idx) : 0, v = uv ? uv.getY(idx) : 0;
+      const vk = `${pk}:${Math.round(sx * 128)},${Math.round(sy * 128)},${Math.round(sz * 128)}:${uv ? Math.round(u * 2048) + ',' + Math.round(v * 2048) : 0}`;
+      let vi = vmap.get(vk);
+      if (vi === undefined) {
+        vi = outPos.length / 3;
+        vmap.set(vk, vi);
+        outPos.push(px, py, pz);
+        outNor.push(sx, sy, sz);
+        if (outUv) outUv.push(u, v);
+      }
+      indices[idx] = vi;
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(outNor, 3));
+    if (outUv) out.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+    out.setIndex(indices);
+    geo.dispose();
+    return out;
+  }
+
   function bevelBox(w, h, d, material, x = 0, y = 0, z = 0, b = 0.012) {
     const minDim = Math.max(0.0015, Math.min(w, h, d));
-    const c = Math.max(0.0003, Math.min(b, minDim * 0.045));
-    const hw = Math.max(0.0005, w / 2 - c), hh = Math.max(0.0005, h / 2 - c);
-    const k = Math.min(c, hw * 0.5, hh * 0.5);
-    const shape = new THREE.Shape();
-    shape.moveTo(-hw + k, -hh);
-    shape.lineTo(hw - k, -hh);
-    shape.lineTo(hw, -hh + k);
-    shape.lineTo(hw, hh - k);
-    shape.lineTo(hw - k, hh);
-    shape.lineTo(-hw + k, hh);
-    shape.lineTo(-hw, hh - k);
-    shape.lineTo(-hw, -hh + k);
-    shape.closePath();
-
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: Math.max(0.0003, d - c * 2),
-      bevelEnabled: true,
-      bevelThickness: c,
-      bevelSize: c,
-      bevelSegments: 1,
-      curveSegments: 1
-    });
-    geo.center();
-    // Normalize ExtrudeGeometry UVs cleanly to [0..1] so circuit/metal textures map crisply on every weapon & armor piece!
-    geo.computeBoundingBox();
-    const bb = geo.boundingBox;
-    const uvAttr = geo.attributes.uv;
-    const posAttr = geo.attributes.position;
-    const normAttr = geo.attributes.normal;
-    if (bb && uvAttr && posAttr && normAttr) {
-      const sx = Math.max(0.001, bb.max.x - bb.min.x);
-      const sy = Math.max(0.001, bb.max.y - bb.min.y);
-      const sz = Math.max(0.001, bb.max.z - bb.min.z);
-      for (let i = 0; i < uvAttr.count; i++) {
-        const nx = Math.abs(normAttr.getX(i));
-        const ny = Math.abs(normAttr.getY(i));
-        const px = (posAttr.getX(i) - bb.min.x) / sx;
-        const py = (posAttr.getY(i) - bb.min.y) / sy;
-        const pz = (posAttr.getZ(i) - bb.min.z) / sz;
-        if (nx > 0.5) uvAttr.setXY(i, pz, py);
-        else if (ny > 0.5) uvAttr.setXY(i, px, pz);
-        else uvAttr.setXY(i, px, py);
-      }
-      uvAttr.needsUpdate = true;
+    let geo;
+    if (minDim <= 0.025 || b <= 0.0032) {
+      geo = new THREE.BoxGeometry(w, h, d);
+    } else {
+      const c = Math.max(0.0004, Math.min(b, minDim * 0.055));
+      geo = buildChamferBoxGeo(w, h, d, c);
     }
     const m = new THREE.Mesh(geo, material);
     m.position.set(x, y, z);
@@ -523,7 +641,7 @@ window.GameModels = (function () {
   }
 
   function sphere(r, material, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), material);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), material);
     m.position.set(x, y, z);
     m.scale.set(sx, sy, sz);
     return m;
@@ -532,13 +650,11 @@ window.GameModels = (function () {
   // Sleek rounded capsule limb with metallic joint spheres
   function makeCapsuleLimb(r, len, mainMat, jointMat, glowMat) {
     const g = new THREE.Group();
-    g.add(cyl(r, r * 0.88, len, 12, mainMat, 0, 0, 0));
+    g.add(cyl(r, r * 0.88, len, 10, mainMat, 0, 0, 0));
     g.add(sphere(r * 1.08, jointMat, 0, len / 2, 0));
     g.add(sphere(r * 0.96, jointMat, 0, -len / 2, 0));
     // Glowing servo strip
-    g.add(cyl(r * 1.03, r * 1.03, 0.04, 12, glowMat, 0, 0.04, 0));
-    
-
+    g.add(cyl(r * 1.03, r * 1.03, 0.04, 10, glowMat, 0, 0.04, 0));
     return g;
   }
 
@@ -552,14 +668,16 @@ window.GameModels = (function () {
     s.lineTo(0, height / 2);
     s.closePath();
 
-    const geo = new THREE.ExtrudeGeometry(s, {
+    let geo = new THREE.ExtrudeGeometry(s, {
       depth: thickness,
       bevelEnabled: true,
       bevelThickness: thickness * 0.45,
       bevelSize: 0.004,
-      bevelSegments: 2
+      bevelSegments: 1,
+      curveSegments: 1
     });
     geo.center();
+    geo = indexAndSmoothExtrude(geo, 0.62);
     const m = new THREE.Mesh(geo, material);
     m.rotation.y = Math.PI / 2; // point along -Z
     return m;
@@ -899,13 +1017,15 @@ window.GameModels = (function () {
     // 1. Hand meshes locked directly to weapon grip anchors (parented to gunMesh)
     function buildGlovedHand(isLeft) {
       const hand = new THREE.Group();
-      const wristCollar = cyl(0.035, 0.038, 0.055, 12, armorM, isLeft ? -0.010 : 0.010, -0.006, 0.036, Math.PI / 2);
-      const palm = bevelBox(0.058, 0.044, 0.082, gloveM, 0, -0.004, -0.006, 0.013);
-      const knuck = bevelBox(0.060, 0.019, 0.032, armorM, 0, 0.016, -0.022, 0.006);
-      const fingers = bevelBox(0.052, 0.030, 0.044, gloveM, isLeft ? 0.016 : -0.016, -0.002, -0.046, 0.009);
-      fingers.rotation.x = 0.45;
-      const thumb = bevelBox(0.021, 0.023, 0.050, gloveM, isLeft ? -0.026 : 0.026, 0.020, -0.014, 0.007);
-      thumb.rotation.y = isLeft ? 0.25 : -0.25;
+      const wristCollar = cyl(0.035, 0.038, 0.055, 10, armorM, isLeft ? -0.010 : 0.010, -0.006, 0.036, Math.PI / 2);
+      const palm = bevelBox(0.058, 0.043, 0.082, gloveM, 0, -0.004, -0.006, 0.013);
+      palm.rotation.z = isLeft ? -0.06 : 0.06;
+      const knuck = bevelBox(0.059, 0.018, 0.032, armorM, 0, 0.016, -0.022, 0.006);
+      knuck.rotation.set(0.08, 0, isLeft ? -0.05 : 0.05);
+      const fingers = bevelBox(0.051, 0.029, 0.044, gloveM, isLeft ? 0.016 : -0.016, -0.003, -0.046, 0.009);
+      fingers.rotation.set(0.46, isLeft ? -0.06 : 0.06, 0);
+      const thumb = bevelBox(0.020, 0.022, 0.050, gloveM, isLeft ? -0.026 : 0.026, 0.019, -0.014, 0.007);
+      thumb.rotation.set(0.16, isLeft ? 0.28 : -0.28, isLeft ? -0.18 : 0.18);
       hand.add(wristCollar, palm, knuck, fingers, thumb);
 
       // Anchor point in hand-local space where the IK forearm cuff mates seamlessly
@@ -946,22 +1066,22 @@ window.GameModels = (function () {
       const sideGrp = new THREE.Group();
       // Upper arm: origin at shoulder (0,0,0), extends along -Z from 0 to -1 (scaled in Z to L1)
       const upperArm = new THREE.Group();
-      const bicep = cyl(0.042, 0.052, 1.0, 14, sleeveM, 0, 0, -0.5, Math.PI / 2);
+      const bicep = cyl(0.042, 0.052, 1.0, 10, sleeveM, 0, 0, -0.5, Math.PI / 2);
       const shoulderPad = bevelBox(0.088, 0.048, 0.26, armorM, 0, 0.032, -0.14, 0.012);
       upperArm.add(bicep, shoulderPad);
 
       // Unscaled elbow sphere cap so joints stay perfectly spherical at every bend angle
-      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 10), sleeveM);
+      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), sleeveM);
 
       // Forearm: origin at elbow (0,0,0), extends along -Z from 0 to -1 (scaled in Z to L2)
       const forearm = new THREE.Group();
-      const fSleeve = cyl(0.035, 0.044, 1.0, 14, sleeveM, 0, 0, -0.5, Math.PI / 2);
+      const fSleeve = cyl(0.035, 0.044, 1.0, 10, sleeveM, 0, 0, -0.5, Math.PI / 2);
       const fPlate = bevelBox(0.054, 0.020, 0.62, armorM, 0, 0.034, -0.52, 0.006);
       const fStrip = bevelBox(0.011, 0.007, 0.44, accentM, isLeft ? -0.020 : 0.020, 0.044, -0.54, 0.002);
       forearm.add(fSleeve, fPlate, fStrip);
 
       // Unscaled wrist armor cuff sphere fusing forearm cleanly into gloved hand
-      const wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.039, 12, 10), armorM);
+      const wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.039, 10, 8), armorM);
 
       sideGrp.add(upperArm, elbowJoint, forearm, wristJoint);
       return { sideGrp, upperArm, elbowJoint, forearm, wristJoint };
@@ -1144,6 +1264,9 @@ window.GameModels = (function () {
     const positions = new Float32Array(vertices * 3);
     const normals = new Float32Array(vertices * 3);
     const uvs = new Float32Array(vertices * 2);
+    const hasUv2 = pieces.some(p => p.geometry.attributes.uv2);
+    const distinctUv2 = hasUv2 && pieces.some(p => p.geometry.attributes.uv2 && p.geometry.attributes.uv2 !== p.geometry.attributes.uv);
+    const uvs2 = distinctUv2 ? new Float32Array(vertices * 2) : null;
     // Build 246：保留硬表面頂點色（AO／磨損）；缺色零件補 1.0。
     const colors = pieces.some(p => p.geometry.attributes.color) ? new Float32Array(vertices * 3).fill(1) : null;
     const surface = slots && new Uint8Array(vertices);
@@ -1166,6 +1289,10 @@ window.GameModels = (function () {
       positions.set(src.attributes.position.array, start * 3);
       normals.set(src.attributes.normal.array, start * 3);
       if (src.attributes.uv) uvs.set(src.attributes.uv.array, start * 2);
+      if (uvs2) {
+        const u2 = src.attributes.uv2 || src.attributes.uv;
+        if (u2) uvs2.set(u2.array, start * 2);
+      }
       if (colors && src.attributes.color && src.attributes.color.itemSize === 3) colors.set(src.attributes.color.array, start * 3);
       const count = src.index ? src.index.count : src.attributes.position.count;
       for (let i = 0; i < count; i++) indices[cursor++] = start + (src.index ? src.index.array[i] : i);
@@ -1175,6 +1302,8 @@ window.GameModels = (function () {
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    if (uvs2) geo.setAttribute('uv2', new THREE.BufferAttribute(uvs2, 2));
+    else if (hasUv2) geo.setAttribute('uv2', geo.attributes.uv);
     if (colors) geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     if (surface) geo.setAttribute('walkerSurface', new THREE.BufferAttribute(surface, 1));
     geo.setIndex(new THREE.BufferAttribute(indices, 1));
@@ -1335,11 +1464,12 @@ window.GameModels = (function () {
     if (window.GameGLB && GameGLB.hasCustom('weapon_' + weaponId)) {
       const customG = GameGLB.getNormalizedClone('weapon_' + weaponId, 0.92);
       if (customG) {
-        const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshBasicMaterial({ color: 0xffd066, transparent: true, opacity: 0.9 }));
+        const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshBasicMaterial({ color: 0xffd066, transparent: true, opacity: 0.9, depthWrite: false }));
         flash.position.set(0, 0.02, -0.52);
         flash.visible = false;
         flash.name = 'muzzleFlash';
         customG.add(flash);
+        customG.userData.muzzleFlash = flash;
         const customSkin = GameData.SKINS[skinId] || GameData.SKINS.default;
         addSkinEffects(customG, customSkin, {hgHalfX:0.032,hgZ:-0.22,hgLen:0.26,hgTopY:0.05,hgBotY:-0.01},
           getCyberEmissiveMap(customSkin.emissive,customSkin.tier).clone());
@@ -1408,20 +1538,20 @@ window.GameModels = (function () {
       return grp;
     }
 
-    // Helper: UE5 Dual-Layer AR Coated Optical Glass + Machined 24-Seg Bezel + Precision Etched Tactical Stadia Reticle
+    // Helper: UE5 Dual-Layer AR Coated Optical Glass + Machined 16-Seg Bezel + Precision Etched Tactical Stadia Reticle
     function addScopeGlassAndReticle(radius, y, zFront, zRear, tintHex = 0x2cf4ff) {
       const glassMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.065, side: THREE.DoubleSide, depthWrite: false });
       const arCoatMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
-      const frontGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius - 0.002), 24), glassMat);
+      const frontGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius - 0.002), 16), glassMat);
       frontGlass.position.set(0, y, zFront);
-      const arRing = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.003, radius * 0.72), Math.max(0.004, radius - 0.0022), 24), arCoatMat);
+      const arRing = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.003, radius * 0.72), Math.max(0.004, radius - 0.0022), 16), arCoatMat);
       arRing.position.set(0, y, zFront + 0.0004);
-      const rearGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius * 0.80), 24), glassMat);
+      const rearGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius * 0.80), 16), glassMat);
       rearGlass.position.set(0, y, zRear);
       // Smooth ultra-slim machined rim bezels at objective & ocular ends
-      const frontRim = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.0006, 0.0010, 8, 24), steelM);
+      const frontRim = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.0006, 0.0010, 6, 16), steelM);
       frontRim.position.set(0, y, zFront - 0.001);
-      const rearRim = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.90, 0.0009, 8, 24), darkM);
+      const rearRim = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.90, 0.0009, 6, 16), darkM);
       rearRim.position.set(0, y, zRear + 0.001);
       // Hairline etched crosshair, BDC stadia ring & crisp pinpoint center dot
       const retMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.82, depthWrite: false });
@@ -1430,9 +1560,9 @@ window.GameModels = (function () {
       retH.position.set(0, y, retZ);
       const retV = new THREE.Mesh(new THREE.PlaneGeometry(0.00065, radius * 1.02), retMat);
       retV.position.set(0, y, retZ);
-      const retCircle = new THREE.Mesh(new THREE.RingGeometry(radius * 0.34, radius * 0.38, 24), retMat);
+      const retCircle = new THREE.Mesh(new THREE.RingGeometry(radius * 0.34, radius * 0.38, 16), retMat);
       retCircle.position.set(0, y, retZ + 0.0002);
-      const retDot = new THREE.Mesh(new THREE.CircleGeometry(0.0012, 12), new THREE.MeshBasicMaterial({ color: 0xff2a55, side: THREE.DoubleSide }));
+      const retDot = new THREE.Mesh(new THREE.CircleGeometry(0.0012, 8), new THREE.MeshBasicMaterial({ color: 0xff2a55, side: THREE.DoubleSide }));
       retDot.position.set(0, y, retZ + 0.0005);
       g.add(frontGlass, arRing, rearGlass, frontRim, rearRim, retH, retV, retCircle, retDot);
     }
@@ -1441,14 +1571,14 @@ window.GameModels = (function () {
     function addHollowMuzzleBore(y, zTip, outerR = 0.015) {
       const boreR = Math.max(0.006, outerR * 0.66);
       // Outer hollow muzzle crown ring
-      const crown = new THREE.Mesh(new THREE.TorusGeometry(outerR * 0.86, Math.max(0.0024, outerR * 0.22), 8, 20), steelM);
+      const crown = new THREE.Mesh(new THREE.TorusGeometry(outerR * 0.86, Math.max(0.0024, outerR * 0.22), 6, 14), steelM);
       crown.position.set(0, y, zTip - 0.002);
       // Recessed hollow dark barrel tube extending inward
-      const tunnel = new THREE.Mesh(new THREE.CylinderGeometry(boreR, boreR, 0.045, 14, 1, true), boreHoleM);
+      const tunnel = new THREE.Mesh(new THREE.CylinderGeometry(boreR, boreR, 0.045, 10, 1, true), boreHoleM);
       tunnel.rotation.x = Math.PI / 2;
       tunnel.position.set(0, y, zTip + 0.020);
       // Deep black bore opening disc right at the muzzle face (visually unmistakably open!)
-      const hole = new THREE.Mesh(new THREE.CircleGeometry(boreR, 16), boreHoleM);
+      const hole = new THREE.Mesh(new THREE.CircleGeometry(boreR, 12), boreHoleM);
       hole.position.set(0, y, zTip - 0.0032);
       g.add(crown, tunnel, hole);
     }
@@ -1457,10 +1587,10 @@ window.GameModels = (function () {
     function extrudeSideProfile(buildFn, thicknessX, matRef, bev = 0.0028) {
       const s = new THREE.Shape();
       buildFn(s);
-      // Build 246：單段 45° 微倒角（≤ 厚度 8%）、曲線 4 折，側輪廓呈明確折面。
       const cb = Math.min(bev, thicknessX * 0.08);
-      const geo = new THREE.ExtrudeGeometry(s, { depth: thicknessX, bevelEnabled: true, bevelThickness: cb, bevelSize: cb, bevelSegments: 1, curveSegments: 4 });
+      let geo = new THREE.ExtrudeGeometry(s, { depth: thicknessX, bevelEnabled: true, bevelThickness: cb, bevelSize: cb, bevelSegments: 1, curveSegments: 3 });
       geo.translate(0, 0, -thicknessX / 2);
+      geo = indexAndSmoothExtrude(geo, 0.58);
       const m = new THREE.Mesh(geo, matRef);
       m.rotation.y = Math.PI / 2;
       return m;
@@ -2553,7 +2683,7 @@ window.GameModels = (function () {
         loop.rotation.set(Math.PI, Math.PI / 2, 0);
         magGrp.add(loop);
       } else if (mMag === 'transparent_45') {
-        const transM = new THREE.MeshStandardMaterial({ color: 0x203248, transparent: true, opacity: 0.40, roughness: 0.20, metalness: 0.12 });
+        const transM = new THREE.MeshStandardMaterial({ color: 0x203248, transparent: true, opacity: 0.40, roughness: 0.20, metalness: 0.12, depthWrite: false });
         magGrp.add(makeCurvedMagShell(0.235, 0.058, 0.056, 0.026, transM, 3));
         const brassM = mat(0xd4a438, 0x332200, 0.28, 0.88);
         const tipM   = mat(0xb85c28, 0x221000, 0.30, 0.82);
@@ -2731,26 +2861,6 @@ window.GameModels = (function () {
     g.add(flash);
     g.userData.muzzleFlash = flash;
 
-    // Reload energy surge halo + dual chamber lock pulse rings
-    const surgeMat = new THREE.MeshBasicMaterial({
-      color: skin.emissive || 0x2cf4ff, transparent: true, opacity: 0.0,
-      wireframe: true, blending: THREE.AdditiveBlending, depthWrite: false
-    });
-    const surge = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.62, 12, 1, true), surgeMat);
-    const surgeRingF = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.0035, 6, 20), surgeMat);
-    surgeRingF.rotation.x = Math.PI / 2;
-    surgeRingF.position.y = -0.18;
-    surgeRingF.name = 'reloadSurge';
-    const surgeRingR = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.0030, 6, 20), surgeMat);
-    surgeRingR.rotation.x = Math.PI / 2;
-    surgeRingR.position.y = 0.16;
-    surgeRingR.name = 'reloadSurge';
-    surge.add(surgeRingF, surgeRingR);
-    surge.rotation.x = Math.PI / 2;
-    surge.position.set(0, 0.01, -0.2);
-    surge.name = 'reloadSurge';
-    g.add(surge);
-
     // ==================== BESPOKE PER-WEAPON × PER-SKIN LUXURY 3D VFX (ESCALATING BY RARITY!) ====================
     g.userData.skinTier = tier;
     g.userData.spinRings = [];
@@ -2765,8 +2875,8 @@ window.GameModels = (function () {
     const motif = Math.abs(motifHash) % 4;
     const secHex = GameData.getSkinEffect(skinId).secondary; // 副色随枪皮，不再按稀有度回流暖色
     const priHex = skin.emissive || 0x2cf4ff;
-    const priMat = new THREE.MeshBasicMaterial({ color: priHex, transparent: true, opacity: 0.88 });
-    const secMat = new THREE.MeshBasicMaterial({ color: secHex, transparent: true, opacity: 0.84 });
+    const priMat = new THREE.MeshBasicMaterial({ color: priHex, transparent: true, opacity: 0.88, depthWrite: false });
+    const secMat = new THREE.MeshBasicMaterial({ color: secHex, transparent: true, opacity: 0.84, depthWrite: false });
 
     // 只有備用程式模型需要另外加上讀數面板與基礎光條。
     if (!isBlender) {
@@ -2913,6 +3023,71 @@ window.GameModels = (function () {
     g.userData.buildSkin = skinId;
     g.userData.buildMods = mods;
     if (missingAssets.length) g.userData.assetsReady = Promise.all(missingAssets).then(r => r.every(Boolean));
+
+    // 合併槍身與靜態配件的同材質 GLB 子網格（保留彈匣動畫群組、發光旋轉件與透明鏡片），大幅降低單槍 Draw Calls。
+    if (isBlender && blenderGun) {
+      const skipSet = new Set();
+      const markSubtree = node => { if (typeof node?.traverse === 'function') node.traverse(o => skipSet.add(o)); };
+      markSubtree(g.userData.magObj);
+      markSubtree(g.userData.muzzleFlash);
+      (g.userData.spinRings || []).forEach(r => markSubtree(r && r.mesh));
+      (g.userData.fxEmbers || []).forEach(e => markSubtree(e && e.mesh));
+      const fx = g.userData.skinFxNodes;
+      if (fx) {
+        const markEffect = item => markSubtree(item?.mesh ?? item);
+        (fx.rings || []).forEach(markEffect);
+        (fx.orbiters || []).forEach(markEffect);
+        (fx.auraMeshes || []).forEach(markSubtree);
+      }
+      g.updateMatrixWorld(true);
+      const wepBatches = new Map();
+      g.traverseVisible(o => {
+        if (!o.isMesh || !o.userData?.isGlbAsset || skipSet.has(o) || o.children.length) return;
+        if (o.isSkinnedMesh || o.morphTargetInfluences) return;
+        const m = o.material;
+        if (!m || m.transparent || m.alphaMap) return;
+        const n = o.name || o.parent?.name || '';
+        if (/^(Mag_|AmmoDrum_)/.test(n)) return;
+        let top = o;
+        while (top.parent && top.parent !== g) top = top.parent;
+        const slotTag = top.userData?.modSlot || '';
+        const key = [
+          slotTag, m.type, m.name || '', m.color?.getHex?.() ?? 0, m.emissive?.getHex?.() ?? 0,
+          Math.round((m.emissiveIntensity || 0) * 100), Math.round((m.roughness ?? 0) * 100),
+          Math.round((m.metalness ?? 0) * 100), Math.round((m.envMapIntensity ?? 1) * 100),
+          Math.round((m.aoMapIntensity ?? 1) * 100), Math.round((m.normalScale?.x ?? 1) * 100),
+          m.side, !!m.vertexColors, m.map?.id || 0, m.normalMap?.id || 0,
+          m.roughnessMap?.id || 0, m.metalnessMap?.id || 0, m.aoMap?.id || 0, m.emissiveMap?.id || 0
+        ].join(':');
+        if (!wepBatches.has(key)) wepBatches.set(key, []);
+        wepBatches.get(key).push(o);
+      });
+      for (const parts of wepBatches.values()) {
+        if (parts.length < 2) continue;
+        const first = parts[0];
+        let topFirst = first;
+        while (topFirst.parent && topFirst.parent !== g) topFirst = topFirst.parent;
+        const slotTag = topFirst.userData?.modSlot || '';
+        const geo = mergeDetailGeometry(parts, g, null);
+        const merged = new THREE.Mesh(geo, first.material);
+        merged.name = 'Weapon_Batch_' + (slotTag ? slotTag + '_' : '') + (first.material.name || 'Static');
+        merged.userData = { ...first.userData, isGlbAsset: true, sharedGeo: false };
+        if (slotTag) merged.userData.modSlot = slotTag;
+        merged.castShadow = first.castShadow;
+        merged.receiveShadow = first.receiveShadow;
+        g.add(merged);
+        for (const part of parts) {
+          let node = part;
+          while (node && node !== g) {
+            const p = node.parent;
+            if (!p) break;
+            p.remove(node);
+            if (p === g || p.children.length || skipSet.has(p) || /^(Socket_|DisplayCenter|activeMagGroup)/.test(p.name || '')) break;
+            node = p;
+          }
+        }
+      }
+    }
 
     return g;
   }
@@ -3136,10 +3311,10 @@ window.GameModels = (function () {
         [0.420, 0.010, -0.008, 0.0015], [0.447, 0.002, 0.001, 0.0004]
       ], bodyM, steelM, glowM);
     } else if (knifeId === 'knife_karambit') {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.009, 10, 32), accM);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.009, 7, 18), accM);
       ring.rotation.y = Math.PI / 2;
       ring.position.set(0, -0.014, 0.213);
-      const ringRim = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.003, 8, 32), bodyM);
+      const ringRim = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.003, 6, 18), bodyM);
       ringRim.rotation.copy(ring.rotation);
       ringRim.position.copy(ring.position).x = 0.008;
       const ringRimBack = ringRim.clone();
@@ -3170,12 +3345,12 @@ window.GameModels = (function () {
     } else if (knifeId === 'knife_katana') {
       addGripCore(0.300, 0.181, 1.35, accM);
       // 交錯斜帶採橢圓截面，兩側露出菱形底色。
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 9; i++) {
         for (const angle of [-0.46, 0.46]) {
-          const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0036, 5, 16), darkM);
+          const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0038, 4, 12), darkM);
           wrap.scale.y = 1.34;
           wrap.rotation.x = angle;
-          wrap.position.z = 0.050 + i * 0.0235;
+          wrap.position.z = 0.052 + i * 0.031;
           g.add(wrap);
         }
       }
@@ -3275,6 +3450,10 @@ window.GameModels = (function () {
   }
 
   // ==================== HIGH-DETAIL AAA CYBERPUNK MECHA EXOSKELETON ====================
+  function capturePosePivot(obj) {
+    return obj ? { obj, rx: obj.rotation.x, ry: obj.rotation.y, rz: obj.rotation.z, y: obj.position.y } : null;
+  }
+
   function buildCyberHumanoid(primaryColor, accentColor, armorLv, isBoss, loadout, walkerId = null) {
     const g = new THREE.Group();
     g.userData.operatorId = walkerId;
@@ -3308,21 +3487,25 @@ window.GameModels = (function () {
     const isHeavy = walkerId === 'bastion' || walkerId === 'vulcan';
     const isAgile = walkerId === 'vanguard' || walkerId === 'phantom';
     const bulk = isHeavy ? 1.10 : (isAgile ? 0.94 : 1.0);
+    const legWidth = isHeavy ? 1.16 : (isAgile ? 1.07 : 1.11);
+    const legLength = isHeavy ? 0.94 : 0.96;
+    const waistDrop = 0.88 * (1 - legLength);
 
-    function latheSeg(pts, matRef, segs = 18) {
-      return new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), segs), matRef);
+    function latheSeg(pts, matRef, segs = 12) {
+      return new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), Math.min(segs, 14)), matRef);
     }
     function armorPoly(pts, depth, matRef, bevel = 0.012) {
       const sh = new THREE.Shape();
       pts.forEach(([x, y], i) => { if (i === 0) sh.moveTo(x, y); else sh.lineTo(x, y); });
       sh.closePath();
       const cb = Math.min(bevel, depth * 0.25, polyExtent(pts) * 0.05);
-      const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: cb > 0, bevelThickness: cb, bevelSize: cb, bevelSegments: 1, curveSegments: 1 });
+      let geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: cb > 0, bevelThickness: cb, bevelSize: cb, bevelSegments: 1, curveSegments: 1 });
       geo.center();
+      geo = indexAndSmoothExtrude(geo, 0.58);
       return new THREE.Mesh(geo, matRef);
     }
     function shellArc(rTop, rBot, h, aStart, aLen, matRef, x = 0, y = 0, z = 0) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, 16, 1, false, aStart, aLen), matRef.clone());
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, 10, 1, false, aStart, aLen), matRef.clone());
       m.material.side = THREE.DoubleSide;
       m.position.set(x, y, z);
       return m;
@@ -3334,7 +3517,7 @@ window.GameModels = (function () {
       // Grounded Tactical Combat Boot (sole at local y = -0.44 -> world y = 0.0)
       leg.add(bevelBox(0.106 * bulk, 0.032, 0.235, darkM, 0, -0.424, 0.038, 0.008));
       leg.add(sphere(0.056 * bulk, bodyM, 0, -0.388, 0.088, 0.92, 0.62, 1.45));
-      leg.add(cyl(0.050 * bulk, 0.054 * bulk, 0.09, 14, darkM, 0, -0.35, -0.005));
+      leg.add(cyl(0.050 * bulk, 0.054 * bulk, 0.09, 10, darkM, 0, -0.35, -0.005));
 
       // Sculpted Anatomical Calf + Fitted Contoured Greave (zero LEGO bricks!)
       leg.add(latheSeg([
@@ -3363,16 +3546,17 @@ window.GameModels = (function () {
       }
 
       leg.traverse(o => { if (o.isMesh) o.userData.hitbox = 'leg'; });
+      leg.scale.set(legWidth, legLength, legWidth);
       return leg;
     }
 
     // Natural Connected Athletic Stance (hips at ±0.118 so zero awkward crotch gap!)
     const legL = buildTacticalLeg(-1);
-    legL.position.set(-0.118, 0.44, 0.030);
+    legL.position.set(-0.118, 0.44 * legLength, 0.030);
     legL.rotation.set(-0.04, 0.14, -0.055);
     legL.name = 'legL';
     const legR = buildTacticalLeg(1);
-    legR.position.set(0.118, 0.44, -0.035);
+    legR.position.set(0.118, 0.44 * legLength, -0.035);
     legR.rotation.set(0.04, -0.18, 0.055);
     legR.name = 'legR';
     g.add(legL, legR);
@@ -3392,14 +3576,18 @@ window.GameModels = (function () {
     const beltLed = bevelBox(0.036, 0.014, 0.012, glowM, 0, 0.965, 0.144 * bulk, 0.002);
     const beltPouchL = bevelBox(0.044, 0.082, 0.064, pouchM, -0.178 * bulk, 0.95, 0.035, 0.007);
     const beltPouchR = bevelBox(0.044, 0.082, 0.064, pouchM, 0.178 * bulk, 0.95, 0.015, 0.007);
-    [pelvis, hipL, hipR, codpiece, beltRing, beltBuckle, beltLed, beltPouchL, beltPouchR].forEach(m => { m.userData.hitbox = 'lower'; });
+    [pelvis, hipL, hipR, codpiece, beltRing, beltBuckle, beltLed, beltPouchL, beltPouchR].forEach(m => {
+      m.userData.hitbox = 'lower';
+      m.position.y -= waistDrop;
+    });
     g.add(pelvis, hipL, hipR, codpiece, beltRing, beltBuckle, beltLed, beltPouchL, beltPouchR);
+    const lowerPartCount = g.children.length;
 
     // ---------- 3. ATHLETIC V-TAPER TORSO + CONTOURED BALLISTIC CHEST ARMOR ----------
     const torsoCore = latheSeg([
-      [0.138 * bulk, 0.98], [0.132 * bulk, 1.09], [0.156 * bulk, 1.21], [0.200 * bulk, 1.37], [0.188 * bulk, 1.49], [0.102 * bulk, 1.56]
+      [0.138 * bulk, 0.98 - waistDrop], [0.136 * bulk, 1.07], [0.164 * bulk, 1.21], [0.210 * bulk, 1.37], [0.196 * bulk, 1.49], [0.102 * bulk, 1.56]
     ], suitM, 22);
-    torsoCore.scale.set(1.06, 1.0, 0.68);
+    torsoCore.scale.set(1.08, 1.0, 0.75);
     torsoCore.userData.hitbox = 'upper';
     g.add(torsoCore);
 
@@ -3524,8 +3712,11 @@ window.GameModels = (function () {
     g.add(latheSeg([[0.076, 1.53], [0.060, 1.59], [0.064, 1.65]], suitM, 14));
 
     const headGroup = new THREE.Group();
-    headGroup.position.set(0, 1.725, 0.012);
+    headGroup.name = 'ProceduralHead';
+    headGroup.position.set(0, 1.713, 0.012);
     headGroup.rotation.set(0.03, -0.06, 0);
+    const helmetScale = isHeavy ? 0.88 : 0.91;
+    headGroup.scale.setScalar(helmetScale);
     // Next-Gen Faceted Tactical Pilot Helmet (Sleek V-Visor + Sculpted Aero-Crest + Twin Respirators!)
     const cranium = sphere(0.124, bodyM, 0, 0.026, -0.012, 0.86, 1.02, 1.16);
     const crownCrest = bevelBox(0.046, 0.032, 0.215, plateM, 0, 0.130, -0.016, 0.010);
@@ -3595,6 +3786,7 @@ window.GameModels = (function () {
       );
       halo.rotation.x = Math.PI / 2;
       halo.position.set(0, 2.22, 0);
+      halo.name = 'BossHalo';
       g.add(halo);
     }
 
@@ -3648,7 +3840,16 @@ window.GameModels = (function () {
       g.add(buckler, bucklerCore);
     }
 
-    
+    const upper = new THREE.Group();
+    upper.name = 'ProceduralUpper';
+    upper.position.y = 0.98 - waistDrop;
+    for (const part of g.children.slice(lowerPartCount)) {
+      if (part.name === 'BossHalo') continue;
+      part.position.y -= upper.position.y;
+      upper.add(part);
+    }
+    g.add(upper);
+    g.userData.animParts = { upper: capturePosePivot(upper), head: capturePosePivot(headGroup) };
 
     return g;
   }
@@ -3831,21 +4032,31 @@ window.GameModels = (function () {
     glb.updateMatrixWorld(true);
     glb.traverseVisible(part => {
       const ud = part.userData;
-      if (!part.isMesh || !(ud.isGlbAsset || ud.isEquippedGear) || !ud.hitbox ||
+      if (!part.isMesh || ud.walkerWeapon || !(ud.isGlbAsset || ud.isEquippedGear) || !ud.hitbox ||
           part.isSkinnedMesh || part.morphTargetInfluences || part.children.length) return;
       const m = part.material;
       // 分離冰晶在同一關節內互不重疊，可按外殼和翼尖分開合批。
       if (!m || !(m.isMeshStandardMaterial || m.isMeshToonMaterial) ||
-          (m.transparent && !/^Mat_Wing(_Tip)?$/.test(m.name)) || m.vertexColors ||
-          (!m.userData.szClothPBR && (m.roughnessMap || m.metalnessMap || m.normalMap)) || m.alphaMap || m.aoMap) return;
+          (m.transparent && !/^Mat_Wing(_Tip)?$/.test(m.name)) || m.alphaMap) return;
+      // 含法線／粗糙金屬／AO 貼圖或頂點色之 PBR／五階護甲材質不進調色盤著色器，改走「完全同材質」單材質合批。
+      const singleMatOnly = !!(m.vertexColors || m.aoMap || (!m.userData.szClothPBR && (m.roughnessMap || m.metalnessMap || m.normalMap)));
       // 只收集固定外殼，保留彈簧、手肘、掛載點及各裝備的獨立座標系。
       let joint = part.parent;
       while (joint && joint !== glb && !/^(Pivot_|Elbow_|Spring_|Walker_|Gear_|Weapon_)/.test(joint.name)) {
         joint = joint.parent;
       }
       if (!joint || joint === glb) return;
-      const key = [joint.id, ud.hitbox, m.type, m.transparent ? m.name : null, m.gradientMap?.id, m.side, m.map?.id, m.emissiveMap?.id,
-        m.bumpMap?.id, m.bumpScale, m.normalMap?.id, m.roughnessMap?.id, m.metalnessMap?.id, part.layers.mask, !!ud.isGlbAsset].join(':');
+      const key = singleMatOnly
+        ? ['SINGLE', joint.id, ud.hitbox, m.type, m.name || '', m.color?.getHex?.() ?? 0,
+            m.emissive?.getHex?.() ?? 0, Math.round((m.emissiveIntensity || 0) * 100),
+            Math.round((m.roughness ?? 0) * 100), Math.round((m.metalness ?? 0) * 100),
+            Math.round((m.envMapIntensity ?? 1) * 100), Math.round((m.aoMapIntensity ?? 1) * 100),
+            Math.round((m.normalScale?.x ?? 1) * 100), !!m.vertexColors,
+            m.transparent ? m.name : null, m.gradientMap?.id, m.side, m.map?.id, m.emissiveMap?.id,
+            m.bumpMap?.id, m.bumpScale, m.normalMap?.id, m.roughnessMap?.id, m.metalnessMap?.id, m.aoMap?.id,
+            part.layers.mask, !!ud.isGlbAsset].join(':')
+        : [joint.id, ud.hitbox, m.type, m.transparent ? m.name : null, m.gradientMap?.id, m.side, m.map?.id, m.emissiveMap?.id,
+            m.bumpMap?.id, m.bumpScale, m.normalMap?.id, m.roughnessMap?.id, m.metalnessMap?.id, part.layers.mask, !!ud.isGlbAsset].join(':');
       if (!batches.has(key)) batches.set(key, { joint, parts: [] });
       batches.get(key).parts.push(part);
     });
@@ -3920,8 +4131,13 @@ window.GameModels = (function () {
       #include <begin_vertex>
       {
         float szDepth = max(-(modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).z, 0.05);
-        float szWide = clamp(szDepth / projectionMatrix[1][1] * 0.0062, 0.0010, 0.0080);
-        transformed += normal * szWide / max(length(modelMatrix[1].xyz), 0.001);
+        if (szDepth > 34.5) {
+          transformed = vec3(0.0);
+        } else {
+          float szFade = 1.0 - smoothstep(26.0, 34.0, szDepth);
+          float szWide = clamp(szDepth / projectionMatrix[1][1] * 0.0062, 0.0010, 0.0080) * szFade;
+          transformed += normal * szWide / max(length(modelMatrix[1].xyz), 0.001);
+        }
       }
     `);
   }
@@ -3936,9 +4152,11 @@ window.GameModels = (function () {
     const groups = new Map();
     glb.traverseVisible(o => {
       const m = o.material;
-      if (!o.isMesh || !(m?.isMeshToonMaterial || m?.userData?.szClothPBR) || !o.geometry.attributes.normal ||
+      if (!o.isMesh || o.userData.walkerWeapon || !(m?.isMeshToonMaterial || m?.userData?.szClothPBR) || !o.geometry.attributes.normal ||
           /Lash|Eye|Mouth|Brow|Blush|Skin_Shade|Hair_Band/i.test(m.name) ||
           /Nose|Pins|Halo|Wing|Hand/.test(o.parent.name)) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      if (o.geometry.boundingSphere && o.geometry.boundingSphere.radius < 0.018) return;
       let pivot = o.parent;
       while (pivot !== glb && !/^(Pivot_|Spring_|Elbow_|Walker_)/.test(pivot.name)) pivot = pivot.parent;
       if (!groups.has(pivot)) groups.set(pivot, []);
@@ -4390,16 +4608,15 @@ window.GameModels = (function () {
     }
 
     // Capture articulated Blender joint pivots AFTER applying default stance
-    const capPiv = (obj) => obj ? { obj, rx: obj.rotation.x, ry: obj.rotation.y, rz: obj.rotation.z, y: obj.position.y } : null;
     const animParts = {
-      upper:  capPiv(upperObj),
-      head:   capPiv(headObj),
-      armL:   capPiv(armLObj),
-      armR:   capPiv(armRObj),
-      elbowL: capPiv(elbowLObj),
-      elbowR: capPiv(elbowRObj),
-      legL:   capPiv(glb.getObjectByName('Pivot_LegL')),
-      legR:   capPiv(glb.getObjectByName('Pivot_LegR'))
+      upper:  capturePosePivot(upperObj),
+      head:   capturePosePivot(headObj),
+      armL:   capturePosePivot(armLObj),
+      armR:   capturePosePivot(armRObj),
+      elbowL: capturePosePivot(elbowLObj),
+      elbowR: capturePosePivot(elbowRObj),
+      legL:   capturePosePivot(glb.getObjectByName('Pivot_LegL')),
+      legR:   capturePosePivot(glb.getObjectByName('Pivot_LegR'))
     };
     g.userData.animParts = animParts;
     if (motionRoot) {
@@ -4427,14 +4644,19 @@ window.GameModels = (function () {
       const gun = isKatana ? createKnifeModel(kId) : createWeaponModel(wKey, sKey, wMods);
       const gunScale = isKatana ? (kFit.scale * (isHeavy ? 1.10 : 1.0)) : (isHeavy ? 0.78 : 0.68);
       gun.scale.setScalar(gunScale);
-      gun.traverse(o => { if (o.isMesh) o.userData.hitbox = 'upper'; });
+      // 武器自行合批；若併入上身，彈匣與槍身零件會留在持槍的基準位置。
+      gun.traverse(o => {
+        if (!o.isMesh) return;
+        o.userData.hitbox = 'upper';
+        o.userData.walkerWeapon = true;
+      });
 
       if (!isKatana && upperObj && elbowRObj && elbowLObj) {
         const palmRLocal = isHeavy ? new THREE.Vector3(-0.012, -0.283, 0.120) : new THREE.Vector3(-0.010, -0.268, 0.118);
         const palmLLocal = isHeavy ? new THREE.Vector3(-0.010, -0.283, 0.080) : new THREE.Vector3(-0.011, -0.268, 0.078);
         glb.updateMatrixWorld(true);
         const pR = elbowRObj.localToWorld(palmRLocal.clone());
-        const pL = elbowLObj.localToWorld(palmLLocal);
+        const pL = elbowLObj.localToWorld(palmLLocal.clone());
         upperObj.worldToLocal(pR);
         upperObj.worldToLocal(pL);
 
@@ -4451,7 +4673,7 @@ window.GameModels = (function () {
         gunRig.add(gun);
         upperObj.add(gunRig);
         // 直接提供前臂局部掌心給引擎，避免從首幀姿勢反推握點。
-        animParts.gunRig = { ...capPiv(gunRig), palm: palmRLocal };
+        animParts.gunRig = { ...capturePosePivot(gunRig), palm: palmRLocal, leftPalm: palmLLocal };
       } else if (isKatana && (elbowRObj || armRObj)) {
         if (elbowRObj) {
           mountThirdPersonKnife(g, elbowRObj, gun, kId,
@@ -4498,10 +4720,9 @@ window.GameModels = (function () {
     pts.forEach(([x, y], i) => { if (i === 0) sh.moveTo(x, y); else sh.lineTo(x, y); });
     sh.closePath();
     const lowEndPoly = !!(typeof window !== 'undefined' && window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd);
-    // Build 246：45° 單段微倒角，半徑壓在輪廓最短跨距 5% 與厚度 25% 以內。
     const cb = Math.min(bevel, depth * 0.25, polyExtent(pts) * 0.05);
     const useBevel = !lowEndPoly && cb > 0.0002;
-    const geo = new THREE.ExtrudeGeometry(sh, {
+    let geo = new THREE.ExtrudeGeometry(sh, {
       depth,
       bevelEnabled: useBevel,
       bevelThickness: useBevel ? cb : 0,
@@ -4510,6 +4731,7 @@ window.GameModels = (function () {
       curveSegments: 1
     });
     geo.translate(0, 0, -depth * 0.5);
+    geo = indexAndSmoothExtrude(geo, 0.58);
     return new THREE.Mesh(geo, material);
   }
 
@@ -4585,7 +4807,7 @@ window.GameModels = (function () {
       }
     });
 
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(baseR * 0.99, 0.008, 8, 24), pal.carbonM);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(baseR * 0.99, 0.008, 6, 16), pal.carbonM);
     rim.rotation.x = Math.PI / 2;
     rim.scale.set(st.shell ? 1.01 : 1.10, 1.12, 1.0); // 額冠款外擴，避免埋進髮片
     rim.position.y = -0.002;
@@ -4608,7 +4830,7 @@ window.GameModels = (function () {
     [-1, 1].forEach(s => {
       const pod = cyl(0.025, 0.028, 0.014, 6, pal.carbonM, s * (baseR * 0.99), -0.022, -0.004, 0, Math.PI / 2);
       grp.add(pod);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0028, 6, 16), pal.neonM);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0028, 5, 12), pal.neonM);
       ring.rotation.y = Math.PI / 2;
       ring.position.set(s * (baseR * 1.05), -0.022, -0.004);
       grp.add(ring);
@@ -4621,7 +4843,7 @@ window.GameModels = (function () {
 
       // Curved wrap-around smoked-glass brow visor + neon trim arc
       const visorArc = new THREE.Mesh(
-        new THREE.CylinderGeometry(baseR * 1.045, baseR * 1.025, 0.028, 20, 1, true, -Math.PI * 0.34, Math.PI * 0.68),
+        new THREE.CylinderGeometry(baseR * 1.045, baseR * 1.025, 0.028, 12, 1, true, -Math.PI * 0.34, Math.PI * 0.68),
         pal.visorM
       );
       visorArc.scale.set(1.01, 1.0, 1.11);
@@ -4629,7 +4851,7 @@ window.GameModels = (function () {
       visorArc.rotation.x = 0.08;
       if (st.visor) grp.add(visorArc);
 
-      const browArc = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.07, 0.0058, 6, 18, Math.PI * 0.64), pal.neonM);
+      const browArc = new THREE.Mesh(new THREE.TorusGeometry(baseR * 1.07, 0.0058, 5, 12, Math.PI * 0.64), pal.neonM);
       browArc.rotation.x = Math.PI / 2 + 0.08;
       browArc.rotation.z = Math.PI / 2 - Math.PI * 0.32; // 弧心朝 +Z（正面）
       browArc.scale.set(1.01, 1.11, 1.0);
@@ -4964,14 +5186,14 @@ window.GameModels = (function () {
       grp.add(ant);
       grp.add(sphere(0.0055, pal.neonM, 0.090 * s, 0.352 * s, shellZ - 0.015));
     }
-    const core = dial(grp,pal.neonM,0.034*s,cells >= 30 ? 24 : 12,0.005*s,0.012*s,0.007*s,2);
+    const core = dial(grp,pal.neonM,0.034*s,cells >= 30 ? 16 : 10,0.005*s,0.012*s,0.007*s,2);
     core.rotation.x = Math.PI/2;
     core.position.set(0,-0.045*s,-depth-0.021*s);
     grp.add(cyl(0.024*s,0.024*s,0.014*s,8,pal.alloyM,0,-0.045*s,-depth-0.02*s,Math.PI/2));
     for (const side of [-1,1]) {
       const cable = new THREE.CatmullRomCurve3([[0.025,-0.045],[0.066,-0.068],[0.084,-0.012],[0.08,0.065]]
         .map(([x,y]) => new THREE.Vector3(side*x*s,y*s,-depth-0.018*s)));
-      grp.add(new THREE.Mesh(new THREE.TubeGeometry(cable,12,0.005*s,6,false),pal.titaniumM));
+      grp.add(new THREE.Mesh(new THREE.TubeGeometry(cable,7,0.005*s,5,false),pal.titaniumM));
     }
     pal.neonM.emissiveIntensity = gearGlow(backpackLv(bCfg));
     return batchStaticGear(grp);
@@ -5198,9 +5420,9 @@ window.GameModels = (function () {
       let hGrp = mountWalkerHelmet(lookId, hLv, fit);
       if (hGrp) {
         if (visual?.style.shell) {
-          // 髮片遮罩沿用程式頭盔的貼合剖面
+          // GLB 五階頭盔共用同一尺寸 L1_0 內殼（外層裝甲向外疊加、內腔不隨等級膨脹），固定以 Lv1 基準半徑 hf.r 收納頂髮，消除高階盔後腦露髮並共用單一快取幾何
           const hf = fit.helmet, probe = new THREE.Object3D();
-          const baseR = hf.r + (hLv - 1) * (hf.rPerLv || 0.0018);
+          const baseR = hf.r;
           probe.position.set(hf.x, hf.y, hf.z);
           probe.rotation.x = hf.rotX != null ? hf.rotX : -0.06;
           probe.scale.set(hf.sx || 1, hf.sy || 1, hf.sz || 1);
@@ -5555,7 +5777,7 @@ window.GameModels = (function () {
       upperRx: 0, upperRy: 0, upperRz: 0,
       headRx: 0, headRy: 0, headRz: 0,
       armPitch: 0, armLAdd: 0, armRAdd: 0, elbowLAdd: 0, elbowRAdd: 0,
-      gunRoll: 0, gunYaw: 0, hipX: 0, hipY: 0, kneeDiff: 0, activeFidget: null
+      gunRoll: 0, hipX: 0, hipY: 0, kneeDiff: 0, activeFidget: null
     };
     if (!mesh || !mesh.userData) return zero;
     const weight = opts.weight == null ? 1 : Math.max(0, Math.min(1, opts.weight));
@@ -5576,7 +5798,7 @@ window.GameModels = (function () {
         breathRate: (1.68 + h2 * 0.44) * pers.rate,
         swayRate: (0.58 + h3 * 0.28) * pers.rate,
         rngState: Math.floor((h1 + h2 + h3) * 1e6) + seed * 997,
-        nextFidgetAt: nowT + (isLobby ? (0.9 + h2 * 1.9) : (1.6 + h2 * 3.0)),
+        nextFidgetAt: nowT + (isLobby ? (0.7 + h2 * 1.5) : (1.6 + h2 * 3.0)),
         fidget: null,
         lastType: ''
       };
@@ -5599,22 +5821,21 @@ window.GameModels = (function () {
     const breath = Math.sin(tB) * 0.72 + Math.sin(tB * 2.0 - 0.65) * 0.28;
     const tS = nowT * st.swayRate + st.phase * 1.618;
     const sway = Math.sin(tS) * 0.76 + Math.cos(tS * 0.53 + 0.9) * 0.24;
-    const lobbyMul = isLobby ? 1.0 : 0.78;
-    const amp = pers.amp * lobbyMul;
+    const baseAmp = pers.amp * (isLobby ? 1 : 0.62);
+    const amp = pers.amp * (isLobby ? 1.12 : 0.72);
 
-    let upperRx = breath * 0.024 * amp;
-    let upperRy = sway * 0.036 * amp;
-    let upperRz = sway * 0.022 * amp;
-    let headRx  = -breath * 0.016 * amp + Math.sin(tS * 1.35 + 0.4) * 0.018 * amp;
-    let headRy  = -sway * 0.028 * amp + Math.sin(tS * 0.85 - 0.7) * 0.032 * amp;
-    let headRz  = -sway * 0.014 * amp;
+    let upperRx = breath * 0.048 * baseAmp;
+    let upperRy = sway * 0.065 * baseAmp;
+    let upperRz = sway * 0.040 * baseAmp;
+    let headRx  = -breath * 0.030 * baseAmp + Math.sin(tS * 1.35 + 0.4) * 0.032 * baseAmp;
+    let headRy  = -sway * 0.045 * baseAmp + Math.sin(tS * 0.85 - 0.7) * 0.060 * baseAmp;
+    let headRz  = -sway * 0.025 * baseAmp;
     let armPitch = -breath * 0.018 * amp;
     let armLAdd = breath * 0.024 * amp;
     let armRAdd = -breath * 0.020 * amp;
     let elbowLAdd = -breath * 0.016 * amp;
     let elbowRAdd = breath * 0.014 * amp;
     let gunRoll = sway * 0.016 * amp;
-    let gunYaw  = 0;
     let hipX = sway * (isLobby ? 0.012 : 0.008) * amp;
     let hipY = (breath * 0.0035 - Math.abs(sway) * 0.0025) * amp;
     let kneeDiff = sway * 0.032 * amp;
@@ -5684,7 +5905,6 @@ window.GameModels = (function () {
         elbowRAdd += -0.16 * hold * amp;
         armLAdd  += -0.08 * hold * amp;
         gunRoll  += (0.14 + inspectWave * 0.09) * hold * amp;
-        gunYaw   += (0.09 + inspectWave * 0.07) * hold * amp;
       } else if (fType === 'shoulder_roll') {
         // 舒展肩頸：歪頭放鬆＋肩背畫圓起伏
         const rollWave = Math.sin(u * Math.PI * 2);
@@ -5731,10 +5951,33 @@ window.GameModels = (function () {
       headRx: headRx * w,   headRy: headRy * w,   headRz: headRz * w,
       armPitch: armPitch * w, armLAdd: armLAdd * w, armRAdd: armRAdd * w,
       elbowLAdd: elbowLAdd * w, elbowRAdd: elbowRAdd * w,
-      gunRoll: gunRoll * w, gunYaw: gunYaw * w,
+      gunRoll: gunRoll * w,
       hipX: hipX * w, hipY: hipY * w, kneeDiff: kneeDiff * w,
       activeFidget
     };
+  }
+
+  const idleGripRight = new THREE.Vector3();
+  const idleGripLeft = new THREE.Vector3();
+  const idleGripUp = new THREE.Vector3(0, 1, 0);
+  const idleGripAxis = new THREE.Vector3(0, 0, 1);
+  const idleGripMatrix = new THREE.Matrix4();
+  const idleGripRotation = new THREE.Quaternion();
+  const idleGripRoll = new THREE.Quaternion();
+
+  function alignIdleWeaponToHands(ap, weight, roll) {
+    const rig = ap.gunRig;
+    const upper = ap.upper.obj;
+    const right = ap.elbowR.obj;
+    const left = ap.elbowL.obj;
+    right.updateWorldMatrix(true, false);
+    left.updateWorldMatrix(false, false);
+    upper.worldToLocal(right.localToWorld(idleGripRight.copy(rig.palm)));
+    upper.worldToLocal(left.localToWorld(idleGripLeft.copy(rig.leftPalm)));
+    rig.obj.position.copy(idleGripRight);
+    idleGripMatrix.lookAt(idleGripRight, idleGripLeft, idleGripUp);
+    idleGripRotation.setFromRotationMatrix(idleGripMatrix).multiply(idleGripRoll.setFromAxisAngle(idleGripAxis, roll));
+    rig.obj.quaternion.slerp(idleGripRotation, weight);
   }
 
   function updateCharacterIdleMotion(mesh, opts = {}) {
@@ -5745,7 +5988,7 @@ window.GameModels = (function () {
     mesh.userData._idleLast = d;
 
     const rootChild = mesh.children && mesh.children[0];
-    if (rootChild && rootChild.userData) {
+    if (mesh.userData.isBlenderAnime && rootChild) {
       if (rootChild.userData._idleBaseX == null) {
         rootChild.userData._idleBaseX = rootChild.position.x;
         rootChild.userData._idleBaseY = rootChild.position.y;
@@ -5774,11 +6017,7 @@ window.GameModels = (function () {
       if (ap.elbowL && ap.elbowL.obj) ap.elbowL.obj.rotation.x = ap.elbowL.rx;
       if (ap.elbowR && ap.elbowR.obj) ap.elbowR.obj.rotation.x = ap.elbowR.rx;
       const rig = ap.gunRig;
-      rig.obj.rotation.set(rig.rx + d.armPitch, rig.ry + d.gunYaw, rig.rz + d.gunRoll);
-      if (rig.palm && ap.elbowR && ap.elbowR.obj && ap.upper && ap.upper.obj) {
-        ap.upper.obj.updateWorldMatrix(true, true);
-        ap.upper.obj.worldToLocal(ap.elbowR.obj.localToWorld(rig.obj.position.copy(rig.palm)));
-      }
+      alignIdleWeaponToHands(ap, 1, d.gunRoll);
     } else {
       if (ap.armL && ap.armL.obj) ap.armL.obj.rotation.set(ap.armL.rx + d.armLAdd, ap.armL.ry, ap.armL.rz);
       if (ap.armR && ap.armR.obj) ap.armR.obj.rotation.set(ap.armR.rx + d.armRAdd, ap.armR.ry, ap.armR.rz);
@@ -5851,7 +6090,7 @@ window.GameModels = (function () {
         floor = opts.groundY ?? Math.min(height, st.floorY ?? -Infinity);
         // 明確的離地旗標由已完成本幀主姿勢的動畫呼叫端提供。
         if (opts.airborne != null) fitWalkerSoles(rig, floor + (opts.soleLift || 0), st.airborne, dt);
-      } else if (!mesh.userData.animParts) {
+      } else if (!mesh.userData.isBlenderAnime) {
         matchGroundStride(mesh, st, nowT, spd, velY);
       }
     }
@@ -5968,7 +6207,9 @@ window.GameModels = (function () {
     const tierAccent = armorCfg ? armorCfg.color : (isBoss ? 0xe8a838 : 0xf43f5e);
     const ringCol = role === 'ally' ? 0x38bdf8 : (isBoss ? 0xe8a838 : 0xf43f5e);
     const primaryColor = role === 'ally' ? 0x1a56db : (isBoss ? 0x240914 : 0x1c2538);
-    const accentColor = role === 'ally' ? 0x38bdf8 : tierAccent;
+    // 敌我只看颜色：我方蓝、敌方一律红（首领金）。护甲等级改在名牌上用盾牌图示
+    const accentColor = role === 'ally' ? 0x38bdf8 : (isBoss ? tierAccent : 0xff3b4e);
+    const plateColor = role === 'ally' ? 0x38bdf8 : 0xff3b4e;
 
     const animeIds = GameData.WALKER_IDS || ['vanguard', 'phantom', 'aegis', 'bastion'];
     const wId = (loadout && loadout.walkerId) ? loadout.walkerId : (isBoss ? 'bastion' : animeIds[(_botAnimeIdx++) % animeIds.length]);
@@ -5997,7 +6238,7 @@ window.GameModels = (function () {
     hpBg.userData.ignoreHit = true;
     const hpFill = new THREE.Mesh(
       new THREE.PlaneGeometry(0.92, 0.075),
-      new THREE.MeshBasicMaterial({ color: accentColor, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: plateColor, side: THREE.DoubleSide })
     );
     hpFill.position.set(0, 0, 0.005);
     hpFill.name = 'hpBarFill';
@@ -6009,16 +6250,30 @@ window.GameModels = (function () {
       const c = document.createElement('canvas');
       c.width = 320; c.height = 56;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = 'rgba(6, 10, 22, 0.82)';
+      const showLv = !!armorCfg && !loadout.isTargetDummy;
+      const raw = showLv ? loadout.tagText.replace(/Lv\d(?:神)?甲(?: · )?/, '').replace(/\s*\(\s*\)/, '').replace(/ · $/, '') : loadout.tagText;
+      const label = window.GameI18n && GameI18n.t ? GameI18n.t(raw) : raw;
+      ctx.fillStyle = role === 'ally' ? 'rgba(6, 18, 36, 0.86)' : 'rgba(44, 6, 14, 0.88)';
       ctx.fillRect(4, 8, 312, 40);
-      ctx.strokeStyle = '#' + accentColor.toString(16).padStart(6, '0');
+      ctx.strokeStyle = '#' + plateColor.toString(16).padStart(6, '0');
       ctx.lineWidth = 3;
       ctx.strokeRect(4, 8, 312, 40);
-      ctx.fillStyle = isBoss ? '#ffd038' : '#e6f1ff';
-      ctx.font = 'bold 20px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(loadout.tagText, 160, 28);
+      if (showLv) {
+        // 盾牌图示：颜色与数字都是护甲等级
+        ctx.beginPath();
+        ctx.moveTo(26, 12); ctx.lineTo(41, 17); ctx.lineTo(40, 30); ctx.quadraticCurveTo(37, 39, 26, 45);
+        ctx.quadraticCurveTo(15, 39, 12, 30); ctx.lineTo(11, 17); ctx.closePath();
+        ctx.fillStyle = '#' + (armorCfg.color || 0x9fb4c7).toString(16).padStart(6, '0');
+        ctx.fill();
+        ctx.fillStyle = '#06101c';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.fillText(String(armorLv), 26, 28);
+      }
+      ctx.fillStyle = isBoss ? '#ffd038' : '#ffffff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(label, showLv ? 178 : 160, 28, showLv ? 260 : 300);
       const tex = new THREE.CanvasTexture(c);
       const tagSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
       tagSprite.position.set(0, 2.62, 0);
@@ -6249,46 +6504,31 @@ window.GameModels = (function () {
     const glowMat = new THREE.MeshBasicMaterial({ color: c.trim, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const M = { body: bodyM, accent: accM, dark: darkM, metal: metalM };
 
-    // 世界公尺尺度三軸 UV（窄邊 <10cm 與 45° 倒角鎖入平滑無縫中心，徹底消除門框鋸齒橫紋與箱體窄邊虛線雜點）
+    // 世界公尺尺度三軸 UV（相容索引微倒角盒、BoxGeometry 與 ExtrudeGeometry；窄邊 <10cm 鎖入平滑無縫中心，消除門框鋸齒橫紋與窄邊雜點）
     const applyCrateWorldUV = (root, tileScale = 1.65) => {
-      const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
-      const ab = new THREE.Vector3(), ac = new THREE.Vector3(), fn = new THREE.Vector3();
       root.traverse(o => {
         if (!o.isMesh || !o.geometry || o.material === glowMat || o.material === trimM || o.material === sealM || o.name === 'scanBeacon') return;
         const geo = o.geometry;
-        if (geo.index || !geo.attributes || !geo.attributes.position || !geo.attributes.uv) return;
-        if (geo.type !== 'ExtrudeGeometry' && geo.type !== 'ExtrudeBufferGeometry') return;
+        if (!geo.attributes || !geo.attributes.position || !geo.attributes.uv || !geo.attributes.normal) return;
         if (!geo.boundingBox) geo.computeBoundingBox();
         const bb = geo.boundingBox;
         const sx = Math.max(0.001, bb.max.x - bb.min.x);
         const sy = Math.max(0.001, bb.max.y - bb.min.y);
         const sz = Math.max(0.001, bb.max.z - bb.min.z);
         const pos = geo.attributes.position;
+        const nor = geo.attributes.normal;
         const uv = geo.attributes.uv;
-        for (let i = 0; i + 2 < pos.count; i += 3) {
-          a.fromBufferAttribute(pos, i);
-          b.fromBufferAttribute(pos, i + 1);
-          d.fromBufferAttribute(pos, i + 2);
-          ab.subVectors(b, a);
-          ac.subVectors(d, a);
-          fn.crossVectors(ab, ac);
-          const len = fn.length();
-          if (len < 1e-8) continue;
-          fn.divideScalar(len);
-          const ax = Math.abs(fn.x), ay = Math.abs(fn.y), az = Math.abs(fn.z);
+        for (let idx = 0; idx < pos.count; idx++) {
+          const ax = Math.abs(nor.getX(idx)), ay = Math.abs(nor.getY(idx)), az = Math.abs(nor.getZ(idx));
           const maxA = Math.max(ax, ay, az);
           let axis = 2, uSpan = sx, vSpan = sy;
           if (ax >= ay && ax >= az) { axis = 0; uSpan = sz; vSpan = sy; }
           else if (ay >= ax && ay >= az) { axis = 1; uSpan = sx; vSpan = sz; }
-          const isNarrowOrBevel = maxA < 0.85 || Math.min(uSpan, vSpan) < 0.10;
-          const sc = isNarrowOrBevel ? 0.04 : tileScale;
-          for (let k = 0; k < 3; k++) {
-            const idx = i + k;
-            const px = pos.getX(idx), py = pos.getY(idx), pz = pos.getZ(idx);
-            const cu = axis === 0 ? pz : px;
-            const cv = axis === 1 ? pz : py;
-            uv.setXY(idx, cu * sc + 0.25, cv * sc + 0.25);
-          }
+          const sc = (maxA < 0.85 || Math.min(uSpan, vSpan) < 0.10) ? 0.04 : tileScale;
+          const px = pos.getX(idx), py = pos.getY(idx), pz = pos.getZ(idx);
+          const cu = axis === 0 ? pz : px;
+          const cv = axis === 1 ? pz : py;
+          uv.setXY(idx, cu * sc + 0.25, cv * sc + 0.25);
         }
         uv.needsUpdate = true;
       });
@@ -6347,37 +6587,40 @@ window.GameModels = (function () {
         g.add(bevelBox(0.065, 0.095, 0.04, metalM, hx - 0.038, hy + dy, hz - 0.018, 0.005));
       }
 
-      // 金庫三層可視內艙：拉絲內襯壁、雙層合金隔板、金條／加密伺服器模組／懸浮稜晶核心
-      const interior = new THREE.Group();
-      interior.name = 'crateInterior';
-      interior.userData.batchStatic = true;
-      interior.add(bevelBox(0.81, 0.90, 0.016, innerM, 0, 0.63, -0.32, 0.004));
-      for (const sx of [-1, 1]) {
-        interior.add(bevelBox(0.016, 0.90, 0.68, innerM, sx * 0.408, 0.63, 0.02, 0.004));
-        interior.add(bevelBox(0.014, 0.84, 0.014, glowMat, sx * 0.395, 0.63, 0.33, 0.002));
-      }
-      interior.add(bevelBox(0.78, 0.014, 0.014, glowMat, 0, 1.055, 0.33, 0.002));
-      for (const sy of [0.46, 0.78]) {
-        interior.add(bevelBox(0.80, 0.024, 0.60, metalM, 0, sy, 0.01, 0.004));
-        interior.add(bevelBox(0.76, 0.012, 0.016, glowMat, 0, sy + 0.002, 0.315, 0.002));
-      }
-      // 底層：防震托盤＋三根金條／高純度信用錠
-      interior.add(bevelBox(0.68, 0.022, 0.46, darkM, 0, 0.184, 0.02, 0.004));
-      for (let i = -1; i <= 1; i++) {
-        interior.add(bevelBox(0.15, 0.052, 0.30, hingeM, i * 0.19, 0.22, 0.03, 0.008));
-      }
-      // 中層：加密黑盒終端＋旋轉稜晶核心
-      interior.add(bevelBox(0.32, 0.11, 0.36, darkM, -0.17, 0.528, 0.01, 0.008));
-      interior.add(bevelBox(0.24, 0.022, 0.018, trimM, -0.17, 0.545, 0.195, 0.003));
-      interior.add(cyl(0.085, 0.105, 0.026, 8, metalM, 0.18, 0.485, 0.05));
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.072), trimM);
-      core.name = 'crateCore';
-      core.position.set(0.18, 0.60, 0.05);
-      interior.add(core);
-      // 頂層：特級機密手提匣
-      interior.add(bevelBox(0.46, 0.085, 0.34, accM, -0.05, 0.835, 0.01, 0.008));
-      interior.add(bevelBox(0.18, 0.018, 0.02, trimM, -0.05, 0.84, 0.185, 0.003));
-      g.add(interior);
+      // 金庫三層可視內艙：未開箱時零面數延遲建構（密閉厚門完全遮蔽），玩家觸發 openCrate() 首幀即時生成並合批
+      let interior = null, core = null;
+      const ensureVaultInterior = () => {
+        if (interior) return;
+        interior = new THREE.Group();
+        interior.name = 'crateInterior';
+        interior.userData.batchStatic = true;
+        interior.add(bevelBox(0.81, 0.90, 0.016, innerM, 0, 0.63, -0.32, 0.004));
+        for (const sx of [-1, 1]) {
+          interior.add(bevelBox(0.016, 0.90, 0.68, innerM, sx * 0.408, 0.63, 0.02, 0.004));
+          interior.add(bevelBox(0.014, 0.84, 0.014, glowMat, sx * 0.395, 0.63, 0.33, 0.002));
+        }
+        interior.add(bevelBox(0.78, 0.014, 0.014, glowMat, 0, 1.055, 0.33, 0.002));
+        for (const sy of [0.46, 0.78]) {
+          interior.add(bevelBox(0.80, 0.024, 0.60, metalM, 0, sy, 0.01, 0.004));
+          interior.add(bevelBox(0.76, 0.012, 0.016, glowMat, 0, sy + 0.002, 0.315, 0.002));
+        }
+        interior.add(bevelBox(0.68, 0.022, 0.46, darkM, 0, 0.184, 0.02, 0.004));
+        for (let i = -1; i <= 1; i++) {
+          interior.add(bevelBox(0.15, 0.052, 0.30, hingeM, i * 0.19, 0.22, 0.03, 0.008));
+        }
+        interior.add(bevelBox(0.32, 0.11, 0.36, darkM, -0.17, 0.528, 0.01, 0.008));
+        interior.add(bevelBox(0.24, 0.022, 0.018, trimM, -0.17, 0.545, 0.195, 0.003));
+        interior.add(cyl(0.085, 0.105, 0.026, 8, metalM, 0.18, 0.485, 0.05));
+        core = new THREE.Mesh(new THREE.OctahedronGeometry(0.072), trimM);
+        core.name = 'crateCore';
+        core.position.set(0.18, 0.60, 0.05);
+        interior.add(core);
+        interior.add(bevelBox(0.46, 0.085, 0.34, accM, -0.05, 0.835, 0.01, 0.008));
+        interior.add(bevelBox(0.18, 0.018, 0.02, trimM, -0.05, 0.84, 0.185, 0.003));
+        applyCrateWorldUV(interior, 2.0);
+        batchStaticGear(interior);
+        g.add(interior);
+      };
 
       const innerGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.80, 0.88), glowMat);
       innerGlow.name = 'crateInnerGlow';
@@ -6442,6 +6685,7 @@ window.GameModels = (function () {
       g.userData.isVaultSafe = true;
       g.userData.openCrate = function () {
         if (this._lidAnimating || this._lidOpened) return;
+        ensureVaultInterior();
         this._lidAnimating = true; this._lidOpened = true;
         const t0 = performance.now(), dur = 780;
         const step = () => {
@@ -6457,9 +6701,11 @@ window.GameModels = (function () {
           const eSwing = 1 - Math.pow(1 - pSwing, 3);
           doorPivot.rotation.y = -eSwing * 1.95;
           glowMat.opacity = eSwing * 0.52;
-          core.rotation.y = eSwing * Math.PI * 1.75;
-          core.rotation.x = eSwing * 0.45;
-          core.scale.setScalar(0.72 + eSwing * 0.28);
+          if (core) {
+            core.rotation.y = eSwing * Math.PI * 1.75;
+            core.rotation.x = eSwing * 0.45;
+            core.scale.setScalar(0.72 + eSwing * 0.28);
+          }
           if (p < 1) requestAnimationFrame(step); else this._lidAnimating = false;
         };
         requestAnimationFrame(step);
@@ -6555,51 +6801,52 @@ window.GameModels = (function () {
     for (const sx of [-1, 1]) lidPivot.add(cyl(0.026, 0.026, 0.12, 10, hingeM, sx * halfW * 0.31, 0, 0, 0, Math.PI / 2));
     g.add(lidPivot);
 
-    // 真實中空凹艙內部結構：EVA 泡棉防震托盤＋四周導光條＋依箱型分化的 3D 戰術內置物件
-    const interior = new THREE.Group();
-    interior.name = 'crateInterior';
-    interior.userData.batchStatic = true;
+    // 真實中空凹艙內部結構：未掀蓋時零面數延遲建構，觸發 openCrate() 首幀即時生成並合批
     const trayY = cs.floorY + 0.016;
     const iw = cs.cavityW, id = cs.cavityD;
-    interior.add(bevelBox(iw, 0.026, id, innerM, 0, trayY, 0, 0.005));
-    for (const s of [-1, 1]) {
-      interior.add(bevelBox(0.014, 0.014, id * 0.92, glowMat, s * (iw * 0.47), rimY - 0.024, 0, 0.002));
-      interior.add(bevelBox(iw * 0.92, 0.014, 0.014, glowMat, 0, rimY - 0.024, s * (id * 0.47), 0.002));
-    }
-    let core = null;
-    if (rank === 1) {
-      // 軍械箱內艙：EVA 槍槽隔板＋合金機匣／槍管模組＋備用彈匣
-      for (const sz of [-1, 1]) interior.add(bevelBox(iw * 0.92, 0.042, 0.045, darkM, 0, trayY + 0.032, sz * id * 0.32, 0.005));
-      interior.add(bevelBox(iw * 0.52, 0.056, 0.095, metalM, -0.08, trayY + 0.044, -0.02, 0.008));
-      interior.add(cyl(0.018, 0.018, iw * 0.34, 8, hingeM, iw * 0.24, trayY + 0.052, -0.02, 0, Math.PI / 2));
-      interior.add(bevelBox(0.11, 0.028, 0.036, trimM, -0.06, trayY + 0.08, -0.02, 0.004));
-      for (let i = 0; i < 3; i++) interior.add(bevelBox(0.075, 0.034, 0.14, accM, -0.22 + i * 0.15, trayY + 0.032, id * 0.15, 0.005));
-    } else if (rank === 3) {
-      // 神話遺物箱內艙：八角符文基座＋四向導能軌＋懸浮赤紅稜晶核心
-      interior.add(cyl(0.16, 0.20, 0.038, 8, darkM, 0, trayY + 0.03, 0));
-      interior.add(cyl(0.11, 0.13, 0.024, 8, metalM, 0, trayY + 0.056, 0));
-      for (const a of [0, Math.PI / 2]) interior.add(bevelBox(a ? 0.03 : iw * 0.78, 0.016, a ? id * 0.78 : 0.03, trimM, 0, trayY + 0.022, 0, 0.003));
-      core = new THREE.Mesh(new THREE.OctahedronGeometry(0.078), trimM);
-      core.name = 'crateCore';
-      core.position.set(0, trayY + 0.125, 0);
-      interior.add(core);
-    } else if (isMed) {
-      // 醫療補給箱內艙：三支發光生物興奮劑注射管＋急救包模組
-      for (let i = -1; i <= 1; i++) {
-        interior.add(cyl(0.024, 0.024, id * 0.52, 8, trimM, -0.16 + i * 0.075, trayY + 0.038, 0, Math.PI / 2));
-        interior.add(cyl(0.027, 0.027, 0.032, 8, metalM, -0.16 + i * 0.075, trayY + 0.038, id * 0.25, Math.PI / 2));
+    let interior = null, core = null;
+    const ensureCrateInterior = () => {
+      if (interior) return;
+      interior = new THREE.Group();
+      interior.name = 'crateInterior';
+      interior.userData.batchStatic = true;
+      interior.add(bevelBox(iw, 0.026, id, innerM, 0, trayY, 0, 0.005));
+      for (const s of [-1, 1]) {
+        interior.add(bevelBox(0.014, 0.014, id * 0.92, glowMat, s * (iw * 0.47), rimY - 0.024, 0, 0.002));
+        interior.add(bevelBox(iw * 0.92, 0.014, 0.014, glowMat, 0, rimY - 0.024, s * (id * 0.47), 0.002));
       }
-      interior.add(bevelBox(0.24, 0.058, id * 0.58, accM, 0.16, trayY + 0.042, 0, 0.008));
-      interior.add(bevelBox(0.08, 0.012, 0.024, trimM, 0.16, trayY + 0.074, 0, 0.002));
-    } else {
-      // 戰術補給箱內艙：泡棉分格＋高能電池匣
-      for (let i = -1; i <= 1; i++) interior.add(bevelBox(iw * 0.27, 0.034, id * 0.74, darkM, i * iw * 0.31, trayY + 0.028, 0, 0.005));
-      for (const sx of [-1, 1]) {
-        interior.add(bevelBox(0.14, 0.054, 0.22, accM, sx * iw * 0.22, trayY + 0.046, 0, 0.006));
-        interior.add(bevelBox(0.09, 0.014, 0.03, trimM, sx * iw * 0.22, trayY + 0.076, 0.06, 0.002));
+      if (rank === 1) {
+        for (const sz of [-1, 1]) interior.add(bevelBox(iw * 0.92, 0.042, 0.045, darkM, 0, trayY + 0.032, sz * id * 0.32, 0.005));
+        interior.add(bevelBox(iw * 0.52, 0.056, 0.095, metalM, -0.08, trayY + 0.044, -0.02, 0.008));
+        interior.add(cyl(0.018, 0.018, iw * 0.34, 8, hingeM, iw * 0.24, trayY + 0.052, -0.02, 0, Math.PI / 2));
+        interior.add(bevelBox(0.11, 0.028, 0.036, trimM, -0.06, trayY + 0.08, -0.02, 0.004));
+        for (let i = 0; i < 3; i++) interior.add(bevelBox(0.075, 0.034, 0.14, accM, -0.22 + i * 0.15, trayY + 0.032, id * 0.15, 0.005));
+      } else if (rank === 3) {
+        interior.add(cyl(0.16, 0.20, 0.038, 8, darkM, 0, trayY + 0.03, 0));
+        interior.add(cyl(0.11, 0.13, 0.024, 8, metalM, 0, trayY + 0.056, 0));
+        for (const a of [0, Math.PI / 2]) interior.add(bevelBox(a ? 0.03 : iw * 0.78, 0.016, a ? id * 0.78 : 0.03, trimM, 0, trayY + 0.022, 0, 0.003));
+        core = new THREE.Mesh(new THREE.OctahedronGeometry(0.078), trimM);
+        core.name = 'crateCore';
+        core.position.set(0, trayY + 0.125, 0);
+        interior.add(core);
+      } else if (isMed) {
+        for (let i = -1; i <= 1; i++) {
+          interior.add(cyl(0.024, 0.024, id * 0.52, 8, trimM, -0.16 + i * 0.075, trayY + 0.038, 0, Math.PI / 2));
+          interior.add(cyl(0.027, 0.027, 0.032, 8, metalM, -0.16 + i * 0.075, trayY + 0.038, id * 0.25, Math.PI / 2));
+        }
+        interior.add(bevelBox(0.24, 0.058, id * 0.58, accM, 0.16, trayY + 0.042, 0, 0.008));
+        interior.add(bevelBox(0.08, 0.012, 0.024, trimM, 0.16, trayY + 0.074, 0, 0.002));
+      } else {
+        for (let i = -1; i <= 1; i++) interior.add(bevelBox(iw * 0.27, 0.034, id * 0.74, darkM, i * iw * 0.31, trayY + 0.028, 0, 0.005));
+        for (const sx of [-1, 1]) {
+          interior.add(bevelBox(0.14, 0.054, 0.22, accM, sx * iw * 0.22, trayY + 0.046, 0, 0.006));
+          interior.add(bevelBox(0.09, 0.014, 0.03, trimM, sx * iw * 0.22, trayY + 0.076, 0.06, 0.002));
+        }
       }
-    }
-    g.add(interior);
+      applyCrateWorldUV(interior, 1.65);
+      batchStaticGear(interior);
+      g.add(interior);
+    };
 
     const innerGlow = new THREE.Mesh(new THREE.PlaneGeometry(iw * 0.94, id * 0.92), glowMat);
     innerGlow.name = 'crateInnerGlow';
@@ -6611,6 +6858,7 @@ window.GameModels = (function () {
     // 雙階段開箱動畫：前卡扣先彈開脫鉤（0~22%），隨後單一整合裝甲頂蓋向後掀開 70° 並點亮中空內艙（12%~100%）。
     g.userData.openCrate = function () {
       if (this._lidAnimating || this._lidOpened) return;
+      ensureCrateInterior();
       this._lidAnimating = true; this._lidOpened = true;
       const t0 = performance.now(), dur = 620;
       const haloBaseY = relicHalo ? relicHalo.position.y : 0;
@@ -6666,12 +6914,12 @@ window.GameModels = (function () {
 
     // UE5 Precision Military Fuze Assembly: Knurled Threaded Collar + Striker Housing + Stamped Safety Spoon Lever + Cotter Pin + Dual-Turn Split Pull-Ring!
     function addFuzeAssembly(topY, leverLen = 0.17, radiusOffset = 0.088) {
-      g.add(cyl(0.036, 0.044, 0.036, 16, accM, 0, topY + 0.018, 0));
-      g.add(cyl(0.041, 0.041, 0.008, 16, steelM, 0, topY + 0.032, 0));
+      g.add(cyl(0.036, 0.044, 0.036, 10, accM, 0, topY + 0.018, 0));
+      g.add(cyl(0.041, 0.041, 0.008, 10, steelM, 0, topY + 0.032, 0));
       g.add(bevelBox(0.056, 0.038, 0.046, darkM, 0, topY + 0.052, 0, 0.005));
       g.add(bevelBox(0.068, 0.012, 0.032, steelM, 0.036, topY + 0.066, 0, 0.002));
       // Hinge pin & stamped ribbed safety spoon lever
-      g.add(cyl(0.0055, 0.0055, 0.038, 10, steelM, 0.062, topY + 0.062, 0, Math.PI / 2));
+      g.add(cyl(0.0055, 0.0055, 0.038, 8, steelM, 0.062, topY + 0.062, 0, Math.PI / 2));
       const spoonArm = bevelBox(0.012, leverLen, 0.030, steelM, radiusOffset, topY + 0.052 - leverLen * 0.48, 0, 0.0025);
       spoonArm.rotation.z = 0.14;
       g.add(spoonArm);
@@ -6679,23 +6927,23 @@ window.GameModels = (function () {
       spoonRib.rotation.z = 0.14;
       g.add(spoonRib);
       // Safety cotter pin + dual-turn split spring pull-ring
-      g.add(cyl(0.0045, 0.0045, 0.046, 10, steelM, -0.036, topY + 0.052, 0, 0, 0, Math.PI / 2));
+      g.add(cyl(0.0045, 0.0045, 0.046, 8, steelM, -0.036, topY + 0.052, 0, 0, 0, Math.PI / 2));
       g.add(sphere(0.0065, steelM, 0.030, topY + 0.052, 0));
-      const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0044, 10, 24), steelM);
+      const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0044, 6, 14), steelM);
       ringA.position.set(-0.075, topY + 0.050, 0.0022);
       ringA.rotation.set(0.18, 0.25, 0);
-      const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0040, 10, 24), steelM);
+      const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0040, 6, 14), steelM);
       ringB.position.set(-0.075, topY + 0.050, -0.0022);
       ringB.rotation.set(-0.12, 0.28, 0);
-      const ticks = dial(g,steelM,0.046,20,0.004,0.012,0.005,2);
+      const ticks = dial(g,steelM,0.046,12,0.004,0.012,0.005,2);
       ticks.position.y = topY + 0.008;
-      const grid = dial(g,darkM,radiusOffset*0.88,16,0.009,0.013,0.046,1);
+      const grid = dial(g,darkM,radiusOffset*0.88,10,0.009,0.013,0.046,1);
       grid.position.y = topY-0.042;
       g.add(ringA, ringB);
     }
 
     const isFlash = gType === 'flash', isSmoke = gType === 'smoke';
-    const countdown = dial(g,glowM,isSmoke ? 0.101 : 0.119,isFlash ? 12 : 24,0.012,0.012,0.009,2);
+    const countdown = dial(g,glowM,isSmoke ? 0.101 : 0.119,isFlash ? 10 : 16,0.012,0.012,0.009,2);
     countdown.position.y = isSmoke ? 0.05 : -0.036;
     countdown.name = 'countdownRing';
     const started = performance.now();
@@ -7149,7 +7397,7 @@ window.GameModels = (function () {
 
     function lathe(pts, segs, material, x = 0, y = 0, z = 0) {
       const vecs = pts.map(([r, py]) => new THREE.Vector2(Math.max(0.001, r), py));
-      const geo = new THREE.LatheGeometry(vecs, segs || 24);
+      const geo = new THREE.LatheGeometry(vecs, Math.min(segs || 12, 14));
       const m = new THREE.Mesh(geo, material);
       m.position.set(x, y, z);
       return m;
@@ -7212,17 +7460,23 @@ window.GameModels = (function () {
       body.add(bevelBox(0.35, 0.028, 0.26, glowMat(rCol), 0, 0.165, 0.02, 0.004));
       [-0.13, 0.13].forEach(bx => body.add(bevelBox(0.022, 0.048, 0.022, steel, bx, 0.315, 0.055, 0.004)));
       body.add(bevelBox(0.28, 0.020, 0.024, steel, 0, 0.342, 0.055, 0.005));
-      // 前排半開彈托露出 3 發 CNC 縮口瓶頸穿甲彈（底緣＋退殼溝＋錐形藥筒＋斜肩＋彈頸＋穿甲彈尖）
+      // 前排半開彈托露出 3 發 CNC 縮口瓶頸穿甲彈（共用單組 10 段車削幾何，省 72% 頂點與記憶體配置）
       body.add(bevelBox(0.26, 0.055, 0.11, obsidianMat, 0, 0.18, -0.095, 0.008));
+      const cartGeo = new THREE.LatheGeometry([
+        [0.020, 0.000], [0.020, 0.010], [0.016, 0.013], [0.019, 0.018],
+        [0.018, 0.105], [0.012, 0.125], [0.012, 0.142]
+      ].map(([r, py]) => new THREE.Vector2(r, py)), 10);
+      const headGeo = new THREE.LatheGeometry([
+        [0.0118, 0.140], [0.0105, 0.168], [0.0058, 0.198], [0.0012, 0.218]
+      ].map(([r, py]) => new THREE.Vector2(r, py)), 10);
       [-0.072, 0, 0.072].forEach((rx, ri) => {
         const yB = 0.205 + (ri === 1 ? 0.012 : 0);
-        const cartridge = lathe([
-          [0.020, 0.000], [0.020, 0.010], [0.016, 0.013], [0.019, 0.018],
-          [0.018, 0.105], [0.012, 0.125], [0.012, 0.142]
-        ], 18, caseBodyM, rx, yB, -0.105);
-        const warhead = lathe([
-          [0.0118, 0.140], [0.0105, 0.168], [0.0058, 0.198], [0.0012, 0.218]
-        ], 18, tipMat, rx, yB, -0.105);
+        const cartridge = new THREE.Mesh(cartGeo, caseBodyM);
+        cartridge.position.set(rx, yB, -0.105);
+        cartridge.userData.sharedGeo = true;
+        const warhead = new THREE.Mesh(headGeo, tipMat);
+        warhead.position.set(rx, yB, -0.105);
+        warhead.userData.sharedGeo = true;
         body.add(cartridge, warhead);
       });
     } else if (rawId === 'molotov' || rawId === 'incendiary' || rawId === 'thermite') {
@@ -8101,7 +8355,7 @@ window.GameModels = (function () {
 
     // Ground holographic pedestal ring
     const glowRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.38, 0.54, 28),
+      new THREE.RingGeometry(0.38, 0.54, 18),
       new THREE.MeshBasicMaterial({ color: rCol, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
     );
     glowRing.rotation.x = -Math.PI / 2;
@@ -8109,7 +8363,7 @@ window.GameModels = (function () {
     g.add(glowRing);
 
     const rank = Math.max(0,['common','uncommon','rare','epic','gold','red'].indexOf(item && item.rarity));
-    const markers = dial(g,glowRing.material,0.565,12+rank*3,0.022,0.082,0.012,2);
+    const markers = dial(g,glowRing.material,0.565,8+rank*2,0.022,0.082,0.012,2);
     markers.position.y = 0.048;
     const motes = [];
     for (let i = 0; i < 3+rank; i++) {
@@ -8123,7 +8377,7 @@ window.GameModels = (function () {
     if (rank >= 2) {
       const height = [0,0,0.78,1.35,2.1,3.2][rank];
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.026, 0.18, height, 14, 1, true),
+        new THREE.CylinderGeometry(0.026, 0.18, height, 8, 1, true),
         new THREE.MeshBasicMaterial({ color: rCol, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
       );
       beam.position.y = height/2;
@@ -8203,7 +8457,7 @@ window.GameModels = (function () {
       fx.coreGlows.push({ mesh: strip, baseOp: 0.55 + stage * 0.1 });
     });
     const barrelHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.032, 0.0045, 8, 24),
+      new THREE.TorusGeometry(0.032, 0.0045, 6, 16),
       new THREE.MeshBasicMaterial({ color: primaryCol, transparent: true, opacity: 0.72 })
     );
     barrelHalo.position.set(0, 0.022, -0.44);
@@ -8213,7 +8467,7 @@ window.GameModels = (function () {
     // Stage 2+ (4+ kills): Hovering tilted holographic gyro ring + orbiting luminous energy embers
     if (stage >= 2) {
       const gyro1 = new THREE.Mesh(
-        new THREE.TorusGeometry(0.068, 0.004, 8, 32),
+        new THREE.TorusGeometry(0.068, 0.004, 6, 20),
         new THREE.MeshBasicMaterial({ color: primaryCol, transparent: true, opacity: 0.75 })
       );
       gyro1.position.set(0, 0.022, -0.26);
@@ -8243,7 +8497,7 @@ window.GameModels = (function () {
     // Stage 3+ (6+ kills): Counter-rotating twin energy ring + crackling plasma lightning arcs along receiver
     if (stage >= 3) {
       const gyro2 = new THREE.Mesh(
-        new THREE.TorusGeometry(0.082, 0.0038, 8, 32),
+        new THREE.TorusGeometry(0.082, 0.0038, 6, 20),
         new THREE.MeshBasicMaterial({ color: secondaryCol, transparent: true, opacity: 0.72 })
       );
       gyro2.position.set(0, 0.022, -0.26);
@@ -8273,7 +8527,7 @@ window.GameModels = (function () {
     // Stage 4 (8+ kills — 星蚀觉醒 MAX): Outer prismatic overdrive halo + glowing crystal core crown + blazing barrel core
     if (stage >= 4) {
       const outerHalo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.105, 0.0045, 8, 36),
+        new THREE.TorusGeometry(0.105, 0.0045, 6, 22),
         new THREE.MeshBasicMaterial({ color: secondaryCol, transparent: true, opacity: 0.82 })
       );
       outerHalo.position.set(0, 0.022, -0.22);
@@ -8566,9 +8820,9 @@ window.GameModels = (function () {
     function addCyberWheel(wx, wy, wz, rad, width, rimMat) {
       const wg = new THREE.Group();
       wg.position.set(wx, wy, wz);
-      const tire = cyl(rad, rad, width, 16, tireM, 0, 0, 0, 0, Math.PI / 2);
+      const tire = cyl(rad, rad, width, 12, tireM, 0, 0, 0, 0, Math.PI / 2);
       const hub = cyl(rad * 0.56, rad * 0.56, width + 0.02, 8, pal.titaniumM, 0, 0, 0, 0, Math.PI / 2);
-      const ringL = new THREE.Mesh(new THREE.TorusGeometry(rad * 0.68, rad * 0.08, 6, 16), rimMat || pal.neonM);
+      const ringL = new THREE.Mesh(new THREE.TorusGeometry(rad * 0.68, rad * 0.08, 5, 12), rimMat || pal.neonM);
       ringL.rotation.y = Math.PI / 2;
       ringL.position.x = -width * 0.51;
       const ringR = ringL.clone();
@@ -8752,5 +9006,5 @@ window.GameModels = (function () {
     return g;
   }
 
-  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, configureRendererColorSpace, convertSceneColorsToLinear, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, computeCharacterIdleOffsets, updateCharacterIdleMotion, updateCharacterSecondaryMotion, updateThirdPersonKnifeMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createCollectionShowcase, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
+  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, configureRendererColorSpace, convertSceneColorsToLinear, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, computeCharacterIdleOffsets, updateCharacterIdleMotion, alignIdleWeaponToHands, updateCharacterSecondaryMotion, updateThirdPersonKnifeMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createCollectionShowcase, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
 })();

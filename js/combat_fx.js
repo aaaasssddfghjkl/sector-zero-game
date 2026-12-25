@@ -310,7 +310,8 @@ window.GameCombatFX = (function () {
   // ===== 枪皮专属击杀终结（3D）：每款独立几何与时间曲线，局部 +Z 朝向玩家、X 为横向 =====
   let killGeo = null;
   function getKillGeo(THREE) {
-    if (!killGeo) killGeo = { box: new THREE.BoxGeometry(1, 1, 1), octa: new THREE.IcosahedronGeometry(0.85, 2), tetra: new THREE.IcosahedronGeometry(0.8, 2) }; // 融合校準：兩槽皆為圓潤微粒
+    // 索引平滑球體取代舊版非索引 IcosahedronGeometry(r, 2)（單顆微粒 320 面/960 頂點 → 56 面/36 頂點，省 82% 面與 96% 頂點且更圓潤）
+    if (!killGeo) killGeo = { box: new THREE.BoxGeometry(1, 1, 1), octa: new THREE.SphereGeometry(0.85, 7, 5), tetra: new THREE.SphereGeometry(0.8, 6, 4) };
     return killGeo;
   }
 
@@ -731,7 +732,7 @@ window.GameCombatFX = (function () {
     let muzzleRing = null, star = null;
     const halos = [];
     if (rank >= 4) {
-      if (!gunRingGeo) gunRingGeo = new THREE.TorusGeometry(1, 0.07, 6, 32);
+      if (!gunRingGeo) gunRingGeo = new THREE.TorusGeometry(1, 0.07, 5, 20);
       const ringMesh = (c) => {
         const m = add(new THREE.Mesh(gunRingGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })));
         m.userData.sharedGeo = true;

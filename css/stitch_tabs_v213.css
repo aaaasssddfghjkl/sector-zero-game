@@ -1536,9 +1536,7 @@ html body #tab-market .bm-empty p {
   background: linear-gradient(165deg, rgba(6, 15, 30, 0.94) 0%, rgba(4, 9, 18, 0.96) 100%) !important;
   border: 1px solid rgba(0, 240, 255, 0.48) !important;
   border-left: 3px solid #00f0ff !important;
-  border-radius: 0 !important;
   clip-path: none;
-  border-radius: 8px !important;
   border-radius: 8px !important;
   box-shadow: 0 0 22px rgba(0, 240, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   font-family: 'JetBrains Mono', 'Space Grotesk', monospace;
@@ -1547,9 +1545,7 @@ html body #tab-market .bm-empty p {
 
 #range-challenge-bar button,
 #range-quick-bar button {
-  border-radius: 0 !important;
   clip-path: none;
-  border-radius: 4px !important;
   border-radius: 4px !important;
   font-weight: 800;
   transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
@@ -2278,7 +2274,6 @@ body.virtual-landscape #range-quick-bar {
   border-radius: 5px;
   cursor: pointer;
   clip-path: none;
-  border-radius: 5px !important;
   border-radius: 5px !important;
   transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
 }

@@ -867,6 +867,224 @@
     font-size: 14px !important;
   }
 
+  /* 手機瀏覽器橫屏（含網址列時可視高度常僅 260~360px）：避免中央 3D 英雄、右側模式卡與隱藏裝備鈕擠壓重疊 */
+  html body:not(.virtual-landscape) #tab-multi #btn-lobby-toggle-gear.lobby-gear-toggle-btn {
+    top: 6px !important;
+    right: 6px !important;
+    bottom: auto !important;
+    left: auto !important;
+    padding: 3px 8px !important;
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+    z-index: 6 !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-hero-overlay-meta {
+    top: 6px !important;
+    left: 8px !important;
+    right: auto !important;
+    width: auto !important;
+    max-width: 112px !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    gap: 2px !important;
+    pointer-events: none !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-hero-overlay-meta .hero-role-pill {
+    font-size: 9.5px !important;
+    padding: 1px 6px !important;
+    line-height: 1.3 !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-hero-overlay-meta h2 {
+    font-size: 15px !important;
+    line-height: 1.15 !important;
+    margin: 0 !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-hero-overlay-meta #lobby-hero-skin,
+  html body:not(.virtual-landscape) #tab-multi .aaa-hero-overlay-meta .hero-quote {
+    display: none !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-center-stage {
+    gap: 4px !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi #lobby-hero-showcase.aaa-hero-pedestal-box {
+    flex: 1 1 auto !important;
+    min-height: 112px !important;
+    height: auto !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi #selected-walker-detail {
+    display: none !important;
+  }
+  /* 8 行者改單排 8 格緊湊列，釋放 70px+ 高度給 3D 展示舞台 */
+  html body:not(.virtual-landscape) #operator-selector-row {
+    display: grid !important;
+    grid-template-columns: repeat(8, minmax(0, 1fr)) !important;
+    gap: 3px !important;
+  }
+  html body:not(.virtual-landscape) #operator-selector-row .op-card,
+  html body:not(.virtual-landscape) #operator-selector-row > button {
+    min-height: 38px !important;
+    height: auto !important;
+    padding: 3px 2px !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    gap: 2px !important;
+  }
+  html body:not(.virtual-landscape) #operator-selector-row .op-card img,
+  html body:not(.virtual-landscape) #operator-selector-row > button img {
+    width: 18px !important;
+    height: 18px !important;
+    flex-shrink: 0 !important;
+    border-radius: 4px !important;
+  }
+  html body:not(.virtual-landscape) #operator-selector-row .op-card span,
+  html body:not(.virtual-landscape) #operator-selector-row > button span {
+    font-size: 9.5px !important;
+    line-height: 1.15 !important;
+    white-space: nowrap !important;
+  }
+  /* 右側模式卡保留完整標題與資訊，不再被壓扁裁切 */
+  html body:not(.virtual-landscape) #lobby-deploy-corner .lobby-qd-card {
+    flex: 1 1 auto !important;
+    min-height: 54px !important;
+    height: auto !important;
+  }
+  html body:not(.virtual-landscape) #lobby-deploy-corner .lobby-qd-body {
+    padding: 5px 8px !important;
+    gap: 2px !important;
+    justify-content: center !important;
+  }
+  html body:not(.virtual-landscape) #lobby-deploy-corner .lobby-qd-top {
+    font-size: 9.5px !important;
+    line-height: 1.15 !important;
+  }
+  html body:not(.virtual-landscape) #lobby-deploy-corner .lobby-qd-title {
+    font-size: 13.5px !important;
+    line-height: 1.15 !important;
+  }
+  html body:not(.virtual-landscape) #lobby-deploy-corner .lobby-qd-meta {
+    font-size: 9.5px !important;
+    line-height: 1.15 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  html body:not(.virtual-landscape) #lobby-deploy-corner .lobby-qd-ghost {
+    min-height: 28px !important;
+    padding: 3px 6px !important;
+    font-size: 10.5px !important;
+  }
+  /* 左側快捷欄單行緊湊自適應，避免過高壓縮 */
+  html body:not(.virtual-landscape) #tab-multi .aaa-left-rail {
+    gap: 3px !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-left-rail .aaa-rail-card {
+    flex: 1 1 0 !important;
+    min-height: 22px !important;
+    padding: 2px 8px !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-left-rail .aaa-card-body {
+    padding: 0 !important;
+    justify-content: center !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-left-rail .aaa-card-tag,
+  html body:not(.virtual-landscape) #tab-multi .aaa-left-rail .aaa-card-sub,
+  html body:not(.virtual-landscape) #tab-multi .aaa-left-rail .aaa-price-list {
+    display: none !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-left-rail .aaa-card-title {
+    font-size: 11px !important;
+    line-height: 1.15 !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-left-rail .aaa-dock-btn {
+    min-height: 26px !important;
+    padding: 2px 4px !important;
+    font-size: 10px !important;
+  }
+
+  /* 極矮瀏覽器橫屏（含網址列時高度 ≤340px，如 800×265）：壓縮頂欄與按鈕，確保 3D 人物與右側模式卡完整露出 */
+  @media (max-height: 340px) and (orientation: landscape) {
+    html body:not(.virtual-landscape) .lobby-header.stitch-clean-header {
+      min-height: 28px !important;
+      height: 28px !important;
+      padding: 1px calc(6px + env(safe-area-inset-right)) 1px calc(6px + env(safe-area-inset-left)) !important;
+    }
+    html body:not(.virtual-landscape) .lobby-header .brand h1 {
+      font-size: 12.5px !important;
+    }
+    html body:not(.virtual-landscape) .lobby-header .stat-pill,
+    html body:not(.virtual-landscape) .lobby-header button {
+      min-height: 22px !important;
+      height: 22px !important;
+      padding: 0 7px !important;
+      font-size: 10.5px !important;
+    }
+    html body:not(.virtual-landscape) .lobby-nav {
+      min-height: 26px !important;
+      height: 26px !important;
+      padding: 1px calc(6px + env(safe-area-inset-right)) 1px calc(6px + env(safe-area-inset-left)) !important;
+      gap: 4px !important;
+    }
+    html body:not(.virtual-landscape) .lobby-nav .nav-btn {
+      min-height: 22px !important;
+      height: 22px !important;
+      padding: 0 9px !important;
+      font-size: 10.5px !important;
+    }
+    html body:not(.virtual-landscape) #tab-multi .aaa-lobby-stage {
+      padding: 3px calc(6px + env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left)) !important;
+      gap: 3px 6px !important;
+    }
+    html body:not(.virtual-landscape) #lobby-squad-dock .lobby-squad-toggle {
+      min-height: 22px !important;
+      height: 22px !important;
+      padding: 1px 6px !important;
+      font-size: 10px !important;
+    }
+    html body:not(.virtual-landscape) #lobby-deploy-corner {
+      gap: 3px !important;
+    }
+    html body:not(.virtual-landscape) #lobby-deploy-corner .btn-deploy-hero {
+      min-height: 30px !important;
+      height: 30px !important;
+      padding: 2px 8px !important;
+      font-size: 12.5px !important;
+    }
+    html body:not(.virtual-landscape) #lobby-deploy-corner .lobby-qd-ghost {
+      min-height: 24px !important;
+      height: 24px !important;
+      padding: 1px 4px !important;
+      font-size: 10px !important;
+    }
+    html body:not(.virtual-landscape) #lobby-deploy-corner .lobby-qd-card {
+      min-height: 48px !important;
+    }
+    html body:not(.virtual-landscape) #lobby-deploy-corner .lobby-qd-top {
+      display: none !important;
+    }
+    html body:not(.virtual-landscape) #operator-selector-row .op-card,
+    html body:not(.virtual-landscape) #operator-selector-row > button {
+      min-height: 36px !important;
+      height: auto !important;
+      padding: 2px 1px !important;
+    }
+    html body:not(.virtual-landscape) #operator-selector-row .op-card img,
+    html body:not(.virtual-landscape) #operator-selector-row > button img {
+      width: 17px !important;
+      height: 17px !important;
+    }
+    html body:not(.virtual-landscape) #operator-selector-row .op-card span,
+    html body:not(.virtual-landscape) #operator-selector-row > button span {
+      font-size: 9px !important;
+      line-height: 1.15 !important;
+    }
+    html body:not(.virtual-landscape) #tab-multi .aaa-left-rail .aaa-dock-btn {
+      min-height: 22px !important;
+      height: 22px !important;
+    }
+  }
+
   /* 橫屏手機 HUD：#hud-top 與 #range-quick-bar 嚴格錯開左上血條(r=166)與右上小地圖 */
   html body:not(.virtual-landscape) #hud-top,
   html body.compact-landscape:not(.virtual-landscape) .hud-top,
@@ -1056,9 +1274,6 @@
     max-width: calc(100vw - 16px) !important;
     transform: none !important;
   }
-  html body.mobile-mode:not(.virtual-landscape) #hud-screen:has(#range-quick-bar:not(.hidden)) ~ #mobile-controls .mobile-top-actions {
-    top: calc(254px + env(safe-area-inset-top)) !important;
-  }
 }
 
 /* ── E. 極小屏手機強化 (max-width: 360px，如 iPhone SE 320x568) ── */
@@ -1128,5 +1343,270 @@
   .ui-toast {
     font-size: 12px !important;
     padding: 6px 10px !important;
+  }
+}
+
+/* ── G. 實機遊玩走查 P0/P1/P2 全域排版與細節修復 ── */
+
+/* G1. P0 首屏登入窗：隱藏背景啟動大字 + 高不透明度與高斯模糊遮罩 */
+body:has(#auth-modal:not(.hidden)) #opening-splash {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+html body #auth-modal.auth-launch-screen {
+  z-index: 3500 !important;
+  background: radial-gradient(circle at 50% 25%, rgba(10, 20, 42, 0.96), rgba(4, 7, 16, 0.99) 74%) !important;
+  -webkit-backdrop-filter: blur(22px) !important;
+  backdrop-filter: blur(22px) !important;
+}
+html body #auth-modal .auth-card {
+  background: linear-gradient(160deg, rgba(20, 12, 38, 0.98), rgba(7, 4, 16, 0.99)) !important;
+  box-shadow: 0 24px 68px rgba(0, 0, 0, 0.85), 0 0 42px rgba(255, 43, 214, 0.42) !important;
+}
+
+/* G2. 大廳與清單頁放寬縮放，觸控手勢鎖定僅限實戰區域 */
+html body #lobby-screen,
+html body #lobby-screen .lobby-content,
+html body #tab-stash,
+html body #tab-exchange,
+html body #tab-market {
+  touch-action: pan-x pan-y pinch-zoom;
+}
+html body #hud-screen.active,
+html body #mobile-controls {
+  touch-action: none;
+}
+
+/* G3. 獨立按鍵指南框（與 #hud-bottom-right 徹底分離，0 重疊） */
+html body #hud-screen > #hud-keyguide-box {
+  position: absolute !important;
+  right: 22px !important;
+  bottom: 168px !important;
+  width: 218px !important;
+  margin: 0 !important;
+  z-index: 24 !important;
+  pointer-events: auto !important;
+}
+html body.mobile-mode #hud-screen > #hud-keyguide-box {
+  display: none !important;
+}
+
+/* G4. 戰局背包（1280×720 底部安全箱完整可見 + 左側裝備名稱雙行防截斷） */
+html body .zt-inv-window {
+  padding: 12px 16px !important;
+  gap: 8px !important;
+  max-height: 94vh !important;
+}
+html body .zt-inv-window .inv-header {
+  padding-bottom: 6px !important;
+}
+html body .zt-inv-window .inv-col {
+  gap: 8px !important;
+}
+html body .zt-inv-window .inv-section {
+  padding: 8px 10px !important;
+}
+html body .zt-inv-window .inv-sec-title {
+  margin-bottom: 6px !important;
+}
+html body .raid-tactical-rig-panel {
+  grid-template-columns: 124px minmax(136px, 1fr) 124px !important;
+  gap: 7px !important;
+}
+html body .tactical-eq-tile {
+  min-height: 68px !important;
+  padding: 4px 6px 6px !important;
+}
+html body .tactical-eq-art {
+  height: 28px !important;
+  margin: 1px 0 !important;
+}
+html body .tactical-eq-foot {
+  white-space: normal !important;
+  align-items: flex-end !important;
+  line-height: 1.18 !important;
+}
+html body .tactical-eq-name {
+  white-space: normal !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  word-break: break-word !important;
+  font-size: 10px !important;
+  line-height: 1.18 !important;
+}
+@media (max-height: 780px) and (min-width: 640px) {
+  html body .raid-hero-viewport {
+    min-height: 186px !important;
+  }
+  html body .tactical-eq-tile {
+    min-height: 60px !important;
+  }
+  html body .zt-inv-window .inv-paperdoll-sec {
+    padding: 6px 8px !important;
+  }
+}
+
+/* G5. 倉庫左側「主武」防換行 + 數值前綴標籤 + 底部安全箱留白 */
+html body .pd-slot-lbl,
+html body .pd-slot-tag {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+html body #tab-stash .paperdoll-stage .pd-slot {
+  min-width: 158px !important;
+  width: 44% !important;
+}
+html body:not(.mobile-mode):not(.virtual-landscape) #tab-stash .stash-layout {
+  grid-template-columns: minmax(416px, 456px) minmax(0, 1fr) !important;
+}
+html body:not(.mobile-mode):not(.virtual-landscape) #tab-stash .equip-column.paperdoll-col {
+  padding-bottom: 18px !important;
+}
+html body .zt-inline-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(210, 236, 255, 0.84);
+  margin-right: 3px;
+  white-space: nowrap;
+}
+
+/* G6. 隱藏一般玩家無關之「导入 .glb」開發按鈕與 PC 端手機觸控設定 */
+html body:not(.dev-mode) #btn-import-glb,
+html body:not(.dev-mode) #btn-reset-glb {
+  display: none !important;
+}
+html body:not(.is-touch-device):not(.mobile-mode) .touch-only-setting {
+  display: none !important;
+}
+
+/* G7. 首局前導覽列收斂（「模式大厅 / 仓库 / 任务 / 更多」）＋ 浮動下拉選單 */
+html body .lobby-nav .nav-btn.nav-first-match-hide {
+  display: none !important;
+}
+html body .nav-more-dropdown {
+  position: fixed;
+  z-index: 4000;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: rgba(9, 14, 28, 0.97);
+  border: 1px solid rgba(44, 244, 255, 0.45);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), 0 0 18px rgba(44, 244, 255, 0.18);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+html body .nav-more-dropdown.hidden {
+  display: none !important;
+}
+html body .nav-more-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 11px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: rgba(20, 32, 56, 0.55);
+  color: #e2f2ff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+html body .nav-more-item:hover,
+html body .nav-more-item:focus-visible {
+  background: rgba(44, 244, 255, 0.16);
+  border-color: rgba(44, 244, 255, 0.55);
+  color: #ffffff;
+  outline: none;
+}
+html body .nav-more-item.active {
+  background: rgba(252, 238, 10, 0.16);
+  border-color: rgba(252, 238, 10, 0.65);
+  color: #fcee0a;
+}
+
+/* G8. 手機直屏（390×844）五項裁切／重疊全面修復 */
+@media (max-width: 767px) and (orientation: portrait),
+       (max-width: 600px) and (min-height: 501px) {
+  /* 1.「隐藏装备」按鈕移至英雄視窗右上角，不再疊蓋左下角色大字名 */
+  html body:not(.virtual-landscape) #lobby-hero-showcase #btn-lobby-toggle-gear.lobby-gear-toggle-btn {
+    top: 8px !important;
+    right: 8px !important;
+    bottom: auto !important;
+    left: auto !important;
+    padding: 4px 10px !important;
+    font-size: 11px !important;
+    z-index: 12 !important;
+  }
+  /* 2.「拖动 360° 旋转检视」移至左上角膠囊，不被底部角色名卡遮擋 */
+  html body:not(.virtual-landscape) #lobby-hero-art > div:last-child {
+    top: 9px !important;
+    bottom: auto !important;
+    left: 8px !important;
+    right: auto !important;
+    text-align: left !important;
+    padding: 2px 8px !important;
+    border-radius: 99px !important;
+    background: rgba(6, 12, 24, 0.72) !important;
+    border: 1px solid rgba(44, 244, 255, 0.25) !important;
+    font-size: 9.5px !important;
+    letter-spacing: 0.6px !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-hero-overlay-meta {
+    bottom: 6px !important;
+    left: 8px !important;
+    right: 8px !important;
+    padding: 4px 8px !important;
+    max-width: calc(100% - 16px) !important;
+  }
+  html body:not(.virtual-landscape) #tab-multi .aaa-hero-overlay-meta h2 {
+    font-size: 20px !important;
+    line-height: 1.15 !important;
+  }
+  /* 3. 為組隊欄底排「闭麦 / 组队麦 / 听筒开」與底部卡片預留充足底距 */
+  html body:not(.virtual-landscape) #tab-multi .aaa-lobby-stage {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+  }
+  html body:not(.virtual-landscape) #lobby-squad-dock {
+    margin-bottom: 12px !important;
+  }
+  html body:not(.virtual-landscape) #lobby-voice-bar {
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+    padding-bottom: 4px !important;
+  }
+  /* 4. 底部導覽列支援平順滑動與右側安全距，不硬裁最後一項 */
+  html body:not(.virtual-landscape) .lobby-nav {
+    justify-content: flex-start !important;
+    overflow-x: auto !important;
+    padding-left: calc(8px + env(safe-area-inset-left)) !important;
+    padding-right: calc(18px + env(safe-area-inset-right)) !important;
+    scroll-padding-right: 18px !important;
+    gap: 4px !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  html body:not(.virtual-landscape) .lobby-nav .nav-btn {
+    flex: 0 0 auto !important;
+    min-width: max-content !important;
+    padding: 5px 9px !important;
+    font-size: 11px !important;
+  }
+  /* 5. 頂部貨幣欄保留清楚幣種標籤與圖示，不再僅顯示裸數字 */
+  html body:not(.virtual-landscape) .lobby-header .stat-pill.credits .label,
+  html body:not(.virtual-landscape) .lobby-header .stat-pill.diamonds .label {
+    display: inline !important;
+    font-size: 9.5px !important;
+    opacity: 0.88 !important;
+    margin-right: 2px !important;
+  }
+  html body:not(.virtual-landscape) .lobby-header .stat-pill.diamonds .val::before {
+    content: "💎";
+    font-size: 9.5px;
+    margin-right: 2px;
   }
 }

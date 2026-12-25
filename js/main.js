@@ -19,17 +19,40 @@ window.SZ_DEVICE = (() => {
     const touchPts = (typeof navigator !== 'undefined' && navigator.maxTouchPoints) || 0;
     const sw = typeof screen !== 'undefined' ? Math.min(screen.width || 9999, screen.height || 9999) : 9999;
     const isIOS = /iPhone|iPad|iPod/i.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && touchPts > 1);
-    const isMobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|XiaoMi|MIUI|OPPO|vivo|Huawei/i.test(ua) || isIOS || (touchPts > 0 && sw <= 900);
+    // 触控屏笔记本也有触点、屏幕短边也常小于 900；只要接着鼠标或触控板就按电脑处理
+    const hasMouse = typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches;
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|XiaoMi|MIUI|OPPO|vivo|Huawei/i.test(ua) || isIOS || (touchPts > 0 && sw <= 900 && !hasMouse);
     const mem = (typeof navigator !== 'undefined' && Number(navigator.deviceMemory)) || 0;
     const cores = (typeof navigator !== 'undefined' && Number(navigator.hardwareConcurrency)) || 0;
     const isOldAndroidOrWV = /Android [5-9]\.|; wv\)/i.test(ua);
     const isLowEnd = isMobile && ((mem > 0 && mem <= 4) || (cores > 0 && cores <= 4) || isOldAndroidOrWV || (isIOS && sw <= 414));
     const isUltraLowEnd = isMobile && (mem > 0 && mem <= 2);
     const isRestrictedWebView = /iPhone|iPad|iPod|MicroMessenger|QQ\/|Quark|UCBrowser|Baidu|; wv\)/i.test(ua);
-    return { isMobile, isIOS, isLowEnd, isUltraLowEnd, isRestrictedWebView, mem, cores };
+    return { isMobile, isIOS, isLowEnd, isUltraLowEnd, isRestrictedWebView, mem, cores, hasMouse, hasTouch: touchPts > 0 || 'ontouchstart' in window };
   } catch {
     return { isMobile: false, isIOS: false, isLowEnd: false, isUltraLowEnd: false, isRestrictedWebView: false, mem: 0, cores: 0 };
   }
+})();
+
+// 界面按「正在使用的输入方式」切换：手指触摸才隐藏键名与键盘提示，动鼠标或按键盘立刻恢复
+window.SZ_INPUT = (() => {
+  const dev = window.SZ_DEVICE || {};
+  const phone = !!dev.isMobile || (!!dev.hasTouch && !dev.hasMouse);
+  const state = {
+    phone,
+    touch: phone,
+    set(touch) {
+      if (phone || state.touch === !!touch) return;
+      state.touch = !!touch;
+      state.apply();
+    },
+    apply() { if (document.body) document.body.classList.toggle('is-touch-device', state.touch); }
+  };
+  if (dev.hasTouch && !phone) {
+    window.addEventListener('pointerdown', e => state.set(e.pointerType === 'touch'), { capture: true, passive: true });
+    window.addEventListener('keydown', () => state.set(false), true);
+  }
+  return state;
 })();
 
 window.createSafeWebGLRenderer = function (opts = {}) {
@@ -60,11 +83,12 @@ window.createSafeWebGLRenderer = function (opts = {}) {
   }
 };
 
-async function purgeCachesAndReload(tag) {
+// 自动更新只清页面与程序；模型和图片按内容指纹核对，没变的不用重新下载。手动点版本号才全部清空
+async function purgeCachesAndReload(tag, everything = false) {
   try {
     if ('caches' in window) {
       const keys = await caches.keys();
-      await Promise.all(keys.map(k => caches.delete(k)));
+      await Promise.all(keys.filter(k => everything || !/^eclipse-echo-(models|media)$/.test(k)).map(k => caches.delete(k)));
     }
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
@@ -75,9 +99,10 @@ async function purgeCachesAndReload(tag) {
   window.location.replace(nextUrl);
 }
 
-window.forceRefreshLatestBuild = (tag) => purgeCachesAndReload(tag || (window.GameData && GameData.APP_BUILD) || Date.now());
+window.forceRefreshLatestBuild = (tag) => purgeCachesAndReload(tag || (window.GameData && GameData.APP_BUILD) || Date.now(), true);
 
 async function checkForAppUpdate(manual = false) {
+  if (!manual && window.GameEngine && GameEngine.isRunning && GameEngine.isRunning()) return false; // 对局中不更新
   try {
     const url = (location.protocol === 'https:' || location.protocol === 'http:')
       ? './version.json?t=' + Date.now()
@@ -102,7 +127,7 @@ async function checkForAppUpdate(manual = false) {
       // On iOS Safari / Web browsers, silently purge stale SW/CacheStorage and reload (up to 2 tries; fall through to prompt if still cached)
       if (isWeb && (manual || tries < 2)) {
         sessionStorage.setItem(tryKey, String(tries + 1));
-        await purgeCachesAndReload(remoteBuild || info.version || Date.now());
+        await purgeCachesAndReload(remoteBuild || info.version || Date.now(), manual);
         return true;
       }
 
@@ -141,7 +166,7 @@ async function checkForAppUpdate(manual = false) {
       return true;
     } else if (manual) {
       if (isWeb) {
-        await purgeCachesAndReload(remoteBuild || localBuild || Date.now());
+        await purgeCachesAndReload(remoteBuild || localBuild || Date.now(), true);
       } else {
         if (window.showUiToast) window.showUiToast(`当前已是最新版本 v${localVer} #${localBuild}！`, 'success');
       }

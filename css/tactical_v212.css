@@ -227,6 +227,8 @@
 
 @media (min-width: 1920px) {
   body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-minimap-wrap { top: var(--hud-safe-gap-wide); left: var(--hud-safe-gap-side); }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-live-ping-pill.hud-live-ping-pill { left: 28px !important; top: 244px !important; }
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-fps-pill.hud-fps-pill { left: 114px !important; top: 244px !important; }
   body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-killfeed { top: 24px; right: 28px; }
   body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-left { bottom: 26px; left: 28px; }
   body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-right { bottom: 26px; right: 28px; }
@@ -359,13 +361,51 @@
   box-shadow: 0 0 16px rgba(0, 240, 255, 0.78) !important;
 }
 
-/* === v215: DECLUTTER TOP-CENTER IN-GAME PROMPTS (ESSENTIAL ALERTS ONLY) === */
-#hud-screen #hud-compass,
-#hud-screen #hud-contract-box,
+/* === 顶部只留要紧的：战局横幅 → 罗盘 → 方位 → 任务目标，各占一行；三项都能在设置里关 === */
+body.hud-no-compass #hud-screen #hud-compass,
+body.hud-no-compass #hud-screen #hud-compass-tape,
+body.hud-no-compass #hud-screen .nav-marks,
+body.hud-nav-off #hud-screen #hud-compass,
+body.hud-nav-off #hud-screen #hud-compass-tape,
+body.hud-no-goal #hud-screen #hud-contract-box,
+body.hud-no-keys #hud-screen #hud-keyguide-mini,
+#hud-screen #hud-compass:empty,
 #hud-screen #hud-mp-bar,
 #hud-screen #hud-medals-stack {
   display: none !important;
 }
+
+#hud-screen .hud-top { gap: 4px; }
+#hud-screen #hud-compass {
+  padding: 1px 12px;
+  border: 0;
+  background: none !important;
+  box-shadow: none !important;
+  font-size: 12px;
+  color: #d8f7ff;
+  text-shadow: 0 1px 3px #000, 0 0 6px #000;
+}
+#hud-screen #hud-contract-box { padding: 2px 12px; border-radius: 4px; font-size: 12px; }
+/* 桌面版暂停键移到横幅右边，不再占一行 */
+@media (min-width: 1000px) {
+  body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-top > .stitch-pause-btn {
+    position: absolute;
+    left: calc(50% + 218px);
+    top: 5px;
+    white-space: nowrap;
+  }
+  body:not(.mobile-mode):not(.virtual-landscape).hud-nav-off #hud-screen .hud-top > .stitch-pause-btn { display: none; }
+  body:not(.mobile-mode):not(.virtual-landscape):not(.hud-no-compass) #hud-screen #hud-anomaly-pill { top: 112px !important; }
+}
+/* 常驻按键：收起时显示六个最常用的，展开后显示全部 */
+.hud-keys-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; padding: 6px 9px 7px; }
+.hud-keys-mini span { display: flex; align-items: center; gap: 5px; min-width: 0; color: #dbeaf5; font-size: 11px; white-space: nowrap; }
+.hud-keys-mini kbd {
+  flex: none; min-width: 22px; padding: 1px 4px; border: 1px solid rgba(232, 168, 56, .55); border-radius: 3px;
+  background: rgba(232, 168, 56, .16); color: #ffe3a8; font: 800 10px/1.5 inherit; text-align: center;
+}
+.hud-keyguide-box:not(.collapsed) .hud-keys-mini { display: none; }
+body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-support-bar { top: 44% !important; }
 
 #hud-screen #hud-toast {
   top: 52px;

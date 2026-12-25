@@ -440,14 +440,39 @@ window.GameGLB = (function () {
       const bv = json.bufferViews[acc.bufferView];
       const Ctor = compTypeMap[acc.componentType] || Float32Array;
       const nComp = numCompMap[acc.type] || 1;
+      const bpe = Ctor.BYTES_PER_ELEMENT;
+      const elemBytes = nComp * bpe;
+      const stride = bv.byteStride || elemBytes;
       const byteOff = binStart + (bv.byteOffset || 0) + (acc.byteOffset || 0);
       const count = acc.count * nComp;
-      // 舊行者更換臉部貼圖後，部分頂點資料偏移未對齊。複製到零偏移再建立型別陣列。
-      const bytes = buffer.slice(byteOff, byteOff + count * Ctor.BYTES_PER_ELEMENT);
-      return { arr: new Ctor(bytes, 0, count), itemSize: nComp };
+      let arr;
+      if (stride === elemBytes) {
+        // 舊行者更換臉部貼圖後，部分頂點資料偏移未對齊。複製到零偏移再建立型別陣列。
+        const bytes = buffer.slice(byteOff, byteOff + count * bpe);
+        arr = new Ctor(bytes, 0, count);
+      } else {
+        const packed = new Uint8Array(acc.count * elemBytes);
+        const src = new Uint8Array(buffer);
+        for (let i = 0; i < acc.count; i++) {
+          const s = byteOff + i * stride;
+          packed.set(src.subarray(s, s + elemBytes), i * elemBytes);
+        }
+        arr = new Ctor(packed.buffer, 0, count);
+      }
+      if (acc.normalized && acc.componentType !== 5126) {
+        const out = new Float32Array(count);
+        const ct = acc.componentType;
+        if (ct === 5120) { for (let i = 0; i < count; i++) out[i] = Math.max(-1, arr[i] / 127); }
+        else if (ct === 5121) { for (let i = 0; i < count; i++) out[i] = arr[i] / 255; }
+        else if (ct === 5122) { for (let i = 0; i < count; i++) out[i] = Math.max(-1, arr[i] / 32767); }
+        else if (ct === 5123) { for (let i = 0; i < count; i++) out[i] = arr[i] / 65535; }
+        else { for (let i = 0; i < count; i++) out[i] = arr[i]; }
+        arr = out;
+      }
+      return { arr, itemSize: nComp };
     }
 
-    // Load embedded textures (PNG/JPEG)
+    // Load embedded textures (PNG/JPEG/WebP via EXT_texture_webp)
     const isMobTex = !!(typeof window !== 'undefined' && window.SZ_DEVICE && (window.SZ_DEVICE.isMobile || window.SZ_DEVICE.isLowEnd));
     const colorTextures = new Set();
     (json.materials || []).forEach(m => [m.pbrMetallicRoughness?.baseColorTexture, m.emissiveTexture]
@@ -455,10 +480,16 @@ window.GameGLB = (function () {
     const useSrgbOutput = !!(typeof window !== 'undefined' && window.SZ_RENDER_SRGB_OUTPUT);
     const colorEncoding = useSrgbOutput ? THREE.sRGBEncoding : THREE.LinearEncoding;
     const toSRGB = useSrgbOutput ? c => Math.max(0, Math.min(1, c)) : c => Math.pow(Math.max(0, Math.min(1, c)), 1 / 2.2);
+    const resolveTexSource = tex => {
+      if (!tex) return -1;
+      const webpSrc = tex.extensions && tex.extensions.EXT_texture_webp && tex.extensions.EXT_texture_webp.source;
+      return webpSrc != null ? webpSrc : (tex.source != null ? tex.source : -1);
+    };
     const texPromises = [];
     const textures = (json.textures || []).map((tex, texIdx) => {
       try {
-        const imgDef = json.images && json.images[tex.source];
+        const srcIdx = resolveTexSource(tex);
+        const imgDef = srcIdx >= 0 && json.images && json.images[srcIdx];
         if (!imgDef || imgDef.bufferView == null) return null;
         const bv = json.bufferViews[imgDef.bufferView];
         const bytes = new Uint8Array(buffer, binStart + (bv.byteOffset || 0), bv.byteLength);
@@ -472,6 +503,7 @@ window.GameGLB = (function () {
         const blob = new Blob([bytes], { type: imgDef.mimeType || 'image/png' });
         const url = URL.createObjectURL(blob);
         const img = new Image();
+        img.decoding = 'async';
         const t = new THREE.Texture(img);
         t.flipY = false;
         t.wrapS = THREE.RepeatWrapping;
@@ -492,7 +524,7 @@ window.GameGLB = (function () {
       } catch { return null; }
     });
 
-    const texSource = ti => (json.textures[ti] ? json.textures[ti].source : -1);
+    const texSource = ti => resolveTexSource(json.textures && json.textures[ti]);
     const materials = (json.materials || []).map(m => {
       const pbr = m.pbrMetallicRoughness || {};
       const hasTex = !!(pbr.baseColorTexture && textures[pbr.baseColorTexture.index]);
@@ -692,7 +724,7 @@ window.GameGLB = (function () {
             const cAcc = json.accessors[prim.attributes.COLOR_0];
             const col = readAccessor(prim.attributes.COLOR_0);
             const vCnt = cAcc ? cAcc.count : Math.floor(col.arr.length / col.itemSize);
-            const scale = cAcc && cAcc.componentType === 5121 ? (1 / 255) : (cAcc && cAcc.componentType === 5123 ? (1 / 65535) : 1);
+            const scale = (col.arr instanceof Float32Array) ? 1 : (cAcc && cAcc.componentType === 5121 ? (1 / 255) : (cAcc && cAcc.componentType === 5123 ? (1 / 65535) : 1));
             const rgb = new Float32Array(vCnt * 3);
             const stride = col.itemSize;
             for (let vi = 0; vi < vCnt; vi++) {
@@ -950,6 +982,108 @@ window.GameGLB = (function () {
     }
   }
 
+  // 模型內容雜湊表（由 tools/優化3D模型管線.py 產生）：僅異動檔案會換 ?v= 雜湊，未改動模型跨版號續用 SW 獨立快取。
+  const MODEL_HASHES = Object.freeze({
+    'armor_aegis.glb': 'd37e0bb9',
+    'armor_bastion.glb': '27fcfc75',
+    'armor_nova.glb': '21338db9',
+    'armor_phantom.glb': '5d534388',
+    'armor_solis.glb': '50d8911f',
+    'armor_umbra.glb': '256962fe',
+    'armor_vanguard.glb': '6a62556f',
+    'armor_vulcan.glb': '5092f9f2',
+    'attachment_acog_4x.glb': '5b73d8c1',
+    'attachment_angled.glb': 'ea768782',
+    'attachment_apex_vert.glb': '9cd2051f',
+    'attachment_bipod_grip.glb': '206303db',
+    'attachment_carbon_match.glb': 'ceb8a694',
+    'attachment_carbon_ultralight.glb': '04b9808e',
+    'attachment_compensator.glb': 'bdf47870',
+    'attachment_cyber_chassis.glb': '969c1ef8',
+    'attachment_dual_drum.glb': 'c258b913',
+    'attachment_extended.glb': 'e0b23d98',
+    'attachment_fast_pull.glb': '99c0493d',
+    'attachment_flash_hider.glb': 'fdc234ac',
+    'attachment_gyro_stab.glb': 'c5f4ea7e',
+    'attachment_heavy_brake.glb': '4c68510f',
+    'attachment_heavy_fluted.glb': '9c7f2584',
+    'attachment_holo_2x.glb': '82575b5e',
+    'attachment_holo_prism_3x.glb': '2f7f3a5d',
+    'attachment_laser.glb': '3f52a72b',
+    'attachment_lpvo_6x.glb': '71b42f55',
+    'attachment_mag_drum.glb': 'c0240be7',
+    'attachment_mag_ext.glb': '81761813',
+    'attachment_mag_fast.glb': '3d0d0888',
+    'attachment_mag_quantum.glb': '7b0b6b00',
+    'attachment_mag_std.glb': 'd1e065e4',
+    'attachment_mlok_carbon.glb': 'ea999a33',
+    'attachment_picatinny_quad.glb': 'c4a3b504',
+    'attachment_plasma_amp.glb': '4c4e811e',
+    'attachment_quantum_60_mag.glb': '64a47d4f',
+    'attachment_quantum_sil.glb': 'bb28834c',
+    'attachment_rail_overdrive.glb': 'd33bcbe4',
+    'attachment_recoil_buffer.glb': '645fedad',
+    'attachment_red_dot.glb': 'd8d6e300',
+    'attachment_reflex_coyote.glb': 'ae42d200',
+    'attachment_short_cqb.glb': 'd40e89d5',
+    'attachment_skeleton_fold.glb': '7fd228e1',
+    'attachment_smart_target_6x.glb': 'e8924d0a',
+    'attachment_sniper_cheek.glb': '6f5f8a35',
+    'attachment_star_core_mag.glb': 'bcfbfd85',
+    'attachment_stubby_ergo.glb': '7afcad81',
+    'attachment_suppressor.glb': '4358fe05',
+    'attachment_thermal_8x.glb': 'd588f5b4',
+    'attachment_titan_brake.glb': '348ea07f',
+    'attachment_transparent_45.glb': '617981d3',
+    'attachment_tri_laser_rail.glb': '6a76699f',
+    'attachment_vertical.glb': '80222eb1',
+    'attachment_void_suppressor.glb': '359a6dfc',
+    'helmet_aegis.glb': '92319bc5',
+    'helmet_bastion.glb': '1b12aa94',
+    'helmet_nova.glb': 'acb07b93',
+    'helmet_phantom.glb': '96dfbcf9',
+    'helmet_solis.glb': 'f04ae663',
+    'helmet_umbra.glb': '85278aca',
+    'helmet_vanguard.glb': 'ec42bfd6',
+    'helmet_vulcan.glb': 'a50ccce4',
+    'knife_switch_anim.glb': 'bc17492d',
+    'walker_aegis.glb': 'cfc45efd',
+    'walker_aegis_gold.glb': '647b9208',
+    'walker_aegis_red.glb': 'c6aa5126',
+    'walker_bastion.glb': '6dbf9637',
+    'walker_bastion_gold.glb': 'c6270556',
+    'walker_bastion_red.glb': '4004ed22',
+    'walker_nova.glb': '52bcbe33',
+    'walker_phantom.glb': 'c79b65d3',
+    'walker_phantom_gold.glb': 'd9512bf0',
+    'walker_phantom_red.glb': 'ba1e9f14',
+    'walker_solis.glb': 'b55b2997',
+    'walker_umbra.glb': '33c30f54',
+    'walker_vanguard.glb': '1e36355d',
+    'walker_vanguard_gold.glb': '077f54f4',
+    'walker_vanguard_red.glb': '69758e74',
+    'walker_vulcan.glb': '3897811c',
+    'weapon_ak47.glb': '2f64d391',
+    'weapon_frostlance.glb': '7503a302',
+    'weapon_m24.glb': '4a701bb8',
+    'weapon_m249.glb': '38b8c60f',
+    'weapon_m4a1.glb': 'de4ca0a8',
+    'weapon_m870.glb': '00cd467f',
+    'weapon_mp5.glb': 'f7863683',
+    'weapon_p90.glb': 'f113c3d1',
+    'weapon_revolver357.glb': '8629dc02',
+    'weapon_scar.glb': '9c5d648b',
+    'weapon_starfall.glb': 'a071481b',
+    'weapon_stormmaw.glb': '45c72f5c',
+    'weapon_stygian.glb': '49a8ce84',
+    'weapon_sunwheel.glb': 'e8fa8863',
+    'weapon_vector.glb': '6291cab4'
+  });
+
+  function getModelVersionTag(fileName) {
+    return MODEL_HASHES[fileName] || String(window.GameData?.APP_BUILD || 313);
+  }
+
   async function loadModel(key, fileName, eventName, bustCache = false) {
     if (hasRaw(key)) {
       modelStates[key] = 'ready';
@@ -959,9 +1093,9 @@ window.GameGLB = (function () {
     modelStates[key] = 'loading';
     window.dispatchEvent(new CustomEvent('glbAssetLoading', { detail: { key, fileName, pending: getActiveLoadCount() } }));
     const fastOrigin = window.GameNet?.getFastestHttpOrigin?.() || 'https://eclipse-echo-cn.ryanuu46.workers.dev';
-    const buildVer = window.GameData?.APP_BUILD || 311;
+    const verTag = getModelVersionTag(fileName);
     const retrySuffix = bustCache ? ('&r=' + Date.now()) : '';
-    const assetPath = 'models/' + fileName + '?v=' + buildVer + retrySuffix;
+    const assetPath = 'models/' + fileName + '?v=' + verTag + retrySuffix;
     // 直開檔案也先使用專案內模型，避免載入雲端舊版。
     const candidates = [assetPath];
     const remoteUrl = fastOrigin.replace(/\/+$/, '') + '/' + assetPath;
@@ -994,7 +1128,7 @@ window.GameGLB = (function () {
   }
 
   function drainModelQueue() {
-    const limit = isConstrainedDevice() ? 1 : 3;
+    const limit = isConstrainedDevice() ? 2 : 5;
     while (activeModelLoads < limit && modelQueue.length) {
       const { key, fileName, eventName, bustCache, resolve } = modelQueue.shift();
       activeModelLoads++;
@@ -1120,5 +1254,5 @@ window.GameGLB = (function () {
     sharedTextures.clear();
   }
 
-  return { importFile, deleteRaw, hasCustom, hasRaw, getModelState, getFailedKeys, getActiveLoadCount, retryFailed, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureOperatorSkinLoaded, getOperatorSkinAssetKey, ensureWeaponLoaded, ensurePartLoaded, ensureKnifeLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook, parseGLB, clearCache };
+  return { importFile, deleteRaw, hasCustom, hasRaw, getModelState, getFailedKeys, getActiveLoadCount, retryFailed, getNormalizedClone, getRawClone, loadAllSaved, preloadAnimeWalkers, ensureWalkerLoaded, ensureOperatorSkinLoaded, getOperatorSkinAssetKey, ensureWeaponLoaded, ensurePartLoaded, ensureKnifeLoaded, sampleClip, ANIME_CEL_GLSL, TOON_CEL_GLSL, TOON_LOOK, toonGradient, applyAnimeLook, parseGLB, clearCache, MODEL_HASHES, getModelVersionTag };
 })();

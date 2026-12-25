@@ -212,6 +212,9 @@ window.GameUI = (function () {
   if (typeof window !== 'undefined') window.showUiToast = showUiToast;
   const showToast = showUiToast;
   const alert = (msg) => showUiToast(msg);
+  // 各模式排位分。0 分就是 0 分，不能当成没有资料
+  const allRanks = save => Object.fromEntries(['extraction', 'arena', 'bomb', 'br'].map(k => [k, GameStorage.rankOf(k, save)]));
+  const pts100 = v => { const n = Number(v ?? 100); return Number.isFinite(n) ? n : 100; };
 
   let _activeDialogResolver = null;
   let _activeDialogCancelVal = false;
@@ -409,6 +412,7 @@ window.GameUI = (function () {
   function getLobbySquadOptions() {
     const cap = Math.max(0, selectedSquadSize - 1);
     return {
+      intro: true, // 播放进场与离场动画
       squadSize: selectedSquadSize,
       autoFill: !!lobbyAutoFill,
       squadMembers: lobbySquadMembers.slice(0, cap)
@@ -521,7 +525,7 @@ window.GameUI = (function () {
       walkerId: walkers[(f.uid || i) % walkers.length],
       skinId: 'op_default',
       tag: f.online ? '在线' : '离线',
-      sub: `UID:${f.uid || '--'} · ${f.rankPoints || 100} RP`
+      sub: `UID:${f.uid || '--'} · ${pts100(f.rankPoints)} RP`
     }));
     if (!entries.length) {
       listEl.innerHTML = `<div style="font-size:12px;color:#94a3b8;padding:8px 4px;text-align:center;line-height:1.45;">暂无好友，点右上「+ 管理好友」添加</div>`;
@@ -716,7 +720,7 @@ window.GameUI = (function () {
     if (!bar) return;
     const label = document.createElement('span');
     label.id = 'minimap-zone-name';
-    label.style.cssText = 'min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#2cf4ff;font-size:10px;font-weight:700;text-shadow:0 0 5px rgba(44,244,255,.45);';
+    label.style.cssText = 'flex:1 1 auto;width:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#2cf4ff;font-size:10px;font-weight:700;text-shadow:0 0 5px rgba(44,244,255,.45);';
     label.title = '';
     label.style.display = 'none';
     const btn = document.getElementById('btn-minimap-mode');
@@ -738,8 +742,18 @@ window.GameUI = (function () {
       label.title = name;
       label.style.display = name ? '' : 'none';
     };
-    setInterval(sync, 160);
-    sync();
+    let zoneTimer = 0;
+    const updateZoneTimer = () => {
+      const visible = !document.hidden && wrap.getClientRects().length > 0;
+      if (visible && !zoneTimer) { sync(); zoneTimer = setInterval(sync, 160); }
+      else if (!visible && zoneTimer) { clearInterval(zoneTimer); zoneTimer = 0; }
+    };
+    const zoneObserver = new MutationObserver(updateZoneTimer);
+    for (let el = wrap; el; el = el.parentElement) {
+      zoneObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+    }
+    document.addEventListener('visibilitychange', updateZoneTimer);
+    updateZoneTimer();
   }
 
   // 在战术小地图画面内叠加「战区 / 当前位置」标签层，不改动 engine.js／map.js／canvas。
@@ -791,7 +805,7 @@ window.GameUI = (function () {
         const cfg = window.GameData && GameData.MAPS && GameData.MAPS[GameEngine.getMapId()];
         if (cfg && cfg.name) mapName = String(cfg.name).trim();
       }
-      const placeName = (running && hudZone) ? String(hudZone.textContent || '').trim() : '';
+      const placeName = (running && hudZone && GameEngine.getMode && GameEngine.getMode() === 'extraction') ? String(hudZone.textContent || '').trim() : '';
       if (mapName !== lastZone) {
         lastZone = mapName;
         zone.textContent = mapName ? '◈ ' + mapName : '';
@@ -822,15 +836,15 @@ window.GameUI = (function () {
       d: Math.hypot(ex.x - info.playerX, ex.z - info.playerZ)
     })).sort((a, b) => a.d - b.d);
     let show = list.filter(p => p.x >= 4 && p.x <= W - 4 && p.y >= 4 && p.y <= H - 4);
-    if (!show.length) show = [list[0]];
-    const kind = { paid: '付费', lever: '拉闸' };
+    if (!show.length) show = [list.find(p => !p.ex.closed) || list[0]];
+    const kind = { paid: '付费', lever: '雷达' };
     const placed = [];
     ctx.save();
     ctx.font = 'bold 10px system-ui, "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     for (const p of show) {
-      const text = `${kind[p.ex.exType] || '撤离'} ${Math.round(p.d)}m`;
+      const text = `${p.ex.closed ? '已关' : kind[p.ex.exType] || '撤离'} ${Math.round(p.d)}m`;
       const w = ctx.measureText(text).width + 6, h = 14;
       const x = Math.max(3, Math.min(W - w - 3, p.x - w / 2));
       const y = Math.max(24, Math.min(H - h - 24, p.y + 8));
@@ -838,7 +852,7 @@ window.GameUI = (function () {
       placed.push({ x, y, w });
       ctx.fillStyle = 'rgba(4, 12, 24, 0.78)';
       ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = p.ex.exType === 'paid' ? '#ffd038' : (p.ex.exType === 'lever' ? '#d59aff' : '#36f6b0');
+      ctx.fillStyle = p.ex.closed ? '#a3afbf' : p.ex.exType === 'paid' ? '#ffd038' : (p.ex.exType === 'lever' ? '#d59aff' : '#36f6b0');
       ctx.fillText(text, x + 3, y + h / 2);
     }
     ctx.restore();
@@ -869,9 +883,7 @@ window.GameUI = (function () {
   }
 
   function init() {
-    if (('ontouchstart' in window) || (navigator.maxTouchPoints > 0)) {
-      document.body.classList.add('is-touch-device');
-    }
+    window.SZ_INPUT.apply();
     bindMobilePressFeedback();
     // Mobile Unified Function Hub Modal
     const mHubBtn = document.getElementById('btn-mobile-hub-drawer');
@@ -991,15 +1003,26 @@ window.GameUI = (function () {
         document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('selected'));
         card.classList.add('selected');
         selectedMode = card.dataset.mode;
+        syncSoloStart();
       });
     });
+    // 会不会丢装备，按钮上直接写清楚
+    function syncSoloStart() {
+      const btn = document.getElementById('btn-start-game'), note = document.getElementById('solo-start-note');
+      const name = { extraction: '开始单人突袭', arena: '开始 4v4 人机演武', duel: '开始 1v1 人机对决', bomb: '开始 5v5 人机爆破' };
+      if (btn) btn.textContent = name[selectedMode] || '开始人机对战';
+      if (note) note.textContent = selectedMode === 'extraction' ? '⚠️ 会带上当前装备，阵亡就会丢失' : '零损耗，不会丢装备';
+    }
+    syncSoloStart();
 
     // Deploy button & 3D Shooting Range buttons
     document.getElementById('btn-start-game').addEventListener('click', () => {
       GameAudio.uiClick();
       if (tryPeakRankRealMatchLaunch(selectedMode)) return;
       const sqOpts = getLobbySquadOptions();
-      GameEngine.start(selectedMode, null, selectedMapId, selectedMode === 'extraction' ? { difficulty: ensureValidExtractDiff(selectedMapId), ...sqOpts } : sqOpts);
+      const go = () => GameEngine.start(selectedMode, null, selectedMapId, selectedMode === 'extraction' ? { difficulty: ensureValidExtractDiff(selectedMapId), ...sqOpts } : sqOpts);
+      if (selectedMode === 'extraction' && window.__checkPreDeployAndLaunch) window.__checkPreDeployAndLaunch(selectedMapId, go);
+      else go();
     });
     const enterRange = () => {
       GameAudio.uiClick();
@@ -1247,7 +1270,7 @@ window.GameUI = (function () {
       if (s.starterKitGranted || s.equippedWeapon) return;
       s.starterKitGranted = true;
       const cfg = GameData.GEAR_TICKETS.basic;
-      applyGearKit({ ...cfg.kit, weapon: 'm4a1', armor: 'armor_lv2', helmet: 'helmet_lv2', mods: { optic: 'red_dot' }, ammoAmt: 120 }, cfg, 'basic');
+      applyGearKit({ ...cfg.kit, weapon: 'm4a1', armor: 'armor_lv1', helmet: 'helmet_lv1', mods: {}, ammoAmt: 120 }, cfg, 'basic');
       GameStorage.save();
       refreshLobby();
       showToast('已免费配好新手装备：步枪、护甲、头盔和 120 发子弹');
@@ -1352,6 +1375,25 @@ window.GameUI = (function () {
     window.__ensureAndRefillGearTickets = ensureAndRefillGearTickets;
     window.__useGearTicket = useGearTicket;
     window.__grantStarterKit = grantStarterKit;
+    // 结算页的两种免费再战：新手基础装备、战备券随机一套
+    window.__rearm = {
+      kit() {
+        GameStorage.get().noviceKitDue = false;
+        const cfg = GameData.GEAR_TICKETS.basic;
+        applyGearKit({ ...cfg.kit, weapon: 'm4a1', armor: 'armor_lv1', helmet: 'helmet_lv1', mods: {}, ammoAmt: 120 }, cfg, 'basic');
+        GameStorage.save();
+      },
+      ticket() {
+        const s = GameStorage.get(), cfg = GameData.GEAR_TICKETS.basic;
+        ensureAndRefillGearTickets(s);
+        if (!(s.gearTickets.basic > 0)) return { ok: false };
+        if (s.gearTickets.basic >= (cfg.maxHold || 5)) s.gearTickets.lastBasicRefillAt = Date.now();
+        s.gearTickets.basic--;
+        const pool = GameData.rollGearTicketOptions ? GameData.rollGearTicketOptions('basic') : [cfg.kit];
+        applyGearKit(pool[0], cfg, 'basic');
+        GameStorage.save();
+      }
+    };
 
     // Reusable Quick-Buy Modal for Stash & Extraction Lobby (Weapons / Helmets / Armors / Backpacks / Magazines / Ammo / Supplies)
     const qbModal = document.getElementById('quick-buy-modal');
@@ -1664,6 +1706,7 @@ window.GameUI = (function () {
     });
 
     window.__checkPreDeployAndLaunch = function (mapId, launchFn) {
+      if (window.__skipPredeployOnce) return launchFn(); // 结算页刚选好整装方式，不再拦一次
       const s = GameStorage.get();
       const rd = GameData.computeCombatReadiness ? GameData.computeCombatReadiness(s) : null;
       const mp = (GameData.MAPS && GameData.MAPS[mapId]) || { name: '浮空转运港', minReadiness: 15000, readinessLv: 1 };
@@ -1834,7 +1877,7 @@ window.GameUI = (function () {
 
     // Sell all stash
     document.getElementById('btn-sell-all').addEventListener('click', () => {
-      handleRecycleAllToBlackMarket();
+      handleRecycleAllToBlackMarket([currentStashScope === 'solo' ? 'soloStash' : 'stash']);
     });
     const mkSellAllBtn = document.getElementById('btn-market-sell-all');
     if (mkSellAllBtn) {
@@ -1952,7 +1995,7 @@ window.GameUI = (function () {
     initSettingsAndLayoutEditor();
 
     document.getElementById('btn-resume-game').addEventListener('click', () => GameEngine.resume());
-    document.getElementById('btn-abort-raid').addEventListener('click', () => GameEngine.stopToLobby());
+    document.getElementById('btn-abort-raid').addEventListener('click', leaveMatch);
 
     // Inventory buttons
     document.getElementById('btn-close-inv').addEventListener('click', () => {
@@ -1965,48 +2008,12 @@ window.GameUI = (function () {
     document.getElementById('btn-result-lobby').addEventListener('click', () => {
       document.getElementById('result-overlay').classList.add('hidden');
       GameEngine.stopToLobby();
+      // 新手前三局阵亡：没点再战也免费补一套，回大厅不会两手空空
+      claimNoviceKit();
+      offerFirstMatchGateway();
     });
     document.getElementById('btn-result-again').addEventListener('click', () => {
-      document.getElementById('result-overlay').classList.add('hidden');
-      const meta = (GameEngine.getLastMatchMeta && GameEngine.getLastMatchMeta()) || {
-        mode: GameEngine.getMode ? GameEngine.getMode() : 'extraction',
-        wasMultiplayer: false
-      };
-      const m = meta.mode || 'extraction';
-      GameEngine.stopToLobby();
-      // 保留玩家上一局的單人／多人選擇：單人局重開仍走單人（不誤丟進連線佇列），斷層突襲必經戰備核查防止陣亡後裸裝進場
-      if (!meta.wasMultiplayer && m !== 'duel') {
-        const soloBtnMap = {
-          extraction: 'btn-zone-solo-ext',
-          arena: 'btn-zone-solo-arena',
-          bomb: 'btn-zone-solo-bomb',
-          br: 'btn-zone-solo-br'
-        };
-        const sBtn = document.getElementById(soloBtnMap[m] || 'btn-zone-solo-ext');
-        if (sBtn) { sBtn.click(); return; }
-      }
-      const quickBtnMap = {
-        extraction: 'btn-mp-quick-ext',
-        arena: 'btn-mp-quick-arena',
-        bomb: 'btn-mp-quick-bomb',
-        br: 'btn-mp-quick-br',
-        duel: 'btn-duel-create-room'
-      };
-      const qBtn = document.getElementById(quickBtnMap[m] || 'btn-mp-quick-ext');
-      if (qBtn && GameNet && GameNet.isConnected && GameNet.isConnected()) {
-        qBtn.click();
-      } else {
-        const policy = getModeRankPolicy(m);
-        if (!policy.allowAiMatch) {
-          showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
-          return;
-        }
-        const sqOpts = getLobbySquadOptions();
-        const mp = document.getElementById('mp-create-map') ? document.getElementById('mp-create-map').value : (selectedMapId || 'cargo_bay');
-        const go = () => GameEngine.start(m, null, mp, { ...sqOpts, aiBackfill: true, ...(m === 'extraction' ? { difficulty: ensureValidExtractDiff(mp) } : {}) });
-        if (m === 'extraction' && window.__checkPreDeployAndLaunch) window.__checkPreDeployAndLaunch(mp, go);
-        else go();
-      }
+      relaunchLast();
     });
 
     initMultiplayerUI();
@@ -2523,7 +2530,7 @@ window.GameUI = (function () {
         return `<div class="kb-row">
           <span class="kb-label">${label}</span>
           <button type="button" class="kb-key-btn ${isCap ? 'capturing' : ''}" data-kb-action="${action}">
-            ${isCap ? '按下任意键…' : GameStorage.formatKeyCode(code)}
+            ${isCap ? '按目标键，Esc 取消' : GameStorage.formatKeyCode(code)}
           </button>
         </div>`;
       }).join('');
@@ -2537,33 +2544,65 @@ window.GameUI = (function () {
       });
     }
 
+    function finishKeyCapture(code) {
+      if (!GameStorage.isKeybindSupported(capturingAction, code)) {
+        showUiToast('此按键保留给系统操作，请按其他键。', 'warn');
+        return;
+      }
+      if (!GameStorage.setKeybind(capturingAction, code)) {
+        showUiToast('无法交换这两个键位，请改用空闲按键。', 'warn');
+        return;
+      }
+      GameEngine.refreshInputHints();
+      GameAudio.uiClick();
+      cancelKeyCapture();
+      renderKeybindsGrid();
+    }
+
+    // 所有弹窗都能用 Esc 关：等于点它自己的关闭／取消按钮
+    const ESC_CLOSE = {
+      'settings-modal': 'btn-close-settings', 'app-download-modal': 'btn-close-app-dl', 'exit-confirm-modal': 'btn-exit-cancel',
+      'mobile-hub-modal': 'btn-close-mobile-hub', 'mail-modal': 'btn-mail-close', 'account-menu-modal': 'btn-acc-close',
+      'gm-grant-modal': 'btn-gm-close', 'rename-modal': 'btn-cancel-rename', 'safebox-modal': 'btn-safebox-close',
+      'career-stats-modal': 'btn-career-close', 'onboarding-invite-modal': 'btn-onboard-later', 'tutorial-reward-modal': 'btn-tut-reward-ok',
+      'friends-modal': 'btn-close-friends', 'hall-cabinet-modal': 'btn-close-hall-cabinets', 'auto-update-modal': 'btn-update-later',
+      'gear-ticket-modal': 'btn-gt-close', 'quick-buy-modal': 'btn-qb-close', 'predeploy-modal': 'btn-predeploy-cancel',
+      'tutorial-modal': 'btn-tut-modal-skip', 'bomb-buy-modal': 'btn-bomb-buy-close', 'item-3d-inspect-modal': 'btn-item-3d-close',
+      'queue-overlay': 'btn-cancel-queue'
+    };
+    const ESC_IN_MATCH = ['bomb-buy-modal', 'friends-modal', 'hall-cabinet-modal', 'item-3d-inspect-modal']; // 对局中由引擎关，关完要重新捕获鼠标
     window.addEventListener('keydown', e => {
-      if (!capturingAction) return;
+      if (e.key !== 'Escape' || e.isComposing || capturingAction) return;
+      const zOf = m => Number(getComputedStyle(m).zIndex) || 0;
+      const top = [...document.querySelectorAll('.modal-overlay:not(.hidden)')].filter(m => m.getClientRects().length).sort((a, b) => zOf(a) - zOf(b)).pop();
+      if (!top || (GameEngine.isRunning() && ESC_IN_MATCH.includes(top.id))) return;
+      const btn = ESC_CLOSE[top.id] ? document.getElementById(ESC_CLOSE[top.id]) : top.querySelector('[data-close]');
+      if (!btn) return;
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
+      btn.click();
+    }, true);
+
+    window.addEventListener('keydown', e => {
+      if (!capturingAction || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat) return;
       if (e.code === 'Escape') {
         cancelKeyCapture();
         renderKeybindsGrid();
         return;
       }
-      GameStorage.setKeybind(capturingAction, e.code);
-      GameAudio.uiClick();
-      cancelKeyCapture();
-      renderKeybindsGrid();
+      finishKeyCapture(e.code);
     }, true);
 
-    // Support Mouse Middle / Side Buttons (Mouse2 / Mouse3 / Mouse4) in Keybind Capture!
     window.addEventListener('mousedown', e => {
       if (!capturingAction) return;
-      if (e.button === 1 || e.button === 3 || e.button === 4) {
-        e.preventDefault();
-        e.stopPropagation();
-        const mCode = e.button === 1 ? 'Mouse2' : (e.button === 3 ? 'Mouse3' : 'Mouse4');
-        GameStorage.setKeybind(capturingAction, mCode);
-        GameAudio.uiClick();
-        cancelKeyCapture();
-        renderKeybindsGrid();
-      }
+      const code = GameStorage.mouseButtonToKeyCode(e.button);
+      if (!code) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      finishKeyCapture(code);
     }, true);
 
     // UID Copy & GM Targeted Item Grant Modal
@@ -2673,9 +2712,7 @@ window.GameUI = (function () {
           // If granting to self, pull updated cloud save immediately!
           const myUid = window.GameAuth && GameAuth.getUid && GameAuth.getUid();
           if (myUid && data.user && Number(data.user.uid) === Number(myUid) && GameAuth.getToken()) {
-            const rMe = await fetch(gmBaseUrl() + '/api/me?token=' + encodeURIComponent(GameAuth.getToken()));
-            const dMe = await rMe.json();
-            if (rMe.ok && dMe.ok && dMe.saveData) { GameStorage.applyCloudSave(dMe.saveData); refreshLobby(); }
+            await GameAuth.refreshCloudSave().catch(() => {});
           }
           if (gmLookupBtn) gmLookupBtn.click();
         } else {
@@ -2691,6 +2728,7 @@ window.GameUI = (function () {
       GameAudio.uiClick();
       cancelKeyCapture();
       GameStorage.resetKeybinds();
+      GameEngine.refreshInputHints();
       renderKeybindsGrid();
     });
 
@@ -2720,7 +2758,11 @@ window.GameUI = (function () {
       const s = GameStorage.get();
       ['set-quality-select', 'pause-quality-select'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.value = s.graphicsQuality || 'high';
+        if (!el) return;
+        const notes = { min: '关阴影、粒子、反射、远景', low: '省电', medium: '无阴影', high: '有阴影', ultra: '精细阴影' };
+        const names = { min: '极低', low: '流畅', medium: '高清', high: '超清', ultra: '极致原画' };
+        [...el.options].forEach(o => { o.textContent = `${names[o.value]} (${+GameEngine.qualityRatio(o.value).toFixed(2)}× ${notes[o.value]})`; });
+        el.value = s.graphicsQuality || 'high';
       });
       ['set-fps-select', 'pause-fps-select'].forEach(id => {
         const el = document.getElementById(id);
@@ -2728,6 +2770,7 @@ window.GameUI = (function () {
       });
       const showFpsChk = document.getElementById('set-show-fps');
       if (showFpsChk) showFpsChk.checked = s.showFps !== false;
+      document.querySelectorAll('[data-hud-toggle]').forEach(box => { box.checked = s[box.dataset.hudToggle] !== false; });
       const presetEl = document.getElementById('set-visual-preset');
       if (presetEl) presetEl.value = s.visualPreset || 'delta';
     };
@@ -2735,6 +2778,8 @@ window.GameUI = (function () {
       const el = document.getElementById(id);
       if (el) el.addEventListener('change', () => {
         GameStorage.get().graphicsQuality = el.value;
+        GameStorage.get().gfxProbed = true;
+        GameStorage.get().gfxSuspect = 'done'; // 玩家自己选的，之后不再自动改回
         GameStorage.save();
         syncGraphicsUI();
         if (window.GameEngine && GameEngine.applyGraphicsSettings) GameEngine.applyGraphicsSettings();
@@ -2755,6 +2800,11 @@ window.GameUI = (function () {
       GameStorage.save();
       if (window.GameEngine && GameEngine.applyGraphicsSettings) GameEngine.applyGraphicsSettings();
     });
+    document.querySelectorAll('[data-hud-toggle]').forEach(box => box.addEventListener('change', () => {
+      GameStorage.get()[box.dataset.hudToggle] = box.checked;
+      GameStorage.save();
+      if (window.GameNavHud) GameNavHud.applySettings();
+    }));
     const presetEl = document.getElementById('set-visual-preset');
     if (presetEl) presetEl.addEventListener('change', () => {
       GameStorage.get().visualPreset = presetEl.value;
@@ -2819,12 +2869,7 @@ window.GameUI = (function () {
     if (btnExitToLobby) btnExitToLobby.addEventListener('click', () => {
       GameAudio.uiClick();
       document.getElementById('exit-confirm-modal').classList.add('hidden');
-      if (window.GameEngine && typeof GameEngine.stopToLobby === 'function') {
-        GameEngine.stopToLobby();
-      } else {
-        const abortBtn = document.getElementById('btn-abort-raid');
-        if (abortBtn) abortBtn.click();
-      }
+      leaveMatch();
     });
     const btnExitConfirm = document.getElementById('btn-exit-confirm');
     if (btnExitConfirm) btnExitConfirm.addEventListener('click', () => {
@@ -3558,7 +3603,15 @@ window.GameUI = (function () {
   function refreshLobby() {
     const save = GameStorage.get();
     syncNavProgression(save);
-    if (!(window.GameEngine && GameEngine.isRunning && GameEngine.isRunning())) GameStorage.settleAfterRaid();
+    const raidPending = checkOpenRaid();
+    if (!raidPending && document.getElementById('result-overlay').classList.contains('hidden')) claimNoviceKit();
+    // 见面礼领过、特训还没做完：入口写「继续特训」
+    const tutText = save.tutorialDone ? '新手教程' : '继续特训';
+    for (const [id, icon] of [['btn-replay-tutorial', ''], ['mhub-btn-tutorial', '🎓 '], ['btn-replay-tutorial-settings', '📖 ']]) {
+      const b = document.getElementById(id);
+      if (b && b.textContent !== icon + tutText) b.textContent = icon + tutText;
+    }
+    if (!raidPending && !(window.GameEngine && GameEngine.isRunning && GameEngine.isRunning())) GameStorage.settleAfterRaid();
     syncGmPortalVisibility();
     document.getElementById('ui-credits').textContent = '✦' + save.credits.toLocaleString();
     const diaEl = document.getElementById('ui-diamonds');
@@ -3573,7 +3626,7 @@ window.GameUI = (function () {
         rankEl.textContent = '1v1 单挑 · 无排位';
         rankEl.style.color = '#d08cff';
       } else {
-        const rMap = (save.stats && save.stats.rankByMode) || { extraction: (save.stats && save.stats.rankPoints) || 100, arena: 100, bomb: 100, br: 100 };
+        const rMap = allRanks(save);
         const zoneNames = { extraction: '断层突袭', arena: '死斗', bomb: '爆破', br: '星蚀猎场' };
         const rp = rMap[activeHubZone] != null ? rMap[activeHubZone] : 100;
         const rkInfo = GameData.getRankInfo(rp);
@@ -3606,12 +3659,13 @@ window.GameUI = (function () {
   function renderTopupTab() {
     const grid = document.getElementById('topup-packs-grid');
     if (!grid || !GameData.TOPUP_PACKS) return;
+    const got = GameStorage.get().topupClaimed || {};
     grid.innerHTML = GameData.TOPUP_PACKS.map(pk => `
-      <div class="topup-card" data-topup-id="${pk.id}">
+      <div class="topup-card${got[pk.id] ? ' is-claimed' : ''}" data-topup-id="${pk.id}">
         <span class="topup-tag">${pk.tag}</span>
         <div class="topup-amt">◈ ${pk.diamonds}</div>
         <div class="topup-bonus">${pk.bonus > 0 ? `+${pk.bonus} 赠` : '标准'}</div>
-        <div class="topup-price">免费领取</div>
+        <div class="topup-price">${got[pk.id] ? '已领取' : '免费领取 · 限 1 次'}</div>
       </div>
     `).join('');
 
@@ -3619,6 +3673,10 @@ window.GameUI = (function () {
       card.addEventListener('click', () => {
         const pk = GameData.TOPUP_PACKS.find(p => p.id === card.dataset.topupId);
         if (!pk) return;
+        const save = GameStorage.get();
+        if (!save.topupClaimed || typeof save.topupClaimed !== 'object') save.topupClaimed = {};
+        if (save.topupClaimed[pk.id]) return showUiToast('公测福利每档限领一次，这一档已经领过了', 'warn');
+        save.topupClaimed[pk.id] = Date.now();
         const total = pk.diamonds + pk.bonus;
         GameStorage.addMail({
           title: `🎁 蚀晶补给到账（◈ ${total}）`,
@@ -3843,47 +3901,46 @@ window.GameUI = (function () {
     if (!inp) return;
     const code = inp.value.trim();
     if (!code) return;
-    const reward = GameData.REDEEM_CODES && GameData.REDEEM_CODES[code];
-    if (!reward) {
-      if (msgEl) { msgEl.style.color = 'var(--red)'; msgEl.textContent = '❌ 无效的口令码，请检查大小写与符号。'; }
-      return;
-    }
-
-    const save = GameStorage.get();
-    if (!Array.isArray(save.redeemedCodes)) save.redeemedCodes = [];
+    const say = (color, text) => { if (msgEl) { msgEl.style.color = `var(--${color})`; msgEl.textContent = text; } };
+    if ((GameStorage.get().redeemedCodes || []).includes(code)) return say('amber', '⚠️ 该兑换码已领取过，每人限领一次！');
 
     // Device-level persistent list + account-level list: every redeem code strictly ONCE per user!
     let deviceRedeemed = [];
     try { deviceRedeemed = JSON.parse(localStorage.getItem('sz_global_redeemed_codes') || '[]'); } catch { deviceRedeemed = []; }
     if (!Array.isArray(deviceRedeemed)) deviceRedeemed = [];
-
-    const isGmReusableDeviceCode = reward.type === 'gm_backend' || reward.type === 'dev_unlock_all';
-    if (save.redeemedCodes.includes(code) || (!isGmReusableDeviceCode && deviceRedeemed.includes(code))) {
-      if (msgEl) { msgEl.style.color = 'var(--amber)'; msgEl.textContent = '⚠️ 该兑换码已领取过，每人限领一次！'; }
-      return;
-    }
-
-    // Server-side authoritative once-per-account verification when logged in
     const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
-    if (token) {
-      try {
+    const accountName = token ? GameAuth.getUsername() : '';
+    let deviceRedeemAccounts = {};
+    try { deviceRedeemAccounts = JSON.parse(localStorage.getItem('sz_redeem_accounts') || '{}') || {}; } catch { }
+
+    // 码对不对、能领什么，全由服务器回答
+    say('cyan', '正在核对…');
+    let reward;
+    try {
+      let d;
+      if (token) d = await GameAuth.mutateCloudSave('/api/redeem', { code, prepareOnly: true });
+      else {
         const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
-        const resp = await fetch(base + '/api/redeem', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token, code })
-        });
-        const resData = await resp.json();
-        if (!resp.ok || !resData.ok) {
-          if (msgEl) { msgEl.style.color = 'var(--amber)'; msgEl.textContent = '⚠️ ' + (resData.message || '该兑换码已领取过，每人限领一次！'); }
-          return;
-        }
-      } catch { /* fallback to local check when offline */ }
-    }
+        d = await (await fetch(base + '/api/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })).json();
+      }
+      if (!d.ok) return say('amber', '⚠️ ' + (d.message || '兑换失败，请稍后再试。'));
+      reward = d.reward;
+    } catch { }
+    if (!reward) return say('amber', '暂时无法连接服务器，请联网后再兑换。');
+
+    const save = GameStorage.get(); // 核对期间可能换过存档
+    if (!Array.isArray(save.redeemedCodes)) save.redeemedCodes = [];
+    const reusable = reward.type === 'gm_backend' || reward.type === 'dev_unlock_all';
+    const usedByOtherAccount = deviceRedeemed.includes(code) && (!accountName || deviceRedeemAccounts[code] !== accountName);
+    if (!reusable && usedByOtherAccount) return say('amber', '⚠️ 该兑换码已领取过，每人限领一次！');
 
     save.redeemedCodes.push(code);
-    deviceRedeemed.push(code);
-    try { localStorage.setItem('sz_global_redeemed_codes', JSON.stringify(deviceRedeemed)); } catch { }
+    if (!deviceRedeemed.includes(code)) deviceRedeemed.push(code);
+    try {
+      if (accountName) deviceRedeemAccounts[code] = accountName;
+      localStorage.setItem('sz_global_redeemed_codes', JSON.stringify(deviceRedeemed));
+      localStorage.setItem('sz_redeem_accounts', JSON.stringify(deviceRedeemAccounts));
+    } catch { }
 
     if (reward.type === 'zero_track') {
       save.zeroTrackUnlocked = true;
@@ -3953,7 +4010,7 @@ window.GameUI = (function () {
 
     GameStorage.addMail({
       title: `🎁 兑换码礼包：${code}`,
-      body: reward.desc + '（已发至战术邮箱，请查收领取）',
+      body: `奖励：${[reward.credits && `✦${reward.credits.toLocaleString()} 断层币`, reward.diamonds && `◈${reward.diamonds.toLocaleString()} 蚀晶`].filter(Boolean).join(' + ')}，请点击领取。`,
       credits: reward.credits || 0,
       diamonds: reward.diamonds || 0,
       from: '活动发奖中心'
@@ -4012,7 +4069,7 @@ window.GameUI = (function () {
       : new THREE.WebGLRenderer({ antialias: !dev.isMobile, alpha: true });
     if (!heroR) {
       const curOp = (window.GameStorage && GameStorage.get && GameStorage.get().equippedOperator) || 'phantom';
-      const portraitSrc = (window.GameData && GameData.walkerIconSrc) ? GameData.walkerIconSrc(curOp) : `icons/walker_${curOp}.png?v=${(window.GameData && GameData.APP_BUILD) || 289}`;
+      const portraitSrc = (window.GameData && GameData.walkerIconSrc) ? GameData.walkerIconSrc(curOp) : `icons/walker_${curOp}.webp?v=${(window.GameData && GameData.APP_BUILD) || 289}`;
       container.innerHTML = `<div class="stage-fallback-panel"><img class="stage-fb-art" src="${portraitSrc}" alt="${escHtml(curOp)}" onerror="window.GameData&&GameData.walkerIconFallback&&GameData.walkerIconFallback(this,'${curOp}')" /><div style="font-size:11px;color:#93c5fd;">当前为 2D 轻量展示模式</div><button type="button" class="stage-fb-btn" data-retry-hero-3d="1">↻ 重试 3D 展示</button></div>`;
       const rBtn = container.querySelector('[data-retry-hero-3d]');
       if (rBtn) rBtn.onclick = () => { hero3dLastKey = ''; ensureHero3DStage(container); renderLobbyHeroShowcase(); };
@@ -4165,9 +4222,32 @@ window.GameUI = (function () {
     const _heroMultiTab = document.getElementById('tab-multi');
     const _heroStashTab = document.getElementById('tab-stash');
     let heroLastRenderMs = 0;
+    let heroFrame = 0;
+    const authModal = document.getElementById('auth-modal');
+    const heroCanAnimate = () => {
+      if (document.hidden || (authModal && !authModal.classList.contains('hidden'))) return false;
+      const inv = document.getElementById('inventory-overlay');
+      const raidHost = document.getElementById('inv-self-hero-3d');
+      return !!((inv && !inv.classList.contains('hidden') && raidHost && hero3dRenderer.domElement.parentElement === raidHost) ||
+        (_heroLobbyEl && _heroLobbyEl.classList.contains('active') &&
+          ((_heroMultiTab && _heroMultiTab.classList.contains('active')) || (_heroStashTab && _heroStashTab.classList.contains('active')))));
+    };
+    const updateHeroLoop = () => {
+      if (heroCanAnimate()) {
+        if (!heroFrame) { hero3dLastTickT = 0; heroFrame = requestAnimationFrame(animateHero3D); }
+      } else if (heroFrame) { cancelAnimationFrame(heroFrame); heroFrame = 0; }
+    };
+    const heroObserver = new MutationObserver(updateHeroLoop);
+    [_heroLobbyEl, _heroMultiTab, _heroStashTab, authModal, document.getElementById('inventory-overlay'), document.getElementById('inv-self-hero-3d')].filter(Boolean).forEach(el => {
+      heroObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'hidden'], childList: true });
+    });
+    document.addEventListener('visibilitychange', updateHeroLoop);
+    let heroIdleTime = 0;
     function animateHero3D() {
-      requestAnimationFrame(animateHero3D);
-      if (!hero3dRenderer || !hero3dScene || !hero3dCamera || document.hidden) return;
+      heroFrame = 0;
+      if (!heroCanAnimate()) return;
+      heroFrame = requestAnimationFrame(animateHero3D);
+      if (!hero3dRenderer || !hero3dScene || !hero3dCamera) return;
       const nowMs = performance.now();
       if (window.SZ_DEVICE && window.SZ_DEVICE.isLowEnd && (nowMs - heroLastRenderMs < 38)) return;
       heroLastRenderMs = nowMs;
@@ -4183,21 +4263,22 @@ window.GameUI = (function () {
       const t = performance.now() * 0.001;
       const dt = hero3dLastTickT > 0 ? Math.min(0.04, Math.max(0.001, t - hero3dLastTickT)) : 0.016;
       hero3dLastTickT = t;
+      // 離開大廳或暫停渲染時凍結待機相位，回來可接續原動作。
+      heroIdleTime += dt;
       if (hero3dModel) {
         if (!hero3dDragging && hero3dUserRotated && Math.abs(hero3dYawVel) > 0.005) {
           hero3dYaw += hero3dYawVel * dt;
           hero3dYawVel *= Math.exp(-5.2 * dt);
           if (Math.abs(hero3dYawVel) < 0.01) hero3dYawVel = 0;
         }
-        // Calm heroic 3/4 stance + autonomous living idle animations (head scan, weapon check, shoulder roll, weight shift)
-        const idleYaw = hero3dUserRotated ? hero3dYaw : (-0.24 + Math.sin(t * 0.42) * 0.07);
+        const idleYaw = hero3dUserRotated ? hero3dYaw : (-0.24 + Math.sin(heroIdleTime * 0.42) * 0.07);
         const frameYawVel = (idleYaw - hero3dPrevYaw) / dt;
         hero3dPrevYaw = idleYaw;
         hero3dModel.rotation.y = idleYaw;
         hero3dModel.position.y = -0.60;
         hero3dModel.scale.setScalar(0.56);
         if (window.GameModels && GameModels.updateCharacterIdleMotion) {
-          GameModels.updateCharacterIdleMotion(hero3dModel, { dt, time: t, isLobby: true, seed: 0 });
+          GameModels.updateCharacterIdleMotion(hero3dModel, { dt, time: heroIdleTime, isLobby: true, seed: 0 });
         }
         if (window.GameModels && GameModels.updateCharacterSecondaryMotion) {
           GameModels.updateCharacterSecondaryMotion(hero3dModel, { dt, yawVel: frameYawVel, moveSpeed: 0, velY: 0, time: t, isLobby: true });
@@ -4246,7 +4327,7 @@ window.GameUI = (function () {
           if (!isCompactHero) {
             tmM.scale.setScalar(0.48);
             if (window.GameModels && GameModels.updateCharacterIdleMotion) {
-              GameModels.updateCharacterIdleMotion(tmM, { dt, time: t, isLobby: true, seed: ti + 1 });
+              GameModels.updateCharacterIdleMotion(tmM, { dt, time: heroIdleTime, isLobby: true, seed: ti + 1 });
             }
             if (window.GameModels && GameModels.updateCharacterSecondaryMotion) {
               GameModels.updateCharacterSecondaryMotion(tmM, { dt, yawVel: 0, moveSpeed: 0, velY: 0, time: t, isLobby: true });
@@ -4289,7 +4370,7 @@ window.GameUI = (function () {
       }
       hero3dRenderer.render(hero3dScene, hero3dCamera);
     }
-    animateHero3D();
+    updateHeroLoop();
     if (!window._animeWalkersBound) {
       window._animeWalkersBound = true;
       window.addEventListener('animeWalkersReady', () => {
@@ -4320,11 +4401,11 @@ window.GameUI = (function () {
     if (lobbyBgTimer) return;
     const ver = (window.GameData && GameData.APP_BUILD) || 190;
     const scenes = [
-      `icons/art_intro_hero.jpg?v=${ver}`,
-      `icons/art_extraction.jpg?v=${ver}`,
-      `icons/art_arena.jpg?v=${ver}`,
-      `icons/art_bomb.jpg?v=${ver}`,
-      `icons/art_market.jpg?v=${ver}`
+      `icons/art_intro_hero.webp?v=${ver}`,
+      `icons/art_extraction.webp?v=${ver}`,
+      `icons/art_arena.webp?v=${ver}`,
+      `icons/art_bomb.webp?v=${ver}`,
+      `icons/art_market.webp?v=${ver}`
     ];
     lobbyBgTimer = setInterval(() => {
       const lobbyEl = document.getElementById('lobby-screen');
@@ -4910,7 +4991,7 @@ window.GameUI = (function () {
       }
     }
     // Graceful visual fallback: player's own walker portrait instead of generic stick figure
-    const portraitSrc = (GameData.walkerIconSrc && GameData.walkerIconSrc(opId)) || `icons/walker_${opId}.png`;
+    const portraitSrc = (GameData.walkerIconSrc && GameData.walkerIconSrc(opId)) || `icons/walker_${opId}.webp`;
     hostEl.innerHTML = `<img class="raid-hero-fallback-art" src="${portraitSrc}" alt="${opId}" onerror="if(window.GameData&&GameData.walkerIconFallback)GameData.walkerIconFallback(this,'${opId}')" />`;
   }
 
@@ -6131,8 +6212,13 @@ window.GameUI = (function () {
             }
           } else if (act === 'sell') {
             if (isSoloView && source === 'stash') {
-              save.soloStash.splice(index, 1);
-              GameStorage.save(); GameAudio.uiClick(); renderStashTab();
+              // 以前这里只删不付钱
+              const sold = save.soloStash.splice(index, 1)[0], pay = sold ? Math.max(100, Math.round((sold.value || 0) * 0.75)) : 0;
+              if (sold) stripPartsBeforeSale(sold);
+              save.credits = (save.credits || 0) + pay;
+              selectedContainerRef = { source: 'stash', index: 0 };
+              GameStorage.save(); GameAudio.uiClick(); refreshLobby();
+              if (sold) showUiToast(`♻️ ${sold.name} 已回收 · +✦${pay.toLocaleString()} 断层币`, 'success');
               return;
             }
             const item = source === 'rig'
@@ -6147,7 +6233,7 @@ window.GameUI = (function () {
               } else {
                 GameStorage.addMail({
                   title: `♻️ 黑市回收回款：${item.name}`,
-                  body: `您将【${item.name}】回收至黑市（75% 回收价），货款 ✦${val.toLocaleString()} 星尘币已结算至邮箱！物品已永久回收。`,
+                  body: `您将【${item.name}】回收至黑市（75% 回收价），货款 ✦${val.toLocaleString()} 断层币已结算至邮箱！物品已永久回收。`,
                   credits: val,
                   from: '黑市回收商'
                 });
@@ -6222,7 +6308,7 @@ window.GameUI = (function () {
 
     // Build full sellable inventory for accurate tab counts & KPI telemetry
     const allStashEntries = [];
-    stash.forEach((it, idx) => {
+    const addSellable = (list, solo) => list.forEach((it, idx) => {
       if (!it || it.bound) return;
       const gType = it.gearType || '';
       const isAmmo = gType === 'ammo';
@@ -6230,8 +6316,10 @@ window.GameUI = (function () {
       const isLoot = !gType;
       const sellPrice = Math.max(100, Math.round(it.value || 1000));
       const rMeta = resolveItemRarity(it);
-      allStashEntries.push({ kind: 'stash', idx, item: it, sellPrice, rMeta, gType, isAmmo, isGear, isLoot });
+      allStashEntries.push({ kind: 'stash', solo, idx, item: it, sellPrice, rMeta, gType, isAmmo, isGear, isLoot });
     });
+    addSellable(stash, false);
+    addSellable(Array.isArray(save.soloStash) ? save.soloStash : [], true);
 
     const allSupplyEntries = [];
     if (GameData.SUPPLIES) {
@@ -6290,10 +6378,11 @@ window.GameUI = (function () {
     sellEntries.forEach(entry => {
       const it = entry.item;
       const rMeta = entry.rMeta;
-      const thumbKey = `bm_${entry.idx}`;
+      const thumbKey = `bm_${entry.solo ? 's' : ''}${entry.idx}`;
       thumbMap[thumbKey] = it;
       const catTag = gearTypeLabel[entry.gType] || (rMeta.key === 'red' ? '大红收藏' : (rMeta.key === 'gold' ? '大金物资' : '战利品'));
       const metaChips = [`<span class="bm-meta-chip">${catTag}</span>`];
+      if (entry.solo) metaChips.push('<span class="bm-meta-chip" style="color:#7df9ff;border-color:rgba(44,244,255,.5);">单人仓</span>');
       if (entry.gType === 'ammo' && it.count) {
         metaChips.push(`<span class="bm-meta-chip is-qty">×${it.count} 发</span>`);
       } else if (entry.gType === 'magazine' && typeof it.loaded === 'number') {
@@ -6305,7 +6394,7 @@ window.GameUI = (function () {
       html += `
         <article class="market-card bm-card rarity-${rMeta.key}" style="--bm-rarity:${rMeta.color};">
           <div class="bm-card-top">
-            <div class="bm-card-visual${isWideVisual ? ' is-wide' : ''}" data-bm-inspect-idx="${entry.idx}" title="点击 3D 检视">
+            <div class="bm-card-visual${isWideVisual ? ' is-wide' : ''}" data-bm-inspect-idx="${entry.idx}"${entry.solo ? ' data-solo="1"' : ''} title="点击 3D 检视">
               ${buildItemThumbHtml(it, it.w || 1, it.h || 1, thumbKey)}
               <span class="bm-inspect-badge" aria-hidden="true"><svg class="ui-ico"><use href="#ico-cube3d"/></svg></span>
             </div>
@@ -6322,7 +6411,7 @@ window.GameUI = (function () {
               <span class="bm-price-label">即时回款</span>
               <span class="price bm-price">+✦${entry.sellPrice.toLocaleString()}</span>
             </div>
-            <button class="btn-buy bm-sell-btn" type="button" data-sell-stash-idx="${entry.idx}">出售</button>
+            <button class="btn-buy bm-sell-btn" type="button" data-sell-stash-idx="${entry.idx}"${entry.solo ? ' data-solo="1"' : ''}>出售</button>
           </div>
         </article>`;
     });
@@ -6364,7 +6453,7 @@ window.GameUI = (function () {
         <div class="bm-empty">
           <div class="bm-empty-ico"><svg class="ui-ico" aria-hidden="true"><use href="#ico-crate"/></svg></div>
           <h4>${q ? '未找到匹配的可售物品' : '当前分类暂无可售物品'}</h4>
-          <p>${q ? '请尝试更换筛选关键词，或切回「全部可卖」分类。' : '撤离带回的战利品、大红收藏与闲置装备将自动显示于此，也可前往 24H 交易行实时挂单交易。'}</p>
+          <p>${q ? '请尝试更换筛选关键词，或切回「全部可卖」分类。' : '撤离带回的战利品、大红收藏与闲置装备会显示在这里（多人仓和单人仓都算），也可前往 24H 交易行实时挂单交易。'}</p>
           <button class="btn-amber" id="btn-mk-empty-goto-ex" type="button">前往 24H 交易行</button>
         </div>`;
     }
@@ -6388,7 +6477,7 @@ window.GameUI = (function () {
       box.addEventListener('click', () => {
         const idx = parseInt(box.dataset.bmInspectIdx, 10);
         const s = GameStorage.get();
-        const item = s.stash && s.stash[idx];
+        const item = (s[box.dataset.solo ? 'soloStash' : 'stash'] || [])[idx];
         if (item && typeof openItem3DInspect === 'function') {
           GameAudio.uiClick();
           openItem3DInspect(item);
@@ -6400,10 +6489,10 @@ window.GameUI = (function () {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.dataset.sellStashIdx, 10);
         const s = GameStorage.get();
-        const item = s.stash && s.stash[idx];
+        const from = s[btn.dataset.solo ? 'soloStash' : 'stash'] || [], item = from[idx];
         if (!item) return;
         const payout = Math.max(100, Math.round(item.value || 1000));
-        s.stash.splice(idx, 1);
+        from.splice(idx, 1);
         stripPartsBeforeSale(item);
         s.credits = (s.credits || 0) + payout;
         GameStorage.save();
@@ -6473,6 +6562,7 @@ window.GameUI = (function () {
     const modal = document.getElementById('rename-modal');
     const inp = document.getElementById('rename-new-input');
 
+    if (cancelBtn) cancelBtn.addEventListener('click', () => modal.classList.add('hidden'));
     if (confirmBtn) {
       confirmBtn.addEventListener('click', async () => {
         const newName = (inp ? inp.value : '').trim().slice(0, 14);
@@ -6483,17 +6573,22 @@ window.GameUI = (function () {
         const save = GameStorage.get();
         if (newName === save.nickname) return alert('新昵称与当前昵称相同，无需修改！');
 
+        const useRenameCard = (save.renameCards || 0) > 0;
+        if (!useRenameCard) {
+          if ((save.diamonds || 0) < RENAME_CARD_DIAMONDS) {
+            return alert(`你当前没有改名卡，且蚀晶点券不足（需要 💎 ${RENAME_CARD_DIAMONDS} 点券，约¥1.5）。\n可前往「💳 充值与手册」领取测试点券！`);
+          }
+          const ok = await showUiConfirm(`你当前没有改名卡，是否花费 💎 ${RENAME_CARD_DIAMONDS} 蚀晶点券（约 ¥1.5）购买并立即改名为「${newName}」？`, { title: '购买改名卡并改名', confirmText: '确认购买' });
+          if (!ok || save !== GameStorage.get() || (save.diamonds || 0) < RENAME_CARD_DIAMONDS) return;
+        }
+
         // Strictly check server-wide nickname uniqueness before charging rename card / diamonds!
         if (window.GameAuth && GameAuth.getToken && GameAuth.getToken()) {
           try {
-            const origin = (window.GameNet && GameNet.getFastestHttpOrigin) ? GameNet.getFastestHttpOrigin() : '';
-            const resp = await fetch(origin + '/api/rename', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ token: GameAuth.getToken(), nickname: newName })
+            const data = await GameAuth.mutateCloudSave('/api/rename', {
+              nickname: newName, payment: useRenameCard ? 'card' : 'diamonds'
             });
-            const data = await resp.json().catch(() => ({}));
-            if (!resp.ok || !data.ok) {
+            if (!data.ok) {
               return alert('⚠️ ' + (data.message || '该昵称已被其他玩家使用，全服昵称不可重复！'));
             }
           } catch {
@@ -6501,14 +6596,9 @@ window.GameUI = (function () {
           }
         }
 
-        if ((save.renameCards || 0) > 0) {
+        if (useRenameCard) {
           save.renameCards -= 1;
         } else {
-          if ((save.diamonds || 0) < RENAME_CARD_DIAMONDS) {
-            return alert(`你当前没有改名卡，且蚀晶点券不足（需要 💎 ${RENAME_CARD_DIAMONDS} 点券，约¥1.5）。\n可前往「💳 充值与手册」领取测试点券。`);
-          }
-          const ok = await showUiConfirm(`你当前没有改名卡，是否花费 💎 ${RENAME_CARD_DIAMONDS} 蚀晶点券（约 ¥1.5）购买并立即改名为「${newName}」？`, { title: '购买改名卡并改名', confirmText: '确认购买' });
-          if (!ok) return;
           save.diamonds -= RENAME_CARD_DIAMONDS;
         }
 
@@ -6766,7 +6856,7 @@ window.GameUI = (function () {
 
   // ==================== PER-MODE INDEPENDENT RANKED CARDS & LEADERBOARD ====================
   function buildModeRankCardHTML(modeKey, save, compact) {
-    const rMap = (save.stats && save.stats.rankByMode) || { extraction: (save.stats && save.stats.rankPoints) || 100, arena: 100, bomb: 100, br: 100 };
+    const rMap = allRanks(save);
     const msAll = (save.stats && save.stats.modeStats) || {};
     const rp = rMap[modeKey] != null ? rMap[modeKey] : 100;
     const info = GameData.getRankInfo ? GameData.getRankInfo(rp) : { cur: { icon: '✦', name: '微尘行者', minRp: 0, color: '#2cf4ff' }, next: { name: '星辉斥候', minRp: 300 }, rp };
@@ -6837,7 +6927,7 @@ window.GameUI = (function () {
 
   function renderAllModeRankCards() {
     const save = GameStorage.get();
-    const rMap = (save.stats && save.stats.rankByMode) || { extraction: (save.stats && save.stats.rankPoints) || 100, arena: 100, bomb: 100, br: 100 };
+    const rMap = allRanks(save);
     ['extraction', 'arena', 'bomb', 'br'].forEach(mk => {
       const rp = rMap[mk] != null ? rMap[mk] : 100;
       const rk = GameData.getRankInfo ? GameData.getRankInfo(rp).cur : { icon: '✦', name: '微尘行者', color: '#2cf4ff' };
@@ -6997,16 +7087,16 @@ window.GameUI = (function () {
         </table>` : `<div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">暂无真实玩家使用「${escHtml(curGun.name)}」取得击杀记录。快去实战抢占该枪械专属榜一吧！</div>`;
       return;
     }
-    const rbm = (save.stats && save.stats.rankByMode) || { extraction: save.stats.rankPoints || 100, arena: 100, bomb: 100 };
+    const rbm = allRanks(save);
     const ms = (save.stats && save.stats.modeStats) || {};
     const myNick = save.nickname || '行者';
     const myNetWorth = Math.round((save.credits || 0) + (GameStorage.getStashValue ? GameStorage.getStashValue() : 0));
     const myRow = {
       nickname: myNick,
-      extRank: rbm.extraction || 100,
-      arenaRank: rbm.arena || 100,
-      bombRank: rbm.bomb || 100,
-      brRank: rbm.br || 100,
+      extRank: rbm.extraction,
+      arenaRank: rbm.arena,
+      bombRank: rbm.bomb,
+      brRank: rbm.br,
       extractions: (ms.extraction && ms.extraction.extractions) != null ? ms.extraction.extractions : (save.stats.extractions || 0),
       extKills: (ms.extraction && ms.extraction.kills) != null ? ms.extraction.kills : (save.stats.kills || 0),
       extMatches: (ms.extraction && ms.extraction.matches) || (save.stats.raids || 0),
@@ -7025,13 +7115,13 @@ window.GameUI = (function () {
     };
 
     const sortKeyFn = {
-      extraction: r => (r.extRank || 100) * 10000 + (r.extractions || 0) * 100 + (r.extKills || 0),
-      arena: r => (r.arenaRank || 100) * 10000 + (r.arenaKills || 0) * 100 + (r.arenaWins || 0),
-      bomb: r => (r.bombRank || 100) * 10000 + (r.bombWins || 0) * 100 + (r.bombKills || 0),
-      br: r => (r.brRank || 100) * 10000 + (r.brWins || 0) * 100 + (r.brKills || 0),
+      extraction: r => pts100(r.extRank) * 10000 + (r.extractions || 0) * 100 + (r.extKills || 0),
+      arena: r => pts100(r.arenaRank) * 10000 + (r.arenaKills || 0) * 100 + (r.arenaWins || 0),
+      bomb: r => pts100(r.bombRank) * 10000 + (r.bombWins || 0) * 100 + (r.bombKills || 0),
+      br: r => pts100(r.brRank) * 10000 + (r.brWins || 0) * 100 + (r.brKills || 0),
       kills: r => (r.kills || 0) * 1000 + (r.extractions || 0),
       wealth: r => (r.netWorth || 0)
-    }[currentLbTab] || (r => r.extRank || 100);
+    }[currentLbTab] || (r => pts100(r.extRank));
 
     let rows = (cachedLbData && Array.isArray(cachedLbData[currentLbTab])) ? cachedLbData[currentLbTab].map(r => Object.assign({}, r)) : [];
     const selfIdxInCloud = rows.findIndex(r => String(r.nickname || '').trim() === myNick);
@@ -7046,7 +7136,7 @@ window.GameUI = (function () {
     const totalCount = Math.max(rows.length, (cachedLbData && cachedLbData.totalPlayers) || rows.length);
 
     const fmtRk = (pts) => {
-      const rk = GameData.getRankInfo ? GameData.getRankInfo(pts || 100).cur : { icon: '✦', name: '微尘行者', color: '#2cf4ff' };
+      const rk = GameData.getRankInfo ? GameData.getRankInfo(pts100(pts)).cur : { icon: '✦', name: '微尘行者', color: '#2cf4ff' };
       return `<span style="color:${rk.color};font-weight:800;">${rk.icon} ${rk.name} · ${pts || 100} 分</span>`;
     };
     const fmtMain = (r) => {
@@ -7099,7 +7189,7 @@ window.GameUI = (function () {
       arena: '4v4 死斗段位 / 积分',
       bomb: '5v5 爆破段位 / 积分',
       kills: '全模式总击杀',
-      wealth: '星尘总资产 (现金+仓库)'
+      wealth: '总资产 (断层币+仓库)'
     }[currentLbTab] || '核心战绩';
     const col3Label = {
       extraction: '撤离次数 / 击杀数',
@@ -7241,7 +7331,7 @@ window.GameUI = (function () {
     body.innerHTML = `
       <div class="parts-preview">${buildItemThumbHtml(gun, 5, 2, 'gun', true)}</div>
       <div class="parts-stats">
-        ${stat('伤害', eff.damage, base.damage)}${stat('射程', eff.range, base.range)}${stat('弹容', eff.magSize, base.magSize)}
+        ${stat(eff.type === 'SHOTGUN' ? '单粒伤害' : '伤害', eff.damage, base.damage)}${stat('射程', eff.range, base.range)}${stat('弹容', eff.magSize, base.magSize)}
         ${stat('换弹', eff.reloadTime, base.reloadTime, true)}${stat('后坐', +(eff.recoil * 1000).toFixed(1), +(base.recoil * 1000).toFixed(1), true)}<span>消音<b>${eff.silenced ? '是' : '否'}</b></span>
       </div>
       <div class="parts-slots">${GameData.MOD_SLOTS.map(sl => {
@@ -7403,7 +7493,9 @@ window.GameUI = (function () {
     // 出擊前整理彈藥與背包（只影響斷層突襲）
     const rawStart = GameEngine.start;
     GameEngine.start = function (mode, ...args) {
-      if (mode === 'extraction') {
+      if (mode === 'extraction' && !(args[2] && args[2].isTutorial)) {
+        // 上一局还没结算就想开新局：先补结算，看清楚损失再出击
+        if (GameStorage.openRaidState() !== 'none') return showLeftRaid(GameStorage.settleOpenRaid());
         const { movedItems } = GameStorage.prepareRaid();
         if (movedItems) showUiToast(`🎒 背包摆不下的 ${movedItems} 件物品已退回仓库`, 'warn');
       }
@@ -8073,7 +8165,7 @@ window.GameUI = (function () {
           skinId: realItem.skinId,
           mods: realItem.mods,
           name: realItem.name,
-          carried: !!realItem.carried,
+          carried: !!realItem.carried, fromRoom: !!realItem.fromRoom,
           modCarried: realItem.modCarried,
           attSlot: realItem.attSlot || (GameData.findAttachmentSlot ? GameData.findAttachmentSlot(gearId) : ''),
           rounds: realItem.rounds,
@@ -9590,6 +9682,10 @@ window.GameUI = (function () {
     if (!box || !GameData.getWeaponRadarStats) return;
     box.classList.remove('hidden');
     const st = GameData.getWeaponRadarStats(weaponId, mods);
+    const weapon = GameData.getModifiedWeapon(weaponId, mods);
+    const magnification = GameData.ATTACHMENTS.optic[weapon.mods.optic].magnification;
+    const falloffStart = GameData.damageFalloffStart(weapon);
+    const endDamage = Math.max(1, Math.round(weapon.damage * GameData.distanceMultiplier(weapon, weapon.range)));
     const axes = [
       { key: 'damage',   label: '伤害', val: st.damage },
       { key: 'fireRate', label: '射速', val: st.fireRate },
@@ -9628,6 +9724,8 @@ window.GameUI = (function () {
         ${dotsHtml}
         ${labelsHtml}
       </svg>
+      <div>最大射程 ${weapon.range} 米${magnification ? ` · 瞄具 ${magnification}` : ''}</div>
+      ${weapon.type === 'SHOTGUN' ? `<div>单粒 ${weapon.damage} 伤害 · 每发 ${weapon.pellets} 粒<br>约 ${falloffStart.toFixed(1)} 米后衰减 · 最远单粒 ${endDamage} 伤害</div>` : ''}
     `;
   }
 
@@ -9635,7 +9733,7 @@ window.GameUI = (function () {
   function renderCompetitiveLoadoutBars() {
     const save = GameStorage.get();
     if (!save.arenaLoadout) save.arenaLoadout = { weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', perk: 'vampire_ammo' };
-    if (!save.bombLoadout) save.bombLoadout = { weaponId: 'ak47', mods: { optic: 'holo', muzzle: 'silencer', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'defuse_kit' };
+    if (!save.bombLoadout) save.bombLoadout = { weaponId: 'ak47', mods: { optic: 'holo_2x', muzzle: 'suppressor', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'defuse_kit' };
     if (!save.duelLoadout) save.duelLoadout = { preset: 'evolution', weaponId: 'ak47', ammoId: 'ammo_lv2' };
 
     const allWeapons = Object.values(GameData.WEAPONS || {});
@@ -9681,8 +9779,9 @@ window.GameUI = (function () {
       const hCfg = save.equippedHelmet && GameData.HELMETS[save.equippedHelmet];
       const bCfg = save.equippedBackpack && GameData.BACKPACKS[save.equippedBackpack];
       const eqAmmoId = save.equippedAmmo || 'ammo_lv1';
-      const ammoStock = save.ammoStock || {};
-      const extAmmoOpts = allAmmo.map(a => `<option value="${a.id}" ${a.id === eqAmmoId ? 'selected' : ''}>${a.name}（余 ${ammoStock[a.id] || 0}）</option>`).join('');
+      // 弹药早已改成仓库里的实体格，ammoStock 只是旧缓冲池；只读它会永远显示「余 0」
+      const stockOf = id => GameStorage.countStashAmmo ? GameStorage.countStashAmmo(id, save) : ((save.ammoStock || {})[id] || 0);
+      const extAmmoOpts = allAmmo.map(a => `<option value="${a.id}" ${a.id === eqAmmoId ? 'selected' : ''}>${a.name}（余 ${stockOf(a.id)}）</option>`).join('');
       extBox.innerHTML = `
         <div style="width:100%;display:flex;flex-direction:column;gap:6px;">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-family:'JetBrains Mono',monospace;color:#71717a;letter-spacing:0.06em;">
@@ -9721,8 +9820,11 @@ window.GameUI = (function () {
           if (!am) return;
           if ((s.credits || 0) < am.price) return alert(`断层币不足！购买 60 发【${am.name}】需要 ✦${am.price.toLocaleString()}`);
           s.credits -= am.price;
-          if (!s.ammoStock) s.ammoStock = {};
-          s.ammoStock[aId] = (s.ammoStock[aId] || 0) + (am.packSize || 60);
+          if (GameStorage.addAmmoToStash) GameStorage.addAmmoToStash(aId, am.packSize || 60, { forceEquip: true });
+          else {
+            if (!s.ammoStock) s.ammoStock = {};
+            s.ammoStock[aId] = (s.ammoStock[aId] || 0) + (am.packSize || 60);
+          }
           s.equippedAmmo = aId;
           GameStorage.save();
           GameAudio.lootReveal('gold');
@@ -9774,7 +9876,7 @@ window.GameUI = (function () {
     const bombBox = document.getElementById('comp-loadout-bomb');
     if (bombBox) {
       const bm = save.bombLoadout;
-      if (!bm.mods) bm.mods = { optic: 'holo', muzzle: 'silencer', grip: 'angled', mag: 'extended' };
+      if (!bm.mods) bm.mods = { optic: 'holo_2x', muzzle: 'suppressor', grip: 'angled', mag: 'extended' };
       bombBox.innerHTML = `
         <div style="width:100%;font-size:11.5px;color:#ff5ca8;font-weight:800;margin-bottom:2px;">💣 5v5 爆破独立装备系统（爆破专属枪械 / 穿甲弹药 / 防爆头甲 / 装拆包套件）</div>
         <label>🔫 爆破主战枪械<select class="cyber-select bm-sel-weapon">${mkWeaponOpts(bm.weaponId)}</select></label>
@@ -9834,7 +9936,7 @@ window.GameUI = (function () {
       kicker: 'TACTICAL ARMORY // 5V5 STARCORE BOMB',
       title: '爆破仓库与战术背包',
       sub: '5 组战术背包随时切换 · 全枪械配件、防爆头甲与装拆包套件免费自由配装',
-      art: `icons/art_bomb.jpg?v=${(window.GameData && GameData.APP_BUILD) || 289}`,
+      art: `icons/art_bomb.webp?v=${(window.GameData && GameData.APP_BUILD) || 289}`,
       railTitle: '爆破背包 · 仓库'
     },
     arena: {
@@ -9844,7 +9946,7 @@ window.GameUI = (function () {
       kicker: 'TACTICAL ARMORY // 4V4 STAR ARENA',
       title: '演武仓库与战术背包',
       sub: '5 组战术背包随时切换 · 全枪械配件、穿甲弹药与死斗战术专精免费自由配装',
-      art: `icons/art_arena.jpg?v=${(window.GameData && GameData.APP_BUILD) || 289}`,
+      art: `icons/art_arena.webp?v=${(window.GameData && GameData.APP_BUILD) || 289}`,
       railTitle: '演武背包 · 仓库'
     },
     duel: {
@@ -9854,7 +9956,7 @@ window.GameUI = (function () {
       kicker: 'TACTICAL ARMORY // 1V1 FATE DUEL',
       title: '单挑仓库与战术背包',
       sub: '5 组切磋预设自由切换 · 武器规则、自选主枪与穿甲弹药即选即用',
-      art: `icons/art_duel.jpg?v=${(window.GameData && GameData.APP_BUILD) || 289}`,
+      art: `icons/art_duel.webp?v=${(window.GameData && GameData.APP_BUILD) || 289}`,
       railTitle: '单挑背包 · 仓库'
     }
   };
@@ -10324,11 +10426,11 @@ window.GameUI = (function () {
     const heroTutBtn = document.getElementById('btn-zone-visual-tut');
     const vBuild = (window.GameData && GameData.APP_BUILD) || 289;
     const zoneVisualMeta = {
-      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: `icons/art_extraction.jpg?v=${vBuild}` },
-      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: `icons/art_arena.jpg?v=${vBuild}` },
-      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: `icons/art_bomb.jpg?v=${vBuild}` },
-      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: `icons/art_arena.jpg?v=${vBuild}` },
-      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: `icons/art_duel.jpg?v=${vBuild}` }
+      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: `icons/art_extraction.webp?v=${vBuild}` },
+      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: `icons/art_arena.webp?v=${vBuild}` },
+      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: `icons/art_bomb.webp?v=${vBuild}` },
+      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: `icons/art_arena.webp?v=${vBuild}` },
+      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: `icons/art_duel.webp?v=${vBuild}` }
     }[z];
     if (zoneVisualMeta && heroBox) {
       heroBox.dataset.zone = z;
@@ -10401,11 +10503,11 @@ window.GameUI = (function () {
     const z = activeHubZone || 'extraction';
     const vBuild = (window.GameData && GameData.APP_BUILD) || 289;
     const metaMap = {
-      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: `icons/art_extraction.jpg?v=${vBuild}` },
-      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: `icons/art_arena.jpg?v=${vBuild}` },
-      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: `icons/art_bomb.jpg?v=${vBuild}` },
-      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: `icons/art_arena.jpg?v=${vBuild}` },
-      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: `icons/art_duel.jpg?v=${vBuild}` }
+      extraction: { tag: '搜物资 · 活着撤离', title: '断层突袭', img: `icons/art_extraction.webp?v=${vBuild}` },
+      arena:      { tag: '4v4 团队竞技',   title: '4v4 星穹演武', img: `icons/art_arena.webp?v=${vBuild}` },
+      bomb:       { tag: '5v5 爆破攻防',  title: '5v5 星核爆破', img: `icons/art_bomb.webp?v=${vBuild}` },
+      br:         { tag: '大型战区 · 生存', title: '星蚀猎场', img: `icons/art_arena.webp?v=${vBuild}` },
+      duel:       { tag: '1v1 宿命对决', title: '1v1 宿命单挑', img: `icons/art_duel.webp?v=${vBuild}` }
     };
     const m = metaMap[z] || metaMap.extraction;
     setLobbyBackdropImage(m.img);
@@ -10422,7 +10524,7 @@ window.GameUI = (function () {
     if (prepTitle) prepTitle.textContent = `${m.title} · 战前整备与匹配`;
 
     const save = GameStorage.get();
-    const rMap = (save.stats && save.stats.rankByMode) || { extraction: (save.stats && save.stats.rankPoints) || 100, arena: 100, bomb: 100, br: 100 };
+    const rMap = allRanks(save);
     if (qdRank) {
       if (z === 'duel') qdRank.textContent = '纯娱乐';
       else qdRank.textContent = `✦ ${rMap[z] != null ? rMap[z] : 100} RP`;
@@ -10481,6 +10583,7 @@ window.GameUI = (function () {
   function openModeGateway(forceOpen = false) {
     const modal = document.getElementById('mode-gateway-modal');
     if (!modal) return;
+    if (!forceOpen && !document.getElementById('result-overlay').classList.contains('hidden')) return; // 正在看补结算，别盖住
     let savedMode = null;
     try { savedMode = sessionStorage.getItem('sz_locked_mode'); } catch { }
     if (!forceOpen && savedMode && ['extraction', 'arena', 'bomb', 'duel', 'br'].includes(savedMode)) {
@@ -10490,21 +10593,31 @@ window.GameUI = (function () {
     modal.classList.remove('hidden');
   }
 
-  let _pendingOnboardPrompt = false;
-  function promptFirstTimeOnboarding() {
+  function offerFirstMatchGateway() {
     const save = GameStorage.get();
-    if (!save || save.tutorialDone) {
-      _pendingOnboardPrompt = false;
+    if (!save.firstMatchCompleted || save.modeGatewayIntroduced) return;
+    if (!document.getElementById('mode-gateway-modal')) return;
+    save.modeGatewayIntroduced = true;
+    GameStorage.save();
+    openModeGateway(true);
+  }
+
+  function promptFirstTimeOnboarding({ showModeGateway = false, force = false } = {}) {
+    const save = GameStorage.get();
+    const invite = document.getElementById('onboarding-invite-modal');
+    if (!save.tutorialDone && !save.tutorialRewardClaimed) {
+      document.getElementById('mode-gateway-modal')?.classList.add('hidden');
+      applyLockedMode('extraction');
+      if (invite) invite.classList.remove('hidden');
       return;
     }
-    const gwModal = document.getElementById('mode-gateway-modal');
-    if (gwModal && !gwModal.classList.contains('hidden')) {
-      _pendingOnboardPrompt = true;
-      return;
+    if (invite) invite.classList.add('hidden');
+    if (!document.getElementById('result-overlay').classList.contains('hidden')) return; // 正在看补结算，关掉后才介绍模式
+    if (save.firstMatchCompleted && !save.modeGatewayIntroduced) {
+      offerFirstMatchGateway();
+    } else if (showModeGateway && (save.modeGatewayIntroduced || save.missions.progress.matches > 0 || save.stats.raids > 0 || save.stats.duelWins > 0)) {
+      openModeGateway(force);
     }
-    _pendingOnboardPrompt = false;
-    const inv = document.getElementById('onboarding-invite-modal');
-    if (inv) inv.classList.remove('hidden');
   }
 
   function initModeHubZones() {
@@ -10513,7 +10626,6 @@ window.GameUI = (function () {
     const gwCloseBtn = document.getElementById('btn-mode-gateway-close');
     const closeGw = () => {
       if (gwModal) gwModal.classList.add('hidden');
-      if (_pendingOnboardPrompt) setTimeout(() => promptFirstTimeOnboarding(), 60);
     };
     if (gwCloseBtn) {
       gwCloseBtn.addEventListener('click', () => { GameAudio.uiClick(); closeGw(); });
@@ -10666,6 +10778,13 @@ window.GameUI = (function () {
   }
 
   function initMissionsAndMegaphoneUI() {
+    const refreshVisibleMissions = () => {
+      if (!document.hidden && document.getElementById('missions-list')?.offsetParent && GameStorage.refreshMissionPeriods()) {
+        renderMissionsTab();
+      }
+    };
+    document.addEventListener('visibilitychange', refreshVisibleMissions);
+    setInterval(refreshVisibleMissions, 30000);
     const topBtn = document.getElementById('btn-open-megaphone');
     if (topBtn) {
       topBtn.addEventListener('click', () => {
@@ -10682,15 +10801,31 @@ window.GameUI = (function () {
   }
 
   let _missionsActiveCat = 'all';
+  // 断层档案：听过的留着重看，没听过的只写去哪找
+  function storyCards() {
+    return Object.entries(GameData.STORY).map(([mapId, ch]) => {
+      const n = GameRift.storyRead(mapId), done = n >= ch.logs.length;
+      const logs = ch.logs.map((l, i) => {
+        if (i > n) return '<div class="story-log locked">听完前一段才知道在哪</div>';
+        if (i === n) return `<div class="story-log next">下一段：【${l.at}】的记录仪</div>`;
+        const t = GameRift.logText(l);
+        return `<div class="story-log"><i>${escHtml(t.by)}</i><p>${escHtml(t.text)}</p></div>`;
+      }).join('');
+      return `<div class="mission-card story-card${done ? ' done' : ''}">
+        <div class="story-head"><b>${ch.no} · ${ch.title}</b><span>${GameData.MAPS[mapId].name} · ${n}/${ch.logs.length}</span></div>
+        ${logs}
+        <div class="mission-rw-chips"><span class="rw-chip">每段 ✦3,000</span><span class="rw-chip">${done ? '已寄出' : '听完'} ✦15,000 · ◈40</span></div>
+      </div>`;
+    }).join('');
+  }
+
   function renderMissionsTab() {
     const listEl = document.getElementById('missions-list');
     const megaEl = document.getElementById('megaphone-panel-body');
     const bpPill = document.getElementById('missions-bp-pill');
     if (!listEl || !GameData.MISSIONS) return;
     const save = GameStorage.get();
-    if (!save.missions) save.missions = { progress: { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 }, claimed: [] };
-    const prog = save.missions.progress || {};
-    const claimed = save.missions.claimed || [];
+    const now = Date.now();
 
     // 分類篩選導覽列（全部／主线／每日／每周／悬赏委托，統一使用戰術 SVG 圖示零 Emoji）
     const mCatIcon = id => uiIcon(id === 'main' ? 'ico-target' : id === 'daily' ? 'ico-bolt' : id === 'weekly' ? 'ico-radar' : id === 'bounty' ? 'ico-vault' : 'ico-list');
@@ -10712,16 +10847,16 @@ window.GameUI = (function () {
       bpPill.textContent = p.lv >= p.maxLv ? `手册 Lv.${p.maxLv} MAX` : `手册 Lv.${p.lv}/${p.maxLv} · ${p.curXp}/${p.nextNeed} XP`;
     }
 
+    const zeroKnows = GameRift.storyRead('void_citadel') >= GameData.STORY.void_citadel.logs.length;
     const visible = GameData.MISSIONS.filter(m =>
       _missionsActiveCat === 'all' || (m.category || 'npc') === _missionsActiveCat
     );
-    listEl.innerHTML = visible.map(m => {
+    listEl.innerHTML = _missionsActiveCat === 'story' ? storyCards() : visible.map(m => {
       const npc = (GameData.NPCS && GameData.NPCS[m.npcId]) || { icon: '', name: '战术指挥部', role: '任务', color: '#2cf4ff', quote: '' };
       const cat = (GameData.MISSION_CATEGORIES || []).find(c => c.id === (m.category || 'npc')) || { id: 'all', name: '委托' };
-      const cur = Math.min(m.target, prog[m.stat] || 0);
-      const pct = Math.min(100, Math.round((cur / m.target) * 100));
-      const isDone = cur >= m.target;
-      const isClaimed = claimed.includes(m.id);
+      const { progress: cur, claimed: isClaimed, claimable } = GameStorage.getMissionStatus(m, now);
+      const pct = Math.round((cur / m.target) * 100);
+      const status = isClaimed ? '已领取' : claimable ? '可领取' : cur < m.target ? `尚需 ${m.target - cur}` : '等待当前周期';
       const starN = m.stars || 1;
       const stars = '★'.repeat(starN) + '☆'.repeat(Math.max(0, 5 - starN));
       const npcOpId = (npc.avatar && (npc.avatar.match(/portrait_([a-z]+)\./i) || [])[1]) || 'phantom';
@@ -10743,17 +10878,17 @@ window.GameUI = (function () {
             </div>
             <span class="mission-cat-tag">${mCatIcon(cat.id)} ${cat.name}</span>
           </div>
-          <div class="mission-quote">${npc.quote || ''}</div>
+          <div class="mission-quote">${m.npcId === 'zero' && zeroKnows ? '“……那段录音你也听过了？别告诉别人。”' : npc.quote || ''}</div>
           <div style="font-weight:800;font-size:13.5px;">${m.title} <span class="mission-stars">${stars}</span></div>
           <div style="font-size:11.5px;color:var(--muted);">${m.desc}</div>
           <div class="mission-prog-bar"><div class="mission-prog-fill" style="width:${pct}%"></div></div>
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <span style="font-size:11px;color:var(--cyan);font-weight:800;font-family:'JetBrains Mono',monospace;">${cur}/${m.target}</span>
-            <span style="font-size:10px;color:var(--muted);">${isDone ? '可领取' : `尚需 ${m.target - cur}`}</span>
+            <span style="font-size:10px;color:var(--muted);">${status}</span>
           </div>
           <div class="mission-rw-chips">${rwChips.join('')}</div>
-          <button class="${isDone && !isClaimed ? 'btn-primary-glow sm-btn' : 'btn-outline'}" style="width:100%;margin-top:4px;" data-claim-mission="${m.id}" ${(!isDone || isClaimed) ? 'disabled' : ''}>
-            ${isClaimed ? '已领取' : (isDone ? '领取奖励' : '进行中')}
+          <button class="${claimable ? 'btn-primary-glow sm-btn' : 'btn-outline'}" style="width:100%;margin-top:4px;" data-claim-mission="${m.id}" ${claimable ? '' : 'disabled'}>
+            ${isClaimed ? '已领取' : (claimable ? '领取奖励' : '进行中')}
           </button>
         </div>
       `;
@@ -10765,27 +10900,15 @@ window.GameUI = (function () {
         const m = GameData.MISSIONS.find(x => x.id === mid);
         if (!m) return;
         const s = GameStorage.get();
-        if (s.missions.claimed.includes(mid)) return;
-        s.missions.claimed.push(mid);
-        if (m.reward.bpXp) {
-          if (!s.battlePass) s.battlePass = { xp: 0, premium: false, claimedFree: [], claimedPaid: [] };
-          s.battlePass.xp = (s.battlePass.xp || 0) + m.reward.bpXp;
+        if (!GameStorage.getMissionStatus(m).claimable) {
+          renderMissionsTab();
+          return;
         }
+        grantMission(m);
         let ticketMsg = '';
         if (m.reward.ticket) {
-          if (!s.gearTickets) s.gearTickets = { basic: 1, elite: 0, legend: 0, lastBasicRefillAt: Date.now() };
-          s.gearTickets[m.reward.ticket.tier] = (s.gearTickets[m.reward.ticket.tier] || 0) + (m.reward.ticket.amt || 1);
           const tkName = (GameData.GEAR_TICKETS && GameData.GEAR_TICKETS[m.reward.ticket.tier]) ? GameData.GEAR_TICKETS[m.reward.ticket.tier].name : '战备券';
           ticketMsg = `\n🎟️ 获得 ${tkName} ×${m.reward.ticket.amt || 1}（可在大厅/仓库直接一键配装）！`;
-        }
-        if (m.reward.credits || m.reward.diamonds) {
-          GameStorage.addMail({
-            title: `📋 任务完成奖励：${m.title}`,
-            body: `您完成了任务【${m.title}】！星尘币/蚀晶奖励已送达邮箱，战备券与手册积分已直接到账！`,
-            credits: m.reward.credits || 0,
-            diamonds: m.reward.diamonds || 0,
-            from: (GameData.NPCS[m.npcId] && GameData.NPCS[m.npcId].name) || '任务中心'
-          });
         }
         GameStorage.save();
         GameAudio.lootReveal('gold');
@@ -10819,13 +10942,13 @@ window.GameUI = (function () {
         });
         if (bCrd) bCrd.addEventListener('click', () => {
           const s = GameStorage.get();
-          if ((s.credits || 0) < cfg.creditsPrice) return alert(`✦ 星尘币不足（需要 ${cfg.creditsPrice.toLocaleString()} 星尘币）！`);
+          if ((s.credits || 0) < cfg.creditsPrice) return alert(`✦ 断层币不足（需要 ${cfg.creditsPrice.toLocaleString()} 断层币）！`);
           s.credits -= cfg.creditsPrice;
           s.ownedMegaphone = true;
           GameStorage.save();
           if (window.GameAudio && GameAudio.cyberMegaphone) GameAudio.cyberMegaphone();
           refreshLobby();
-          alert('📢 恭喜使用星尘币解锁【赛博朋克 · 故障杂音喇叭】！现在可以随时向全服发广播啦！');
+          alert('📢 恭喜使用断层币解锁【赛博朋克 · 故障杂音喇叭】！现在可以随时向全服发广播啦！');
         });
       } else {
         megaEl.innerHTML = `
@@ -10875,12 +10998,22 @@ window.GameUI = (function () {
       const d = await r.json();
       GameData.sanitizePayload(d);
       if (r.ok && d.ok && Array.isArray(d.mailbox)) {
+        if (GameAuth.getToken() !== token) return;
+        if (d.rev !== GameAuth.getCloudRev()) {
+          await GameAuth.refreshCloudSave();
+          return;
+        }
         const s = GameStorage.get();
         if (!Array.isArray(s.mailbox)) s.mailbox = [];
         const localIds = new Set(s.mailbox.map(m => m.id));
+        const clearedIds = new Set(s.clearedClaimedMailIds || []);
         let added = false;
         d.mailbox.forEach(m => {
-          if (m && m.id && !localIds.has(m.id)) { s.mailbox.unshift(m); added = true; }
+          if (m && m.id && !localIds.has(m.id) && !clearedIds.has(m.id)) {
+            s.mailbox.unshift(m);
+            localIds.add(m.id);
+            added = true;
+          }
         });
         if (added) {
           GameStorage.save(false);
@@ -10909,7 +11042,7 @@ window.GameUI = (function () {
             <div style="font-weight:800;font-size:13.5px;color:${m.claimed ? 'var(--muted)' : '#fff'};">${escHtml(m.title)}</div>
             <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${escHtml(m.body)}</div>
             <div class="mail-attach">
-              ${m.credits ? `<span style="color:#ffd038;">✦ ${Number(m.credits).toLocaleString()} 星尘币</span>` : ''}
+              ${m.credits ? `<span style="color:#ffd038;">✦ ${Number(m.credits).toLocaleString()} 断层币</span>` : ''}
               ${m.diamonds ? `<span style="color:#ff5ca8;">◈ ${Number(m.diamonds).toLocaleString()} 蚀晶</span>` : ''}
               ${m.item ? `<span style="color:var(--cyan);">📦 ${escHtml(m.item.name)}</span>` : ''}
               <span style="color:var(--muted);font-weight:400;margin-left:auto;">${escHtml(m.from || '系统')} · ${timeStr}</span>
@@ -10956,7 +11089,7 @@ window.GameUI = (function () {
         GameAudio.lootReveal('gold');
         renderMailbox();
         refreshLobby();
-        alert(`✨ 已一键领取 ${res.count} 封邮件！共获得 ✦${res.credits.toLocaleString()} 星尘币、◈${res.diamonds.toLocaleString()} 蚀晶！`);
+        alert(`✨ 已一键领取 ${res.count} 封邮件！共获得 ✦${res.credits.toLocaleString()} 断层币、◈${res.diamonds.toLocaleString()} 蚀晶！`);
       });
     }
     if (clearBtn) {
@@ -12046,7 +12179,7 @@ window.GameUI = (function () {
               ${[
                 ['射击间隔', m.intervalMs + 'ms'], ['射速', m.w.rpm + ' RPM'],
                 ['开火模式', m.w.auto ? '自动' : '单发'], ['每发弹丸', m.w.pellets || 1],
-                ['近距爆头', Math.round(m.w.damage * m.headMult)], ['备弹', m.w.reserve],
+                [m.w.type === 'SHOTGUN' ? '单粒爆头' : '近距爆头', Math.round(m.w.damage * m.headMult)], ['备弹', m.w.reserve],
                 ['弹匣容量', m.w.magSize], [m.w.type === 'SHOTGUN' ? '装填一发' : '换弹时间', m.w.reloadTime + 's'],
                 ['空仓装满', m.emptyReload + 's'], ['消音', m.w.silenced ? '是' : '否']
               ].map(([label,value]) => `<div style="display:flex;justify-content:space-between;gap:4px;"><span>${label}</span><b>${value}</b></div>`).join('')}
@@ -12397,8 +12530,8 @@ window.GameUI = (function () {
         const itemId = btn.dataset.exBuy;
         const listingId = btn.dataset.exListing || null;
         const estPrice = parseInt(btn.dataset.exPrice, 10) || 0;
-        const save = GameStorage.get();
-        if (save.credits < estPrice) return alert('✦ 星尘币不足，无法在交易行购买！');
+        let save = GameStorage.get();
+        if (save.credits < estPrice) return alert('✦ 断层币不足，无法在交易行购买！');
         const exItem = cachedExchangeItems.find(x => x.id === itemId);
         if (!exItem) return;
 
@@ -12412,24 +12545,22 @@ window.GameUI = (function () {
           w: exItem.w || 1, h: exItem.h || 1
         };
 
+        btn.disabled = true;
         try {
-          const r = await fetch(base + '/api/exchange/buy', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ itemId, listingId })
-          });
-          const d = await r.json();
-          if (!r.ok || !d.ok) return alert(d.message || '购买失败，请重试。');
+          const order = { itemId, listingId, maxPrice: estPrice };
+          const d = window.GameAuth && GameAuth.getToken()
+            ? await GameAuth.mutateCloudSave('/api/exchange/buy', order)
+            : await (await fetch(base + '/api/exchange/buy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(order) })).json();
+          if (!d.ok) return alert(d.message || '购买失败，请重试。');
           paidPrice = d.paidPrice;
           newPrice = d.newPrice;
           boughtItem = d.item;
         } catch {
-          exItem.currentPrice = Math.round(exItem.currentPrice * 1.022);
-          newPrice = exItem.currentPrice;
-        }
+          return alert('无法连接交易行服务器，请稍后再试。');
+        } finally { btn.disabled = false; }
 
-        if (save.credits < paidPrice) return alert('✦ 星尘币不足！');
-        save.credits -= paidPrice;
+        save = GameStorage.get();
+        save.credits = Math.max(0, save.credits - paidPrice);
         let deliveryMsg = '已直接放入 10×10 多人仓库';
         if (boughtItem.attSlot && boughtItem.attId) {
           GameStorage.addAttachment(boughtItem.attSlot, boughtItem.attId);
@@ -12477,6 +12608,13 @@ window.GameUI = (function () {
 
   function matchStashItemToExchangeId(stItem) {
     if (!stItem) return null;
+    // 交易所弹药按整盒（packSize）计价，散装不足整盒的弹药不按整盒匹配
+    if (stItem.gearType === 'ammo') {
+      const am = GameData.AMMO_TIERS && GameData.AMMO_TIERS[stItem.gearId];
+      const pack = (am && am.packSize) || 60;
+      const cnt = Number(stItem.ammoCount ?? stItem.ammoAmt) || 0;
+      if (cnt < pack) return null;
+    }
     if (stItem.gearId && cachedExchangeItems.some(x => x.id === stItem.gearId)) return stItem.gearId;
     if (stItem.id && cachedExchangeItems.some(x => x.id === stItem.id)) return stItem.id;
     const byName = cachedExchangeItems.find(x => x.name === stItem.name);
@@ -12665,7 +12803,7 @@ window.GameUI = (function () {
       const net = Math.max(100, askPrice - fee);
       GameStorage.addMail({
         title: `📤 交易行直售成交：${removed.name}`,
-        body: `您在交易行出售的【${removed.name}】已由系统做市商即时撮合成交！成交价 ✦${askPrice.toLocaleString()}，扣除 8% 佣金（✦${fee.toLocaleString()}），实收 ✦${net.toLocaleString()} 星尘币！`,
+        body: `您在交易行出售的【${removed.name}】已由系统做市商即时撮合成交！成交价 ✦${askPrice.toLocaleString()}，扣除 8% 佣金（✦${fee.toLocaleString()}），实收 ✦${net.toLocaleString()} 断层币！`,
         credits: net,
         from: '断层交易行'
       });
@@ -12674,7 +12812,7 @@ window.GameUI = (function () {
       GameAudio.lootReveal('gold');
       refreshLobby();
       renderExchangeSellSelect();
-      alert(`✅ 出售成功！【${removed.name}】已在交易行即时成交，扣除 8% 佣金后实收 ✦${net.toLocaleString()} 星尘币已发往「📮 邮箱」！`);
+      alert(`✅ 出售成功！【${removed.name}】已在交易行即时成交，扣除 8% 佣金后实收 ✦${net.toLocaleString()} 断层币已发往「📮 邮箱」！`);
       return;
     }
     const exItem = cachedExchangeItems.find(x => x.id === exId);
@@ -12684,19 +12822,14 @@ window.GameUI = (function () {
       return alert(`定价超出保护区间！允许范围：✦${exItem.minPrice.toLocaleString()} ~ ✦${exItem.maxPrice.toLocaleString()}`);
     }
     const save = GameStorage.get();
-    const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
     const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
     const durEl = document.getElementById('ex-sell-duration');
     const durationHours = durEl ? (Number(durEl.value) || 24) : 24;
 
     try {
-      const r = await fetch(base + '/api/exchange/list', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, itemId: exId, price: askPrice, durationHours, sellerName: save.nickname || '行者' })
-      });
-      const d = await r.json();
-      if (!r.ok || !d.ok) return alert(d.message || '挂单失败');
+      if (!token) return alert('请先登录账号再上架。');
+      const d = await GameAuth.mutateCloudSave('/api/exchange/list', { itemId: exId, price: askPrice, durationHours });
+      if (!d.ok) return alert(d.message || '挂单失败');
 
       // Permanently remove sold/listed item so it NEVER returns to stash or hand!
       if (kind === 'stash') {
@@ -12728,7 +12861,6 @@ window.GameUI = (function () {
     if (!(await showUiConfirm(`确定要将全部 ${tradables.length} 件仓库物品与闲置配件按当前实时均价一键上架交易行吗？\n上架后将永久移出仓库，等待买家购买成交后回款至邮箱！`, { title: '一键上架交易行', confirmText: '确认全部上架' }))) return;
 
     const save = GameStorage.get();
-    const base = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://sector-zero-game.onrender.com';
     const token = (window.GameAuth && GameAuth.getToken) ? GameAuth.getToken() : '';
     const durEl = document.getElementById('ex-sell-duration');
     const durationHours = durEl ? (Number(durEl.value) || 24) : 24;
@@ -12746,7 +12878,7 @@ window.GameUI = (function () {
         const net = Math.max(100, askP - fee);
         GameStorage.addMail({
           title: `📤 交易行直售成交：${removed.name}`,
-          body: `您在交易行一键出售的【${removed.name}】已由系统做市商即时撮合成交！实收 ✦${net.toLocaleString()} 星尘币！`,
+          body: `您在交易行一键出售的【${removed.name}】已由系统做市商即时撮合成交！实收 ✦${net.toLocaleString()} 断层币！`,
           credits: net,
           from: '断层交易行'
         });
@@ -12756,13 +12888,9 @@ window.GameUI = (function () {
       const exItem = cachedExchangeItems.find(x => x.id === t.exId);
       if (!exItem) continue;
       try {
-        const r = await fetch(base + '/api/exchange/list', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token, itemId: t.exId, price: exItem.currentPrice, durationHours, sellerName: save.nickname || '行者' })
-        });
-        const d = await r.json();
-        if (r.ok && d.ok) {
+        if (!token) break; // 游客不能上架给别人买
+        const d = await GameAuth.mutateCloudSave('/api/exchange/list', { itemId: t.exId, price: exItem.currentPrice, durationHours });
+        if (d.ok) {
           if (t.kind === 'stash') {
             const removed = save.stash.splice(t.idx, 1)[0];
             stripPartsBeforeSale(removed);
@@ -12785,21 +12913,24 @@ window.GameUI = (function () {
     alert(`⚡ 一键上架完成！共将 ${listed} 件物品/配件挂上交易行，等待买家购买成交后回款自动发往「📮 邮箱」！`);
   }
 
-  async function handleRecycleAllToBlackMarket() {
+  async function handleRecycleAllToBlackMarket(boxes = ['stash', 'soloStash']) {
     const save = GameStorage.get();
-    if (!save.stash || !save.stash.length) return alert('多人仓库空空如也，没有可回收至黑市的物品！');
+    const sellable = boxes.flatMap(k => (save[k] || []).filter(it => it && !it.bound));
+    const where = boxes.map(k => `${k === 'stash' ? '多人仓' : '单人仓'} ${(save[k] || []).filter(it => it && !it.bound).length} 件`).join('、');
+    if (!sellable.length) return alert('仓库里没有可以卖给黑市的物品。');
     const partsValue = it => it.gearType !== 'weapon' ? 0 : GameData.MOD_SLOTS.reduce((n, sl) => {
       const key = sl + ':' + (it.mods || {})[sl], att = GameData.getAttachment(sl, (it.mods || {})[sl]);
       return n + (att && !(save.boundParts[key] > 0) ? Math.round(att.price * 0.65) : 0);
     }, 0);
-    const rawTotal = save.stash.reduce((sum, it) => sum + (it.value || 0) + partsValue(it), 0);
+    const rawTotal = sellable.reduce((sum, it) => sum + (it.value || 0) + partsValue(it), 0);
     const recycleVal = Math.round(rawTotal * 0.75);
-    if (!(await showUiConfirm(`♻️ 一键回收至黑市：\n将回收多人仓库内全部 ${save.stash.length} 件物品（身上穿戴的装备不受影响），黑市按 75% 回收价结算 ✦${recycleVal.toLocaleString()} 星尘币发往邮箱。\n确定回收吗？`, { title: '一键回收至黑市', confirmText: '确认全部回收', danger: true }))) return;
-    const removedItems = save.stash.splice(0, save.stash.length);
+    if (!(await showUiConfirm(`♻️ 一键回收至黑市：\n将回收${where}（身上穿戴的装备不受影响），黑市按 75% 回收价结算 ✦${recycleVal.toLocaleString()} 断层币发往邮箱。\n确定回收吗？`, { title: '一键回收至黑市', confirmText: '确认全部回收', danger: true }))) return;
+    for (const k of boxes) save[k] = (save[k] || []).filter(it => it && it.bound);
+    const removedItems = sellable;
     removedItems.forEach(it => pruneOwnedIfGone(save, it));
     GameStorage.addMail({
       title: `♻️ 黑市一键回收结算（${removedItems.length} 件）`,
-      body: `您一键回收了多人仓库中的 ${removedItems.length} 件闲置装备与物资至黑市，回收款 ✦${recycleVal.toLocaleString()} 星尘币已到账，请查收！`,
+      body: `您一键回收了 ${where}闲置装备与物资至黑市，回收款 ✦${recycleVal.toLocaleString()} 断层币已到账，请查收！`,
       credits: recycleVal,
       from: '黑市回收商'
     });
@@ -12807,7 +12938,7 @@ window.GameUI = (function () {
     GameAudio.lootReveal('gold');
     refreshLobby();
     renderExchangeSellSelect();
-    alert(`♻️ 回收成功！${removedItems.length} 件物品已永久回收至黑市，✦${recycleVal.toLocaleString()} 星尘币已发至右上角「📮 邮箱」！`);
+    alert(`♻️ 回收成功！${removedItems.length} 件物品已永久回收至黑市，✦${recycleVal.toLocaleString()} 断层币已发至右上角「📮 邮箱」！`);
   }
 
   function renderThrowableSkinsPanel() {
@@ -13070,7 +13201,7 @@ window.GameUI = (function () {
         </div>
         <div class="tactical-eq-art">${artHtml}</div>
         <div class="tactical-eq-foot">
-          <span class="tactical-eq-name">${equipped ? (cfg.name || '').slice(0, 7) : '未装备'}</span>
+          <span class="tactical-eq-name" title="${equipped ? cfg.name || '' : ''}">${equipped ? cfg.name || '' : '未装备'}</span>
           <span>${footText}</span>
         </div>
         ${equipped && barPct > 0 ? `<div class="tactical-eq-bar"><i style="width:${Math.max(0, Math.min(100, barPct))}%"></i></div>` : ''}
@@ -13325,7 +13456,7 @@ window.GameUI = (function () {
             if (quickUseRaidItem(src, curIdx)) selectedRaidRef = null;
           } else if (window.GameEngine && GameEngine.equipRaidGear) {
             const gearId = String(curIt.gearId || curIt.unlockWeaponId || curIt.id || '').replace(/^gear_/, '');
-            const extra = { forceEquip: true, skinId: curIt.skinId, mods: curIt.mods, name: curIt.name, carried: !!curIt.carried, modCarried: curIt.modCarried };
+            const extra = { forceEquip: true, skinId: curIt.skinId, mods: curIt.mods, name: curIt.name, carried: !!curIt.carried, fromRoom: !!curIt.fromRoom, modCarried: curIt.modCarried };
             curG.items.splice(curIdx, 1);
             if (!GameEngine.equipRaidGear(kind, gearId, extra)) {
               curG.items.splice(curIdx, 0, curIt);
@@ -13661,7 +13792,7 @@ window.GameUI = (function () {
       const slot = it.attSlot || (typeof GameData.findAttachmentSlot === 'function' ? GameData.findAttachmentSlot(gearId) : '');
       if (!gearId || !slot) return false;
       grid.items.splice(idx, 1);
-      if (GameEngine.equipRaidGear('attachment', gearId, { attSlot: slot, name: it.name, carried: !!it.carried }) !== false) {
+      if (GameEngine.equipRaidGear('attachment', gearId, { attSlot: slot, name: it.name, carried: !!it.carried, fromRoom: !!it.fromRoom }) !== false) {
         const slotName = (GameData.MOD_SLOT_NAMES || {})[slot] || '配件';
         showDropBanner(`✅ 已把【${it.name}】装上主武器「${slotName}」槽`);
         if (GameAudio.lootReveal) GameAudio.lootReveal(it.rarity || 'gold');
@@ -13677,7 +13808,7 @@ window.GameUI = (function () {
       const magId = String(it.gearId || it.id || '').replace(/^gear_/, '');
       if (!magId || !(GameData.MAGAZINES || {})[magId]) return false;
       grid.items.splice(idx, 1);
-      if (GameEngine.equipRaidGear('magazine', magId, { name: it.name, rounds: it.rounds, ammoCount: it.rounds, carried: !!it.carried }) !== false) {
+      if (GameEngine.equipRaidGear('magazine', magId, { name: it.name, rounds: it.rounds, ammoCount: it.rounds, carried: !!it.carried, fromRoom: !!it.fromRoom }) !== false) {
         showDropBanner(`✅ 已装上【${it.name}】`);
         if (GameAudio.uiClick) GameAudio.uiClick();
         renderRaidGrids();
@@ -13697,7 +13828,7 @@ window.GameUI = (function () {
       const cnt = Math.max(0, Number(it.ammoCount || it.ammoAmt) || 0);
       if (!ammoId || cnt <= 0) return false;
       grid.items.splice(idx, 1);
-      if (GameEngine.equipRaidGear('ammo', ammoId, { ammoCount: cnt, ammoAmt: cnt, name: it.name, carried: !!it.carried, _rigPreloaded: !!it._rigPreloaded }) !== false) {
+      if (GameEngine.equipRaidGear('ammo', ammoId, { ammoCount: cnt, ammoAmt: cnt, name: it.name, carried: !!it.carried, fromRoom: !!it.fromRoom, _rigPreloaded: !!it._rigPreloaded }) !== false) {
         showDropBanner(`🔥 已把【${it.name}】${cnt} 发并入备弹`);
         if (GameAudio.uiClick) GameAudio.uiClick();
         renderRaidGrids();
@@ -13739,7 +13870,7 @@ window.GameUI = (function () {
       const gearId = String(it.gearId || it.unlockWeaponId || it.id || '').replace(/^gear_/, '');
       if (gearId) {
         const willOverflow = previewEquipOverflow(kind);
-        const extra = { forceEquip: true, skinId: it.skinId, mods: it.mods, name: it.name, carried: !!it.carried, modCarried: it.modCarried };
+        const extra = { forceEquip: true, skinId: it.skinId, mods: it.mods, name: it.name, carried: !!it.carried, fromRoom: !!it.fromRoom, modCarried: it.modCarried };
         grid.items.splice(idx, 1);
         if (GameEngine.equipRaidGear(kind, gearId, extra)) {
           if (willOverflow) showDropBanner('⚠️ 背包已满，替换下来的旧装备已被丢到地面！');
@@ -13855,7 +13986,7 @@ window.GameUI = (function () {
     if (curCrate) {
       renderGridElement(crateEl, { cols: curCrate.cols || 4, rows: curCrate.rows || 4, items: curCrate.items }, 'crate');
     } else if (crateEl) {
-      crateEl.innerHTML = `<div style="opacity:0.4;padding:14px;font-size:11.5px;">${uiIcon('ico-crate')} 暂无打开容器</div>`;
+      crateEl.innerHTML = `<div style="grid-column:1/-1;white-space:nowrap;opacity:0.4;padding:14px;font-size:11.5px;">${uiIcon('ico-crate')} 暂无打开容器</div>`;
     }
 
     renderRaidItemDetail(selectedRaidRef);
@@ -13874,8 +14005,208 @@ window.GameUI = (function () {
     }
   }
 
+  // ==================== 中途离开与补结算 ====================
+  // 突袭中途离开等于阵亡：先把代价讲清楚再问一次；刚进场没动过手可以直接走
+  async function leaveMatch() {
+    const t = GameEngine.leaveTerms();
+    if (t.kind === 'lost') {
+      const text = [
+        '现在离开按阵亡结算：',
+        t.gear.length ? `· 失去装备：${t.gear.join('、')}` : '· 身上没有装备可失去',
+        t.loot ? `· 失去本局战利品 ✦${t.loot.toLocaleString()}` : '',
+        t.rp ? `· 排位分 ${t.rp}` : (t.novice ? '· 新手保护，不扣排位分' : ''),
+        t.safe ? `· 安全箱里的 ${t.safe} 件会保留` : ''
+      ].filter(Boolean).join('\n');
+      if (!await showUiConfirm(text, { title: '中途离开突袭？', confirmText: '离开并结算', cancelText: '继续战斗', danger: true })) return;
+    }
+    GameEngine.leaveRaid();
+  }
+
+  let openRaidTimer = null;
+  // 存档里还有没结算的突袭：确定已经中断才补结算；可能还在别的分页或设备上进行就先等
+  // 新手保护局阵亡后欠的那套装备，只补一次，也不动战备券
+  function claimNoviceKit() {
+    const s = GameStorage.get();
+    if (!s.noviceKitDue || !window.__rearm || (GameEngine.isRunning && GameEngine.isRunning())) return;
+    s.noviceKitDue = false;
+    if (s.equippedWeapon) return GameStorage.save();
+    window.__rearm.kit();
+    showUiToast('新手保护：已免费补上一套基础装备', 'success');
+  }
+  function checkOpenRaid() {
+    if (GameEngine.isRunning && GameEngine.isRunning()) return false;
+    const state = GameStorage.openRaidState();
+    if (state === 'none') return false;
+    if (state === 'wait') {
+      clearTimeout(openRaidTimer);
+      openRaidTimer = setTimeout(refreshLobby, 13000);
+      return true;
+    }
+    showLeftRaid(GameStorage.settleOpenRaid());
+    return false;
+  }
+  function showLeftRaid(r) {
+    if (!r) return;
+    if (r.kind === 'free') return showUiToast('上次突袭刚进场就中断了，装备没有损失', 'success');
+    setTimeout(() => {
+      document.getElementById('mode-gateway-modal').classList.add('hidden');
+      applyLockedMode('extraction');
+      refreshLobby();
+      showResult({
+        success: false, badge: '突袭中断', title: '上次突袭没有打完，按阵亡结算', modeKey: 'extraction',
+        stats: [
+          { label: '损失装备', value: (r.lost.length ? r.lost.join('、') : '无') + (r.lostItems ? `，另有 ${r.lostItems} 件物品` : '') },
+          { label: '安全箱保全', value: r.kept.length + ' 件' },
+          { label: '断层突袭排位分', value: r.rp ? `${r.rp} 分` : '不扣分' },
+          ...r.lines
+        ],
+        items: r.kept.filter(i => i && i.name)
+      });
+    }, 0);
+  }
+
+  // ==================== 结算页：再战与领奖 ====================
+  function relaunchLast(skipCheck = false) {
+    document.getElementById('result-overlay').classList.add('hidden');
+    const meta = (GameEngine.getLastMatchMeta && GameEngine.getLastMatchMeta()) || {};
+    const m = meta.mode || 'extraction';
+    GameEngine.stopToLobby();
+    window.__skipPredeployOnce = skipCheck;
+    try {
+      // 保留玩家上一局的單人／多人選擇：單人局重開仍走單人（不誤丟進連線佇列），斷層突襲必經戰備核查防止陣亡後裸裝進場
+      if (!meta.wasMultiplayer && m !== 'duel') {
+        const sBtn = document.getElementById({ extraction: 'btn-zone-solo-ext', arena: 'btn-zone-solo-arena', bomb: 'btn-zone-solo-bomb', br: 'btn-zone-solo-br' }[m] || 'btn-zone-solo-ext');
+        if (sBtn) { sBtn.click(); return; }
+      }
+      const qBtn = document.getElementById({ extraction: 'btn-mp-quick-ext', arena: 'btn-mp-quick-arena', bomb: 'btn-mp-quick-bomb', br: 'btn-mp-quick-br', duel: 'btn-duel-create-room' }[m] || 'btn-mp-quick-ext');
+      if (qBtn && GameNet && GameNet.isConnected && GameNet.isConnected()) { qBtn.click(); return; }
+      const policy = getModeRankPolicy(m);
+      if (!policy.allowAiMatch) return showToast(`👑 ${policy.tierIcon}${policy.tierName}(${policy.rp}RP) 高段位排位禁止匹人机，请等待联机重连或关闭排位开关！`);
+      const sqOpts = getLobbySquadOptions();
+      const mp = document.getElementById('mp-create-map') ? document.getElementById('mp-create-map').value : (selectedMapId || 'cargo_bay');
+      const go = () => GameEngine.start(m, null, mp, { ...sqOpts, aiBackfill: true, ...(m === 'extraction' ? { difficulty: ensureValidExtractDiff(mp) } : {}) });
+      if (m === 'extraction' && window.__checkPreDeployAndLaunch) window.__checkPreDeployAndLaunch(mp, go);
+      else go();
+    } finally {
+      window.__skipPredeployOnce = false;
+    }
+  }
+
+  // 阵亡后点一下就配好装备并直接开下一局
+  function renderRearm(show) {
+    const box = document.getElementById('result-rearm');
+    box.classList.toggle('hidden', !show);
+    if (!show) { box.innerHTML = ''; return; }
+    const s = GameStorage.get(), money = s.credits || 0;
+    const tk = window.__ensureAndRefillGearTickets(s), novice = GameEngine.noviceRaidsLeft();
+    const light = GameData.DEFAULT_KITS[0], last = s.lastRaidKit;
+    const lightCost = GameStorage.planKit(light).cost, lastCost = last ? GameStorage.planKit(last).cost : 0;
+    const stash = GameStorage.wearFromStash(false);
+    const own = Object.values(stash);
+    const coin = n => n ? '✦' + n.toLocaleString() : '免费';
+    const rows = [
+      s.noviceKitDue
+        ? { free: true, title: '免费基础装备再战', price: '免费', sub: `新手保护${novice ? `还有 ${novice} 局` : '最后一局的补装'}：步枪、护甲、头盔`, run: () => window.__rearm.kit() }
+        : { free: true, title: '免费战备券再战', price: '免费', sub: tk.basic ? `剩 ${tk.basic} 张，自动配一套` : `战备券用完了，${tk.nextRefillText}`, off: !tk.basic, run: () => window.__rearm.ticket() },
+      { free: true, title: '仅用仓库现有装备', price: '免费', sub: stash.weapon ? own.slice(0, 3).join('、') : (own.length ? `没有枪，只有${own.slice(0, 2).join('、')}` : '仓库没有装备，只能带刀进场'), run: () => GameStorage.wearFromStash() },
+      { title: '轻装整备', price: coin(lightCost), sub: money < lightCost ? `断层币不足，差 ✦${(lightCost - money).toLocaleString()}` : '步枪、一级护甲、120 发', off: money < lightCost, run: () => GameStorage.applyKit(light) },
+      { title: '恢复上次装备', price: last ? coin(lastCost) : '—', sub: !last ? '还没有出击记录' : money < lastCost ? `断层币不足，差 ✦${(lastCost - money).toLocaleString()}` : ((GameData.WEAPONS[last.weapon] || {}).name || '上次配置'), off: !last || money < lastCost, run: () => GameStorage.applyKit(last) }
+    ];
+    box.innerHTML = '<b>点一下就配好装备，直接开下一局</b>' + rows.map((r, i) =>
+      `<button type="button" data-rearm="${i}" class="${r.free ? 'free' : ''}" ${r.off ? 'disabled' : ''}>${r.title}<em>${r.price}</em><small>${escHtml(r.sub)}</small></button>`).join('');
+    box.querySelectorAll('[data-rearm]').forEach(b => b.addEventListener('click', () => {
+      GameAudio.uiClick();
+      const res = rows[+b.dataset.rearm].run();
+      if (res && res.ok === false) return renderRearm(true);
+      GameStorage.get().noviceKitDue = false;
+      relaunchLast(true);
+    }));
+  }
+
+  // 发放一项委托奖励。direct＝货币直接到账，不经过邮箱
+  function grantMission(m, direct = false) {
+    const s = GameStorage.get();
+    if (!GameStorage.getMissionStatus(m).claimable) return null;
+    s.missions.claimed.push(m.id);
+    if (m.reward.bpXp) {
+      if (!s.battlePass) s.battlePass = { xp: 0, premium: false, claimedFree: [], claimedPaid: [] };
+      s.battlePass.xp = (s.battlePass.xp || 0) + m.reward.bpXp;
+    }
+    if (m.reward.ticket) {
+      if (!s.gearTickets) s.gearTickets = { basic: 1, elite: 0, legend: 0, lastBasicRefillAt: Date.now() };
+      s.gearTickets[m.reward.ticket.tier] = (s.gearTickets[m.reward.ticket.tier] || 0) + (m.reward.ticket.amt || 1);
+    }
+    if (direct) {
+      s.credits += m.reward.credits || 0;
+      s.diamonds = (s.diamonds || 0) + (m.reward.diamonds || 0);
+    } else if (m.reward.credits || m.reward.diamonds) {
+      GameStorage.addMail({
+        title: `📋 任务完成奖励：${m.title}`,
+        body: `您完成了任务【${m.title}】！断层币与蚀晶奖励已送达邮箱，战备券与手册积分已直接到账！`,
+        credits: m.reward.credits || 0,
+        diamonds: m.reward.diamonds || 0,
+        from: (GameData.NPCS[m.npcId] && GameData.NPCS[m.npcId].name) || '任务中心'
+      });
+    }
+    return m.reward;
+  }
+  function grantPassTier(tier, track) {
+    const bp = GameStorage.get().battlePass, list = track === 'free' ? bp.claimedFree : bp.claimedPaid;
+    if (list.includes(tier.lv) || (track !== 'free' && !bp.premium)) return false;
+    grantBattlePassReward(tier[track === 'free' ? 'free' : 'paid']);
+    list.push(tier.lv);
+    return true;
+  }
+  function claimableRewards() {
+    const s = GameStorage.get(), now = Date.now(), bp = s.battlePass || {};
+    const lv = GameData.getBattlePassProgress ? GameData.getBattlePassProgress(bp.xp || 0).lv : 1;
+    const tiers = (GameData.BATTLE_PASS_TIERS || []).filter(t => t.lv <= lv);
+    return {
+      missions: (GameData.MISSIONS || []).filter(m => GameStorage.getMissionStatus(m, now).claimable),
+      free: tiers.filter(t => !(bp.claimedFree || []).includes(t.lv)),
+      paid: bp.premium ? tiers.filter(t => !(bp.claimedPaid || []).includes(t.lv)) : []
+    };
+  }
+  // 结算页一键领取：委托给的手册积分可能再升一级，所以手册奖励后算
+  function claimAllRewards() {
+    const s = GameStorage.get(), before = { c: s.credits, d: s.diamonds || 0 };
+    let n = claimableRewards().missions.filter(m => grantMission(m, true)).length;
+    const again = claimableRewards();
+    n += again.free.filter(t => grantPassTier(t, 'free')).length + again.paid.filter(t => grantPassTier(t, 'paid')).length;
+    GameStorage.save();
+    GameAudio.lootReveal('gold');
+    return { n, credits: s.credits - before.c, diamonds: (s.diamonds || 0) - before.d };
+  }
+
   // ==================== RESULT MODAL ====================
+  // 阵亡复盘：左边俯视图，右边写清楚从哪打来、伤害怎么组成
+  function renderRecap(r) {
+    const box = document.getElementById('result-recap');
+    box.classList.toggle('hidden', !r);
+    if (!r) return box.replaceChildren();
+    const row = (k, v) => v ? `<dt>${k}</dt><dd>${escHtml(v)}</dd>` : '';
+    box.innerHTML = `
+      <div class="recap-map"></div>
+      <div class="recap-info">
+        <b>死亡复盘</b>
+        <dl>
+          ${row('击败你的人', [r.by, r.weapon, r.head && '爆头'].filter(Boolean).join(' · '))}
+          ${row('最后一击来自', r.from)}
+          ${row('对手当时在', r.where)}
+          ${row('你受到的伤害', `${r.sec} 秒内共 ${r.total}`)}
+        </dl>
+        <ul>${r.parts.map(p => `<li><span>${escHtml(p.by)} · ${p.kind} ×${p.hits}</span><em>${p.dmg}</em><i style="width:${p.pct}%"></i></li>`).join('')}</ul>
+      </div>`;
+    box.firstElementChild.appendChild(r.canvas());
+  }
+
   function showResult(data) {
+    const profile = GameStorage.get();
+    if ((profile.tutorialDone || profile.tutorialRewardClaimed) && !profile.firstMatchCompleted && !GameEngine.getLastMatchMeta().isTutorial) {
+      profile.firstMatchCompleted = true;
+      if (profile.missions.progress.matches > 1 || profile.stats.raids > 1 || profile.stats.duelWins > 1) profile.modeGatewayIntroduced = true;
+      GameStorage.save();
+    }
     stopSearchTimer();
     if (document.pointerLockElement && document.exitPointerLock) {
       try { document.exitPointerLock(); } catch { }
@@ -13884,7 +14215,7 @@ window.GameUI = (function () {
     const gc = document.getElementById('game-canvas');
     if (gc) gc.style.cursor = 'auto';
     // Force-close scope & in-match overlays so nothing ever blocks clicking the result screen!
-    ['scope-overlay', 'pause-overlay', 'inventory-overlay', 'tactical-map-overlay', 'extract-cinematic-banner', 'mobile-controls'].forEach(id => {
+    ['scope-overlay', 'pause-overlay', 'inventory-overlay', 'tactical-map-overlay', 'mobile-controls'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.classList.add('hidden');
     });
@@ -13897,6 +14228,8 @@ window.GameUI = (function () {
       <div class="res-stat-box${String(s.value).length > 22 ? ' long' : ''}"><span>${s.label}</span><b>${s.value}</b></div>
     `).join('');
 
+    renderRecap(data.recap);
+
     // 結算成長感知：段位升階差距＋S1手冊升階差距＋可領取獎勵直達入口
     const progBox = document.getElementById('result-progression-box');
     if (progBox) {
@@ -13904,8 +14237,7 @@ window.GameUI = (function () {
       const mKey = data.modeKey || (GameEngine.getMode ? GameEngine.getMode() : 'extraction');
       const rows = [];
       if (mKey !== 'duel' && GameData.getRankInfo) {
-        const rMap = (save.stats && save.stats.rankByMode) || {};
-        const curRp = Math.max(0, Number(rMap[mKey] != null ? rMap[mKey] : (save.stats && save.stats.rankPoints) || 100));
+        const curRp = GameStorage.rankOf(mKey, save);
         const rInfo = GameData.getRankInfo(curRp);
         if (rInfo && rInfo.cur) {
           const needRp = rInfo.next ? Math.max(0, rInfo.next.minRp - curRp) : 0;
@@ -13923,40 +14255,33 @@ window.GameUI = (function () {
         const sub = bp.nextNeed > 0 ? `距离 Lv.${bp.lv + 1} 领奖还差 ${needXp} XP` : '🎖️ 手册已满级';
         rows.push(`<div class="res-prog-row"><div class="res-prog-head"><b>🎖️ S1 赛季手册 Lv.${bp.lv}/${bp.maxLv}</b><span class="res-prog-sub">${sub}</span></div><div class="res-prog-track"><div class="res-prog-fill" style="width:${pct}%"></div></div></div>`);
       }
-      const mProg = (save.missions && save.missions.progress) || {};
-      const mClaimed = (save.missions && save.missions.claimed) || [];
-      const claimMissions = (GameData.MISSIONS || []).filter(m => !mClaimed.includes(m.id) && (mProg[m.stat] || 0) >= m.target).length;
-      const bpNow = GameData.getBattlePassProgress ? GameData.getBattlePassProgress((save.battlePass && save.battlePass.xp) || 0) : { lv: 1 };
-      const cFree = (save.battlePass && save.battlePass.claimedFree) || [];
-      const cPaid = (save.battlePass && save.battlePass.claimedPaid) || [];
-      const isPrem = !!(save.battlePass && save.battlePass.premium);
-      const claimBp = (GameData.BATTLE_PASS_TIERS || []).filter(t => t.lv <= bpNow.lv && (!cFree.includes(t.lv) || (isPrem && !cPaid.includes(t.lv)))).length;
-      const totalClaimable = claimMissions + claimBp;
-      if (totalClaimable > 0) {
-        const jumpTab = claimMissions > 0 ? 'missions' : 'topup';
-        rows.push(`<button type="button" id="btn-result-claim-jump" class="res-prog-claim-btn" data-jump="${jumpTab}">🎁 已有 ${totalClaimable} 项${claimMissions > 0 && claimBp > 0 ? '委托与手册' : (claimMissions > 0 ? '每日委托' : '赛季手册')}奖励可领 → 回大厅立即领取</button>`);
-      }
       if (rows.length > 0) {
         progBox.innerHTML = rows.join('');
         progBox.classList.remove('hidden');
-        const cj = document.getElementById('btn-result-claim-jump');
-        if (cj) {
-          cj.onclick = () => {
-            GameAudio.uiClick();
-            document.getElementById('result-overlay').classList.add('hidden');
-            GameEngine.stopToLobby();
-            const navBtn = document.querySelector(`.nav-btn[data-tab="${cj.dataset.jump}"]`);
-            if (navBtn) navBtn.click();
-          };
-        }
       } else {
         progBox.innerHTML = '';
         progBox.classList.add('hidden');
       }
     }
 
-    // 斷層突襲陣亡才掉裝備：直接給整裝入口
-    document.getElementById('btn-result-kit').classList.toggle('hidden', data.success || GameEngine.getMode() !== 'extraction');
+    // 可领的委托与手册奖励：按钮固定在底部，不用滚动也不用回大厅
+    const cj = document.getElementById('btn-result-claim-jump'), ready = claimableRewards();
+    const readyN = ready.missions.length + ready.free.length + ready.paid.length;
+    cj.classList.toggle('hidden', !readyN);
+    cj.disabled = false;
+    cj.textContent = `🎁 领取 ${readyN} 项${[ready.missions.length && '委托', (ready.free.length || ready.paid.length) && '赛季手册'].filter(Boolean).join('与')}奖励`;
+    cj.onclick = () => {
+      const got = claimAllRewards();
+      cj.disabled = true;
+      cj.textContent = `✅ 已领取 ${got.n} 项${got.credits ? ` · ✦${got.credits.toLocaleString()}` : ''}${got.diamonds ? ` · ◈${got.diamonds.toLocaleString()}` : ''}`;
+      if (!document.getElementById('result-rearm').classList.contains('hidden')) renderRearm(true);
+    };
+
+    // 斷層突襲陣亡才掉裝備：直接給四種再戰方式，不用回大廳整裝
+    const lostRaid = !data.success && (data.modeKey || GameEngine.getMode()) === 'extraction';
+    document.getElementById('btn-result-kit').classList.toggle('hidden', !lostRaid);
+    document.getElementById('btn-result-again').classList.toggle('hidden', lostRaid);
+    renderRearm(lostRaid);
 
     const lootList = document.getElementById('result-loot-list');
     if (data.items && data.items.length > 0) {
@@ -13964,7 +14289,7 @@ window.GameUI = (function () {
         `<span class="res-loot-chip rarity-${it.rarity}">${it.icon} ${it.name} (✦${it.value.toLocaleString()})</span>`
       ).join('');
     } else {
-      lootList.innerHTML = '';
+      lootList.textContent = data.success && data.modeKey === 'extraction' ? '这局没有带出战利品，下次记得先搜箱子' : '';
     }
 
     const resOv = document.getElementById('result-overlay');
@@ -13983,73 +14308,60 @@ window.GameUI = (function () {
     curCrate = null;
   }
 
-  // ==================== 4-STEP INTERACTIVE BEGINNER TUTORIAL ====================
-  const TUTORIAL_STEPS = [
-    {
-      title: '🎒 第 1 步：硬核全自配装备（系统不送枪）',
-      body: '• 进入 <b>「📈 交易行」</b> 或仓库快捷购买，用初始 <b>断层币</b> 购买并穿戴：<b>主武器 + 头盔 + 护甲 + 背包 + 穿甲弹药</b>。<br/>• 在 <b>「🎒 整备仓库」</b> 中间的人形拉线图检查防护（红色虚线 = 缺少装备）。<br/>• 断层突袭阵亡会掉落身上穿戴的装备，高价值遗物请放进 <b>相位安全箱</b>！'
-    },
-    {
-      title: '🕹️ 第 2 步：电脑 & 手机全功能操作',
-      body: '• <b>电脑键鼠</b>：<code>WASD</code> 移动 · <code>左/右键</code> 开火/开镜 · <code>C/Ctrl</code> 滑铲 · <code>F</code> 检视枪皮/星刃 · <code>Q</code> 行者技能 · <code>6/7/8</code> 手雷/闪光/烟雾 · <code>~</code> 调出鼠标。<br/>• <b>手机触控</b>：左手摇杆 + 右手划屏瞄准，支持一键开火、滑铲、投掷、聊天与 <b>👁️ 检视枪皮/刀皮</b>！随时可在「⚙️ 设置」自由拖拽改键。'
-    },
-    {
-      title: '🌌 第 3 步：四大独创 3D 玩法模式',
-      body: '• <b>断层突袭</b>：穿 3D 裂隙传送门瞬间转点、低重力潮汐超级跳、召唤 3D 跃迁光柱撤离！<br/>• <b>5v5 星核爆破</b>：打爆 α/β 塔能量护盾发生器破门安包，击杀敌人加速引爆 -4 秒！<br/>• <b>4v4 星穹演武</b>：抢中央 3D 星核双倍分，击杀自动夺取敌方 +30 发弹药并可按 E 捡枪！<br/>• <b>1v1 宿命单挑</b>：3D 猩红力场缩圈 + 5 阶段武器自动进化轮换！'
-    },
-    {
-      title: '🎯 第 4 步：新手起手推荐路线',
-      body: '• 1️⃣ 先去 <b>「📈 交易行」</b> 或仓库快捷买一把步枪 + Lv1 套装与弹药（或直接使用战备券一键出装）；<br/>• 2️⃣ 点击顶部 <b>「🎯 3D 靶场」</b> 练极速拉枪/跟枪挑战（白赚断层币 + 零损耗）；<br/>• 3️⃣ 也可以在 <b>「🎁 补给与手册」</b> 免费领蚀晶体验五级夜光枪皮与行者专属皮肤！'
-    }
-  ];
-
+  // ==================== MODE GUIDES ====================
   const MODE_TUTORIAL_ORDER = ['extraction', 'arena', 'bomb', 'duel', 'controls'];
   let tutModeKey = 'extraction';
 
   function getModeTutorialContent(modeKey) {
-    const k = (act) => (window.GameStorage && GameStorage.formatKeyCode) ? GameStorage.formatKeyCode(GameStorage.getKeybind(act)) : act;
+    const k = act => GameStorage.formatKeyCode(GameStorage.getKeybind(act));
+    const mobile = document.body.classList.contains('mobile-mode') || window.SZ_DEVICE?.isMobile;
+    const controls = (act, touchLabel) => mobile ? touchLabel : `[${k(act)}]`;
+    const interact = controls('interact', '互动键');
+    const inventory = controls('inventory', '背包键');
+    const buy = controls('buyMenu', '商店键');
     const guides = {
       extraction: {
         badge: '🌌 断层突袭 · 撤离教程',
         title: '🌌 断层突袭（搜物资 · 专属经济）',
         body: `
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <div><b>1️⃣ 战前整备与战备券：</b>出击前在「🎒 仓库」或「♻️ 黑市」配置武器、护甲、头盔、弹药与医疗补给；没钱时可直接点大厅 <b>「基础/精锐/至尊战备券」</b> 一键免费配装！</div>
-            <div><b>2️⃣ 搜刮与安全箱保护：</b>靠近物资箱或击败敌人按 <b>[${k('interact')}]</b> 搜刮，按 <b>[${k('inventory')}]</b> 打开 2D 网格背包。把高价值大金/大红珍宝拖入 <b>安全箱（2×2~3×3）</b>，即便阵亡也能 100% 带出！</div>
-            <div><b>3️⃣ 星蚀潮汐与终端拉闸：</b>对局中周期触发 <b>「🌌 星蚀低重力潮汐」</b> 可超级跳跃；破解地图上的雷达/医疗/金库终端可解锁西翼拉闸快撤点！</div>
-            <div><b>4️⃣ 成功撤离循环：</b>看准绿色 3D 跃迁光柱进入撤离区坚持倒计时即可带出全部战利品，去「📈 交易行」卖高价或存进「🏛️ 收藏馆」永久陈列！</div>
-          </div>`
+          <ul>
+            <li>按 <b>${interact}</b> 搜箱，按 <b>${inventory}</b> 打开背包。</li>
+            <li>贵重物放进安全箱，阵亡也能带走。出击前可在「仓库」检查装备，或去「黑市」购买。</li>
+            <li>进入撤离光柱，等倒计时结束再离开。带出的战利品可到「交易行」出售。</li>
+            <li>撤离点会随时间开关，地图上写着时间，免费的至少留一个。</li>
+            <li>风暴区会改变重力或视线：可以绕开，也可以拿来躲人。</li>
+            <li>用传送门会留下信号，带着红色遗物会定时暴露大致位置。</li>
+          </ul>`
       },
       arena: {
-        badge: '⚔️ 4v4 星穹演武 · 死斗教程',
-        title: '⚔️ 4v4 星穹演武（全配件免费 · 击杀超频）',
+        badge: '4v4 星穹演武',
+        title: '装备全免费，先到 25 杀',
         body: `
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <div><b>1️⃣ 零门槛全免费配装：</b>不花断层币、不耗仓库装备！全部 10 把枪械与 <b>全 7 槽位改装配件直接全解锁免费随便搭</b>！</div>
-            <div><b>2️⃣ 独创「⚡ 星穹超频」机制：</b>每次击杀立即激活 8 秒超频状态（<b>移速 +20% / 伤害 +15% / 护盾瞬间回复 +30</b>），越打越快越猛！</div>
-            <div><b>3️⃣ 战利品拾枪与制胜目标：</b>敌人阵亡会在地面掉落 3D 武器与弹药，按 <b>[${k('interact')}]</b> 可随时换枪；率先达成 <b>25 杀</b> 的小队获胜并赢得独立死斗排位分！</div>
-          </div>`
+          <ul>
+            <li>武器与改装免费，出击不耗仓库装备。</li>
+            <li>击杀后超频 8 秒，移速和伤害提升。</li>
+            <li>先到 25 杀的小队获胜。按 <b>${interact}</b> 可拾取掉落武器。</li>
+          </ul>`
       },
       bomb: {
-        badge: '💣 5v5 星核爆破 · 攻防拆包教程',
-        title: '💣 5v5 星核爆破（BO9 攻防 · 击杀加速引爆）',
+        badge: '5v5 星核爆破',
+        title: '攻守交替，先赢 5 回合',
         body: `
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <div><b>1️⃣ BO9 回合制与局内经济：</b>先赢 <b>5 回合</b> 获胜！每回合开局按 <b>[${k('buyMenu')}]</b> 打开回合算力商店购买装备、护甲与投掷物。</div>
-            <div><b>2️⃣ α / β 双点安包与拆包：</b>进攻方前往 α 或 β 裂隙塔按 <b>[${k('interact')}]</b> 安装星核爆破弹；防守方清除敌人后靠近爆破弹按 <b>[${k('interact')}]</b> 拆包！</div>
-            <div><b>3️⃣ 独创「⚡ 击杀充能加速引爆」：</b>安包后每击杀 1 名敌人，引爆倒计时立刻 <b>加速 -4 秒</b>，鼓励正面强攻与残局反打！</div>
-            <div><b>4️⃣ 专属枪械升级体系：</b>5v5 爆破是唯一需要积累武器经验/使用经验卡升级枪械解锁高级配件的硬核竞技模式，拥有独立爆破排位分。</div>
-          </div>`
+          <ul>
+            <li>回合开始按 <b>${buy}</b> 购买装备。</li>
+            <li>到 α 或 β 点按 <b>${interact}</b> 安包或拆包。</li>
+            <li>安包后每击杀 1 人，引爆倒数提前 4 秒。</li>
+          </ul>`
       },
       duel: {
-        badge: '🤺 1v1 宿命单挑 · 缩圈对决教程',
-        title: '🤺 1v1 宿命单挑（缩圈死斗 · 武器进化）',
+        badge: '1v1 宿命单挑',
+        title: '缩圈对决，先到 5 杀',
         body: `
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <div><b>1️⃣ 纯技术切磋零负担：</b>不设排位压力、不耗仓库装备，所有枪械与全配件直接解锁免费用！</div>
-            <div><b>2️⃣ 猩红力场实时缩圈：</b>战斗区域从 <b>48 米持续收缩至 12 米</b>，逼近正面刚枪、拒绝拖局！</div>
-            <div><b>3️⃣ 5 阶段武器进化 / 自选对枪：</b>可选择「进化模式」（每击杀 1 次自动切换下一阶段武器：步枪 → 冲锋 → 霰弹 → 磁爆左轮 → 光束狙击）或「自选模式」，先拿 <b>5 杀</b> 胜出！</div>
-          </div>`
+          <ul>
+            <li>对战场地持续缩小。</li>
+            <li>可自选武器，或开启进化玩法，每次击杀自动换枪。</li>
+            <li>率先击败对手 5 次获胜。</li>
+          </ul>`
       },
       controls: {
         badge: '⌨️ 键鼠操作 / 探头 / 3D 靶场速查',
@@ -14069,7 +14381,7 @@ window.GameUI = (function () {
 
   function openTutorialModal(force = false, modeKey = null) {
     const save = GameStorage.get();
-    if (!force && save.tutorialDone) return;
+    if (!force && (save.tutorialDone || save.tutorialRewardClaimed)) return;
     const modal = document.getElementById('tutorial-modal');
     if (!modal) return;
     const lockedMode = (typeof lockedGameMode !== 'undefined') ? lockedGameMode : null;
@@ -14877,10 +15189,10 @@ window.GameUI = (function () {
       if (onboardLaterBtn && onboardModal) {
         onboardLaterBtn.addEventListener('click', () => {
           GameAudio.uiClick();
-          const s = GameStorage.get();
-          s.tutorialDone = true;
-          GameStorage.save();
+          const reward = GameStorage.awardTutorialRewards(true);
           onboardModal.classList.add('hidden');
+          refreshLobby();
+          if (reward.basic) showUiToast('见面礼已到账：25,000 断层币和三张战备券。大厅「继续特训」随时能回来练', 'success');
         });
       }
 
@@ -14892,7 +15204,9 @@ window.GameUI = (function () {
         navigator.serviceWorker.addEventListener('controllerchange', () => {
           if (!hadSwController || reloaded) return;
           reloaded = true;
-          window.location.reload();
+          // 对局中不强制重整，回到大厅再更新
+          const go = () => (GameEngine.isRunning() ? setTimeout(go, 4000) : window.location.reload());
+          go();
         });
       }
       const localBuild = (GameData && GameData.APP_BUILD) || 1;
@@ -15011,7 +15325,19 @@ window.GameUI = (function () {
     modal.classList.remove('hidden');
   }
 
+  // 突袭还没打完就去参观会按阵亡结算，所以先挡下来；邀请会留在好友列表里
+  function canLeaveForHall() {
+    if (!GameEngine.isRunning()) return true;
+    if (GameEngine.leaveTerms().kind === 'lost') {
+      showUiToast('突袭还没打完，现在离开会丢装备。结束后到「好友 → 大厅邀请」进入', 'warn');
+      return false;
+    }
+    GameEngine.stopToLobby();
+    return true;
+  }
+
   function enterMy3DCollectionHall(inviteUidAfter = 0) {
+    if (!canLeaveForHall()) return;
     const hallData = buildMyHallData();
     const fModal = document.getElementById('friends-modal');
     if (fModal) fModal.classList.add('hidden');
@@ -15034,6 +15360,7 @@ window.GameUI = (function () {
     if (!window.GameNet || !GameNet.isConnected || !GameNet.isConnected()) {
       return alert('⚠️ 请先确保已连接联机服务器再前往好友收藏大厅！');
     }
+    if (!canLeaveForHall()) return;
     const fModal = document.getElementById('friends-modal');
     if (fModal) fModal.classList.add('hidden');
     window.__requestedMatchMode = 'hall';
@@ -15111,7 +15438,7 @@ window.GameUI = (function () {
       <div class="friend-row">
         <div class="friend-row-info">
           <div class="friend-row-name">${onlineDot} <span>${escHtml(u.nickname)}</span> <span class="friend-uid-pill">UID:${escHtml(u.uid)}</span></div>
-          <div class="friend-row-meta">${u.online ? '🟢 在线' : '⚪ 离线'} · 大红馆藏 ${u.redCount || 0}/7 · 排位 ${u.rankPoints || 100}</div>
+          <div class="friend-row-meta">${u.online ? '🟢 在线' : '⚪ 离线'} · 大红馆藏 ${u.redCount || 0}/7 · 排位 ${pts100(u.rankPoints)}</div>
         </div>
         <div class="friend-row-actions">${actionBtn}</div>
       </div>`;
@@ -15371,12 +15698,7 @@ window.GameUI = (function () {
     if (acceptBtn) {
       acceptBtn.addEventListener('click', () => {
         if (toastEl) toastEl.classList.add('hidden');
-        if (_activeHallInviteToast && _activeHallInviteToast.roomId) {
-          if (window.GameEngine && GameEngine.isRunning && GameEngine.isRunning()) {
-            GameEngine.stopToLobby();
-          }
-          visitCollectionHallByCode(_activeHallInviteToast.roomId);
-        }
+        if (_activeHallInviteToast && _activeHallInviteToast.roomId) visitCollectionHallByCode(_activeHallInviteToast.roomId);
       });
     }
     if (dismissBtn && toastEl) {
@@ -15404,5 +15726,5 @@ window.GameUI = (function () {
     refreshFriendsData(false);
   }
 
-  return { init, refreshLobby, syncGmPortalVisibility, applyMobileLayout, openRenameModal, openTutorialModal, promptFirstTimeOnboarding, openModeGateway, applyLockedMode, openRaidInventory, closeRaidInventoryUI, openItem3DInspect, openFriendsModal, openHallCabinetModal, refreshFriendsBadge, showResult, toast: showUiToast, confirm: showUiConfirm, prompt: showUiPrompt };
+  return { init, refreshLobby, syncGmPortalVisibility, applyMobileLayout, openRenameModal, openTutorialModal, promptFirstTimeOnboarding, openModeGateway, applyLockedMode, openRaidInventory, closeRaidInventoryUI, openItem3DInspect, openFriendsModal, openHallCabinetModal, refreshFriendsBadge, showResult, showLeftRaid, toast: showUiToast, confirm: showUiConfirm, prompt: showUiPrompt };
 })();

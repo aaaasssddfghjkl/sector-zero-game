@@ -32,6 +32,52 @@ window.GameStorage = (function () {
     buyMenu: 'KeyB'
   };
 
+  const MOUSE_BINDINGS = { 1: 'Mouse2', 3: 'Mouse3', 4: 'Mouse4' };
+  const FIXED_KEY_ACTIONS = {
+    ArrowUp: 'moveForward', ArrowDown: 'moveBack', ArrowLeft: 'moveLeft', ArrowRight: 'moveRight',
+    ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', CapsLock: 'stealth', ControlLeft: 'slide'
+  };
+  const RESERVED_KEY_CODES = new Set(['KeyT', 'KeyK', 'KeyG', 'KeyH', 'KeyJ']);
+  const KEY_BINDING_PATTERN = /^(?:Key[A-Z]|Digit[0-9]|Numpad[0-9]|Enter|Tab|ControlRight|Backspace|Insert|Delete|Home|End|PageUp|PageDown|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash)$/;
+
+  function isKeybindSupported(action, code) {
+    if (!Object.hasOwn(DEFAULT_KEYBINDS, action) || typeof code !== 'string') return false;
+    if (Object.hasOwn(FIXED_KEY_ACTIONS, code)) return FIXED_KEY_ACTIONS[code] === action;
+    return !RESERVED_KEY_CODES.has(code) && (KEY_BINDING_PATTERN.test(code) || Object.values(MOUSE_BINDINGS).includes(code));
+  }
+
+  function mouseButtonToKeyCode(button) {
+    return MOUSE_BINDINGS[button] || '';
+  }
+
+  function normalizeKeybinds(saved = {}) {
+    const bindings = {};
+    const owners = new Map();
+    for (const action of Object.keys(DEFAULT_KEYBINDS)) {
+      const code = saved?.[action];
+      if (!isKeybindSupported(action, code) || owners.has(code)) continue;
+      bindings[action] = code;
+      owners.set(code, action);
+    }
+    // 无效或重复的键恢复默认。若默认键被另一动作占用，一并恢复该动作。
+    for (const action of Object.keys(DEFAULT_KEYBINDS)) {
+      let missing = bindings[action] ? undefined : action;
+      while (missing) {
+        const code = DEFAULT_KEYBINDS[missing];
+        const previousOwner = owners.get(code);
+        bindings[missing] = code;
+        owners.set(code, missing);
+        missing = previousOwner;
+      }
+    }
+    return bindings;
+  }
+
+  const MISSION_STATS = ['kills', 'matches', 'extractions', 'wins', 'trades'];
+  const MISSION_PERIODS = { daily: ['dailyKey', 'dailyBase'], weekly: ['weeklyKey', 'weeklyBase'] };
+  const MS_PER_DAY = 86400000;
+  const emptyMissionProgress = () => Object.fromEntries(MISSION_STATS.map(stat => [stat, 0]));
+
   const DEFAULT_SAVE = {
     credits: 30000,
     diamonds: 300, // 零号点券（外观货币）
@@ -43,7 +89,9 @@ window.GameStorage = (function () {
       claimedPaid: []
     },
     tutorialDone: false,
-    tutorialRewardClaimed: false,
+    tutorialRewardClaimed: false, // 见面礼：断层币与三张战备券
+    tutorialChipClaimed: false, // 首次完成特训带出的金辉密钥芯片
+    noviceKitDue: false, // 新手保护局阵亡，还欠一套免费装备
     safeContainerId: 'safe_2x2',
     safeBoxSeason: 'S1',
     gunsmithPresets: [],
@@ -64,7 +112,7 @@ window.GameStorage = (function () {
     gmBackendUnlocked: false,
     mailbox: [],
     missions: {
-      progress: { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 },
+      progress: emptyMissionProgress(),
       claimed: []
     },
     ownedMegaphone: false,
@@ -188,7 +236,7 @@ window.GameStorage = (function () {
     },
     bombLoadout: {
       weaponId: 'ak47',
-      mods: { optic: 'holo', muzzle: 'silencer', grip: 'angled', mag: 'extended' },
+      mods: { optic: 'holo_2x', muzzle: 'suppressor', grip: 'angled', mag: 'extended' },
       ammoId: 'ammo_lv3',
       armorId: 'armor_lv3',
       helmetId: 'helmet_lv3',
@@ -220,7 +268,8 @@ window.GameStorage = (function () {
     touchSensitivity: 1.0,
     invertY: false,
     mouseSmooth: false,
-    adsAimAssist: true,
+    adsAimAssist: false, // 电脑端默认关，手机端在 normalizeState 里打开
+    aimAssistV2: false,
     codmProUnlocked: false,
     codmAutoAdsFire: false,
     codmNoSpread: false,
@@ -231,6 +280,11 @@ window.GameStorage = (function () {
     graphicsQuality: 'high', // 'low' | 'medium' | 'high' | 'ultra'
     targetFps: 0,            // 0 (unlimited/native max) | 30 | 60 | 90 | 120
     showFps: true,
+    gfxProbed: false, // 首局是否已量过帧率并给出画质
+    gfxSuspect: '', // 量到不合理的低帧率时，记下原画质，帧率正常后改回；'done' 表示不再自动改
+    hudCompass: true,
+    hudGoal: true,
+    hudKeys: true,
     language: 'zh-CN',
     mobileLayout: {
       scale: 1.0,
@@ -245,6 +299,26 @@ window.GameStorage = (function () {
 
   function cloneDefaultSave() {
     return JSON.parse(JSON.stringify(DEFAULT_SAVE));
+  }
+
+  function createFreshSave() {
+    const fresh = cloneDefaultSave();
+    Object.assign(fresh, {
+      starterKitGranted: true,
+      equippedWeapon: 'm4a1', ownedWeapons: ['m4a1'],
+      equippedArmor: 'armor_lv1', ownedArmors: ['armor_lv1'],
+      equippedHelmet: 'helmet_lv1', ownedHelmets: ['helmet_lv1'],
+      equippedAmmo: 'ammo_lv1'
+    });
+    fresh.ammoStock.ammo_lv1 = 120;
+    if (window.GameData) {
+      const reserve = 60;
+      fresh.rigItems = GameData.makeAmmoStacks('ammo_lv1', reserve);
+      fresh.ammoStock.ammo_lv1 -= reserve;
+      settleRig(fresh);
+      materializeAmmoStockToStash(fresh);
+    }
+    return fresh;
   }
 
   let skinCompDirty = false;
@@ -282,13 +356,13 @@ window.GameStorage = (function () {
     }
     if (typeof next.stashRows !== 'number' || next.stashRows < 10) next.stashRows = 10;
     if (!next.stats.rankByMode || typeof next.stats.rankByMode !== 'object') {
-      next.stats.rankByMode = { extraction: next.stats.rankPoints || 100, arena: 100, bomb: 100, br: 100 };
+      next.stats.rankByMode = { extraction: next.stats.rankPoints ?? 100, arena: 100, bomb: 100, br: 100 };
     } else {
       next.stats.rankByMode = Object.assign(
-        { extraction: next.stats.rankPoints || 100, arena: 100, bomb: 100, br: 100 },
+        { extraction: next.stats.rankPoints ?? 100, arena: 100, bomb: 100, br: 100 },
         next.stats.rankByMode
       );
-      if (typeof next.stats.rankByMode.extraction !== 'number') next.stats.rankByMode.extraction = next.stats.rankPoints || 100;
+      if (typeof next.stats.rankByMode.extraction !== 'number') next.stats.rankByMode.extraction = next.stats.rankPoints ?? 100;
       if (typeof next.stats.rankByMode.arena !== 'number') next.stats.rankByMode.arena = 100;
       if (typeof next.stats.rankByMode.bomb !== 'number') next.stats.rankByMode.bomb = 100;
       if (typeof next.stats.rankByMode.br !== 'number') next.stats.rankByMode.br = 100;
@@ -316,8 +390,12 @@ window.GameStorage = (function () {
       next.arenaLoadout = { weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', perk: 'vampire_ammo' };
     }
     if (!next.bombLoadout || !next.bombLoadout.weaponId) {
-      next.bombLoadout = { weaponId: 'ak47', mods: { optic: 'holo', muzzle: 'silencer', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'defuse_kit' };
+      next.bombLoadout = { weaponId: 'ak47', mods: { optic: 'holo_2x', muzzle: 'suppressor', grip: 'angled', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv3', helmetId: 'helmet_lv3', bombKit: 'defuse_kit' };
     }
+    // 旧存档里的爆破预设写的是已经不存在的配件代号，进场后瞄具和消音器都没装上
+    const bombMods = next.bombLoadout.mods || (next.bombLoadout.mods = {});
+    if (bombMods.optic === 'holo') bombMods.optic = 'holo_2x';
+    if (bombMods.muzzle === 'silencer') bombMods.muzzle = 'suppressor';
     if (!next.duelLoadout || !next.duelLoadout.preset) {
       next.duelLoadout = { preset: 'evolution', weaponId: 'ak47', ammoId: 'ammo_lv2' };
     }
@@ -331,9 +409,12 @@ window.GameStorage = (function () {
     if (!Array.isArray(next.ownedOperatorSkins)) next.ownedOperatorSkins = ['op_default'];
     if (!Array.isArray(next.redeemedCodes)) next.redeemedCodes = [];
     if (!Array.isArray(next.mailbox)) next.mailbox = [];
-    if (!next.missions || typeof next.missions !== 'object') next.missions = { progress: { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 }, claimed: [] };
-    if (!next.missions.progress) next.missions.progress = { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 };
-    if (!Array.isArray(next.missions.claimed)) next.missions.claimed = [];
+    const missions = parsed.missions && typeof parsed.missions === 'object' ? parsed.missions : {};
+    next.missions = {
+      ...missions,
+      progress: copyMissionProgress(missions.progress),
+      claimed: Array.isArray(missions.claimed) ? [...missions.claimed] : []
+    };
     if (typeof next.ownedMegaphone !== 'boolean') next.ownedMegaphone = false;
     if (typeof next.diamonds !== 'number') next.diamonds = 300;
     if (typeof next.renameCards !== 'number') next.renameCards = 0;
@@ -346,14 +427,18 @@ window.GameStorage = (function () {
     if (typeof next.touchSensitivity !== 'number') next.touchSensitivity = 1.0;
     if (typeof next.invertY !== 'boolean') next.invertY = false;
     if (typeof next.mouseSmooth !== 'boolean') next.mouseSmooth = false;
-    if (typeof next.adsAimAssist !== 'boolean') next.adsAimAssist = true;
+    // 旧版所有设备都默认打开；电脑端改为默认关，之后玩家自己开的不再动
+    if (!next.aimAssistV2) {
+      next.aimAssistV2 = true;
+      next.adsAimAssist = !!(window.SZ_DEVICE && window.SZ_DEVICE.isMobile);
+    }
     if (typeof next.codmProUnlocked !== 'boolean') next.codmProUnlocked = false;
     if (typeof next.codmAutoAdsFire !== 'boolean') next.codmAutoAdsFire = false;
     if (typeof next.codmNoSpread !== 'boolean') next.codmNoSpread = false;
     if (typeof next.zeroTrackUnlocked !== 'boolean') next.zeroTrackUnlocked = false;
     if (typeof next.zeroTrackEnabled !== 'boolean') next.zeroTrackEnabled = false;
     if (typeof next.gmBackendUnlocked !== 'boolean') next.gmBackendUnlocked = false;
-    next.keybinds = Object.assign({}, DEFAULT_KEYBINDS, parsed.keybinds || {});
+    next.keybinds = normalizeKeybinds(parsed.keybinds);
     next.crosshair = Object.assign({ color: '#2cf4ff', length: 12, thickness: 2, gap: 6, dot: true, outline: true, dynamic: true }, parsed.crosshair || {});
     if (!next.graphicsQuality) {
       const dev = (typeof window !== 'undefined' && window.SZ_DEVICE) || {};
@@ -372,6 +457,8 @@ window.GameStorage = (function () {
       next.tutorialRewardClaimed = next.tutorialDone &&
         next.ownedSkins.some(id => id === 'green_jungle' || id === 'green_desert');
     }
+    // 旧存档：丛林迷彩只有完成特训（或手册第 5 级）才会送，且当时芯片一起发，视为领过
+    if (typeof parsed.tutorialChipClaimed !== 'boolean') next.tutorialChipClaimed = next.tutorialDone && next.ownedSkins.includes('green_jungle');
     if (!next.mobileLayout || typeof next.mobileLayout !== 'object') next.mobileLayout = { scale: 1.0, opacity: 0.85, positions: {} };
     if (!next.mobileLayout.positions || typeof next.mobileLayout.positions !== 'object') next.mobileLayout.positions = {};
     if (window.GameData) {
@@ -393,19 +480,40 @@ window.GameStorage = (function () {
     return next;
   }
 
+  let preserveBrokenSave = false;
+  function storageNotice(message) {
+    if (window.showUiToast) window.showUiToast(message, 'warn');
+    else window.setTimeout(() => window.showUiToast ? window.showUiToast(message, 'warn') : window.alert(message), 0);
+  }
+
   function load() {
+    let raw = null;
     try {
-      const raw = localStorage.getItem(KEY);
+      raw = localStorage.getItem(KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         state = normalizeState(parsed);
       } else {
-        state = cloneDefaultSave();
+        state = createFreshSave();
         const dev = (typeof window !== 'undefined' && window.SZ_DEVICE) || {};
         state.graphicsQuality = dev.isLowEnd ? 'low' : (dev.isMobile ? 'medium' : 'high');
       }
     } catch (e) {
-      state = cloneDefaultSave();
+      if (raw !== null) {
+        try {
+          const backupKey = KEY + '_bak_' + Date.now();
+          localStorage.setItem(backupKey, raw);
+          if (localStorage.getItem(backupKey) !== raw) throw new Error('备份校验失败');
+          storageNotice('本机存档读取失败，已备份原文件。登录账号可找回云端进度。');
+        } catch (backupError) {
+          preserveBrokenSave = true;
+          storageNotice('本机存档读取失败，备份失败，已保留原存档。请清理浏览器空间后重试。');
+        }
+      } else {
+        preserveBrokenSave = true;
+        storageNotice('本机存档读取失败，已暂停写入。请检查浏览器存储权限。');
+      }
+      state = createFreshSave();
       const dev = (typeof window !== 'undefined' && window.SZ_DEVICE) || {};
       state.graphicsQuality = dev.isLowEnd ? 'low' : (dev.isMobile ? 'medium' : 'high');
     }
@@ -415,10 +523,12 @@ window.GameStorage = (function () {
   }
 
   function save(syncCloud = true) {
+    if (preserveBrokenSave) return;
     try {
       localStorage.setItem(KEY, JSON.stringify(state));
     } catch (e) {
       console.warn('Save failed:', e);
+      storageNotice('进度没存上，请清理浏览器空间后重试。');
     }
     if (syncCloud && window.GameAuth && GameAuth.scheduleCloudSync) {
       GameAuth.scheduleCloudSync();
@@ -1667,6 +1777,107 @@ window.GameStorage = (function () {
     }
   }
 
+  // 排位分可以降到 0，不能把 0 当成没有记录
+  function rankOf(key, save = get()) {
+    const map = (save.stats && save.stats.rankByMode) || {};
+    const v = Number(map[key] ?? (key === 'extraction' ? save.stats && save.stats.rankPoints : null) ?? 100);
+    return Number.isFinite(v) ? Math.max(0, v) : 100;
+  }
+
+  // 前三局突袭各记一笔，后台据此统计新玩家的撤离率。要在 career.raids 加一之前调用
+  function noteNoviceRaid(ok, extra = {}) {
+    const s = get(), n = (s.career && s.career.raids) || 0;
+    if (n >= 3) return;
+    if (!Array.isArray(s.noviceLog)) s.noviceLog = [];
+    s.noviceLog[n] = { ok: !!ok, ...extra };
+  }
+
+  // 阵亡：身上的枪、头盔、护甲、背包、胸挂全部失去
+  function dropWornGear() {
+    const s = get();
+    [['equippedWeapon', 'ownedWeapons'], ['equippedHelmet', 'ownedHelmets'], ['equippedArmor', 'ownedArmors'],
+      ['equippedBackpack', 'ownedBackpacks'], ['equippedRig', 'ownedRigs']].forEach(([worn, owned]) => {
+      if (s[worn]) s[owned] = (s[owned] || []).filter(id => id !== s[worn]);
+      s[worn] = '';
+    });
+    s.rigItems = [];
+  }
+
+  // ---------- 进行中的突袭 ----------
+  // 开局写进存档，正常结算时清掉。刷新、关网页或断电后，下次打开按这份记录补上阵亡结算。
+  const RAID_BEAT_KEY = 'sz_raid_beat', RAID_TAB_KEY = 'sz_raid_tab', RAID_MAX_MS = 12 * 60000;
+  function beatRaid(id) {
+    try { localStorage.setItem(RAID_BEAT_KEY, id + ':' + Date.now()); } catch { }
+  }
+  function openRaid(info) {
+    const s = get();
+    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    s.openRaid = { id, at: Date.now(), live: false, safe: [], ...info };
+    try { sessionStorage.setItem(RAID_TAB_KEY, id); } catch { }
+    beatRaid(id);
+    save();
+    return id;
+  }
+  // live＝过了可以无损离开的开场时间；safe＝安全箱当下的内容
+  function touchRaid(id, patch) {
+    const r = get().openRaid;
+    if (!r || r.id !== id) return;
+    beatRaid(id);
+    if (patch) { Object.assign(r, patch); save(); }
+  }
+  function closeRaid() {
+    delete get().openRaid;
+    try { localStorage.removeItem(RAID_BEAT_KEY); sessionStorage.removeItem(RAID_TAB_KEY); } catch { }
+  }
+  // none 没有｜wait 可能还在别的分页或设备上进行｜over 已经中断，可以结算
+  function openRaidState() {
+    const r = get().openRaid;
+    if (!r) return 'none';
+    let tab = '', beat = '';
+    try { tab = sessionStorage.getItem(RAID_TAB_KEY) || ''; beat = localStorage.getItem(RAID_BEAT_KEY) || ''; } catch { }
+    if (tab === r.id) return 'over';
+    if (beat.startsWith(r.id + ':')) return Date.now() - Number(beat.slice(r.id.length + 1)) < 12000 ? 'wait' : 'over';
+    return Date.now() - r.at < RAID_MAX_MS ? 'wait' : 'over';
+  }
+  function settleOpenRaid() {
+    const s = get(), r = s.openRaid;
+    if (!r) return null;
+    closeRaid();
+    if (!r.live) {
+      settleAfterRaid();
+      save();
+      return { kind: 'free' };
+    }
+    const worn = { weaponId: s.equippedWeapon, helmetId: s.equippedHelmet, armorId: s.equippedArmor, backpackId: s.equippedBackpack };
+    const lost = [[s.equippedWeapon, GameData.WEAPONS], [s.equippedHelmet, GameData.HELMETS], [s.equippedArmor, GameData.ARMORS], [s.equippedBackpack, GameData.BACKPACKS], [s.equippedRig, GameData.TACTICAL_RIGS]]
+      .map(([id, table]) => id && table && table[id] && table[id].name).filter(Boolean);
+    const lostItems = (s.rigItems || []).length + (s.backpackItems || []).length;
+    dropWornGear();
+    // 载入存档时留库弹药可能已经并回仓库，这里把入场带走的发数补扣掉
+    const en = r.entry || {}, left = en.ammoId ? Math.max(0, (en.rounds || 0) - ((s.ammoStock || {})[en.ammoId] || 0)) : 0;
+    if (left > 0) takeAmmoFromStash(en.ammoId, left, s);
+    settleRaidLoadout({ success: false, entry: en, partsOut: r.partsOut || [] });
+    const kept = (r.safe || []).map(({ carried, fromRoom, modCarried, modRoom, searched, _rigPreloaded, gx, gy, ...it }) => {
+      (carried || fromRoom || r.multi ? s.stash : s.soloStash).push(carried ? it : { ...it, firVerified: true, exchangeBought: false });
+      return it;
+    });
+    if (!s.career) s.career = { kills: 0, deaths: 0, raids: 0, extractions: 0, bestLootValue: 0 };
+    noteNoviceRaid(false, { left: true });
+    if (r.novice) s.noviceKitDue = true;
+    s.career.raids = (s.career.raids || 0) + 1;
+    s.career.deaths = (s.career.deaths || 0) + 1;
+    const ms = (s.stats.modeStats || (s.stats.modeStats = {})).extraction || (s.stats.modeStats.extraction = { kills: 0, extractions: 0, matches: 0 });
+    ms.matches = (ms.matches || 0) + 1;
+    const rp = s.rankedEnabled === false ? 0 : Math.min(0, Number(r.rpLoss) || 0);
+    const before = rankOf('extraction', s);
+    s.stats.rankByMode.extraction = s.stats.rankPoints = Math.max(0, before + rp);
+    let lines = [];
+    try { lines = settleExtractionEconomy({ success: false, diffId: r.diffId || 'stable', gear: worn, haulValue: 0 }).lines; } catch { }
+    settleAfterRaid();
+    save();
+    return { kind: 'lost', lost, lostItems, kept, rp: s.stats.rankPoints - before, lines, multi: !!r.multi, mapId: r.mapId };
+  }
+
   // 回大廳：併回倉庫彈藥並實體化為 1×1 彈藥盒，把戰局帶回的彈藥依堆疊上限整理
   function settleAfterRaid() {
     const s = get();
@@ -1769,6 +1980,24 @@ window.GameStorage = (function () {
     });
     save();
     return { ok: true, cost: spent, skipped };
+  }
+
+  // 只用仓库现有的东西：空着的部位各挑最值钱的一件。wear=false 时只看有什么，不动存档
+  function wearFromStash(wear = true) {
+    const s = get(), names = {};
+    ['weapon', 'magazine', 'helmet', 'armor', 'rig', 'backpack'].forEach(type => {
+      if (s[GEAR_FIELDS[type]]) return;
+      const table = gearTable(type);
+      const item = s.stash.filter(it => it && it.gearType === type && table[it.gearId])
+        .sort((a, b) => (table[b.gearId].price || 0) - (table[a.gearId].price || 0))[0];
+      if (!item) return;
+      names[type] = table[item.gearId].name;
+      if (!wear) return;
+      s.stash.splice(s.stash.indexOf(item), 1);
+      wearGear(type, item);
+    });
+    if (wear) save();
+    return names;
   }
 
   function getWeaponMods(weaponId) {
@@ -2167,6 +2396,8 @@ window.GameStorage = (function () {
   function clearClaimedMail() {
     const s = get();
     if (!Array.isArray(s.mailbox)) return;
+    const cleared = Array.isArray(s.clearedClaimedMailIds) ? s.clearedClaimedMailIds : [];
+    s.clearedClaimedMailIds = [...new Set([...cleared, ...s.mailbox.filter(m => m.claimed).map(m => m.id)])];
     s.mailbox = s.mailbox.filter(m => !m.claimed);
     save();
   }
@@ -2177,19 +2408,99 @@ window.GameStorage = (function () {
     return s.mailbox.filter(m => !m.claimed).length;
   }
 
-  function recordMissionProgress(delta = {}) {
-    const s = get();
-    if (!s.missions) s.missions = { progress: { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 }, claimed: [] };
-    if (!s.missions.progress) s.missions.progress = { kills: 0, matches: 0, extractions: 0, wins: 0, trades: 0 };
+  function copyMissionProgress(progress) {
+    return Object.fromEntries(MISSION_STATS.map(stat => {
+      const value = Number(progress?.[stat]);
+      return [stat, Number.isFinite(value) ? Math.max(0, value) : 0];
+    }));
+  }
+
+  function missionPeriodKeys(now) {
+    // 以 UTC+8 的日历为准，避免切换系统时区改变委托边界。
+    const taipei = new Date(now + 8 * 3600000);
+    const monday = taipei.getTime() - ((taipei.getUTCDay() + 6) % 7) * MS_PER_DAY;
+    return { daily: taipei.toISOString().slice(0, 10), weekly: new Date(monday).toISOString().slice(0, 10) };
+  }
+
+  function rollMissionPeriods(missions, keys) {
     let changed = false;
-    ['kills', 'matches', 'extractions', 'wins', 'trades'].forEach(k => {
-      const v = Number(delta[k]) || 0;
-      if (v > 0) {
-        s.missions.progress[k] = (s.missions.progress[k] || 0) + v;
-        changed = true;
+    for (const [category, [keyField, baseField]] of Object.entries(MISSION_PERIODS)) {
+      const previous = missions[keyField];
+      const hadKey = typeof previous === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(previous);
+      if (hadKey && previous > keys[category]) continue;
+      if (hadKey && previous === keys[category] && missions[baseField] && typeof missions[baseField] === 'object') continue;
+
+      // 旧存档无法区分旧领取日期，首个周期保留领取记录，从当前累积值开始。
+      if (hadKey && previous < keys[category]) {
+        const expired = new Set(GameData.MISSIONS.filter(m => m.category === category).map(m => m.id));
+        missions.claimed = missions.claimed.filter(id => !expired.has(id));
       }
-    });
+      missions[keyField] = keys[category];
+      missions[baseField] = copyMissionProgress(missions.progress);
+      changed = true;
+    }
+    return changed;
+  }
+
+  function refreshMissionPeriods(now = Date.now()) {
+    const changed = rollMissionPeriods(get().missions, missionPeriodKeys(now));
+    if (changed) save(false);
+    return changed;
+  }
+
+  function getMissionStatus(mission, now = Date.now()) {
+    const missions = get().missions;
+    const keys = missionPeriodKeys(now);
+    if (rollMissionPeriods(missions, keys)) save(false);
+    const period = Object.hasOwn(MISSION_PERIODS, mission.category) ? MISSION_PERIODS[mission.category] : null;
+    const base = period ? missions[period[1]] : null;
+    const inPeriod = !period || missions[period[0]] === keys[mission.category];
+    const claimed = missions.claimed.includes(mission.id);
+    const progress = Math.min(mission.target, Math.max(0, (missions.progress[mission.stat] || 0) - (base?.[mission.stat] || 0)));
+    return { progress: claimed ? mission.target : progress, claimed, claimable: inPeriod && !claimed && progress >= mission.target };
+  }
+
+  function recordMissionProgress(delta = {}) {
+    const missions = get().missions;
+    const keys = missionPeriodKeys(Date.now());
+    let changed = rollMissionPeriods(missions, keys);
+    for (const stat of MISSION_STATS) {
+      const increment = Number(delta[stat]);
+      if (!Number.isFinite(increment) || increment <= 0) continue;
+      for (const [category, [keyField, baseField]] of Object.entries(MISSION_PERIODS)) {
+        // 系统时间回拨时仍记录生涯进度，但这部分不计入已经开启的较新周期。
+        if (missions[keyField] > keys[category]) {
+          const base = missions[baseField] ??= copyMissionProgress(missions.progress);
+          base[stat] = (base[stat] || 0) + increment;
+        }
+      }
+      missions.progress[stat] = (missions.progress[stat] || 0) + increment;
+      changed = true;
+    }
     if (changed) save();
+  }
+
+  function awardTutorialRewards(skipped) {
+    const s = get();
+    const basic = !s.tutorialRewardClaimed;
+    const camo = !skipped && !s.ownedSkins.includes('green_jungle');
+    if (basic) {
+      s.tutorialRewardClaimed = true;
+      for (const tier of ['basic', 'elite', 'legend']) {
+        s.gearTickets[tier] = (s.gearTickets[tier] || 0) + 1;
+      }
+      s.credits += 25000;
+    }
+    if (camo) s.ownedSkins.push('green_jungle');
+    // 第一次完成特训：带出来的那件战利品真的归玩家，有没有迷彩都一样，只发一次
+    const chip = !skipped && !s.tutorialChipClaimed && (GameData.LOOT_ITEMS || []).find(i => i.id === 'gold_chip');
+    if (chip) {
+      s.tutorialChipClaimed = true;
+      s.soloStash.push({ ...chip, uid: 'tut_' + Date.now().toString(36), firVerified: true, exchangeBought: false });
+    }
+    if (!skipped) s.tutorialDone = true;
+    save();
+    return { basic, camo, chip: !!chip };
   }
 
   function recordLootDiscovery(lootId, incrementCount = true) {
@@ -2234,21 +2545,18 @@ window.GameStorage = (function () {
   }
 
   function setKeybind(action, code) {
-    if (!action || !code || !(action in DEFAULT_KEYBINDS)) return null;
+    if (!isKeybindSupported(action, code)) return null;
     const s = get();
-    if (!s.keybinds || typeof s.keybinds !== 'object') {
-      s.keybinds = Object.assign({}, DEFAULT_KEYBINDS);
+    const bindings = s.keybinds;
+    const other = Object.keys(bindings).find(name => name !== action && bindings[name] === code);
+    if (other) {
+      const previous = bindings[action];
+      if (!isKeybindSupported(other, previous)) return null;
+      bindings[other] = previous;
     }
-    const prev = s.keybinds[action];
-    // Swap if another action already uses this key code
-    Object.keys(s.keybinds).forEach(k => {
-      if (k !== action && s.keybinds[k] === code) {
-        s.keybinds[k] = prev;
-      }
-    });
-    s.keybinds[action] = code;
+    bindings[action] = code;
     save();
-    return s.keybinds;
+    return bindings;
   }
 
   function resetKeybinds() {
@@ -2278,6 +2586,7 @@ window.GameStorage = (function () {
       ArrowLeft: '←',
       ArrowRight: '→',
       Enter: 'Enter',
+      NumpadEnter: '数字键盘 Enter',
       Backspace: 'Bksp',
       Minus: '-',
       Equal: '=',
@@ -2291,7 +2600,7 @@ window.GameStorage = (function () {
   }
 
   function resetForNewAccount(nickname) {
-    state = JSON.parse(JSON.stringify(DEFAULT_SAVE));
+    state = createFreshSave();
     if (nickname) {
       const clean = String(nickname).slice(0, 14);
       state.nickname = (window.GameData && GameData.isBlockedNickname && GameData.isBlockedNickname(clean))
@@ -2310,6 +2619,8 @@ window.GameStorage = (function () {
     get,
     DEFAULT_KEYBINDS,
     getKeybind,
+    isKeybindSupported,
+    mouseButtonToKeyCode,
     setKeybind,
     resetKeybinds,
     formatKeyCode,
@@ -2348,6 +2659,15 @@ window.GameStorage = (function () {
     prepareRaid,
     settleRaidLoadout,
     settleAfterRaid,
+    rankOf,
+    noteNoviceRaid,
+    wearFromStash,
+    dropWornGear,
+    openRaid,
+    touchRaid,
+    closeRaid,
+    openRaidState,
+    settleOpenRaid,
     captureKit,
     planKit,
     applyKit,
@@ -2376,6 +2696,9 @@ window.GameStorage = (function () {
     clearClaimedMail,
     getUnreadMailCount,
     recordMissionProgress,
+    refreshMissionPeriods,
+    getMissionStatus,
+    awardTutorialRewards,
     recordLootDiscovery,
     STASH_MAX_CELLS: STASH_COLS * STASH_ROWS
   };

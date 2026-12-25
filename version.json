@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 313,
+  "build": 318,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "方向鍵滑鏟跟隨移動方向，搖桿支援慢走與中心防漂移，步伐晃動隨推幅調整"
+  "notes": "Build 318: 依试玩评测修正（同房事件统一、撤离结算与断线分仓、付费撤离长按确认、手机特训与撤离指引、新手第三局补装、画质自动恢复与远景优化）"
 }
