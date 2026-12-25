@@ -166,6 +166,12 @@ window.GameI18n = (function () {
 
   // 3. Comprehensive English Phrase Dictionary (auto-sorted longest-first!)
   const EN_PHRASES = [
+    ['首领与保险', 'Boss & insurance'], ['已经是这一套了', 'Already wearing this set'], ['还没有出击记录', 'No previous raid yet'], ['只用仓库', 'Stash only'], ['存这套', 'Save set'], ['需雷达', 'Needs radar'], ['危险等级', 'Danger'], ['全部方案', 'All sets'], ['均衡', 'Assault'], ['重装', 'Heavy'], ['轻装', 'Light'], ['保存这一套', 'Save this set'], ['给这一套起个名字：', 'Name this set:'], ['先装上主武器再保存', 'Equip a primary weapon first'], ['推荐', 'Presets'], ['覆盖方案', 'Overwrite set'], ['删除方案', 'Delete set'], ['好箱子', 'Rich crate'], ['补弹', 'Ammo'],
+    ['件可用，拖到格子里或双击穿上', 'available. Drag onto the slot or double-click to wear'], ['仓库里没有，可以去买一件', 'None in the stash. You can buy one'],
+    ['出击装备', 'Loadout'], ['背包 · 胸挂', 'Bag · Rig'], ['按住左右拖动 360° 查看穿戴效果', 'Drag left or right to view your gear from any side'],
+    ['移动鼠标转视角，推到画面边缘会继续转 · 左键开火 · 右键开镜', 'Move the mouse to look, push it to the screen edge to keep turning · Left click fires · Right click aims'],
+    ['已切换为备用操作', 'Switched to backup controls'], ['点击画面开始瞄准', 'Click the screen to start aiming'], ['点一下即可用鼠标转动视角和开火', 'One click lets you look around and fire with the mouse'],
+    ['局内显示帧率、画质与延迟（默认隐藏）', 'Show FPS, quality and ping in a match (hidden by default)'], ['新按键提示（用过就收起）', 'New key tips (hidden once used)'], ['直接开始 · 本地游客体验', 'Play now · Local guest'],
     ['点击画面重新捕获鼠标', 'Click the screen to capture the mouse again'], ['没有成功，请再点一次游戏画面', 'That did not work. Click the game screen once more'],
     ['捕获后才能转动视角和开火', 'You can look around and fire once it is captured'], ['鼠标捕获不可用', 'Mouse capture is unavailable'],
     ['找物资箱，靠近按 E 搜索', 'Find a supply crate, walk up and press E'], ['找物资箱，靠近点「打开物资箱」搜索', 'Find a supply crate, walk up and tap Open'],

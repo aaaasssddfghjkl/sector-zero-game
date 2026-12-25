@@ -93,6 +93,7 @@
   };
   const backpackArt = new Set(['bag_scout', 'bag_lv1', 'bag_patrol', 'bag_lv2', 'bag_tactical', 'bag_lv3', 'bag_lv4', 'bag_lv5']);
   const backpackPngMap = {
+    bag_scout: 'assets/戰術胸掛美術/掠影斜挎戰術包.png',
     bag_patrol: 'assets/戰術胸掛美術/巡界折疊背包.png',
     bag_tactical: 'assets/戰術胸掛美術/裂隙遠征背包.png',
     bag_lv4: 'assets/戰術胸掛美術/深域貨運背包.png'

@@ -1,5 +1,174 @@
 // 星蝕回響：斷層協議 · 五區城市、靶場與收藏室
 window.GameMap = (function () {
+  // 五张突袭地图的外形、地点、撤离点与传送门；选图预览（tac_map.js）也读这里
+  const MEGA_SHAPE_SPECS = {
+    cargo_bay: {
+      shapeLabel: '',
+      halfX: 480,
+      halfZ: 260,
+      cutouts: [],
+      outlinePoly: [[-480, -260], [480, -260], [480, 260], [-480, 260]],
+      playerSpawns: [[-410, 175], [410, 185], [-400, -180], [395, -175], [-195, 210], [210, -210]],
+      poiRoster: [
+        { id: 'core', name: '⚡ 中央量子金库', x: 0, z: 0, color: '#ffd038', tier: 2 },
+        { id: 'west_pier', name: '⚓ 西港区货柜码头', x: -355, z: 125, color: '#38d986', tier: 2 },
+        { id: 'lab', name: '🧬 西北科研学院', x: -290, z: -155, color: '#38a8ff', tier: 2 },
+        { id: 'airfield', name: '✈️ 北翼航空跑道', x: 75, z: -168, color: '#2cf4ff', tier: 2 },
+        { id: 'datacenter', name: '💻 东北云端机房', x: 355, z: -135, color: '#c070ff', tier: 2 },
+        { id: 'armory', name: '🔫 东区军械兵工厂', x: 385, z: 45, color: '#ff6b81', tier: 2 },
+        { id: 'radar', name: '🛰️ 东南深空雷达站', x: 280, z: 185, color: '#ffd038', tier: 2 },
+        { id: 'dock', name: '📦 南湾海堤转运站', x: -75, z: 190, color: '#18ffa8', tier: 1 },
+        { id: 'apartments', name: '🏢 西湾星港公寓区', x: -390, z: -45, color: '#94a3b8', tier: 1 }
+      ],
+      extractPoints: [
+        { name: '🟢 西湾渔港撤离点 (6s)', x: -442, z: 115, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🟢 东端海运撤离点 (6s)', x: 442, z: -115, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🔐 北跑道雷达撤离 (4s)', x: -18, z: -232, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+        { name: '💰 南堤付费专机撤离 (3s · ✦5,000)', x: 140, z: 232, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
+        { name: '🟢 西北悬崖信标 (6s)', x: -435, z: -215, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '💰 东南游艇快撤 (3s · ✦5,000)', x: 435, z: 215, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+      ],
+      portals: [
+        { a: [-310, -10], b: [310, 10], color: 0x2cf4ff, name: '横跨东西裂隙门' },
+        { a: [-160, 155], b: [160, -155], color: 0xd066ff, name: '对角快穿裂隙门' }
+      ]
+    },
+    frost_harbor: {
+      shapeLabel: '',
+      halfX: 430,
+      halfZ: 380,
+      cutouts: [
+        { minX: 110, maxX: 430, minZ: -380, maxZ: -60, name: '北冰裂渊（悬崖禁区）' }
+      ],
+      outlinePoly: [[-430, -380], [110, -380], [110, -60], [430, -60], [430, 380], [-430, 380]],
+      playerSpawns: [[-360, -305], [45, -310], [-365, 310], [360, 305], [355, 20], [-210, 165]],
+      poiRoster: [
+        { id: 'core', name: '❄️ 中央破冰核心馆', x: 0, z: 0, color: '#38e8ff', tier: 2 },
+        { id: 'shipyard', name: '⛵ 北极破冰船坞', x: -45, z: -285, color: '#38bdf8', tier: 2 },
+        { id: 'biolab', name: '🔬 西北低温科研院', x: -305, z: -270, color: '#18ffa8', tier: 2 },
+        { id: 'cryo', name: '🧊 西翼冻库仓储', x: -335, z: 15, color: '#a5f3fc', tier: 2 },
+        { id: 'dorm', name: '🏠 西南科考宿舍', x: -295, z: 275, color: '#94a3b8', tier: 1 },
+        { id: 'rig', name: '🛢️ 南海极地钻井平台', x: -20, z: 295, color: '#ffd038', tier: 2 },
+        { id: 'aurora', name: '📡 东南极光雷达阵', x: 315, z: 275, color: '#c070ff', tier: 2 },
+        { id: 'outpost', name: '🛡️ 东湾破冰峭壁哨所', x: 325, z: 45, color: '#ff6b81', tier: 2 },
+        { id: 'glacier', name: '⛏️ 裂渊冰桥观测点', x: -165, z: -135, color: '#38e8ff', tier: 2 }
+      ],
+      extractPoints: [
+        { name: '🟢 北岬破冰艇撤离 (6s)', x: -215, z: -342, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🟢 西南冰原缆车撤离 (6s)', x: -385, z: 335, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🔐 东半岛雷达雪橇撤离 (4s)', x: 385, z: 15, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+        { name: '💰 南极钻井付费直升机 (3s · ✦5,000)', x: 135, z: 342, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
+        { name: '💰 东南极光站专机快撤 (3s · ✦5,000)', x: 385, z: 335, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+      ],
+      portals: [
+        { a: [-255, -245], b: [255, 225], color: 0x38e8ff, name: 'L型冰原极速裂隙门' },
+        { a: [-275, 225], b: [25, -235], color: 0xc070ff, name: '南北科研裂隙门' }
+      ]
+    },
+    red_reactor: {
+      shapeLabel: '',
+      halfX: 260,
+      halfZ: 480,
+      cutouts: [],
+      outlinePoly: [[-260, -480], [260, -480], [260, 480], [-260, 480]],
+      playerSpawns: [[-185, 415], [185, 410], [-180, -415], [185, -410], [-210, 145], [210, -145]],
+      poiRoster: [
+        { id: 'core', name: '☢️ 赤红反应堆核心', x: 0, z: 0, color: '#ff5500', tier: 3 },
+        { id: 'substation', name: '⚡ 北坝聚变变电站', x: -35, z: -385, color: '#ffd038', tier: 2 },
+        { id: 'mine', name: '🏗️ 西北深井矿脉区', x: -165, z: -275, color: '#ffb800', tier: 2 },
+        { id: 'refinery', name: '🛢️ 东北重油精炼厂', x: 165, z: -245, color: '#ff4d66', tier: 2 },
+        { id: 'fuel', name: '🔥 西崖高压燃料库', x: -180, z: -35, color: '#ff6b35', tier: 2 },
+        { id: 'turbine', name: '🔧 东谷涡轮机房', x: 175, z: 35, color: '#38a8ff', tier: 2 },
+        { id: 'hazmat', name: '🚒 西南应急抢险站', x: -165, z: 245, color: '#18ffa8', tier: 1 },
+        { id: 'ctrl', name: '📡 东南工业控制塔', x: 165, z: 275, color: '#c070ff', tier: 2 },
+        { id: 'scrap', name: '🏭 南谷废料回收场', x: 25, z: 385, color: '#94a3b8', tier: 2 }
+      ],
+      extractPoints: [
+        { name: '🟢 北大坝顶高速撤离 (6s)', x: -110, z: -442, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🟢 南峡谷货运撤离点 (6s)', x: 110, z: 442, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🔐 西峡谷雷达矿车撤离 (4s)', x: -222, z: 120, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+        { name: '💰 东崖付费货运索道 (3s · ✦5,000)', x: 222, z: -120, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
+        { name: '🟢 东北炼油塔信标 (6s)', x: 210, z: -420, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '💰 西南废料场快撤 (3s · ✦5,000)', x: -210, z: 420, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+      ],
+      portals: [
+        { a: [-90, -335], b: [90, 335], color: 0xff7a18, name: '纵贯南北裂隙门' },
+        { a: [130, -165], b: [-130, 165], color: 0xffd038, name: '峡谷中段裂隙门' }
+      ]
+    },
+    sand_citadel: {
+      shapeLabel: '',
+      halfX: 440,
+      halfZ: 370,
+      cutouts: [
+        { minX: -440, maxX: -160, minZ: 100, maxZ: 370, name: '西南流沙断崖（禁区）' },
+        { minX: 160, maxX: 440, minZ: 100, maxZ: 370, name: '东南流沙断崖（禁区）' }
+      ],
+      outlinePoly: [[-440, -370], [440, -370], [440, 100], [160, 100], [160, 370], [-160, 370], [-160, 100], [-440, 100]],
+      playerSpawns: [[-375, -305], [375, -305], [-375, 40], [375, 40], [0, 325], [0, -325]],
+      poiRoster: [
+        { id: 'core', name: '☀️ 太阳方尖圣殿', x: 0, z: 0, color: '#ffb838', tier: 3 },
+        { id: 'ruins', name: '🏰 西北古代断层遗址', x: -335, z: -265, color: '#e8a838', tier: 3 },
+        { id: 'airstrip', name: '🛫 沙海北部空港', x: -45, z: -275, color: '#2cf4ff', tier: 2 },
+        { id: 'pump', name: '🛢️ 东北沙漠输油泵站', x: 325, z: -265, color: '#ff922b', tier: 2 },
+        { id: 'oasis', name: '🌴 西翼绿洲战术旅社', x: -345, z: -30, color: '#18ffa8', tier: 2 },
+        { id: 'camp', name: '⚔️ 东翼佣兵要塞营地', x: 345, z: -25, color: '#ff5e3a', tier: 2 },
+        { id: 'bazaar', name: '🏛️ 中南黄金穹顶集市', x: -45, z: 165, color: '#ffd038', tier: 2 },
+        { id: 'caravan', name: '📦 南峡商队转运关隘', x: 55, z: 295, color: '#94a3b8', tier: 2 },
+        { id: 'dune_radar', name: '📡 北高台沙尘哨塔', x: 185, z: -165, color: '#c070ff', tier: 2 }
+      ],
+      extractPoints: [
+        { name: '🟢 西绿洲沙丘撤离 (6s)', x: -395, z: -135, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🟢 东泵站沙海撤离 (6s)', x: 395, z: -135, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🔐 南峡谷T口雷达撤离 (4s)', x: 0, z: 332, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+        { name: '💰 北空港付费运输机 (3s · ✦5,000)', x: 120, z: -332, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
+        { name: '💰 东北崖边快撤信标 (3s · ✦5,000)', x: 385, z: -320, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+      ],
+      portals: [
+        { a: [-310, -145], b: [310, -145], color: 0xffb838, name: '东西高原跃迁门' },
+        { a: [0, 265], b: [-140, -250], color: 0x2cf4ff, name: '南峡突入裂隙门' }
+      ]
+    },
+    void_citadel: {
+      shapeLabel: '',
+      halfX: 430,
+      halfZ: 430,
+      cutouts: [
+        { minX: -430, maxX: -175, minZ: -430, maxZ: -175, name: '西北虚空断渊' },
+        { minX: 175, maxX: 430, minZ: -430, maxZ: -175, name: '东北虚空断渊' },
+        { minX: -430, maxX: -175, minZ: 175, maxZ: 430, name: '西南虚空断渊' },
+        { minX: 175, maxX: 430, minZ: 175, maxZ: 430, name: '东南虚空断渊' }
+      ],
+      outlinePoly: [
+        [-175, -430], [175, -430], [175, -175], [430, -175],
+        [430, 175], [175, 175], [175, 430], [-175, 430],
+        [-175, 175], [-430, 175], [-430, -175], [-175, -175]
+      ],
+      playerSpawns: [[0, -375], [0, 375], [-375, 0], [375, 0], [-115, -295], [115, 295]],
+      poiRoster: [
+        { id: 'core', name: '👑 虚空黑塔内殿', x: 0, z: 0, color: '#ff4287', tier: 3 },
+        { id: 'warpport', name: '🚀 北翼轨道跃迁机场', x: 0, z: -325, color: '#2cf4ff', tier: 3 },
+        { id: 'shadow', name: '🏢 南翼暗影特工区', x: 0, z: 325, color: '#c070ff', tier: 2 },
+        { id: 'biovault', name: '🧪 西翼禁区基因库', x: -325, z: 0, color: '#18ffa8', tier: 3 },
+        { id: 'fort', name: '🛡️ 东翼铁幕军备要塞', x: 325, z: 0, color: '#ff4d66', tier: 3 },
+        { id: 'oracle', name: '🔮 北内环星蚀神谕殿', x: -85, z: -215, color: '#ffd038', tier: 3 },
+        { id: 'darknet', name: '💻 东内环暗网中枢', x: 215, z: -75, color: '#38a8ff', tier: 3 },
+        { id: 'plaza', name: '🏛️ 西内环遗迹广场', x: -215, z: 75, color: '#e8a838', tier: 2 },
+        { id: 'array', name: '📡 南内环深空阵列', x: 85, z: 215, color: '#d066ff', tier: 2 }
+      ],
+      extractPoints: [
+        { name: '🟢 北翼星门撤离台 (6s)', x: -65, z: -392, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🟢 南翼虚空滑翔撤离 (6s)', x: 65, z: 392, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
+        { name: '🔐 西翼基因库雷达撤离 (4s)', x: -392, z: -55, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
+        { name: '💰 东翼要塞付费折跃机 (3s · ✦5,000)', x: 392, z: 55, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
+      ],
+      portals: [
+        { a: [-275, -10], b: [275, 10], color: 0xff4287, name: '十字东西折跃门' },
+        { a: [10, -275], b: [-10, 275], color: 0x2cf4ff, name: '十字南北折跃门' }
+      ]
+    }
+  };
+
   let _surfaceBumpTex = null;
   function getSurfaceBumpTexture() {
     if (_surfaceBumpTex) return _surfaceBumpTex;
@@ -1288,8 +1457,8 @@ window.GameMap = (function () {
     // Key POI lights
     [
       { pos: [0, 10, 0], color: th.accentB, intensity: isRangeLight ? 0.85 : 1.6, dist: 42 },
-      { pos: [-34, 7, -22], color: th.accentA, intensity: isRangeLight ? 0.65 : 1.3, dist: 34 },
-      { pos: [34, 7, -22], color: th.accentB, intensity: isRangeLight ? 0.65 : 1.3, dist: 34 },
+      { pos: [-34, 7, -22], color: mapId === 'cargo_bay' ? 0xffb055 : th.accentA, intensity: isRangeLight ? 0.65 : 1.3, dist: 34 },
+      { pos: [34, 7, -22], color: mapId === 'cargo_bay' ? 0xff4a38 : th.accentB, intensity: isRangeLight ? 0.65 : 1.3, dist: 34 },
       { pos: [0, 7, -58], color: 0x00ff9d, intensity: isRangeLight ? 0.85 : 1.4, dist: 28 },
       { pos: [0, 7, 58], color: 0x00ff9d, intensity: isRangeLight ? 0.7 : 1.4, dist: 28 }
     ].slice(0,district && compact ? 2 : 5).forEach(l => {
@@ -1301,173 +1470,6 @@ window.GameMap = (function () {
     // Non-Square / Rectangular / Irregular 5x Mega Extraction World Specs!
     const isRange = mapId === 'shooting_range';
     const isHall = mapId === 'collection_hall';
-    const MEGA_SHAPE_SPECS = {
-      cargo_bay: {
-        shapeLabel: '',
-        halfX: 480,
-        halfZ: 260,
-        cutouts: [],
-        outlinePoly: [[-480, -260], [480, -260], [480, 260], [-480, 260]],
-        playerSpawns: [[-410, 175], [410, 185], [-400, -180], [395, -175], [-195, 210], [210, -210]],
-        poiRoster: [
-          { id: 'core', name: '⚡ 中央量子金库', x: 0, z: 0, color: '#ffd038', tier: 2 },
-          { id: 'west_pier', name: '⚓ 西港区货柜码头', x: -355, z: 125, color: '#38d986', tier: 2 },
-          { id: 'lab', name: '🧬 西北科研学院', x: -290, z: -155, color: '#38a8ff', tier: 2 },
-          { id: 'airfield', name: '✈️ 北翼航空跑道', x: 75, z: -168, color: '#2cf4ff', tier: 2 },
-          { id: 'datacenter', name: '💻 东北云端机房', x: 355, z: -135, color: '#c070ff', tier: 2 },
-          { id: 'armory', name: '🔫 东区军械兵工厂', x: 385, z: 45, color: '#ff6b81', tier: 2 },
-          { id: 'radar', name: '🛰️ 东南深空雷达站', x: 280, z: 185, color: '#ffd038', tier: 2 },
-          { id: 'dock', name: '📦 南湾海堤转运站', x: -75, z: 190, color: '#18ffa8', tier: 1 },
-          { id: 'apartments', name: '🏢 西湾星港公寓区', x: -390, z: -45, color: '#94a3b8', tier: 1 }
-        ],
-        extractPoints: [
-          { name: '🟢 西湾渔港撤离点 (6s)', x: -442, z: 115, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🟢 东端海运撤离点 (6s)', x: 442, z: -115, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 北跑道雷达撤离 (4s)', x: -18, z: -232, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
-          { name: '💰 南堤付费专机撤离 (3s · ✦5,000)', x: 140, z: 232, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
-          { name: '🟢 西北悬崖信标 (6s)', x: -435, z: -215, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '💰 东南游艇快撤 (3s · ✦5,000)', x: 435, z: 215, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
-        ],
-        portals: [
-          { a: [-310, -10], b: [310, 10], color: 0x2cf4ff, name: '横跨东西裂隙门' },
-          { a: [-160, 155], b: [160, -155], color: 0xd066ff, name: '对角快穿裂隙门' }
-        ]
-      },
-      frost_harbor: {
-        shapeLabel: '',
-        halfX: 430,
-        halfZ: 380,
-        cutouts: [
-          { minX: 110, maxX: 430, minZ: -380, maxZ: -60, name: '北冰裂渊（悬崖禁区）' }
-        ],
-        outlinePoly: [[-430, -380], [110, -380], [110, -60], [430, -60], [430, 380], [-430, 380]],
-        playerSpawns: [[-360, -305], [45, -310], [-365, 310], [360, 305], [355, 20], [-210, 165]],
-        poiRoster: [
-          { id: 'core', name: '❄️ 中央破冰核心馆', x: 0, z: 0, color: '#38e8ff', tier: 2 },
-          { id: 'shipyard', name: '⛵ 北极破冰船坞', x: -45, z: -285, color: '#38bdf8', tier: 2 },
-          { id: 'biolab', name: '🔬 西北低温科研院', x: -305, z: -270, color: '#18ffa8', tier: 2 },
-          { id: 'cryo', name: '🧊 西翼冻库仓储', x: -335, z: 15, color: '#a5f3fc', tier: 2 },
-          { id: 'dorm', name: '🏠 西南科考宿舍', x: -295, z: 275, color: '#94a3b8', tier: 1 },
-          { id: 'rig', name: '🛢️ 南海极地钻井平台', x: -20, z: 295, color: '#ffd038', tier: 2 },
-          { id: 'aurora', name: '📡 东南极光雷达阵', x: 315, z: 275, color: '#c070ff', tier: 2 },
-          { id: 'outpost', name: '🛡️ 东湾破冰峭壁哨所', x: 325, z: 45, color: '#ff6b81', tier: 2 },
-          { id: 'glacier', name: '⛏️ 裂渊冰桥观测点', x: -165, z: -135, color: '#38e8ff', tier: 2 }
-        ],
-        extractPoints: [
-          { name: '🟢 北岬破冰艇撤离 (6s)', x: -215, z: -342, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🟢 西南冰原缆车撤离 (6s)', x: -385, z: 335, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 东半岛雷达雪橇撤离 (4s)', x: 385, z: 15, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
-          { name: '💰 南极钻井付费直升机 (3s · ✦5,000)', x: 135, z: 342, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
-          { name: '💰 东南极光站专机快撤 (3s · ✦5,000)', x: 385, z: 335, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
-        ],
-        portals: [
-          { a: [-255, -245], b: [255, 225], color: 0x38e8ff, name: 'L型冰原极速裂隙门' },
-          { a: [-275, 225], b: [25, -235], color: 0xc070ff, name: '南北科研裂隙门' }
-        ]
-      },
-      red_reactor: {
-        shapeLabel: '',
-        halfX: 260,
-        halfZ: 480,
-        cutouts: [],
-        outlinePoly: [[-260, -480], [260, -480], [260, 480], [-260, 480]],
-        playerSpawns: [[-185, 415], [185, 410], [-180, -415], [185, -410], [-210, 145], [210, -145]],
-        poiRoster: [
-          { id: 'core', name: '☢️ 赤红反应堆核心', x: 0, z: 0, color: '#ff5500', tier: 3 },
-          { id: 'substation', name: '⚡ 北坝聚变变电站', x: -35, z: -385, color: '#ffd038', tier: 2 },
-          { id: 'mine', name: '🏗️ 西北深井矿脉区', x: -165, z: -275, color: '#ffb800', tier: 2 },
-          { id: 'refinery', name: '🛢️ 东北重油精炼厂', x: 165, z: -245, color: '#ff4d66', tier: 2 },
-          { id: 'fuel', name: '🔥 西崖高压燃料库', x: -180, z: -35, color: '#ff6b35', tier: 2 },
-          { id: 'turbine', name: '🔧 东谷涡轮机房', x: 175, z: 35, color: '#38a8ff', tier: 2 },
-          { id: 'hazmat', name: '🚒 西南应急抢险站', x: -165, z: 245, color: '#18ffa8', tier: 1 },
-          { id: 'ctrl', name: '📡 东南工业控制塔', x: 165, z: 275, color: '#c070ff', tier: 2 },
-          { id: 'scrap', name: '🏭 南谷废料回收场', x: 25, z: 385, color: '#94a3b8', tier: 2 }
-        ],
-        extractPoints: [
-          { name: '🟢 北大坝顶高速撤离 (6s)', x: -110, z: -442, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🟢 南峡谷货运撤离点 (6s)', x: 110, z: 442, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 西峡谷雷达矿车撤离 (4s)', x: -222, z: 120, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
-          { name: '💰 东崖付费货运索道 (3s · ✦5,000)', x: 222, z: -120, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
-          { name: '🟢 东北炼油塔信标 (6s)', x: 210, z: -420, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '💰 西南废料场快撤 (3s · ✦5,000)', x: -210, z: 420, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
-        ],
-        portals: [
-          { a: [-90, -335], b: [90, 335], color: 0xff7a18, name: '纵贯南北裂隙门' },
-          { a: [130, -165], b: [-130, 165], color: 0xffd038, name: '峡谷中段裂隙门' }
-        ]
-      },
-      sand_citadel: {
-        shapeLabel: '',
-        halfX: 440,
-        halfZ: 370,
-        cutouts: [
-          { minX: -440, maxX: -160, minZ: 100, maxZ: 370, name: '西南流沙断崖（禁区）' },
-          { minX: 160, maxX: 440, minZ: 100, maxZ: 370, name: '东南流沙断崖（禁区）' }
-        ],
-        outlinePoly: [[-440, -370], [440, -370], [440, 100], [160, 100], [160, 370], [-160, 370], [-160, 100], [-440, 100]],
-        playerSpawns: [[-375, -305], [375, -305], [-375, 40], [375, 40], [0, 325], [0, -325]],
-        poiRoster: [
-          { id: 'core', name: '☀️ 太阳方尖圣殿', x: 0, z: 0, color: '#ffb838', tier: 3 },
-          { id: 'ruins', name: '🏰 西北古代断层遗址', x: -335, z: -265, color: '#e8a838', tier: 3 },
-          { id: 'airstrip', name: '🛫 沙海北部空港', x: -45, z: -275, color: '#2cf4ff', tier: 2 },
-          { id: 'pump', name: '🛢️ 东北沙漠输油泵站', x: 325, z: -265, color: '#ff922b', tier: 2 },
-          { id: 'oasis', name: '🌴 西翼绿洲战术旅社', x: -345, z: -30, color: '#18ffa8', tier: 2 },
-          { id: 'camp', name: '⚔️ 东翼佣兵要塞营地', x: 345, z: -25, color: '#ff5e3a', tier: 2 },
-          { id: 'bazaar', name: '🏛️ 中南黄金穹顶集市', x: -45, z: 165, color: '#ffd038', tier: 2 },
-          { id: 'caravan', name: '📦 南峡商队转运关隘', x: 55, z: 295, color: '#94a3b8', tier: 2 },
-          { id: 'dune_radar', name: '📡 北高台沙尘哨塔', x: 185, z: -165, color: '#c070ff', tier: 2 }
-        ],
-        extractPoints: [
-          { name: '🟢 西绿洲沙丘撤离 (6s)', x: -395, z: -135, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🟢 东泵站沙海撤离 (6s)', x: 395, z: -135, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 南峡谷T口雷达撤离 (4s)', x: 0, z: 332, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
-          { name: '💰 北空港付费运输机 (3s · ✦5,000)', x: 120, z: -332, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 },
-          { name: '💰 东北崖边快撤信标 (3s · ✦5,000)', x: 385, z: -320, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
-        ],
-        portals: [
-          { a: [-310, -145], b: [310, -145], color: 0xffb838, name: '东西高原跃迁门' },
-          { a: [0, 265], b: [-140, -250], color: 0x2cf4ff, name: '南峡突入裂隙门' }
-        ]
-      },
-      void_citadel: {
-        shapeLabel: '',
-        halfX: 430,
-        halfZ: 430,
-        cutouts: [
-          { minX: -430, maxX: -175, minZ: -430, maxZ: -175, name: '西北虚空断渊' },
-          { minX: 175, maxX: 430, minZ: -430, maxZ: -175, name: '东北虚空断渊' },
-          { minX: -430, maxX: -175, minZ: 175, maxZ: 430, name: '西南虚空断渊' },
-          { minX: 175, maxX: 430, minZ: 175, maxZ: 430, name: '东南虚空断渊' }
-        ],
-        outlinePoly: [
-          [-175, -430], [175, -430], [175, -175], [430, -175],
-          [430, 175], [175, 175], [175, 430], [-175, 430],
-          [-175, 175], [-430, 175], [-430, -175], [-175, -175]
-        ],
-        playerSpawns: [[0, -375], [0, 375], [-375, 0], [375, 0], [-115, -295], [115, 295]],
-        poiRoster: [
-          { id: 'core', name: '👑 虚空黑塔内殿', x: 0, z: 0, color: '#ff4287', tier: 3 },
-          { id: 'warpport', name: '🚀 北翼轨道跃迁机场', x: 0, z: -325, color: '#2cf4ff', tier: 3 },
-          { id: 'shadow', name: '🏢 南翼暗影特工区', x: 0, z: 325, color: '#c070ff', tier: 2 },
-          { id: 'biovault', name: '🧪 西翼禁区基因库', x: -325, z: 0, color: '#18ffa8', tier: 3 },
-          { id: 'fort', name: '🛡️ 东翼铁幕军备要塞', x: 325, z: 0, color: '#ff4d66', tier: 3 },
-          { id: 'oracle', name: '🔮 北内环星蚀神谕殿', x: -85, z: -215, color: '#ffd038', tier: 3 },
-          { id: 'darknet', name: '💻 东内环暗网中枢', x: 215, z: -75, color: '#38a8ff', tier: 3 },
-          { id: 'plaza', name: '🏛️ 西内环遗迹广场', x: -215, z: 75, color: '#e8a838', tier: 2 },
-          { id: 'array', name: '📡 南内环深空阵列', x: 85, z: 215, color: '#d066ff', tier: 2 }
-        ],
-        extractPoints: [
-          { name: '🟢 北翼星门撤离台 (6s)', x: -65, z: -392, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🟢 南翼虚空滑翔撤离 (6s)', x: 65, z: 392, exType: 'free', duration: 6.0, ringCol: 0x18ffa8, beamCol: 0x2cf4ff },
-          { name: '🔐 西翼基因库雷达撤离 (4s)', x: -392, z: -55, exType: 'lever', duration: 4.0, ringCol: 0xc070ff, beamCol: 0xc070ff },
-          { name: '💰 东翼要塞付费折跃机 (3s · ✦5,000)', x: 392, z: 55, exType: 'paid', cost: 5000, duration: 3.0, ringCol: 0xffd038, beamCol: 0xffd038 }
-        ],
-        portals: [
-          { a: [-275, -10], b: [275, 10], color: 0xff4287, name: '十字东西折跃门' },
-          { a: [10, -275], b: [-10, 275], color: 0x2cf4ff, name: '十字南北折跃门' }
-        ]
-      }
-    };
 
     const activeSpec = isMegaExtract ? (MEGA_SHAPE_SPECS[mapId] || MEGA_SHAPE_SPECS.cargo_bay) : null;
     const mapHalfX = isHall ? 17.5 : (isRange ? 71 : (isMegaBr ? 900 : (activeSpec ? activeSpec.halfX : 158)));
@@ -3850,6 +3852,14 @@ window.GameMap = (function () {
       return findLandmarkZone(x, z) || sectors.find(zone => x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ) || null;
     }
 
+    let dressing = null;
+    if (city && !isRange && !isHall && window.GameMapDressing) {
+      dressing = GameMapDressing.dress({
+        buckets: staticBuckets, group: mapGroup, colliders, crates, terminals, extractPoints, vehicles, portals,
+        spawns: activeSpec && activeSpec.playerSpawns, inside: isInsidePlayable, atlas: city.atlas, number: district.number, compact,
+        open: mode === 'extraction' || mode === 'br', halfX: mapHalfX, halfZ: mapHalfZ, merge: mergeChunkGeometries
+      });
+    }
     if(city) wetPavement(floorMat,th,city.atlas,compact,colliders,mapHalfX,mapHalfZ,crates);
     flushStaticBatches();
 
@@ -3962,6 +3972,7 @@ window.GameMap = (function () {
     return {
       group: mapGroup,
       batchedChunkCount,
+      dressing,
       sunLight: dir,
       fillLight: fillDir,
       hemiLight,
@@ -4026,5 +4037,5 @@ window.GameMap = (function () {
     };
   }
 
-  return { build };
+  return { build, specs: MEGA_SHAPE_SPECS };
 })();

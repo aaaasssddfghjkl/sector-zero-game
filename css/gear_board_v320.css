@@ -1,0 +1,170 @@
+/* 仓库页：装备板（角色 + 拖放格）、随身容器、仓库三栏。前面各档样式多带 !important，这里用 .gx- 前缀整组接管 */
+html body #tab-stash.tab-panel.active { padding: 0 !important; overflow: hidden !important; gap: 0 !important; }
+html body:not(.gx):not(.gx-0) #tab-stash .stash-layout.gx-layout {
+  --gx-line: rgba(120, 190, 220, .22);
+  display: grid !important; height: var(--gx-h, 600px) !important; min-height: 0 !important; max-height: none !important; width: 100% !important; margin: 0 !important;
+  grid-template-columns: minmax(330px, 1.05fr) minmax(252px, .72fr) minmax(0, 1.72fr) !important;
+  grid-template-rows: minmax(0, 1fr) !important; gap: 10px !important; align-items: stretch !important;
+}
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout > .gx-board-col,
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout > .gx-carry-col,
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout > .gx-vault-col {
+  min-width: 0 !important; min-height: 0 !important; height: auto !important; max-height: none !important; width: auto !important; margin: 0 !important; padding: 10px !important;
+  box-sizing: border-box; background: linear-gradient(180deg, rgba(13, 19, 28, .96), rgba(8, 12, 18, .96)) !important; border: 1px solid var(--gx-line) !important; border-radius: 4px !important; box-shadow: none !important; clip-path: none !important;
+}
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout > .gx-carry-col,
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout > .gx-vault-col { overflow: hidden auto !important; scrollbar-width: thin; overscroll-behavior: contain; }
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout > .gx-board-col { display: flex !important; flex-direction: column !important; gap: 8px !important; overflow: hidden !important; }
+#tab-stash .gx-layout > *::before, #tab-stash .gx-layout > *::after { display: none !important; }
+
+.gx-head { display: flex; align-items: center; gap: 6px; flex: none; }
+.gx-title { flex: 1; font-size: 15px; font-weight: 800; color: #eaf6ff; letter-spacing: .06em; white-space: nowrap; }
+html body #tab-stash .gx-head .btn-outline, html body #tab-stash .gx-head .btn-amber { min-height: 30px !important; height: 30px; padding: 0 10px !important; font-size: 12px !important; white-space: nowrap; }
+html body:not(.gx) #tab-stash .stash-player-stats-bar.gx-stats { display: flex !important; justify-content: space-between !important; flex: none; gap: 6px !important; margin: 0 !important; padding: 5px 8px !important; border: 0 !important; border-radius: 3px !important; background: rgba(120, 190, 220, .07) !important; font-size: 12px !important; box-shadow: none !important; white-space: nowrap; }
+
+/* 装备板：两侧各两格，中间人物，脚下枪架 */
+.gx-board {
+  position: relative; flex: 1; min-height: 0; display: grid; gap: 8px;
+  grid-template-columns: minmax(84px, 27%) minmax(0, 1fr) minmax(84px, 27%);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(64px, 24%);
+  grid-template-areas: "helmet hero rig" "armor hero bag" "rack rack rack";
+}
+.gx-hero { grid-area: hero; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: radial-gradient(ellipse 60% 14% at 50% 90%, rgba(70, 210, 230, .30), transparent 75%), repeating-linear-gradient(0deg, transparent 0 23px, rgba(120, 190, 220, .05) 23px 24px); }
+.gx-hero #stash-hero-3d { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.gx-hero #stash-hero-3d:active { cursor: grabbing; }
+.gx-hero #stash-hero-3d canvas { width: 100% !important; height: 100% !important; display: block; }
+.gx-skin { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; font-size: 11px; font-weight: 700; pointer-events: none; text-shadow: 0 1px 3px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gx-helmet { grid-area: helmet; } .gx-armor { grid-area: armor; } .gx-rig { grid-area: rig; } .gx-bag { grid-area: bag; }
+.gx-rack { grid-area: rack; display: grid; grid-template-columns: minmax(0, 1fr) minmax(62px, 19%) minmax(62px, 19%); gap: 8px; min-height: 0; }
+
+.gx-slot {
+  --t: #5d7486; --cut: 13px;
+  position: relative; min-width: 0; min-height: 0; order: 0 !important; overflow: hidden; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none; isolation: isolate;
+  background: var(--t); clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+  transition: filter .12s, transform .12s;
+}
+.gx-rig, .gx-bag, .gx-ammo { clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); }
+.gx-slot::before { content: ''; position: absolute; inset: 1px; z-index: -1; clip-path: inherit; background: linear-gradient(0deg, color-mix(in srgb, var(--t) 40%, #0b1118), color-mix(in srgb, var(--t) 10%, #0b1118) 70%); }
+.gx-slot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--t); }
+.gx-slot[data-rarity="common"] { --t: #93a4b5; } .gx-slot[data-rarity="uncommon"] { --t: #38c97e; } .gx-slot[data-rarity="rare"] { --t: #3a9df0; }
+.gx-slot[data-rarity="epic"] { --t: #ac68ec; } .gx-slot[data-rarity="gold"] { --t: #eab532; } .gx-slot[data-rarity="red"] { --t: #ec4054; }
+.gx-slot.equipped { cursor: grab; }
+.gx-slot.missing { --t: #3b4c5a; }
+.gx-slot.missing::before { background: repeating-linear-gradient(135deg, #0b1118 0 7px, #101923 7px 14px); }
+.gx-slot:hover { filter: brightness(1.16); }
+.gx-slot:focus-visible { outline: 2px solid #7fe9ff; outline-offset: -3px; }
+.gx-slot.selected { --t: #7fe9ff; }
+.gx-slot.rig-dragging-src { opacity: .4; }
+.gx-name { position: absolute; top: 5px; left: 7px; z-index: 2; font-size: 11px; font-weight: 700; color: rgba(232, 244, 255, .82); text-shadow: 0 1px 2px #000; pointer-events: none; }
+.gx-rig .gx-name, .gx-bag .gx-name, .gx-ammo .gx-name { left: 15px; }
+.gx-lv { position: absolute; right: 6px; bottom: 6px; z-index: 2; font: 800 13px/1 'JetBrains Mono', monospace; color: #fff !important; text-shadow: 0 1px 3px #000, 0 0 2px #000; pointer-events: none; }
+.gx-stat { position: absolute; left: 7px; bottom: 7px; z-index: 2; display: flex; align-items: center; gap: 2px; font-size: 10.5px; line-height: 1; color: rgba(225, 240, 250, .86); text-shadow: 0 1px 2px #000; pointer-events: none; white-space: nowrap; }
+.gx-stat .ui-ico { width: 10px; height: 10px; }
+.gx-art { position: absolute; inset: 18px 6px 20px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+html body .gx-art .item-3d-wrap { position: relative !important; inset: auto !important; width: 100% !important; height: 100% !important; display: flex !important; align-items: center; justify-content: center; background: none !important; border: 0 !important; }
+html body .gx-art .item-3d-thumb { width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; object-fit: contain !important; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .7)) !important; transform: none !important; }
+.gx-empty-ico { width: 38%; max-width: 44px; height: auto; aspect-ratio: 1; opacity: .3; color: #b9d5e6; }
+.gx-weapon .gx-empty-ico, .gx-mag .gx-empty-ico, .gx-ammo .gx-empty-ico { width: 28px; }
+.gx-weapon .gx-art { inset: 12px 44px 14px 10px; }
+html body #tab-stash .gx-mod { position: absolute; top: 6px; right: 12px; z-index: 3; width: 30px; height: 30px; min-height: 0 !important; padding: 0 !important; display: grid; place-items: center; border: 1px solid rgba(160, 220, 240, .4); border-radius: 3px; background: rgba(8, 14, 20, .82); color: #d8f2ff; cursor: pointer; }
+
+/* 拖动中：能放的格子亮起，其它退后 */
+.gx-dragging .gx-slot:not(.gx-can) { opacity: .38; }
+.gx-dragging .gx-slot.gx-can { --t: #b8f24a; animation: gx-pulse .8s ease-in-out infinite alternate; }
+.gx-slot.zt-drop-hover { --t: #d8ff6a !important; filter: brightness(1.45); transform: scale(1.03); animation: none !important; }
+.gx-slot.zt-drop-deny { --t: #ff5374 !important; opacity: 1 !important; }
+@keyframes gx-pulse { to { filter: brightness(1.45); } }
+@media (prefers-reduced-motion: reduce) { .gx-dragging .gx-slot.gx-can { animation: none; } }
+
+/* 随身容器 */
+html body:not(.gx) #tab-stash .gx-carry-col .tactical-containers-deck { display: flex !important; flex-direction: column !important; gap: 10px !important; width: 100% !important; margin: 0 !important; }
+html body:not(.gx) #tab-stash .gx-carry-col .zt-container-panel { width: 100% !important; max-width: none !important; min-width: 0 !important; margin: 0 !important; padding: 8px !important; box-sizing: border-box; border: 1px solid var(--gx-line) !important; border-radius: 3px !important; background: rgba(5, 9, 14, .5) !important; box-shadow: none !important; clip-path: none !important; }
+#tab-stash .gx-carry-col .zt-container-panel::before, #tab-stash .gx-carry-col .zt-container-panel::after { display: none !important; }
+html body:not(.gx) #tab-stash .gx-carry-col .rig-grid, html body:not(.gx) #tab-stash .gx-carry-col #stash-backpack-grid { max-width: 100% !important; overflow: auto hidden; }
+html body:not(.gx) #tab-stash .gx-carry-col .rig-pockets-deck { flex-wrap: wrap !important; }
+.gx-dock { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.gx-dock .supply-row { display: flex; align-items: center; gap: 8px; margin: 0 !important; }
+
+/* 仓库：格子按栏宽算好（--gx-cell 由 ui.js 写入） */
+html body:not(.gx):not(.gx-0) #tab-stash #stash-items-grid.stash-items-grid { grid-template-columns: repeat(10, var(--gx-cell, 56px)) !important; gap: var(--gx-gap, 3px) !important; padding: var(--gx-pad, 8px) !important; touch-action: pan-x pan-y; }
+html body:not(.gx):not(.gx-0) #tab-stash #stash-items-grid .stash-bg-cell { width: var(--gx-cell, 56px) !important; height: var(--gx-cell, 56px) !important; }
+html body #tab-stash .gx-vault-col .zt-grid-item, html body #tab-stash .gx-carry-col .zt-grid-item { touch-action: pan-x pan-y; }
+html body:not(.gx) #tab-stash .gx-vault-col .zt-vault-toolbar { margin: 0 0 8px !important; }
+html body:not(.gx) #tab-stash .gx-vault-col .df-cat-filters { flex-wrap: nowrap !important; overflow-x: auto !important; scrollbar-width: none; margin: 0 0 8px !important; }
+html body:not(.gx) #tab-stash .gx-vault-col .df-cat-pill { flex: none !important; }
+html body:not(.gx) #tab-stash #stash-selected-bar { position: sticky !important; top: -10px; z-index: 20; margin: 0 0 8px !important; background: #101823 !important; box-shadow: 0 8px 14px -6px rgba(0, 0, 0, .8) !important; }
+#stash-items-grid.gx-matching .stash-grid-item:not(.gx-match) { opacity: .28; }
+#stash-items-grid.gx-matching .stash-grid-item.gx-match { outline: 2px solid #7fe9ff !important; outline-offset: -1px; }
+.gx-pane-tabs { display: none; }
+
+/* 平板：装备板在左，右边上下排 */
+html body:not(.gx):not(.gx-0) #tab-stash .stash-layout.gx-layout[data-form="tablet"] { grid-template-columns: minmax(320px, .8fr) minmax(0, 1fr) !important; grid-template-rows: minmax(0, .8fr) minmax(0, 1fr) !important; }
+.gx-layout[data-form="tablet"] > .gx-board-col { grid-row: 1 / 3; }
+
+/* 手机横屏：三栏一屏看完 */
+html body:not(.gx):not(.gx-0) #tab-stash .stash-layout.gx-layout[data-form="phone-wide"] { grid-template-columns: minmax(0, 270fr) minmax(0, 176fr) minmax(0, 372fr) !important; gap: 6px !important; }
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout[data-form="phone-wide"] > * { padding: 5px !important; }
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout[data-form="phone-wide"] > .gx-board-col { gap: 5px !important; }
+.gx-layout[data-form="phone-wide"] .gx-title { font-size: 12px; letter-spacing: 0; }
+html body #tab-stash .gx-layout[data-form="phone-wide"] .gx-head .btn-outline, html body #tab-stash .gx-layout[data-form="phone-wide"] .gx-head .btn-amber { padding: 0 7px !important; font-size: 11px !important; }
+html body:not(.gx) #tab-stash .gx-layout[data-form="phone-wide"] .gx-stats { font-size: 10px !important; padding: 3px 5px !important; gap: 3px !important; }
+.gx-layout[data-form="phone-wide"] .gx-board, .gx-layout[data-form="phone-wide"] .gx-rack { gap: 5px; }
+.gx-layout[data-form="phone-wide"] .gx-board { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(56px, 27%); grid-template-columns: 76px minmax(0, 1fr) 76px; }
+.gx-layout[data-form="phone-wide"] .gx-rack { grid-template-columns: minmax(0, 1fr) 58px 58px; }
+.gx-layout[data-form^="phone"] .gx-slot { --cut: 10px; }
+.gx-layout[data-form="phone-wide"] .gx-name { font-size: 10px; top: 4px; left: 5px; }
+.gx-layout[data-form="phone-wide"] :is(.gx-rig, .gx-bag, .gx-ammo) .gx-name { left: 11px; }
+.gx-layout[data-form="phone-wide"] .gx-art { inset: 14px 4px 12px; }
+.gx-layout[data-form="phone-wide"] .gx-weapon .gx-art { inset: 10px 38px 10px 6px; }
+.gx-layout[data-form="phone-wide"] .gx-stat { display: none; }
+.gx-layout[data-form^="phone"] .stash-rarity-legend { display: none !important; }
+html body:not(.gx) #tab-stash .gx-layout[data-form="phone-wide"] #stash-selected-bar { top: -5px; padding: 4px 6px !important; }
+
+/* 手机直屏：装备板固定在上，下面「仓库／背包」切换 */
+html body:not(.gx):not(.gx-0) #tab-stash .stash-layout.gx-layout[data-form="phone-tall"] { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 46%) auto minmax(0, 1fr) !important; gap: 6px !important; }
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout[data-form="phone-tall"] > :not(.gx-pane-tabs) { padding: 7px !important; }
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout[data-form="phone-tall"][data-pane="stash"] > .gx-carry-col,
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout[data-form="phone-tall"][data-pane="bag"] > .gx-vault-col { display: none !important; }
+.gx-layout[data-form="phone-tall"] > .gx-pane-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gx-pane-tabs button { min-height: 44px; border: 1px solid var(--gx-line); border-radius: 3px; background: rgba(12, 18, 26, .95); color: #a9c4d4; font-size: 14px; font-weight: 700; }
+.gx-pane-tabs button.active { color: #06141b; background: #7fe9ff; border-color: #7fe9ff; }
+.gx-layout[data-form="phone-tall"] .gx-board, .gx-layout[data-form="phone-tall"] .gx-rack { gap: 6px; }
+html body:not(.gx) #tab-stash .gx-layout[data-form="phone-tall"] #stash-selected-bar { top: -7px; }
+
+/* 小格：等级放右上，数值独占底行 */
+.gx-mag .gx-lv, .gx-ammo .gx-lv { top: 6px; bottom: auto; font-size: 11px; }
+.gx-mag .gx-lv { right: 13px; }
+.gx-mag .gx-stat, .gx-ammo .gx-stat { right: 5px; overflow: hidden; }
+.gx-layout[data-form="phone-tall"] .gx-stat { font-size: 9.5px; }
+.gx-layout[data-form="phone-tall"] :is(.gx-mag, .gx-ammo) .gx-stat { display: none; }
+.gx-layout[data-form="phone-wide"] .gx-skin { display: none; }
+
+/* 手机：工具列、筛选、选中栏各压成一行 */
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout[data-form^="phone"] .zt-vault-toolbar { flex-wrap: nowrap !important; gap: 5px !important; padding: 0 !important; margin: 0 0 5px !important; border: 0 !important; background: none !important; box-shadow: none !important; min-height: 0 !important; }
+.gx-layout[data-form^="phone"] #stash-vault-val { display: none; }
+html body #tab-stash .gx-layout[data-form^="phone"] .zt-vault-heading { font-size: 13px !important; margin: 0 !important; white-space: nowrap; }
+html body #tab-stash .gx-layout[data-form^="phone"] .zt-vault-toolbar button { min-height: 34px !important; height: 34px !important; padding: 0 8px !important; font-size: 12px !important; white-space: nowrap; }
+html body:not(.gx) #tab-stash .gx-layout[data-form^="phone"] .df-cat-filters { margin: 0 0 5px !important; gap: 5px !important; }
+html body #tab-stash .gx-layout[data-form^="phone"] .df-cat-pill { min-height: 32px !important; height: 32px; padding: 0 9px !important; font-size: 12px !important; white-space: nowrap; }
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout[data-form^="phone"] #stash-selected-bar { display: flex !important; flex-flow: row nowrap !important; align-items: center !important; gap: 6px !important; padding: 4px 6px !important; min-height: 0 !important; margin: 0 0 5px !important; }
+html body #tab-stash .gx-layout[data-form^="phone"] #stash-selected-bar .ssb-info { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
+.gx-layout[data-form^="phone"] #stash-selected-bar .ssb-thumb { display: none !important; }
+html body #tab-stash .gx-layout[data-form^="phone"] #stash-selected-bar .ssb-name { font-size: 12px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100% !important; }
+html body #tab-stash .gx-layout[data-form^="phone"] #stash-selected-bar .ssb-meta { font-size: 10.5px !important; flex-wrap: nowrap !important; overflow: hidden; white-space: nowrap; gap: 4px !important; }
+html body #tab-stash .gx-layout[data-form^="phone"] #stash-selected-bar .ssb-meta * { font-size: 10.5px !important; }
+html body:not(.gx):not(.gx-0) #tab-stash .gx-layout[data-form^="phone"] #stash-selected-bar .ssb-actions { display: flex !important; flex: none !important; flex-wrap: nowrap !important; width: auto !important; gap: 5px !important; margin: 0 !important; }
+html body:not(.gx) #tab-stash .gx-layout[data-form^="phone"] #stash-selected-bar .df-act-btn { flex: none !important; flex-direction: column; min-width: 42px !important; width: auto !important; min-height: 40px !important; height: 40px !important; padding: 2px 5px !important; font-size: 10px !important; gap: 1px !important; justify-content: center !important; }
+html body:not(.gx) #tab-stash .gx-layout[data-form="phone-wide"] .gx-carry-col .zt-container-panel { padding: 4px !important; }
+.gx-layout[data-form="phone-wide"] .gx-carry-col :is(.zt-container-head, .df-container-lbl, .zt-cap-num) { white-space: nowrap; }
+.gx-layout[data-form="phone-wide"] .gx-carry-col .zt-dim-badge { display: none; }
+html body:not(.gx) #tab-stash .gx-layout[data-form="phone-wide"] .gx-carry-col :is(.rig-pockets-deck, #stash-backpack-grid) { padding: 3px !important; gap: 4px !important; }
+html body:not(.gx) #tab-stash .gx-layout[data-form="phone-wide"] .gx-carry-col .rig-pocket-group { padding: 2px !important; gap: 1px !important; }
+.gx-layout[data-form="phone-wide"] :is(.gx-mag, .gx-ammo) .gx-lv { top: auto; bottom: 6px; right: 6px; }
+.gx-slot.missing .gx-mod, .gx-slot.missing .gx-lv { display: none !important; }
+.gx-bag.missing .gx-lv { display: block !important; }
+#stash-selected-bar .ssb-thumb:has(> .gx-empty-ico) { display: grid; place-items: center; }
+
+/* 平板直放：装备板横跨上方，下面背包与仓库并排 */
+html body:not(.gx):not(.gx-0) #tab-stash .stash-layout.gx-layout[data-form="tablet-tall"] { grid-template-columns: minmax(230px, .62fr) minmax(0, 1.38fr) !important; grid-template-rows: minmax(0, 44%) minmax(0, 1fr) !important; }
+.gx-layout[data-form="tablet-tall"] > .gx-board-col { grid-column: 1 / 3; }
+.gx-layout[data-form="tablet-tall"] #stash-vault-val, .gx-layout[data-form="tablet-tall"] .stash-rarity-legend { display: none !important; }

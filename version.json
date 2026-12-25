@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 318,
+  "build": 323,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "Build 318: 依试玩评测修正（同房事件统一、撤离结算与断线分仓、付费撤离长按确认、手机特训与撤离指引、新手第三局补装、画质自动恢复与远景优化）"
+  "notes": "獨立模型補齊：8背包+4胸掛+5級彈藥箱+相位電池+基因樣本艙+3對投擲物差異化+掠影斜挎包圖示"
 }

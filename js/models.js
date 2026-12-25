@@ -970,6 +970,137 @@ window.GameModels = (function () {
     return maps;
   }
 
+  // ==================== 第一人称手部零件 ====================
+  // 把同材质的零件合成一个网格：手指再多也只有几次绘制
+  function mergeHandParts(parts) {
+    let n = 0;
+    const list = parts.map(([g, m]) => {
+      const geo = g.index ? g.toNonIndexed() : g.clone();
+      if (m) geo.applyMatrix4(m);
+      n += geo.attributes.position.count;
+      return geo;
+    });
+    const out = new THREE.BufferGeometry();
+    for (const [key, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
+      const arr = new Float32Array(n * size);
+      let at = 0;
+      for (const g of list) {
+        const a = g.attributes[key];
+        if (a) arr.set(a.array.subarray(0, g.attributes.position.count * size), at);
+        at += g.attributes.position.count * size;
+      }
+      out.setAttribute(key, new THREE.BufferAttribute(arr, size));
+    }
+    parts.forEach(([g]) => g.dispose());
+    list.forEach(g => g.dispose());
+    return out;
+  }
+
+  const _hm = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3(1, 1, 1), up: new THREE.Vector3(0, 1, 0), e: new THREE.Euler() };
+  function handMat(x, y, z, rx = 0, ry = 0, rz = 0) {
+    return new THREE.Matrix4().compose(_hm.p.set(x, y, z), _hm.q.setFromEuler(_hm.e.set(rx, ry, rz)), _hm.s.set(1, 1, 1));
+  }
+  // 圆润的肉块：比盒子柔和，比球饱满
+  function softBlob(w, h, d, e = 0.62) {
+    const geo = new THREE.SphereGeometry(1, 16, 12), p = geo.attributes.position, sg = v => Math.sign(v) * Math.pow(Math.abs(v), e);
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, sg(p.getX(i)) * w / 2, sg(p.getY(i)) * h / 2, sg(p.getZ(i)) * d / 2);
+    geo.computeVertexNormals();
+    return geo;
+  }
+  // 一节指骨：两端粗细不同的圆柱
+  function boneMat(a, b) {
+    const d = new THREE.Vector3().subVectors(b, a);
+    return new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(_hm.up, d.clone().normalize()), new THREE.Vector3(1, 1, 1));
+  }
+  // 手指：关节处留出布料鼓起，第一节背面加护片，指尖换成橡胶垫
+  function addFinger(bins, pts, r0, r1, out, plate = true) {
+    const v = pts.map(p => new THREE.Vector3(p[0], p[1], p[2])), n = v.length - 1;
+    const rad = i => r0 + (r1 - r0) * i / n;
+    for (let i = 0; i < n; i++) {
+      const a = v[i], b = v[i + 1], tip = i === n - 1, len = a.distanceTo(b);
+      (tip ? bins.pad : bins.glove).push([new THREE.CylinderGeometry(rad(i + 1) * (tip ? 0.94 : 0.95), rad(i) * 0.97, len, 10, 1, true), boneMat(a, b)]);
+      bins.glove.push([new THREE.SphereGeometry(rad(i) * 1.07, 10, 7), handMat(a.x, a.y, a.z)]);
+      if (tip) {
+        bins.pad.push([new THREE.SphereGeometry(rad(n) * 0.95, 10, 7), handMat(b.x, b.y, b.z)]);
+        const mid = a.clone().lerp(b, 0.12);
+        const cuff = new THREE.CylinderGeometry(rad(i) * 1.06, rad(i) * 1.06, 0.0026, 10, 1, false), m = boneMat(a, b);
+        m.setPosition(mid);
+        bins.glove.push([cuff, m]);
+      }
+      if (plate && i < 2 && len > 0.012) {
+        // 护片贴在手背一侧，跟着指骨方向
+        const y = b.clone().sub(a).normalize(), z = new THREE.Vector3(out[0], out[1], out[2]);
+        z.addScaledVector(y, -z.dot(y)).normalize();
+        const x = new THREE.Vector3().crossVectors(y, z), m = new THREE.Matrix4().makeBasis(x, y, z);
+        const c = a.clone().lerp(b, 0.52).addScaledVector(z, rad(i) * 0.86);
+        m.setPosition(c);
+        bins.armor.push([buildChamferBoxGeo(rad(i) * 1.5, len * 0.62, 0.0052, 0.0016), m]);
+      }
+    }
+  }
+  function finishHand(bins, mats) {
+    const g = new THREE.Group();
+    for (const k in bins) if (bins[k].length) {
+      const mesh = new THREE.Mesh(mergeHandParts(bins[k]), mats[k]);
+      mesh.name = 'fpHand_' + k;
+      g.add(mesh);
+    }
+    return g;
+  }
+  // 握柱手型：握把、前握把、弹匣、刀柄。柱子沿 Y 轴穿过原点；s = 1 为右手
+  function buildColumnHand(s, mats, half = 0.019, trigger = false) {
+    const bins = { glove: [], pad: [], armor: [], accent: [] }, w = half / 0.019;
+    const X = x => s * x * (x > 0 ? 1 : 1) * w;
+    bins.glove.push(
+      [softBlob(0.036, 0.082, 0.062, 0.7), handMat(X(0.029), 0.002, 0.020, 0, s * 0.42, 0)],
+      [softBlob(0.052, 0.032, 0.036, 0.8), handMat(X(0.010), 0.030, 0.033)],
+      [new THREE.CylinderGeometry(0.029, 0.031, 0.056, 14, 1, true), boneMat(new THREE.Vector3(X(0.024), -0.006, 0.034), new THREE.Vector3(s * 0.030, -0.024, 0.084))]);
+    [[0.015, 0.0112], [-0.0065, 0.0108], [-0.0265, 0.0096]].forEach(([y, r]) => addFinger(bins,
+      [[X(0.040), y + 0.002, 0.006], [X(0.037), y, -0.024], [X(0.010), y - 0.002, -0.036], [X(-0.019), y - 0.003, -0.029], [X(-0.028), y - 0.004, -0.010]], r, r * 0.82, [s, 0.1, -0.35]));
+    addFinger(bins, trigger
+      ? [[X(0.039), 0.036, 0.004], [X(0.033), 0.043, -0.026], [X(0.022), 0.045, -0.048], [X(0.007), 0.044, -0.056]]
+      : [[X(0.040), 0.036, 0.004], [X(0.036), 0.036, -0.026], [X(0.009), 0.035, -0.037], [X(-0.019), 0.034, -0.029], [X(-0.028), 0.033, -0.010]], 0.0110, 0.0088, [s, 0.25, -0.3]);
+    addFinger(bins, [[X(0.017), 0.034, 0.038], [X(-0.013), 0.046, 0.027], [X(-0.028), 0.046, 0.002], [X(-0.029), 0.042, -0.019]], 0.0138, 0.0098, [-s * 0.8, 0.6, 0.3]);
+    // 手背护甲：一大两小三片，中间露出布料
+    bins.armor.push(
+      [buildChamferBoxGeo(0.0075, 0.050, 0.030, 0.0022), handMat(X(0.0475), 0.002, 0.026, 0, s * 0.42, 0)],
+      [buildChamferBoxGeo(0.0065, 0.058, 0.010, 0.0020), handMat(X(0.0480), 0.004, 0.004, 0, s * 0.16, 0)]);
+    bins.accent.push([buildChamferBoxGeo(0.0022, 0.020, 0.0030, 0.0005), handMat(X(0.0475) + s * 0.0040, 0.002, 0.026, 0, s * 0.42, 0)]);
+    const g = finishHand(bins, mats);
+    g.userData.anchor = new THREE.Vector3(s * 0.031, -0.026, 0.088);
+    return g;
+  }
+  // 托护木手型：掌心在左下方，四指从底下绕到另一侧，拇指沿近侧朝前。原点是护木底面中心
+  function buildCradleHand(s, mats, half = 0.025) {
+    const bins = { glove: [], pad: [], armor: [], accent: [] }, h = half;
+    bins.glove.push(
+      [softBlob(0.066, 0.034, 0.080, 0.7), handMat(s * (h * 0.55), -0.0165, 0.006, 0, 0, s * 0.42)],
+      [softBlob(0.034, 0.034, 0.050, 0.8), handMat(s * (h + 0.004), -0.008, 0.026)],
+      [new THREE.CylinderGeometry(0.029, 0.031, 0.060, 14, 1, true), boneMat(new THREE.Vector3(s * (h + 0.002), -0.020, 0.030), new THREE.Vector3(s * (h + 0.014), -0.038, 0.084))]);
+    [[-0.031, 0.0108], [-0.0095, 0.0114], [0.0120, 0.0110], [0.0325, 0.0098]].forEach(([z, r]) => addFinger(bins,
+      [[s * h * 0.35, -0.025, z], [-s * h * 0.70, -0.019, z - 0.005], [-s * (h + 0.0105), 0.002, z - 0.009], [-s * (h + 0.0085), 0.025, z - 0.011]], r, r * 0.82, [-s * 0.5, -1, 0]));
+    addFinger(bins, [[s * (h + 0.006), -0.004, 0.022], [s * (h + 0.0135), 0.013, -0.002], [s * (h + 0.0115), 0.025, -0.027], [s * (h + 0.0095), 0.029, -0.046]], 0.0142, 0.0100, [s, 0.35, 0]);
+    const rz = s * 0.80;
+    bins.armor.push(
+      [buildChamferBoxGeo(0.044, 0.0075, 0.036, 0.0022), handMat(s * (h * 0.55 + 0.013), -0.0315, 0.018, 0, 0, rz)],
+      [buildChamferBoxGeo(0.046, 0.0065, 0.012, 0.0020), handMat(s * (h * 0.55 + 0.011), -0.0310, -0.010, 0, 0, rz)]);
+    bins.accent.push([buildChamferBoxGeo(0.018, 0.0022, 0.0030, 0.0005), handMat(s * (h * 0.55 + 0.016), -0.0350, 0.018, 0, 0, rz)]);
+    const g = finishHand(bins, mats);
+    g.userData.anchor = new THREE.Vector3(s * (h + 0.015), -0.040, 0.088);
+    return g;
+  }
+  // 手套四种材质：织物、防滑橡胶、金属护甲、阵营色标
+  function gloveMaterials(accent, body) {
+    const weave = walkerWeave(), brushed = getHardSurfacePBRMaps('brushed');
+    const cloth = new THREE.Color(0x2c313c).lerp(new THREE.Color(body ?? 0x2c313c), 0.18);
+    return {
+      glove: new THREE.MeshStandardMaterial({ name: 'FP_Glove', color: cloth, roughness: 0.90, metalness: 0.02, ...(weave || {}), normalScale: new THREE.Vector2(0.30, 0.30), envMapIntensity: 0.55 }),
+      pad: new THREE.MeshStandardMaterial({ name: 'FP_Pad', color: 0x0f1116, roughness: 0.96, metalness: 0, bumpMap: getPolymerStippleTex(), bumpScale: 0.010, envMapIntensity: 0.35 }),
+      armor: new THREE.MeshStandardMaterial({ name: 'FP_Armor', color: 0x5b6472, roughness: 0.34, metalness: 0.88, ...(brushed || {}), normalScale: new THREE.Vector2(0.4, 0.4), envMapIntensity: 1.25 }),
+      accent: new THREE.MeshStandardMaterial({ name: 'FP_Accent', color: accent, emissive: accent, emissiveIntensity: 0.38, roughness: 0.35, metalness: 0.2 })
+    };
+  }
+
   function createFirstPersonArms(walkerSkin = null, walkerId = 'phantom', weaponId = 'm4a1', weaponData = {}) {
     const walkerPal = {
       vanguard: { body: 0x1b1d24, accent: 0xf97316 },
@@ -987,76 +1118,68 @@ window.GameModels = (function () {
     const weave = walkerWeave();
     const sleeveM = new THREE.MeshStandardMaterial({ name: 'Walker_Sleeve', color: sk.body ?? basePal.body,
       roughness: weave ? 0.88 : 0.68, metalness: 0.08, ...weave, normalScale: new THREE.Vector2(0.22,0.22), envMapIntensity: 0.78 });
-    const armorPbr = getHardSurfacePBRMaps('armor');
-    const brushedPbr = getHardSurfacePBRMaps('brushed');
-    const polyPbr = getHardSurfacePBRMaps('polymer');
-    const armorM  = new THREE.MeshStandardMaterial({ color: 0x1a1d26, roughness: 0.30, metalness: 0.86, ...(brushedPbr || {}), normalScale: new THREE.Vector2(0.45, 0.45), envMapIntensity: 1.42 });
-    const gloveM  = new THREE.MeshStandardMaterial({ color: 0x14161e, roughness: 0.74, metalness: 0.06, ...(polyPbr || { bumpMap: getPolymerStippleTex(), bumpScale: 0.012 }), normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 0.62 });
-    const accentM = new THREE.MeshStandardMaterial({ color: sk.accent || basePal.accent, emissive: sk.accent || basePal.accent, emissiveIntensity: 0.85, roughness: 0.2, metalness: 0.3 });
+    const mats = gloveMaterials(sk.accent || basePal.accent, sk.body ?? basePal.body);
+    const armorM = mats.armor, accentM = mats.accent, strapM = mats.pad;
 
-    const LEFT_GRIP_TARGETS = {
-      ak47:        [-0.010, -0.022, -0.30],
-      m4a1:        [-0.010, -0.016, -0.30],
-      scar:        [-0.010, -0.010, -0.29],
-      mp5:         [-0.010, -0.018, -0.23],
-      vector:      [-0.010, -0.056, -0.19],
-      p90:         [-0.010, -0.028, -0.16],
-      m249:        [-0.012, -0.018, -0.35],
-      m870:        [-0.010, -0.024, -0.32],
-      m24:         [-0.010, -0.014, -0.38],
-      revolver357: [-0.018, -0.072,  0.022],
-      frostlance:  [-0.010, -0.018, -0.32],
-      stormmaw:    [-0.010, -0.026, -0.31],
-      starfall:    [-0.018, -0.072,  0.022],
-      sunwheel:    [-0.012, -0.020, -0.36],
-      stygian:     [-0.010, -0.018, -0.42]
+    // 各枪握把中心（z、倾角、半宽）与护木底面（y、z、半宽），由模型实测
+    const FIT = {
+      ak47:        { g: [0.048, -0.22, 0.019], f: [-0.029, -0.30, 0.024] },
+      m4a1:        { g: [0.070, -0.32, 0.018], f: [-0.006, -0.30, 0.027] },
+      scar:        { g: [0.050, -0.24, 0.019], f: [-0.010, -0.29, 0.026] },
+      mp5:         { g: [0.052, -0.28, 0.019], f: [-0.014, -0.23, 0.023] },
+      vector:      { g: [0.050, -0.24, 0.019], f: [-0.043, -0.20, 0.026] },
+      p90:         { g: [0.046, -0.20, 0.026], f: [-0.030, -0.16, 0.026] },
+      m249:        { g: [0.066, -0.24, 0.018], f: [-0.022, -0.35, 0.030] },
+      m870:        { g: [0.106, -0.62, 0.021], f: [-0.042, -0.32, 0.028] },
+      m24:         { g: [0.094, -0.52, 0.021], f: [-0.007, -0.38, 0.026] },
+      revolver357: { g: [0.060, -0.30, 0.020], f: null },
+      frostlance:  { g: [0.050, -0.24, 0.019], f: [-0.010, -0.32, 0.026] },
+      stormmaw:    { g: [0.106, -0.62, 0.021], f: [-0.039, -0.31, 0.027] },
+      starfall:    { g: [0.060, -0.30, 0.020], f: null },
+      sunwheel:    { g: [0.066, -0.24, 0.018], f: [-0.036, -0.36, 0.030] },
+      stygian:     { g: [0.094, -0.52, 0.021], f: [-0.007, -0.42, 0.026] }
     };
+    const fit = FIT[weaponId] || FIT.m4a1;
     const isRev = isPistolWeapon(weaponId);
-    const lGt = LEFT_GRIP_TARGETS[weaponId] || LEFT_GRIP_TARGETS.m4a1;
 
     // 1. Hand meshes locked directly to weapon grip anchors (parented to gunMesh)
-    function buildGlovedHand(isLeft) {
-      const hand = new THREE.Group();
-      const wristCollar = cyl(0.035, 0.038, 0.055, 10, armorM, isLeft ? -0.010 : 0.010, -0.006, 0.036, Math.PI / 2);
-      const palm = bevelBox(0.058, 0.043, 0.082, gloveM, 0, -0.004, -0.006, 0.013);
-      palm.rotation.z = isLeft ? -0.06 : 0.06;
-      const knuck = bevelBox(0.059, 0.018, 0.032, armorM, 0, 0.016, -0.022, 0.006);
-      knuck.rotation.set(0.08, 0, isLeft ? -0.05 : 0.05);
-      const fingers = bevelBox(0.051, 0.029, 0.044, gloveM, isLeft ? 0.016 : -0.016, -0.003, -0.046, 0.009);
-      fingers.rotation.set(0.46, isLeft ? -0.06 : 0.06, 0);
-      const thumb = bevelBox(0.020, 0.022, 0.050, gloveM, isLeft ? -0.026 : 0.026, 0.019, -0.014, 0.007);
-      thumb.rotation.set(0.16, isLeft ? 0.28 : -0.28, isLeft ? -0.18 : 0.18);
-      hand.add(wristCollar, palm, knuck, fingers, thumb);
-
-      // Anchor point in hand-local space where the IK forearm cuff mates seamlessly
-      const wristAnchor = new THREE.Object3D();
-      wristAnchor.position.set(isLeft ? -0.012 : 0.012, -0.008, 0.054);
-      hand.add(wristAnchor);
+    // 一只手可以带两种手型：平时托枪，换弹时换成握弹匣
+    function makeHand(name, poses) {
+      const hand = new THREE.Group(), wristAnchor = new THREE.Object3D();
+      hand.name = name;
+      hand.add(wristAnchor, ...poses);
       hand.userData.wristAnchor = wristAnchor;
+      hand.userData.poses = poses;
+      setHandPose(hand, 0);
       return hand;
     }
 
     const gunHandsGroup = new THREE.Group();
     gunHandsGroup.name = 'fpHandsGroup';
 
-    const rHand = buildGlovedHand(false);
-    rHand.name = 'fpRightHand';
-    rHand.position.set(0.008, -0.068, 0.030);
-    rHand.rotation.set(-0.22, -0.10, -0.06);
+    const rHand = makeHand('fpRightHand', [buildColumnHand(1, mats, fit.g[2], true)]);
+    rHand.position.set(0, -0.078, fit.g[0] + 0.002);
+    rHand.rotation.set(fit.g[1], 0, 0);
     rHand.userData.basePos = rHand.position.clone();
     gunHandsGroup.add(rHand);
 
-    const lHand = buildGlovedHand(true);
-    lHand.name = 'fpLeftHand';
-    lHand.position.set(lGt[0], lGt[1], lGt[2]);
-    lHand.rotation.set(isRev ? -0.16 : -0.04, isRev ? 0.22 : 0.34, isRev ? 0.14 : 0.10);
     const grip = weaponData.buildMods?.grip;
     const mount = weaponData.mount;
-    if (!isRev && mount && ['vertical', 'stubby_ergo', 'apex_vert', 'angled'].includes(grip)) {
-      // 手指包住下挂握把，掌心避开护木底面；以各枪的实际安装点为准。
-      const depth = grip === 'angled' ? 0.039 : grip === 'stubby_ergo' ? 0.052 : 0.074;
-      lHand.position.set(-0.018, mount.gripY - depth, mount.gripZ + 0.025);
-      lHand.rotation.set(grip === 'angled' ? -0.25 : -0.08, 0.22, 0.12);
+    const onForegrip = !isRev && mount && ['vertical', 'stubby_ergo', 'apex_vert', 'angled'].includes(grip);
+    const magPose = buildColumnHand(-1, mats, 0.019);
+    magPose.position.set(0.026, 0, -0.014);
+    const lHand = makeHand('fpLeftHand', [isRev ? buildColumnHand(-1, mats, 0.030) : onForegrip ? buildColumnHand(-1, mats, 0.018) : buildCradleHand(-1, mats, (fit.f || FIT.m4a1.f)[2]), magPose]);
+    if (isRev) {
+      // 双手持枪：左手包在右手手指外面
+      lHand.position.set(-0.004, -0.084, fit.g[0] - 0.010);
+      lHand.rotation.set(fit.g[1], 0, 0);
+    } else if (onForegrip) {
+      const depth = grip === 'angled' ? 0.039 : grip === 'stubby_ergo' ? 0.046 : 0.058;
+      lHand.position.set(0, mount.gripY - depth, mount.gripZ + 0.004);
+      lHand.rotation.set(grip === 'angled' ? -0.45 : -0.06, 0, 0);
+    } else {
+      const f = fit.f || FIT.m4a1.f;
+      lHand.position.set(0, f[0] - 0.003, f[1]);
     }
     lHand.userData.basePos = lHand.position.clone();
     gunHandsGroup.add(lHand);
@@ -1064,24 +1187,50 @@ window.GameModels = (function () {
     // 2. Analytic 2-bone IK arm segments (parented to viewmodelGroup in camera space!)
     function buildArmSide(isLeft) {
       const sideGrp = new THREE.Group();
+      // 沿 -Z 伸展的衣袖：剖面带褶皱，不是直筒。profile 为 [位置 0~1, 半径]
+      const sleeve = (profile, mat) => {
+        const geo = new THREE.LatheGeometry(profile.map(([t, r]) => new THREE.Vector2(r, t)), 18);
+        geo.rotateX(-Math.PI / 2);
+        return new THREE.Mesh(geo, mat);
+      };
+      // 贴着手臂弯曲的护甲壳：圆弧截面加倒角
+      const shell = (r, thick, arc, z0, len, mat, bins, spin = 0) => {
+        const sh = new THREE.Shape(), a0 = Math.PI / 2 - arc / 2, a1 = Math.PI / 2 + arc / 2;
+        sh.absarc(0, 0, r + thick, a0, a1, false);
+        sh.absarc(0, 0, r, a1, a0, true);
+        const geo = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.0016, bevelSegments: 1, curveSegments: 9 });
+        bins.push([geo, new THREE.Matrix4().makeRotationZ(spin).setPosition(0, 0, -z0 - len)]);
+      };
+      const side = isLeft ? -1 : 1;
+
       // Upper arm: origin at shoulder (0,0,0), extends along -Z from 0 to -1 (scaled in Z to L1)
       const upperArm = new THREE.Group();
-      const bicep = cyl(0.042, 0.052, 1.0, 10, sleeveM, 0, 0, -0.5, Math.PI / 2);
-      const shoulderPad = bevelBox(0.088, 0.048, 0.26, armorM, 0, 0.032, -0.14, 0.012);
-      upperArm.add(bicep, shoulderPad);
+      upperArm.add(sleeve([[0, 0.054], [0.2, 0.056], [0.34, 0.051], [0.42, 0.054], [0.6, 0.050], [0.68, 0.053], [0.84, 0.047], [0.92, 0.050], [1, 0.044]], sleeveM));
+      const uPlates = [];
+      shell(0.054, 0.007, 1.9, 0.10, 0.34, armorM, uPlates);
+      upperArm.add(new THREE.Mesh(mergeHandParts(uPlates), armorM));
 
-      // Unscaled elbow sphere cap so joints stay perfectly spherical at every bend angle
-      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), sleeveM);
+      // Unscaled elbow cap so joints stay perfectly spherical at every bend angle
+      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.0455, 14, 10), sleeveM);
 
       // Forearm: origin at elbow (0,0,0), extends along -Z from 0 to -1 (scaled in Z to L2)
       const forearm = new THREE.Group();
-      const fSleeve = cyl(0.035, 0.044, 1.0, 10, sleeveM, 0, 0, -0.5, Math.PI / 2);
-      const fPlate = bevelBox(0.054, 0.020, 0.62, armorM, 0, 0.034, -0.52, 0.006);
-      const fStrip = bevelBox(0.011, 0.007, 0.44, accentM, isLeft ? -0.020 : 0.020, 0.044, -0.54, 0.002);
-      forearm.add(fSleeve, fPlate, fStrip);
+      forearm.add(sleeve([[0, 0.045], [0.07, 0.049], [0.13, 0.046], [0.20, 0.050], [0.27, 0.046], [0.36, 0.047], [0.62, 0.041], [0.80, 0.036], [0.84, 0.038], [0.88, 0.035], [1, 0.032]], sleeveM));
+      const plates = [], straps = [], strips = [];
+      shell(0.0455, 0.0060, 1.85, 0.30, 0.27, armorM, plates, side * -0.25);
+      shell(0.0405, 0.0055, 1.70, 0.60, 0.17, armorM, plates, side * -0.25);
+      shell(0.0515, 0.0035, 0.62, 0.35, 0.16, armorM, plates, side * -0.25);
+      for (const [z, r] of [[0.345, 0.0485], [0.525, 0.0455], [0.655, 0.0425]])
+        straps.push([new THREE.CylinderGeometry(r, r, 0.030, 18, 1, true), handMat(0, 0, -z, Math.PI / 2)]);
+      // 袖口：两圈橡胶收口夹一圈金属环
+      for (const [z, r, l] of [[0.885, 0.0365, 0.035], [0.965, 0.0350, 0.030]])
+        straps.push([new THREE.CylinderGeometry(r, r, l, 18, 1, false), handMat(0, 0, -z, Math.PI / 2)]);
+      plates.push([new THREE.CylinderGeometry(0.0372, 0.0372, 0.028, 18, 1, false), handMat(0, 0, -0.925, Math.PI / 2)]);
+      shell(0.0552, 0.0012, 0.10, 0.37, 0.12, accentM, strips, side * -0.25);
+      forearm.add(new THREE.Mesh(mergeHandParts(plates), armorM), new THREE.Mesh(mergeHandParts(straps), strapM), new THREE.Mesh(mergeHandParts(strips), accentM));
 
-      // Unscaled wrist armor cuff sphere fusing forearm cleanly into gloved hand
-      const wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.039, 10, 8), armorM);
+      // Unscaled wrist cap fusing forearm cleanly into gloved hand
+      const wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.0325, 14, 10), mats.glove);
 
       sideGrp.add(upperArm, elbowJoint, forearm, wristJoint);
       return { sideGrp, upperArm, elbowJoint, forearm, wristJoint };
@@ -1202,12 +1351,22 @@ window.GameModels = (function () {
     s.armor.roughness = .28 - .07 * weight;
   }
 
+  function setHandPose(hand, i) {
+    const poses = hand.userData.poses;
+    if (!poses || hand.userData.pose === i) return;
+    hand.userData.pose = i;
+    poses.forEach((p, k) => { p.visible = k === i; });
+    hand.userData.wristAnchor.position.copy(poses[i].userData.anchor).add(poses[i].position);
+  }
+
   function updateFirstPersonArmsIK(ikRig, gunMesh) {
     if (!ikRig || !gunMesh || !ikRig.userData) return;
     const ud = ikRig.userData;
     if (ud.right && ud.right.sideGrp) ud.right.sideGrp.visible = true;
     if (ud.left && ud.left.sideGrp) ud.left.sideGrp.visible = true;
     if (ud.armMotion) followArmMotion(ud, gunMesh);
+    // 换弹：手离开护木之后才张开去握弹匣
+    if (ud.lHand?.userData.poses) setHandPose(ud.lHand, ud.lHand.userData.onMagazine && ud.lHand.position.distanceTo(ud.lHand.userData.basePos) > 0.055 ? 1 : 0);
     gunMesh.updateMatrix();
     if (ud.gunHandsGroup) ud.gunHandsGroup.updateMatrix();
 
@@ -1457,6 +1616,93 @@ window.GameModels = (function () {
     }
     _mountCache.set(weaponId, out);
     return out;
+  }
+
+  // 分清三种手感：钢件亮而利落、聚合物哑光、碳纤维带一层清漆。数值是贴图的倍率
+  function weaponSurface(m, name, isDefault) {
+    const set = (metal, rough, env, normal) => {
+      m.metalness = metal;
+      m.roughness = rough;
+      m.envMapIntensity = env;
+      if (m.normalMap && m.normalScale) m.normalScale.set(normal, normal);
+    };
+    if (/Steel/.test(name)) { set(1, 0.62, 1.75, 0.55); if (isDefault) m.color.setHex(0xb4bcc6); }
+    else if (/Dark/.test(name)) { set(0.05, 1, 0.42, 0.95); if (isDefault) m.color.setHex(0x25282e); }
+    else if (/Wood/.test(name)) set(0.15, 0.55, 1.25, 0.75);
+    else if (/Accent/.test(name)) set(0.95, 0.72, 1.35, 0.5);
+    else if (/Body/.test(name) && isDefault) { set(0.38, 0.92, 0.85, 0.95); }
+  }
+
+  // 第一人称近看才需要的小零件：内六角螺丝、销钉、机匣接缝。位置用射线贴到枪身侧面，按枪种缓存
+  const gunDetailCache = new Map();
+  function addWeaponDetail(gun, weaponId) {
+    const mount = gun?.userData.mount;
+    if (!mount || !gun.userData.isBlenderWeapon || gun.userData.detailKit || window.SZ_DEVICE?.isLowEnd) return;
+    let spots = gunDetailCache.get(weaponId);
+    if (!spots) {
+      spots = { screws: [], seams: [] };
+      gun.updateMatrixWorld(true);
+      const meshes = [], rc = new THREE.Raycaster(), o = new THREE.Vector3(), d = new THREE.Vector3(), inv = gun.matrixWorld.clone().invert();
+      gun.traverse(m => {
+        if (!m.isMesh || /Glow|Pulse|Signal|Prism/.test(m.material?.name || '')) return;
+        for (let q = m; q && q !== gun; q = q.parent) if (!q.visible) return;
+        meshes.push(m);
+      });
+      const side = (s, y, z) => {
+        rc.set(o.set(s * 0.4, y, z).applyMatrix4(gun.matrixWorld), d.set(-s, 0, 0).transformDirection(gun.matrixWorld));
+        const h = rc.intersectObjects(meshes, false)[0];
+        if (!h || !h.face) return null;
+        const p = h.point.clone().applyMatrix4(inv);
+        return Math.abs(p.x) > 0.008 && Math.abs(p.x) < 0.06 ? p.x : null;
+      };
+      // 螺丝头底下必须是平的，四周高度一致才放
+      const flat = (s, y, z, r) => {
+        const x = side(s, y, z);
+        if (x == null) return null;
+        for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) { const q = side(s, y + a, z + b); if (q == null || Math.abs(q - x) > 0.0011) return null; }
+        return x;
+      };
+      const front = mount.hgZ - mount.hgLen * 0.42, mid = mount.hgZ + mount.hgLen * 0.5, rear = 0.07;
+      for (const s of [-1, 1]) {
+        for (const [z0, z1, n, r] of [[rear, mid + 0.02, 6, 0.0040], [mid - 0.015, front, 5, 0.0032]]) for (let i = 0; i < n; i++) {
+          const z = z0 + (z1 - z0) * i / (n - 1), up = i % 2 === 0;
+          for (const y of up ? [0.040, 0.034, 0.028] : [0.004, 0.010, 0.016]) {
+            const x = flat(s, y, z, r * 1.25);
+            if (x == null) continue;
+            spots.screws.push([x, y, z, r, s]);
+            break;
+          }
+        }
+        for (const z of [mid + 0.006, -0.012]) {
+          let y0 = null, y1 = null, x0 = null;
+          for (let y = -0.006; y <= 0.05; y += 0.004) {
+            const x = side(s, y, z);
+            if (x == null || (x0 != null && Math.abs(x - x0) > 0.0012)) { if (y0 != null) break; continue; }
+            if (y0 == null) { y0 = y; x0 = x; }
+            y1 = y;
+          }
+          if (y0 != null && y1 - y0 > 0.014) spots.seams.push([x0, y0, y1, z, s]);
+        }
+      }
+      gunDetailCache.set(weaponId, spots);
+    }
+    if (!spots.screws.length && !spots.seams.length) return;
+    const steel = [], dark = [];
+    for (const [x, y, z, r, s] of spots.screws) {
+      steel.push([new THREE.CylinderGeometry(r * 0.86, r, 0.0022, 14), handMat(x + s * 0.0008, y, z, 0, 0, -s * Math.PI / 2)]);
+      dark.push([new THREE.CylinderGeometry(r * 0.46, r * 0.46, 0.0004, 6), handMat(x + s * 0.0021, y, z, 0, 0, -s * Math.PI / 2)]);
+      dark.push([new THREE.CylinderGeometry(r * 1.28, r * 1.28, 0.0003, 14), handMat(x + s * 0.0003, y, z, 0, 0, -s * Math.PI / 2)]);
+    }
+    for (const [x, y0, y1, z, s] of spots.seams) {
+      dark.push([new THREE.BoxGeometry(0.0006, y1 - y0, 0.0016), handMat(x + s * 0.0002, (y0 + y1) / 2, z)]);
+      steel.push([new THREE.BoxGeometry(0.0010, y1 - y0, 0.0007), handMat(x + s * 0.0002, (y0 + y1) / 2, z + 0.0013)]);
+    }
+    const kit = new THREE.Group();
+    kit.name = 'gunDetailKit';
+    if (steel.length) kit.add(new THREE.Mesh(mergeHandParts(steel), new THREE.MeshStandardMaterial({ name: 'FP_Screw', color: 0xaab2bd, metalness: 0.95, roughness: 0.34, envMapIntensity: 1.6 })));
+    if (dark.length) kit.add(new THREE.Mesh(mergeHandParts(dark), new THREE.MeshStandardMaterial({ name: 'FP_Seam', color: 0x07080a, metalness: 0.1, roughness: 0.95, envMapIntensity: 0.2 })));
+    gun.add(kit);
+    gun.userData.detailKit = kit;
   }
 
   function createWeaponModel(weaponId, skinId = 'default', mods = {}) {
@@ -1721,6 +1967,11 @@ window.GameModels = (function () {
     const cBody = new THREE.Color(skin.body);
     const cAcc = new THREE.Color(skin.accent);
     const cGlow = new THREE.Color(skin.emissive || 0x2cf4ff);
+    // 重複套用也只以原色計算一次
+    const dimTrim = (m, k) => {
+      if (!m.userData.trimBase) m.userData.trimBase = m.color.clone();
+      m.color.copy(m.userData.trimBase).multiplyScalar(k);
+    };
     // 槍身與配件 GLB 共用同一套材質命名，塗裝一併套用。
     const tintGlb = root => root.traverse(o => {
         if (!o.isMesh || !o.material) return;
@@ -1749,9 +2000,15 @@ window.GameModels = (function () {
           if (!isDefaultSk) o.material.color.copy(cGlow);
           if (o.material.emissive) {
             if (!isDefaultSk) o.material.emissive.copy(cGlow);
-            o.material.emissiveIntensity = tier === 'red' ? 1.9 : (tier === 'gold' ? 1.55 : 1.35);
+            o.material.emissiveIntensity = tier === 'red' ? 1.15 : (tier === 'gold' ? 0.95 : 0.72);
           }
+          dimTrim(o.material, 0.62);
+        } else if (/Mat_Wep_(Pulse|Signal)/.test(mn)) {
+          // 大面积的荧光件只当点缀：压低自发光，底色也收暗
+          o.material.emissiveIntensity = tier === 'red' ? 0.85 : (tier === 'gold' ? 0.6 : 0.34);
+          dimTrim(o.material, 0.36);
         }
+        weaponSurface(o.material, mn, isDefaultSk);
     });
 
     const missingAssets = [];
@@ -3409,22 +3666,16 @@ window.GameModels = (function () {
     }
 
     if (opts && opts.withHand) {
-      const gloveM = mat(0x161e2b, 0x000000, 0.42, 0.25);
-      const armorM = mat(0x243146, 0x000000, 0.28, 0.72);
       const gripZ = KNIFE_3P_FIT[knifeId].handleZ;
-      const hand = new THREE.Group();
+      const hand = buildColumnHand(1, gloveMaterials(opts.handAccent || 0x38bdf8, opts.handBody), 0.016);
       hand.name = 'knifeGripHand';
-      hand.position.set(0.014, -0.012, gripZ);
-      hand.rotation.set(-0.18, -0.08, -0.14);
-      const palm = bevelBox(0.056, 0.052, 0.068, gloveM, 0, 0, 0, 0.010);
-      const knuck = bevelBox(0.058, 0.018, 0.044, armorM, 0, 0.025, -0.012, 0.004);
-      const fingers = bevelBox(0.048, 0.032, 0.042, gloveM, -0.018, -0.010, -0.024, 0.008);
-      const cuff = cyl(0.030, 0.035, 0.045, 10, armorM, 0.005, -0.006, 0.052, Math.PI / 2);
-      hand.add(palm, knuck, fingers, cuff);
+      hand.position.set(0, 0, gripZ);
+      hand.rotation.set(-Math.PI / 2, 1.35, 0);
       g.add(hand);
 
       const wristAnchor = new THREE.Object3D();
-      wristAnchor.position.set(0.018, -0.018, gripZ + 0.072);
+      hand.updateMatrix();
+      wristAnchor.position.copy(hand.userData.anchor).applyMatrix4(hand.matrix);
       g.add(wristAnchor);
       g.userData.wristAnchor = wristAnchor;
     }
@@ -5096,8 +5347,9 @@ window.GameModels = (function () {
   }
 
   function buildCyberBackpackGroup(bCfg, bScale) {
+    const id = (bCfg && bCfg.id) || '';
     const cells = ((bCfg && bCfg.cols) || 4) * ((bCfg && bCfg.rows) || 4);
-    const bCol = cells >= 30 ? 0xffd038 : (cells >= 20 ? 0x2cf4ff : (cells >= 12 ? 0x38bdf8 : 0x38d986));
+    const bCol = (bCfg && bCfg.color) || (cells >= 30 ? 0xffd038 : (cells >= 20 ? 0x2cf4ff : (cells >= 12 ? 0x38bdf8 : 0x38d986)));
     const pal = makeCyberGearPalette(bCol);
     const grp = new THREE.Group();
     grp.name = 'Gear_Backpack';
@@ -5105,134 +5357,357 @@ window.GameModels = (function () {
     const s = bScale;
     const depth = 0.082 * s;
     const shellZ = -depth * 0.5;
+    const addHooks = (spreadX, yPos) => {
+      [-1, 1].forEach(side => {
+        const latch = bevelBox(0.026 * s, 0.016 * s, 0.044 * s, pal.titaniumM, side * spreadX * s, yPos * s, 0.014 * s, 0.003);
+        latch.rotation.x = 0.25;
+        grp.add(latch);
+      });
+    };
 
-    // 1) Tapered Hex-Chevron Hard-Shell Carapace (slim, anatomical V-taper)
-    const carapace = makeBeveledPoly(
-      [
-        [-0.088 * s, 0.165 * s], [0.088 * s, 0.165 * s],
-        [0.122 * s, 0.095 * s], [0.105 * s, -0.055 * s],
-        [0.058 * s, -0.155 * s], [0, -0.185 * s],
-        [-0.058 * s, -0.155 * s], [-0.105 * s, -0.055 * s],
-        [-0.122 * s, 0.095 * s]
-      ],
-      depth, pal.carbonM, 0.010 * s
-    );
-    carapace.position.set(0, 0, shellZ);
-    grp.add(carapace);
-
-    // 2) Layered upper armored split-lid + glowing V-chevron LED bar
-    const lid = makeBeveledPoly(
-      [[-0.082 * s, 0.145 * s], [0.082 * s, 0.145 * s], [0.105 * s, 0.055 * s], [0, 0.015 * s], [-0.105 * s, 0.055 * s]],
-      0.022 * s, pal.alloyM, 0.005 * s
-    );
-    lid.position.set(0, 0, -depth - 0.008 * s);
-    grp.add(lid);
-
-    // Build 246 硬表面分件：底座法蘭、側加強筋、下背 45° 百葉散熱柵、上蓋四角鉚釘
-    grp.add(bevelBox(0.150 * s, 0.016 * s, depth * 0.92, pal.titaniumM, 0, -0.150 * s, shellZ, 0.002));
-    [-1, 1].forEach(side => {
-      const rib = bevelBox(0.012 * s, 0.200 * s, 0.014 * s, pal.alloyM, side * 0.100 * s, 0.010 * s, -depth - 0.003 * s, 0.002);
-      rib.rotation.z = side * 0.10;
-      grp.add(rib);
-    });
-    for (let i = 0; i < 4; i++) {
-      const fin = bevelBox(0.090 * s, 0.010 * s, 0.006 * s, pal.titaniumM, 0, (-0.118 + i * 0.018) * s, -depth - 0.006 * s, 0.001);
-      fin.rotation.x = -0.70;
-      grp.add(fin);
-    }
-    [[-0.070, 0.130], [0.070, 0.130], [-0.088, 0.065], [0.088, 0.065]].forEach(([rx, ry]) => {
-      grp.add(cyl(0.0042 * s, 0.0042 * s, 0.004 * s, 6, pal.titaniumM, rx * s, ry * s, -depth - 0.0205 * s, Math.PI / 2));
-    });
-
-    [-1, 1].forEach(side => {
-      const chev = bevelBox(0.072 * s, 0.009 * s, 0.010 * s, pal.neonM, side * 0.036 * s, 0.028 * s, -depth - 0.014 * s, 0.002);
-      chev.rotation.z = side * 0.36;
-      grp.add(chev);
-
-      // Upper contoured shoulder latch hooks hugging inward (+Z) into back
-      const latch = bevelBox(0.028 * s, 0.018 * s, 0.045 * s, pal.titaniumM, side * 0.068 * s, 0.145 * s, 0.014 * s, 0.003);
-      latch.rotation.x = 0.25;
-      grp.add(latch);
-    });
-
-    // 3 slim vertical spine telemetry bars
-    [-0.026 * s, 0, 0.026 * s].forEach((tx, idx) => {
-      const bar = bevelBox(0.008 * s, (idx === 1 ? 0.11 : 0.08) * s, 0.010 * s, pal.neonM, tx, -0.075 * s, -depth - 0.008 * s, 0.002);
+    if (id === 'bag_scout') {
+      // 掠影斜挎战术包 (4×3): 紧凑横置斜挎腰/胸包 + 对角斜挎背带 + 快开斜拉链前袋
+      const bodyD = 0.068 * s;
+      const bodyZ = -bodyD * 0.5;
+      const slingBody = makeBeveledPoly(
+        [[-0.125 * s, 0.068 * s], [0.125 * s, 0.068 * s], [0.145 * s, -0.015 * s], [0.112 * s, -0.085 * s], [-0.112 * s, -0.085 * s], [-0.145 * s, -0.015 * s]],
+        bodyD, pal.carbonM, 0.010 * s
+      );
+      slingBody.position.set(0, -0.008 * s, bodyZ);
+      slingBody.rotation.z = -0.10;
+      grp.add(slingBody);
+      // 对角斜挎主背带（左上→右下）
+      const strap = bevelBox(0.036 * s, 0.30 * s, 0.014 * s, pal.alloyM, 0, 0.02 * s, 0.004 * s, 0.003);
+      strap.rotation.z = -0.62;
+      grp.add(strap);
+      // 快取斜置前袋 + 金属扣具 + 霓虹快拉条
+      const frontPouch = bevelBox(0.165 * s, 0.068 * s, 0.026 * s, pal.alloyM, -0.006 * s, 0.018 * s, -bodyD - 0.008 * s, 0.006 * s);
+      frontPouch.rotation.z = -0.10;
+      grp.add(frontPouch);
+      const lowZip = bevelBox(0.125 * s, 0.038 * s, 0.020 * s, pal.titaniumM, 0.008 * s, -0.044 * s, -bodyD - 0.006 * s, 0.004 * s);
+      lowZip.rotation.z = -0.10;
+      grp.add(lowZip);
+      const bar = bevelBox(0.132 * s, 0.009 * s, 0.010 * s, pal.neonM, -0.006 * s, 0.018 * s, -bodyD - 0.020 * s, 0.002);
+      bar.rotation.z = -0.10;
       grp.add(bar);
-    });
-
-    // 3) Medium/Large (cells >= 20): Twin angled cyber-thruster / power-cell pods
-    if (cells >= 20) {
-      [-1, 1].forEach(side => {
-        const pod = cyl(0.022 * s, 0.017 * s, 0.165 * s, 10, pal.titaniumM, side * 0.114 * s, -0.025 * s, shellZ - 0.004 * s, 0.08, -side * 0.16);
-        grp.add(pod);
-        const vent = cyl(0.0235 * s, 0.0235 * s, 0.016 * s, 10, pal.neonM, side * 0.108 * s, 0.030 * s, shellZ - 0.004 * s, 0.08, -side * 0.16);
-        grp.add(vent);
+      grp.add(bevelBox(0.032 * s, 0.028 * s, 0.018 * s, pal.titaniumM, -0.118 * s, 0.060 * s, bodyZ, 0.003));
+      grp.add(bevelBox(0.028 * s, 0.024 * s, 0.018 * s, pal.neonM, 0.118 * s, -0.062 * s, bodyZ, 0.003));
+      addHooks(0.060, 0.072);
+    } else if (id === 'bag_lv1') {
+      // 星旅轻囊 (4×4): 圆角轻便双肩日常背包 + 顶提环 + 双竖向压缩织带 + 弧形下腹袋
+      const d1 = 0.076 * s;
+      const z1 = -d1 * 0.5;
+      grp.add(bevelBox(0.195 * s, 0.255 * s, d1, pal.carbonM, 0, -0.005 * s, z1, 0.028 * s));
+      // 顶部弧形提手环
+      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.036 * s, 0.008 * s, 6, 12, Math.PI), pal.titaniumM);
+      handle.position.set(0, 0.122 * s, z1);
+      grp.add(handle);
+      // 上前袋与下圆弧腹袋
+      grp.add(bevelBox(0.148 * s, 0.074 * s, 0.024 * s, pal.alloyM, 0, 0.056 * s, -d1 - 0.006 * s, 0.012 * s));
+      grp.add(bevelBox(0.152 * s, 0.095 * s, 0.028 * s, pal.alloyM, 0, -0.062 * s, -d1 - 0.008 * s, 0.014 * s));
+      // 双竖向压缩织带与发光导光条
+      [-0.054, 0.054].forEach(sx => {
+        grp.add(bevelBox(0.015 * s, 0.228 * s, 0.010 * s, pal.titaniumM, sx * s, -0.005 * s, -d1 - 0.018 * s, 0.002));
+        grp.add(bevelBox(0.007 * s, 0.195 * s, 0.008 * s, pal.neonM, sx * s, -0.005 * s, -d1 - 0.024 * s, 0.002));
       });
-    }
-
-    // 4) Mega (cells >= 30): Swept aero-fin winglets + slim telemetry whip antenna
-    if (cells >= 30) {
+      grp.add(bevelBox(0.062 * s, 0.012 * s, 0.010 * s, pal.neonM, 0, 0.056 * s, -d1 - 0.020 * s, 0.002));
+      addHooks(0.064, 0.122);
+    } else if (id === 'bag_patrol') {
+      // 巡界折叠背包 (6×3): 高挑窄身卷口巡逻包 + 折叠收口顶领 + 侧边战术水壶筒
+      const dP = 0.070 * s;
+      const zP = -dP * 0.5;
+      grp.add(bevelBox(0.168 * s, 0.305 * s, dP, pal.carbonM, 0, -0.005 * s, zP, 0.016 * s));
+      // 标志性折叠卷口顶领（横向扁卷筒 + 双竖扣）
+      grp.add(bevelBox(0.178 * s, 0.044 * s, dP * 1.12, pal.alloyM, 0, 0.158 * s, zP - 0.004 * s, 0.014 * s));
+      grp.add(cyl(0.020 * s, 0.020 * s, 0.176 * s, 8, pal.titaniumM, 0, 0.174 * s, zP - 0.004 * s, 0, Math.PI / 2));
+      [-0.048, 0.048].forEach(bx => {
+        grp.add(bevelBox(0.018 * s, 0.088 * s, 0.012 * s, pal.titaniumM, bx * s, 0.120 * s, -dP - 0.008 * s, 0.002));
+        grp.add(bevelBox(0.022 * s, 0.016 * s, 0.016 * s, pal.neonM, bx * s, 0.076 * s, -dP - 0.011 * s, 0.002));
+      });
+      // 斜切 MOLLE 前翻片
+      const flap = makeBeveledPoly(
+        [[-0.076 * s, 0.068 * s], [0.076 * s, 0.068 * s], [0.076 * s, -0.045 * s], [-0.076 * s, -0.095 * s]],
+        0.018 * s, pal.alloyM, 0.004 * s
+      );
+      flap.position.set(0, -0.020 * s, -dP - 0.004 * s);
+      grp.add(flap);
+      // 双侧细长水壶/工具网筒
       [-1, 1].forEach(side => {
-        const fin = makeBeveledPoly(
-          [[0, 0], [0.068 * s * side, 0.085 * s], [0.042 * s * side, -0.045 * s], [0, -0.065 * s]],
-          0.008 * s, pal.alloyM, 0.002
+        grp.add(cyl(0.024 * s, 0.021 * s, 0.160 * s, 8, pal.titaniumM, side * 0.096 * s, -0.055 * s, zP));
+        grp.add(cyl(0.0255 * s, 0.0255 * s, 0.012 * s, 8, pal.neonM, side * 0.096 * s, 0.010 * s, zP));
+      });
+      grp.add(bevelBox(0.118 * s, 0.008 * s, 0.009 * s, pal.neonM, 0, 0.032 * s, -dP - 0.022 * s, 0.002));
+      addHooks(0.058, 0.140);
+    } else if (id === 'bag_lv2') {
+      // 折跃扩容舱 (5×4): 棱面八角硬壳扩容舱 + 中央圆形折跃核徽章 + 双斜置能量舱
+      const d2 = 0.088 * s;
+      const z2 = -d2 * 0.5;
+      const octa = makeBeveledPoly(
+        [[-0.088 * s, 0.155 * s], [0.088 * s, 0.155 * s], [0.130 * s, 0.085 * s], [0.124 * s, -0.105 * s], [0.078 * s, -0.158 * s], [-0.078 * s, -0.158 * s], [-0.124 * s, -0.105 * s], [-0.130 * s, 0.085 * s]],
+        d2, pal.carbonM, 0.012 * s
+      );
+      octa.position.set(0, 0, z2);
+      grp.add(octa);
+      // 上翻蛤壳装甲盖
+      const lid2 = makeBeveledPoly(
+        [[-0.082 * s, 0.142 * s], [0.082 * s, 0.142 * s], [0.110 * s, 0.052 * s], [0, 0.022 * s], [-0.110 * s, 0.052 * s]],
+        0.022 * s, pal.alloyM, 0.006 * s
+      );
+      lid2.position.set(0, 0, -d2 - 0.006 * s);
+      grp.add(lid2);
+      [-1, 1].forEach(side => {
+        const chev = bevelBox(0.074 * s, 0.009 * s, 0.010 * s, pal.neonM, side * 0.038 * s, 0.034 * s, -d2 - 0.016 * s, 0.002);
+        chev.rotation.z = side * 0.34;
+        grp.add(chev);
+        // 双斜置能量推进舱
+        grp.add(cyl(0.024 * s, 0.018 * s, 0.172 * s, 10, pal.titaniumM, side * 0.122 * s, -0.028 * s, z2 - 0.004 * s, 0.08, -side * 0.16));
+        grp.add(cyl(0.026 * s, 0.026 * s, 0.016 * s, 10, pal.neonM, side * 0.115 * s, 0.028 * s, z2 - 0.004 * s, 0.08, -side * 0.16));
+      });
+      // 中央圆形折跃核心环
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.042 * s, 0.009 * s, 8, 18), pal.neonM);
+      ring2.position.set(0, -0.052 * s, -d2 - 0.016 * s);
+      grp.add(ring2);
+      grp.add(cyl(0.024 * s, 0.024 * s, 0.016 * s, 12, pal.titaniumM, 0, -0.052 * s, -d2 - 0.012 * s, Math.PI / 2));
+      addHooks(0.066, 0.145);
+    } else if (id === 'bag_tactical') {
+      // 裂隙远征行军包 (5×5): 高大军用远征背囊 + 双侧外挂圆筒包 + 三横压缩带 + 底部睡袋卷
+      const dT = 0.094 * s;
+      const zT = -dT * 0.5;
+      grp.add(bevelBox(0.205 * s, 0.295 * s, dT, pal.carbonM, 0, 0.010 * s, zT, 0.016 * s));
+      // 厚实顶罩头包
+      grp.add(bevelBox(0.218 * s, 0.066 * s, dT * 1.15, pal.alloyM, 0, 0.155 * s, zT - 0.008 * s, 0.014 * s));
+      // 双侧大型可拆外挂圆筒副包
+      [-1, 1].forEach(side => {
+        grp.add(bevelBox(0.056 * s, 0.195 * s, 0.068 * s, pal.alloyM, side * 0.128 * s, -0.015 * s, zT - 0.002 * s, 0.012 * s));
+        grp.add(bevelBox(0.060 * s, 0.016 * s, 0.072 * s, pal.neonM, side * 0.128 * s, 0.045 * s, zT - 0.002 * s, 0.003));
+      });
+      // 三道横向织物压缩带
+      [-0.045, 0.012, 0.068].forEach(ty => {
+        grp.add(bevelBox(0.188 * s, 0.014 * s, 0.014 * s, pal.titaniumM, 0, ty * s, -dT - 0.008 * s, 0.003));
+        grp.add(bevelBox(0.098 * s, 0.006 * s, 0.016 * s, pal.neonM, 0, ty * s, -dT - 0.010 * s, 0.002));
+      });
+      // 底部外挂睡袋/帐篷卷
+      grp.add(cyl(0.040 * s, 0.040 * s, 0.245 * s, 12, pal.titaniumM, 0, -0.158 * s, zT - 0.012 * s, 0, Math.PI / 2));
+      [-0.072, 0.072].forEach(rx => {
+        grp.add(cyl(0.043 * s, 0.043 * s, 0.014 * s, 10, pal.alloyM, rx * s, -0.158 * s, zT - 0.012 * s, 0, Math.PI / 2));
+      });
+      addHooks(0.072, 0.152);
+    } else if (id === 'bag_lv3') {
+      // 虚空重型背匣 (6×5): 宽厚装甲货柜背匣 + 斜角分体顶盖 + 菱形虚空核心 + 右侧长鞭天线
+      const d3 = 0.104 * s;
+      const z3 = -d3 * 0.5;
+      grp.add(bevelBox(0.258 * s, 0.305 * s, d3, pal.carbonM, 0, 0, z3, 0.018 * s));
+      grp.add(bevelBox(0.268 * s, 0.074 * s, d3 * 1.12, pal.alloyM, 0, 0.125 * s, z3 - 0.008 * s, 0.012 * s));
+      grp.add(bevelBox(0.262 * s, 0.022 * s, d3 * 1.08, pal.titaniumM, 0, -0.152 * s, z3, 0.005 * s));
+      // 两侧斜向装甲加强筋与侧推进舱
+      [-1, 1].forEach(side => {
+        const rib = bevelBox(0.016 * s, 0.220 * s, 0.018 * s, pal.alloyM, side * 0.108 * s, -0.010 * s, -d3 - 0.006 * s, 0.003);
+        rib.rotation.z = side * 0.08;
+        grp.add(rib);
+        grp.add(cyl(0.026 * s, 0.020 * s, 0.180 * s, 8, pal.titaniumM, side * 0.145 * s, -0.020 * s, z3, 0.06, -side * 0.12));
+        grp.add(cyl(0.027 * s, 0.027 * s, 0.016 * s, 8, pal.neonM, side * 0.140 * s, 0.042 * s, z3, 0.06, -side * 0.12));
+      });
+      // 中央菱形虚空核心凹槽
+      const diamond = bevelBox(0.078 * s, 0.078 * s, 0.018 * s, pal.neonM, 0, -0.042 * s, -d3 - 0.008 * s, 0.005 * s);
+      diamond.rotation.z = Math.PI / 4;
+      grp.add(diamond);
+      const innerD = bevelBox(0.044 * s, 0.044 * s, 0.022 * s, pal.titaniumM, 0, -0.042 * s, -d3 - 0.010 * s, 0.003);
+      innerD.rotation.z = Math.PI / 4;
+      grp.add(innerD);
+      // 顶盖横灯条与四角铆钉
+      grp.add(bevelBox(0.182 * s, 0.012 * s, 0.012 * s, pal.neonM, 0, 0.126 * s, -d3 - 0.020 * s, 0.002));
+      [[-0.105, 0.145], [0.105, 0.145], [-0.105, 0.095], [0.105, 0.095]].forEach(([rx, ry]) => {
+        grp.add(cyl(0.006 * s, 0.006 * s, 0.008 * s, 6, pal.titaniumM, rx * s, ry * s, -d3 - 0.022 * s, Math.PI / 2));
+      });
+      // 右上长鞭遥测天线
+      grp.add(cyl(0.003 * s, 0.005 * s, 0.24 * s, 6, pal.titaniumM, 0.098 * s, 0.255 * s, z3, -0.10, -0.08));
+      grp.add(sphere(0.008 * s, pal.neonM, 0.108 * s, 0.372 * s, z3 - 0.012 * s));
+      addHooks(0.080, 0.155);
+    } else if (id === 'bag_lv4') {
+      // 深域货运远征箱 (6×6): 外骨骼液压货运母箱 + 四角护笼 + 双开对门货舱 + 顶部横梁雷达毂
+      const d4 = 0.114 * s;
+      const z4 = -d4 * 0.5;
+      grp.add(bevelBox(0.268 * s, 0.328 * s, d4, pal.carbonM, 0, 0, z4, 0.016 * s));
+      // 双侧液压外骨骼立柱
+      [-1, 1].forEach(side => {
+        grp.add(bevelBox(0.032 * s, 0.340 * s, d4 * 1.10, pal.titaniumM, side * 0.148 * s, 0, z4, 0.008 * s));
+        grp.add(cyl(0.014 * s, 0.014 * s, 0.220 * s, 8, pal.alloyM, side * 0.168 * s, -0.020 * s, z4));
+        grp.add(bevelBox(0.010 * s, 0.210 * s, 0.016 * s, pal.neonM, side * 0.148 * s, -0.015 * s, -d4 - 0.008 * s, 0.002));
+      });
+      // 上部指挥/电源舱 + 顶部重型提梁
+      grp.add(bevelBox(0.238 * s, 0.078 * s, 0.028 * s, pal.alloyM, 0, 0.105 * s, -d4 - 0.008 * s, 0.008 * s));
+      grp.add(cyl(0.024 * s, 0.028 * s, 0.022 * s, 10, pal.neonM, 0, 0.105 * s, -d4 - 0.022 * s, Math.PI / 2));
+      grp.add(bevelBox(0.180 * s, 0.020 * s, 0.024 * s, pal.titaniumM, 0, 0.188 * s, z4, 0.005 * s));
+      [-0.080, 0.080].forEach(hx => {
+        grp.add(bevelBox(0.020 * s, 0.036 * s, 0.024 * s, pal.titaniumM, hx * s, 0.168 * s, z4, 0.004 * s));
+      });
+      // 对开双扇装甲货舱门
+      [-1, 1].forEach(side => {
+        grp.add(bevelBox(0.108 * s, 0.182 * s, 0.024 * s, pal.alloyM, side * 0.060 * s, -0.048 * s, -d4 - 0.006 * s, 0.006 * s));
+        grp.add(bevelBox(0.078 * s, 0.012 * s, 0.012 * s, pal.neonM, side * 0.060 * s, -0.048 * s, -d4 - 0.020 * s, 0.002));
+      });
+      grp.add(bevelBox(0.285 * s, 0.022 * s, d4 * 1.12, pal.titaniumM, 0, -0.168 * s, z4, 0.006 * s));
+      addHooks(0.084, 0.164);
+    } else {
+      // bag_lv5 零号奇点空间舱 (7×6): 旗舰级相位折叠空间舱 + 宽幅折翼护盾 + 悬浮光环奇点核心 + 双天线
+      const d5 = 0.118 * s;
+      const z5 = -d5 * 0.5;
+      const hull5 = makeBeveledPoly(
+        [[-0.105 * s, 0.182 * s], [0.105 * s, 0.182 * s], [0.152 * s, 0.098 * s], [0.142 * s, -0.120 * s], [0.095 * s, -0.182 * s], [-0.095 * s, -0.182 * s], [-0.142 * s, -0.120 * s], [-0.152 * s, 0.098 * s]],
+        d5, pal.carbonM, 0.016 * s
+      );
+      hull5.position.set(0, 0, z5);
+      grp.add(hull5);
+      // 宽幅扫掠翼盾 + 双稳态尾鳍天线
+      [-1, 1].forEach(side => {
+        const wing = makeBeveledPoly(
+          [[0, 0.095 * s], [0.092 * s * side, 0.148 * s], [0.082 * s * side, -0.085 * s], [0, -0.125 * s]],
+          0.014 * s, pal.alloyM, 0.004 * s
         );
-        fin.rotation.y = side * 0.42;
-        fin.position.set(side * 0.088 * s, 0.095 * s, -depth * 0.85);
-        grp.add(fin);
+        wing.rotation.y = side * 0.34;
+        wing.position.set(side * 0.122 * s, 0.012 * s, -d5 * 0.72);
+        grp.add(wing);
+        const wingStrip = bevelBox(0.008 * s, 0.195 * s, 0.012 * s, pal.neonM, side * 0.185 * s, 0.025 * s, -d5 * 0.92, 0.002);
+        wingStrip.rotation.z = -side * 0.08;
+        grp.add(wingStrip);
+        const ant = cyl(0.003 * s, 0.006 * s, 0.25 * s, 6, pal.titaniumM, side * 0.098 * s, 0.268 * s, z5, -0.14, -side * 0.14);
+        grp.add(ant);
+        grp.add(sphere(0.009 * s, pal.neonM, side * 0.116 * s, 0.390 * s, z5 - 0.018 * s));
       });
-      const ant = cyl(0.0025, 0.0042, 0.22, 6, pal.titaniumM, 0.078 * s, 0.245 * s, shellZ, -0.14, -0.10);
-      grp.add(ant);
-      grp.add(sphere(0.0055, pal.neonM, 0.090 * s, 0.352 * s, shellZ - 0.015));
+      // 上部装甲楣板与散热百叶
+      grp.add(bevelBox(0.210 * s, 0.062 * s, 0.028 * s, pal.alloyM, 0, 0.118 * s, -d5 - 0.008 * s, 0.008 * s));
+      grp.add(bevelBox(0.168 * s, 0.012 * s, 0.010 * s, pal.neonM, 0, 0.118 * s, -d5 - 0.022 * s, 0.002));
+      // 标志性奇点光球 + 双层悬浮外环
+      grp.add(sphere(0.056 * s, pal.neonM, 0, -0.025 * s, -d5 - 0.016 * s));
+      const halo1 = new THREE.Mesh(new THREE.TorusGeometry(0.078 * s, 0.009 * s, 8, 24), pal.neonM);
+      halo1.position.set(0, -0.025 * s, -d5 - 0.022 * s);
+      grp.add(halo1);
+      const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.098 * s, 0.006 * s, 6, 20), pal.titaniumM);
+      halo2.position.set(0, -0.025 * s, -d5 - 0.014 * s);
+      grp.add(halo2);
+      for (let i = 0; i < 3; i++) {
+        grp.add(bevelBox(0.105 * s, 0.010 * s, 0.010 * s, pal.titaniumM, 0, (-0.125 - i * 0.018) * s, -d5 - 0.010 * s, 0.002));
+      }
+      addHooks(0.086, 0.172);
     }
-    const core = dial(grp,pal.neonM,0.034*s,cells >= 30 ? 16 : 10,0.005*s,0.012*s,0.007*s,2);
-    core.rotation.x = Math.PI/2;
-    core.position.set(0,-0.045*s,-depth-0.021*s);
-    grp.add(cyl(0.024*s,0.024*s,0.014*s,8,pal.alloyM,0,-0.045*s,-depth-0.02*s,Math.PI/2));
-    for (const side of [-1,1]) {
-      const cable = new THREE.CatmullRomCurve3([[0.025,-0.045],[0.066,-0.068],[0.084,-0.012],[0.08,0.065]]
-        .map(([x,y]) => new THREE.Vector3(side*x*s,y*s,-depth-0.018*s)));
-      grp.add(new THREE.Mesh(new THREE.TubeGeometry(cable,7,0.005*s,5,false),pal.titaniumM));
-    }
+
     pal.neonM.emissiveIntensity = gearGlow(backpackLv(bCfg));
     return batchStaticGear(grp);
   }
 
   function buildCyberRigGroup(rigCfg) {
+    const id = (rigCfg && rigCfg.id) || '';
     const lv = (rigCfg && rigCfg.lv) || 1;
-    const cols = (rigCfg && rigCfg.cols) || 4;
     const pal = makeCyberGearPalette((rigCfg && rigCfg.color) || 0x38d986);
     pal.neonM.emissiveIntensity = gearGlow(Math.min(5, lv + 1));
     const grp = new THREE.Group();
     grp.name = 'Gear_TacticalRig';
-    const w = 0.32 + Math.min(0.14, (cols - 4) * 0.025);
-    const h = lv >= 3 ? 0.25 : 0.20;
-    // 主戰術胸板與MOLLE織帶層
-    grp.add(bevelBox(w, h, 0.06, pal.carbonM, 0, 0, 0, 0.012));
-    grp.add(bevelBox(w * 0.94, 0.016, 0.068, pal.titaniumM, 0, h * 0.32, 0.004, 0.003));
-    grp.add(bevelBox(w * 0.92, 0.008, 0.072, pal.neonM, 0, h * 0.16, 0.006, 0.002));
-    // 雙肩戰術背帶與快拆金屬扣具
-    [-1, 1].forEach(side => {
-      const strap = bevelBox(0.052, 0.20, 0.032, pal.carbonM, side * (w * 0.34), h * 0.5 + 0.085, -0.006, 0.006);
-      strap.rotation.z = -side * (lv === 1 ? 0.16 : 0.05);
-      grp.add(strap);
-      grp.add(bevelBox(0.058, 0.024, 0.042, pal.titaniumM, side * (w * 0.34), h * 0.5 + 0.018, 0.004, 0.004));
-    });
-    // 差異化彈匣快拔袋與重型彈鼓倉陣列
-    const pouchCount = lv >= 4 ? 4 : (lv === 2 ? 4 : 3);
-    const span = w * 0.76;
-    for (let i = 0; i < pouchCount; i++) {
-      const px = pouchCount === 1 ? 0 : (-span / 2 + (span * i) / (pouchCount - 1));
-      const isCenterDrum = lv === 3 && i === 1;
-      const pw = isCenterDrum ? 0.105 : 0.064;
-      const ph = isCenterDrum ? 0.135 : 0.125;
-      grp.add(bevelBox(pw, ph, 0.054, pal.alloyM, px, -0.022, 0.052, 0.008));
-      grp.add(bevelBox(pw * 0.82, 0.022, 0.026, pal.titaniumM, px, ph * 0.5 - 0.015, 0.060, 0.004));
-      grp.add(bevelBox(pw * 0.70, 0.008, 0.058, pal.neonM, px, -0.022, 0.054, 0.002));
-    }
-    if (lv >= 4) {
-      grp.add(cyl(0.024, 0.024, 0.018, 8, pal.neonM, 0, h * 0.34, 0.042, Math.PI / 2));
+
+    if (id === 'rig_lv1' || lv === 1) {
+      // Lv1 轻型侦察胸挂 (4×2): 轻便低腰 X-型交叉肩带 + 2个开口快拔弹匣袖 + 1个侧边小拉链包 + 对讲机夹
+      const w = 0.29, h = 0.155;
+      grp.add(bevelBox(w, h, 0.044, pal.carbonM, 0, -0.01, 0, 0.010));
+      grp.add(bevelBox(w * 0.92, 0.008, 0.050, pal.neonM, 0, 0.048, 0.004, 0.002));
+      // X-型轻量倾斜肩带 + 左肩通讯夹
+      [-1, 1].forEach(side => {
+        const strap = bevelBox(0.036, 0.22, 0.022, pal.carbonM, side * 0.102, 0.158, -0.006, 0.005);
+        strap.rotation.z = -side * 0.22;
+        grp.add(strap);
+        grp.add(bevelBox(0.044, 0.018, 0.030, pal.titaniumM, side * 0.095, 0.072, 0.004, 0.003));
+      });
+      grp.add(bevelBox(0.028, 0.052, 0.022, pal.alloyM, -0.105, 0.140, 0.016, 0.004));
+      grp.add(cyl(0.004, 0.004, 0.065, 6, pal.titaniumM, -0.105, 0.188, 0.016));
+      // 2个窄开口快拔弹匣袋（露弹匣顶）+ 右侧小工具袋
+      [-0.082, -0.018].forEach(px => {
+        grp.add(bevelBox(0.050, 0.108, 0.044, pal.alloyM, px, -0.022, 0.040, 0.006));
+        grp.add(bevelBox(0.038, 0.028, 0.024, pal.titaniumM, px, 0.042, 0.040, 0.003));
+        grp.add(bevelBox(0.036, 0.007, 0.048, pal.neonM, px, -0.020, 0.042, 0.002));
+      });
+      grp.add(bevelBox(0.082, 0.088, 0.042, pal.alloyM, 0.084, -0.024, 0.038, 0.008));
+      grp.add(bevelBox(0.058, 0.007, 0.046, pal.neonM, 0.084, -0.006, 0.040, 0.002));
+    } else if (id === 'rig_lv2' || lv === 2) {
+      // Lv2 标准突击胸挂 (6×2): 标准 H-型战术背心 + 胸桥织带 + 4个均齐步枪弹匣袋 + 双翼圆柱手雷套
+      const w = 0.36, h = 0.195;
+      grp.add(bevelBox(w, h, 0.056, pal.carbonM, 0, 0, 0, 0.012));
+      grp.add(bevelBox(w * 0.94, 0.016, 0.064, pal.titaniumM, 0, h * 0.34, 0.004, 0.003));
+      grp.add(bevelBox(w * 0.92, 0.008, 0.068, pal.neonM, 0, h * 0.19, 0.006, 0.002));
+      // H-型直肩带 + 胸骨横桥
+      [-1, 1].forEach(side => {
+        grp.add(bevelBox(0.050, 0.21, 0.030, pal.carbonM, side * 0.125, h * 0.5 + 0.088, -0.006, 0.005));
+        grp.add(bevelBox(0.056, 0.022, 0.040, pal.titaniumM, side * 0.125, h * 0.5 + 0.016, 0.004, 0.004));
+      });
+      grp.add(bevelBox(0.20, 0.028, 0.022, pal.alloyM, 0, h * 0.5 + 0.068, 0.006, 0.004));
+      // 4个标准均齐快拔弹匣袋
+      [-0.105, -0.035, 0.035, 0.105].forEach(px => {
+        grp.add(bevelBox(0.058, 0.124, 0.052, pal.alloyM, px, -0.022, 0.048, 0.008));
+        grp.add(bevelBox(0.046, 0.024, 0.028, pal.titaniumM, px, 0.048, 0.052, 0.004));
+        grp.add(bevelBox(0.042, 0.008, 0.056, pal.neonM, px, -0.020, 0.050, 0.002));
+      });
+      // 双侧翼手雷/烟雾弹挂筒
+      [-1, 1].forEach(side => {
+        grp.add(cyl(0.024, 0.024, 0.105, 8, pal.titaniumM, side * 0.188, -0.020, 0.020));
+        grp.add(cyl(0.026, 0.026, 0.014, 8, pal.neonM, side * 0.188, 0.012, 0.020));
+      });
+    } else if (id === 'rig_lv3' || lv === 3) {
+      // Lv3 重型多联装弹挂 (6×3): 厚重护胸护肩轭 + 中央 2×2 双鼓弹鼓主仓 + 双侧厚重副仓 + 底部圆筒医疗卷
+      const w = 0.42, h = 0.255;
+      grp.add(bevelBox(w, h, 0.072, pal.carbonM, 0, 0, 0, 0.014));
+      // 厚重锁骨护肩轭（一体成型上护领）
+      grp.add(bevelBox(w * 0.86, 0.055, 0.068, pal.alloyM, 0, h * 0.5 + 0.022, -0.004, 0.010));
+      [-1, 1].forEach(side => {
+        grp.add(bevelBox(0.072, 0.21, 0.042, pal.carbonM, side * 0.145, h * 0.5 + 0.098, -0.006, 0.008));
+        grp.add(bevelBox(0.082, 0.030, 0.052, pal.titaniumM, side * 0.145, h * 0.5 + 0.030, 0.006, 0.005));
+        // 加厚装甲侧翼护板
+        grp.add(bevelBox(0.062, h * 0.84, 0.058, pal.titaniumM, side * (w * 0.5 + 0.018), -0.008, -0.004, 0.008));
+      });
+      // 中央标志性双鼓弹鼓主仓（两个凸起圆鼓仓）
+      grp.add(bevelBox(0.168, 0.162, 0.068, pal.alloyM, 0, -0.014, 0.054, 0.012));
+      [-0.040, 0.040].forEach(dx => {
+        grp.add(cyl(0.038, 0.038, 0.038, 12, pal.titaniumM, dx, -0.022, 0.086, Math.PI / 2));
+        grp.add(cyl(0.024, 0.024, 0.042, 10, pal.neonM, dx, -0.022, 0.088, Math.PI / 2));
+      });
+      grp.add(bevelBox(0.125, 0.018, 0.024, pal.neonM, 0, 0.056, 0.084, 0.004));
+      // 双侧厚重多联装副仓
+      [-0.146, 0.146].forEach(px => {
+        grp.add(bevelBox(0.096, 0.148, 0.064, pal.alloyM, px, -0.014, 0.050, 0.010));
+        grp.add(bevelBox(0.076, 0.026, 0.032, pal.titaniumM, px, 0.058, 0.056, 0.004));
+        grp.add(bevelBox(0.072, 0.010, 0.068, pal.neonM, px, -0.014, 0.054, 0.002));
+      });
+      // 底部外挂圆柱止血/医疗卷包
+      grp.add(cyl(0.032, 0.032, 0.195, 10, pal.titaniumM, 0, -h * 0.5 - 0.026, 0.046, 0, Math.PI / 2));
+      [-0.060, 0.060].forEach(rx => grp.add(cyl(0.035, 0.035, 0.014, 10, pal.neonM, rx, -h * 0.5 - 0.026, 0.046, 0, Math.PI / 2)));
+    } else {
+      // rig_lv4 高阶战术模组胸挂 (8×3): 星蚀磁轨外骨骼模组胸挂 + 双层矩阵弹仓 + 双翼能量荚 + 菱形核心徽章
+      const w = 0.48, h = 0.275;
+      grp.add(bevelBox(w, h, 0.074, pal.carbonM, 0, 0, 0, 0.014));
+      // 宽幅磁轨外骨骼肩轭与发光导轨
+      [-1, 1].forEach(side => {
+        grp.add(bevelBox(0.088, 0.062, 0.074, pal.titaniumM, side * 0.160, h * 0.5 + 0.022, 0.002, 0.008));
+        grp.add(bevelBox(0.072, 0.22, 0.044, pal.carbonM, side * 0.162, h * 0.5 + 0.105, -0.008, 0.008));
+        grp.add(bevelBox(0.012, 0.175, 0.014, pal.neonM, side * 0.162, h * 0.5 + 0.105, 0.018, 0.002));
+        // 侧翼能量稳定荚
+        const pod = bevelBox(0.048, 0.185, 0.078, pal.alloyM, side * (w * 0.5 + 0.022), -0.005, 0.014, 0.010);
+        pod.rotation.z = side * 0.08;
+        grp.add(pod);
+        grp.add(bevelBox(0.012, 0.135, 0.016, pal.neonM, side * (w * 0.5 + 0.042), -0.005, 0.036, 0.002));
+      });
+      // 中央菱形磁轨核心徽章
+      const badge = bevelBox(0.056, 0.056, 0.028, pal.neonM, 0, h * 0.5 + 0.014, 0.048, 0.005);
+      badge.rotation.z = Math.PI / 4;
+      grp.add(badge);
+      const badgeInner = bevelBox(0.028, 0.028, 0.032, pal.titaniumM, 0, h * 0.5 + 0.014, 0.050, 0.003);
+      badgeInner.rotation.z = Math.PI / 4;
+      grp.add(badgeInner);
+      // 上层：4联装快拔矩阵仓
+      [-0.156, -0.052, 0.052, 0.156].forEach(px => {
+        grp.add(bevelBox(0.084, 0.102, 0.062, pal.alloyM, px, 0.042, 0.052, 0.008));
+        grp.add(bevelBox(0.062, 0.014, 0.024, pal.neonM, px, 0.098, 0.062, 0.003));
+      });
+      // 下层：3联装加宽战术模组盒
+      [-0.145, 0, 0.145].forEach(px => {
+        grp.add(bevelBox(0.118, 0.094, 0.068, pal.titaniumM, px, -0.072, 0.056, 0.008));
+        grp.add(bevelBox(0.092, 0.012, 0.012, pal.neonM, px, -0.072, 0.092, 0.002));
+      });
     }
     return batchStaticGear(grp);
   }
@@ -6987,7 +7462,43 @@ window.GameModels = (function () {
         
 
     return g;
-      } else if (sk.shape === 'cube' || sk.shape === 'orb') {
+      } else if (sk.shape === 'cube') {
+        // 🤖 HEAVY ARMORED ASSAULT SPIDER-BOT (Distinct angular dorsal armor, twin glowing optics, mandible pincers & dual rear exhausts)
+        g.add(cyl(0.098, 0.082, 0.088, 6, bodyM, 0, 0.015, 0));
+        g.add(bevelBox(0.148, 0.056, 0.142, accM, 0, -0.022, 0, 0.010));
+        g.add(bevelBox(0.105, 0.028, 0.095, darkM, 0, 0.068, -0.008, 0.006));
+        // Twin glowing optics + front mandible pincers
+        [-0.032, 0.032].forEach(ex => {
+          g.add(sphere(0.016, glowM, ex, 0.026, 0.088));
+          const pincer = bevelBox(0.016, 0.016, 0.065, steelM, ex * 1.35, -0.025, 0.098, 0.003);
+          pincer.rotation.y = -ex * 6.5;
+          g.add(pincer);
+        });
+        // Dual swept blade antennae + twin rear mini exhausts
+        [-0.044, 0.044].forEach(ax => {
+          const fin = bevelBox(0.010, 0.095, 0.028, accM, ax, 0.108, -0.035, 0.002);
+          fin.rotation.set(-0.35, 0, -ax * 3.5);
+          g.add(fin);
+          g.add(cyl(0.016, 0.020, 0.045, 8, darkM, ax * 0.9, 0.025, -0.082, -Math.PI / 2.2));
+        });
+        // 4 heavy spiked mechanical assault legs
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const legG = new THREE.Group();
+          legG.rotation.y = ang;
+          const upper = bevelBox(0.028, 0.028, 0.102, accM, 0, -0.008, 0.102, 0.005);
+          upper.rotation.x = -0.40;
+          const knee = bevelBox(0.028, 0.034, 0.028, glowM, 0, 0.018, 0.146, 0.005);
+          knee.rotation.x = Math.PI / 4;
+          const lower = bevelBox(0.022, 0.118, 0.022, darkM, 0, -0.048, 0.168, 0.003);
+          lower.rotation.x = 0.28;
+          legG.add(upper, knee, lower);
+          g.add(legG);
+        }
+        
+
+    return g;
+      } else if (sk.shape === 'orb') {
         // 🤖 MINI TACTICAL SPIDER-BOT GRENADE (4 jointed mechanical legs + armored head + glowing cyclops visor eye + top antenna!)
         g.add(new THREE.Mesh(new THREE.SphereGeometry(0.092, 16, 12), bodyM));
         g.add(bevelBox(0.135, 0.048, 0.135, accM, 0, -0.015, 0, 0.008)); // armored chassis waist
@@ -7059,7 +7570,38 @@ window.GameModels = (function () {
         
 
     return g;
-      } else if (sk.shape === 'orb' || sk.shape === 'cube') {
+      } else if (sk.shape === 'cube') {
+        // 🛸 STEALTH DIAMOND VOID-RECON FLASH DRONE (Sleek diamond fuselage, dual-ring prism optic, 4 ducted shrouded rotors & dorsal tail fin)
+        const hull = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), bodyM);
+        hull.scale.set(1.18, 0.44, 1.42);
+        g.add(hull);
+        g.add(cyl(0.030, 0.034, 0.038, 12, darkM, 0, 0, 0.095, Math.PI / 2));
+        const irisRing = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.005, 8, 16), glowM);
+        irisRing.position.set(0, 0, 0.115);
+        g.add(irisRing);
+        g.add(sphere(0.016, glowM, 0, 0, 0.112));
+        // Dorsal stealth stabilizer fin + rear thruster ring
+        g.add(bevelBox(0.010, 0.068, 0.072, accM, 0, 0.052, -0.072, 0.002));
+        const rearThruster = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.006, 8, 16), glowM);
+        rearThruster.position.set(0, 0, -0.128);
+        g.add(rearThruster);
+        // 4 X-angled ducted shrouded rotor pods
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const arm = bevelBox(0.024, 0.012, 0.105, accM, Math.cos(ang) * 0.085, 0.005, Math.sin(ang) * 0.085, 0.003);
+          arm.rotation.y = -ang + Math.PI / 2;
+          g.add(arm);
+          const shroud = cyl(0.044, 0.044, 0.022, 16, darkM, Math.cos(ang) * 0.132, 0.012, Math.sin(ang) * 0.132);
+          g.add(shroud);
+          const rGlow = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 8, 16), glowM);
+          rGlow.rotation.x = Math.PI / 2;
+          rGlow.position.set(Math.cos(ang) * 0.132, 0.024, Math.sin(ang) * 0.132);
+          g.add(rGlow);
+        }
+        
+
+    return g;
+      } else if (sk.shape === 'orb') {
         // 🛸 MINI CYBER FLASH-DRONE (Flying mini-robot with front glowing optical lens eye + 4 swept rotor arms!)
         g.add(bevelBox(0.13, 0.075, 0.13, bodyM, 0, 0, 0, 0.014));
         g.add(cyl(0.036, 0.042, 0.032, 14, darkM, 0, 0, 0.07, Math.PI / 2));  // camera lens barrel
@@ -7155,7 +7697,33 @@ window.GameModels = (function () {
         
 
     return g;
-      } else if (sk.shape === 'orb' || sk.shape === 'cube') {
+      } else if (sk.shape === 'cube') {
+        // 🤖 HEAVY ECLIPSE SMOKE TROOPER (Boxy armored hexagonal turret, sweeping visor slit, twin triple-barrel smoke mortar pods & tread skirts)
+        g.add(bevelBox(0.165, 0.118, 0.155, bodyM, 0, 0.022, 0, 0.014));
+        g.add(bevelBox(0.195, 0.056, 0.180, accM, 0, -0.056, 0, 0.010));
+        // Thick armored left/right track skirts
+        [-0.095, 0.095].forEach(sx => {
+          g.add(bevelBox(0.034, 0.058, 0.195, darkM, sx, -0.068, 0, 0.008));
+          g.add(bevelBox(0.010, 0.018, 0.155, stripeM, sx * 1.15, -0.068, 0, 0.002));
+        });
+        // Single sweeping glowing visor slit
+        g.add(bevelBox(0.128, 0.030, 0.024, darkM, 0, 0.032, 0.078, 0.005));
+        g.add(bevelBox(0.106, 0.012, 0.016, stripeM, 0, 0.032, 0.086, 0.002));
+        // Shoulder-mounted twin triple-barrel smoke mortar pods
+        [-0.108, 0.108].forEach(px => {
+          g.add(bevelBox(0.052, 0.054, 0.095, accM, px, 0.086, -0.008, 0.006));
+          [-0.014, 0.014].forEach(ox => {
+            g.add(cyl(0.011, 0.011, 0.075, 8, steelM, px + ox, 0.126, -0.018, -0.35));
+            g.add(cyl(0.012, 0.012, 0.012, 8, stripeM, px + ox, 0.158, -0.030, -0.35));
+          });
+        });
+        // Dorsal exhaust core vent
+        g.add(cyl(0.032, 0.038, 0.036, 8, darkM, 0, 0.094, -0.025));
+        g.add(cyl(0.020, 0.020, 0.016, 8, stripeM, 0, 0.114, -0.025));
+        
+
+    return g;
+      } else if (sk.shape === 'orb') {
         // 🤖 MINI SMOKE HELPER ROBOT (Cute/Tactical round bot with twin glowing LED eyes, antenna & twin side smoke exhaust pipes!)
         g.add(new THREE.Mesh(new THREE.SphereGeometry(0.098, 16, 14), bodyM));
         g.add(cyl(0.086, 0.095, 0.065, 16, accM, 0, -0.072, 0));              // lower drive base
@@ -7448,20 +8016,12 @@ window.GameModels = (function () {
       bag.position.y = 0.31;
       body.add(bag);
     } else if (gType === 'ammo' || idStr.includes('ammo')) {
-      // UE5 Precision Tactical Hinged Alloy Ammo Case + 3 Exposed CNC Bottleneck Cartridges & Tier-Tipped AP Warheads!
+      // Lv1-Lv5 差异化弹药箱外形 + 暴露式 CNC 缩口瓶颈穿甲弹
       const lvMatch = idStr.match(/lv([1-5])/);
       const ammoLv = lvMatch ? Number(lvMatch[1]) : 1;
-      const caseBodyM = ammoLv >= 4 ? mat(0xc4cdd8, 0x000000, 0.18, 0.94) : goldMat; // Lv4-5 鍍鎳高壓藥筒、Lv1-3 精密車削黃銅藥筒
+      const caseBodyM = ammoLv >= 4 ? mat(0xc4cdd8, 0x000000, 0.18, 0.94) : goldMat;
       const tipMat = ammoLv === 1 ? copperMat : glowMat(rCol);
       const crateM = mat(0x162230, 0x000000, 0.34, 0.80);
-      body.add(bevelBox(0.42, 0.21, 0.25, crateM, 0, 0.16, 0.02, 0.018));
-      body.add(bevelBox(0.44, 0.042, 0.22, mat(0x1e2e40, 0, 0.30, 0.84), 0, 0.275, 0.055, 0.008));
-      body.add(bevelBox(0.068, 0.078, 0.032, goldRichMat, 0, 0.195, 0.15, 0.006));
-      body.add(bevelBox(0.35, 0.028, 0.26, glowMat(rCol), 0, 0.165, 0.02, 0.004));
-      [-0.13, 0.13].forEach(bx => body.add(bevelBox(0.022, 0.048, 0.022, steel, bx, 0.315, 0.055, 0.004)));
-      body.add(bevelBox(0.28, 0.020, 0.024, steel, 0, 0.342, 0.055, 0.005));
-      // 前排半開彈托露出 3 發 CNC 縮口瓶頸穿甲彈（共用單組 10 段車削幾何，省 72% 頂點與記憶體配置）
-      body.add(bevelBox(0.26, 0.055, 0.11, obsidianMat, 0, 0.18, -0.095, 0.008));
       const cartGeo = new THREE.LatheGeometry([
         [0.020, 0.000], [0.020, 0.010], [0.016, 0.013], [0.019, 0.018],
         [0.018, 0.105], [0.012, 0.125], [0.012, 0.142]
@@ -7469,16 +8029,66 @@ window.GameModels = (function () {
       const headGeo = new THREE.LatheGeometry([
         [0.0118, 0.140], [0.0105, 0.168], [0.0058, 0.198], [0.0012, 0.218]
       ].map(([r, py]) => new THREE.Vector2(r, py)), 10);
-      [-0.072, 0, 0.072].forEach((rx, ri) => {
-        const yB = 0.205 + (ri === 1 ? 0.012 : 0);
-        const cartridge = new THREE.Mesh(cartGeo, caseBodyM);
-        cartridge.position.set(rx, yB, -0.105);
-        cartridge.userData.sharedGeo = true;
-        const warhead = new THREE.Mesh(headGeo, tipMat);
-        warhead.position.set(rx, yB, -0.105);
-        warhead.userData.sharedGeo = true;
-        body.add(cartridge, warhead);
-      });
+      const addCartridges = (xs, baseY, zPos, stagger = 0) => {
+        xs.forEach((rx, ri) => {
+          const yB = baseY + (stagger && ri % 2 === 1 ? stagger : 0);
+          const cartridge = new THREE.Mesh(cartGeo, caseBodyM);
+          cartridge.position.set(rx, yB, zPos);
+          cartridge.userData.sharedGeo = true;
+          const warhead = new THREE.Mesh(headGeo, tipMat);
+          warhead.position.set(rx, yB, zPos);
+          warhead.userData.sharedGeo = true;
+          body.add(cartridge, warhead);
+        });
+      };
+      if (ammoLv === 1) {
+        // Lv1: 轻便斜角聚合物野战弹盒 + 2发露弹
+        body.add(bevelBox(0.32, 0.16, 0.20, mat(0x2a333c, 0, 0.45, 0.38), 0, 0.14, 0.02, 0.014));
+        body.add(bevelBox(0.34, 0.032, 0.18, mat(0x3b4652, 0, 0.42, 0.40), 0, 0.23, 0.04, 0.006));
+        body.add(bevelBox(0.24, 0.018, 0.208, copperMat, 0, 0.14, 0.02, 0.003));
+        body.add(bevelBox(0.18, 0.045, 0.09, obsidianMat, 0, 0.15, -0.075, 0.006));
+        addCartridges([-0.048, 0.048], 0.175, -0.088);
+      } else if (ammoLv === 2) {
+        // Lv2: 经典铰链军规铁皮弹药罐 + 单前锁扣 + 顶提手 + 3发露弹
+        body.add(bevelBox(0.42, 0.21, 0.25, crateM, 0, 0.16, 0.02, 0.018));
+        body.add(bevelBox(0.44, 0.042, 0.22, mat(0x1e2e40, 0, 0.30, 0.84), 0, 0.275, 0.055, 0.008));
+        body.add(bevelBox(0.068, 0.078, 0.032, goldRichMat, 0, 0.195, 0.15, 0.006));
+        body.add(bevelBox(0.35, 0.028, 0.26, glowMat(rCol), 0, 0.165, 0.02, 0.004));
+        [-0.13, 0.13].forEach(bx => body.add(bevelBox(0.022, 0.048, 0.022, steel, bx, 0.315, 0.055, 0.004)));
+        body.add(bevelBox(0.28, 0.020, 0.024, steel, 0, 0.342, 0.055, 0.005));
+        body.add(bevelBox(0.26, 0.055, 0.11, obsidianMat, 0, 0.18, -0.095, 0.008));
+        addCartridges([-0.072, 0, 0.072], 0.205, -0.105, 0.012);
+      } else if (ammoLv === 3) {
+        // Lv3: 切角装甲双锁扣战术箱 + 侧握把 + 3发错层穿甲弹
+        body.add(bevelBox(0.46, 0.22, 0.26, mat(0x1a2638, 0, 0.30, 0.82), 0, 0.16, 0.02, 0.026));
+        body.add(bevelBox(0.42, 0.052, 0.23, mat(0x283850, 0, 0.28, 0.86), 0, 0.285, 0.04, 0.012));
+        [-0.12, 0.12].forEach(lx => body.add(bevelBox(0.052, 0.072, 0.030, steel, lx, 0.20, 0.155, 0.006)));
+        [-0.245, 0.245].forEach(sx => body.add(bevelBox(0.024, 0.085, 0.10, metalMid, sx, 0.17, 0.02, 0.006)));
+        body.add(bevelBox(0.40, 0.024, 0.272, glowMat(rCol), 0, 0.16, 0.02, 0.004));
+        body.add(bevelBox(0.28, 0.060, 0.115, obsidianMat, 0, 0.18, -0.098, 0.008));
+        addCartridges([-0.082, 0, 0.082], 0.205, -0.110, 0.022);
+      } else if (ammoLv === 4) {
+        // Lv4: 加强筋合金防撞航空箱 + 四角护块 + 双金扣 + 4发重型穿甲弹
+        body.add(bevelBox(0.50, 0.24, 0.28, mat(0x1e2432, 0, 0.24, 0.88), 0, 0.17, 0.02, 0.018));
+        [-0.22, -0.08, 0.08, 0.22].forEach(rx => body.add(bevelBox(0.024, 0.255, 0.295, steel, rx, 0.17, 0.02, 0.004)));
+        [-0.15, 0.15].forEach(lx => body.add(bevelBox(0.056, 0.084, 0.034, goldRichMat, lx, 0.205, 0.172, 0.006)));
+        body.add(bevelBox(0.46, 0.026, 0.302, glowMat(rCol), 0, 0.175, 0.02, 0.004));
+        body.add(bevelBox(0.36, 0.062, 0.12, obsidianMat, 0, 0.19, -0.105, 0.008));
+        addCartridges([-0.12, -0.04, 0.04, 0.12], 0.215, -0.118, 0.016);
+      } else {
+        // Lv5: 六角密封奇点弹药穹舱 + 双侧发光导轨护翼 + 弧形顶梁 + 5发阶梯穿甲弹
+        body.add(bevelBox(0.56, 0.25, 0.30, obsidianMat, 0, 0.175, 0.02, 0.022));
+        [-0.295, 0.295].forEach(sx => {
+          const wing = bevelBox(0.048, 0.22, 0.32, metalMid, sx, 0.18, 0.02, 0.010);
+          wing.rotation.z = sx > 0 ? -0.12 : 0.12;
+          body.add(wing);
+          body.add(bevelBox(0.016, 0.18, 0.33, glowMat(rCol), sx * 1.04, 0.18, 0.02, 0.004));
+        });
+        body.add(bevelBox(0.48, 0.036, 0.24, steel, 0, 0.325, 0.04, 0.008));
+        body.add(bevelBox(0.44, 0.028, 0.312, glowMat(rCol), 0, 0.175, 0.02, 0.004));
+        body.add(bevelBox(0.44, 0.068, 0.125, metalDark, 0, 0.195, -0.115, 0.008));
+        addCartridges([-0.16, -0.08, 0, 0.08, 0.16], 0.22, -0.125, 0.020);
+      }
     } else if (rawId === 'molotov' || rawId === 'incendiary' || rawId === 'thermite') {
       const thInc = createThrowableModel('molotov', 'throw_default');
       thInc.position.y = 0.24;
@@ -8014,11 +8624,16 @@ window.GameModels = (function () {
       body.add(cyl(0.085, 0.085, 0.08, 14, steel, 0, 0.39, 0));
       body.add(cyl(0.022, 0.012, 0.12, 10, steel, 0, 0.48, 0));
     } else if (rawId === 'phase_cell') {
-      body.add(cyl(0.125, 0.125, 0.34, 6, metalDark, 0, 0.23, 0));
-      for (let i = 0; i < 3; i++) {
-        body.add(cyl(0.135, 0.135, 0.038, 6, glowMat(0x2cf4ff), 0, 0.14 + i * 0.09, 0));
-      }
-      body.add(cyl(0.09, 0.09, 0.05, 12, steel, 0, 0.41, 0));
+      // 双联装相位护盾电池包（与力场充能芯的单筒六棱瓶区分）
+      body.add(bevelBox(0.34, 0.28, 0.17, metalDark, 0, 0.21, 0, 0.024));
+      body.add(bevelBox(0.36, 0.055, 0.19, metalMid, 0, 0.09, 0, 0.012));
+      body.add(bevelBox(0.36, 0.055, 0.19, metalMid, 0, 0.34, 0, 0.012));
+      [-0.088, 0.088].forEach(cx => {
+        body.add(cyl(0.052, 0.052, 0.22, 14, glowMat(0x2cf4ff, 0.92), cx, 0.215, 0.022));
+        body.add(cyl(0.032, 0.032, 0.055, 10, copperMat, cx, 0.39, 0));
+      });
+      body.add(bevelBox(0.22, 0.022, 0.044, steel, 0, 0.425, 0, 0.005));
+      body.add(bevelBox(0.055, 0.026, 0.028, glowMat(0x38ff8c), 0, 0.28, 0.098, 0.004));
     } else if (rawId === 'servo_arm') {
       // 46. 仿生精密伺服臂 (Remodeled): Connected pedestal mount, dual-piston actuator, glowing joint & 3-prong robotic claw
       body.add(cyl(0.13, 0.16, 0.06, 16, metalDark, -0.04, 0.06, 0));
@@ -8060,11 +8675,28 @@ window.GameModels = (function () {
       const gRing = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.015, 8, 24), steel);
       gRing.position.y = 0.28; body.add(gRing); spinParts.push({ mesh: gRing, sx: 2.4, sz: 1.8 });
     } else if (rawId === 'bio_capsule') {
-      body.add(cyl(0.15, 0.16, 0.08, 16, metalDark, 0, 0.09, 0));
-      body.add(cyl(0.15, 0.15, 0.08, 16, metalDark, 0, 0.50, 0));
-      body.add(cyl(0.125, 0.125, 0.34, 16, glassMat(0xc084fc, 0.45), 0, 0.295, 0));
-      const helix = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 1), glowMat(0xe879f9));
-      helix.position.y = 0.295; body.add(helix); spinParts.push({ mesh: helix, sy: 3.2 });
+      // 星穹基因样本舱：四支柱防护笼 + 内部双螺旋 DNA 链 + 三脚基座 + 压力阀顶盖
+      body.add(cyl(0.19, 0.22, 0.065, 6, metalDark, 0, 0.075, 0));
+      body.add(cyl(0.17, 0.19, 0.055, 6, metalMid, 0, 0.515, 0));
+      body.add(cyl(0.065, 0.085, 0.055, 10, steel, 0, 0.568, 0));
+      body.add(cyl(0.118, 0.118, 0.38, 16, glassMat(0xc084fc, 0.38), 0, 0.295, 0));
+      for (let s = 0; s < 4; s++) {
+        const a = (s / 4) * Math.PI * 2 + Math.PI / 4;
+        body.add(cyl(0.012, 0.012, 0.42, 8, steel, Math.cos(a) * 0.148, 0.295, Math.sin(a) * 0.148));
+      }
+      const helixGrp = new THREE.Group();
+      helixGrp.position.y = 0.295;
+      for (let i = 0; i < 7; i++) {
+        const t = (i - 3) * 0.044;
+        const a = i * 0.85;
+        helixGrp.add(sphere(0.020, glowMat(0xe879f9), Math.cos(a) * 0.056, t, Math.sin(a) * 0.056));
+        helixGrp.add(sphere(0.020, glowMat(0x2cf4ff), -Math.cos(a) * 0.056, t, -Math.sin(a) * 0.056));
+        const rung = bevelBox(0.112, 0.008, 0.008, steel, 0, t, 0, 0.002);
+        rung.rotation.y = -a;
+        helixGrp.add(rung);
+      }
+      body.add(helixGrp);
+      spinParts.push({ mesh: helixGrp, sy: 2.8 });
     } else if (rawId === 'chrono_core') {
       body.add(cyl(0.22, 0.24, 0.08, 18, metalDark, 0, 0.10, 0));
       const cDial = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 8, 24), glowMat(0xb86bff));
@@ -9006,5 +9638,5 @@ window.GameModels = (function () {
     return g;
   }
 
-  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, configureRendererColorSpace, convertSceneColorsToLinear, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, createKnifeModel, createOperatorPreviewModel, computeCharacterIdleOffsets, updateCharacterIdleMotion, alignIdleWeaponToHands, updateCharacterSecondaryMotion, updateThirdPersonKnifeMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createCollectionShowcase, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
+  return { WALKER_GEAR_FIT: window.EquipmentVisuals?.fitAndMaskRules, configureRendererColorSpace, convertSceneColorsToLinear, createStudioEnvMap, createFirstPersonArms, updateFirstPersonArmsIK, updateFirstPersonArmsToTargets, createWeaponModel, addWeaponDetail, createKnifeModel, createOperatorPreviewModel, computeCharacterIdleOffsets, updateCharacterIdleMotion, alignIdleWeaponToHands, updateCharacterSecondaryMotion, updateThirdPersonKnifeMotion, createEjectedMag, createBotModel, createRemotePlayerModel, createCrateModel, createItem3DModel, createCollectionShowcase, createDroppedItemModel, createThrowableModel, createThrowableDeployedForm, applyWeaponReactiveStage, createCyberVehicleModel, renderItemThumb, getCachedItemThumb, hydrateItemThumbs };
 })();

@@ -242,6 +242,7 @@ window.GameEngine = (function () {
 
   function attachFPArms(targetGun, weaponId) {
     if (!GameModels.createFirstPersonArms) return;
+    GameModels.addWeaponDetail?.(targetGun, weaponId);
     const curS = GameStorage.get();
     const opId = (player.operator && player.operator.id) || curS.equippedOperator || 'phantom';
     const skId = (curS.operatorSkinsByWalker && curS.operatorSkinsByWalker[opId]) || curS.equippedOperatorSkin || 'op_default';
@@ -646,12 +647,26 @@ window.GameEngine = (function () {
   // main.js 在本文件之后载入，这里先用同一套规则：接着鼠标或触控板的触控屏电脑按键鼠处理
   const hasFinePointer = !!(window.matchMedia && window.matchMedia('(any-pointer: fine)').matches);
   const isTouchCapableDevice = (navigator.maxTouchPoints > 0) || ('ontouchstart' in window);
-  const isDedicatedMobileDevice = /Android|iPhone|iPad|iPod|HarmonyOS/i.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (isTouchCapableDevice && !hasFinePointer);
-  let mobileMode = isDedicatedMobileDevice;
+  // Windows／ChromeOS 触控屏电脑永远可以换回鼠标：有些机器的浏览器不会回报「有鼠标」
+  const isDesktopOS = /Windows NT|CrOS/i.test(navigator.userAgent);
+  const isDedicatedMobileDevice = !isDesktopOS && (/Android|iPhone|iPad|iPod|HarmonyOS/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (isTouchCapableDevice && !hasFinePointer));
+  let mobileMode = isDedicatedMobileDevice || (isTouchCapableDevice && !hasFinePointer);
   let mobileControlsBound = false;
   if (isTouchCapableDevice && !isDedicatedMobileDevice) {
+    let lastTouchAt = -9999, mouseTravel = 0;
+    // 手指点了「开始」之后改用鼠标：真的移动一小段就换回键鼠，不必先点一下
+    window.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') { lastTouchAt = performance.now(); return; }
+      if (e.pointerType !== 'mouse' || !mobileMode || performance.now() - lastTouchAt < 500) { mouseTravel = 0; return; }
+      mouseTravel += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0);
+      if (mouseTravel < 12) return;
+      mouseTravel = 0;
+      setMobileMode(false);
+    }, { capture: true, passive: true });
+    window.addEventListener('pointerup', e => { if (e.pointerType === 'touch') lastTouchAt = performance.now(); }, { capture: true, passive: true });
     window.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch') lastTouchAt = performance.now();
       if (e.pointerType === 'touch' && !mobileMode) {
         if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
         setMobileMode(true);
@@ -832,11 +847,13 @@ window.GameEngine = (function () {
       mini.className = 'hud-keys-mini';
       list.before(mini);
     }
-    const heal = [`${f('medkit', '4')} ${f('shield', '5')}`, '治疗 / 护盾'];
+    const heal = [`${f('medkit', '4')} ${f('shield', '5')}`, '治疗 / 护盾', 'medkit'];
     const act = mode === 'bomb' ? '安包 / 拆包' : mode === 'br' ? '搜索 / 上车' : mode === 'extraction' ? '搜索物资' : mode === 'range' ? '换枪台' : '捡起武器';
-    const second = mode === 'extraction' || mode === 'br' ? [f('inventory', 'Tab'), '打开背包'] : mode === 'bomb' ? [f('buyMenu', 'B'), '买装备'] : [f('reload', 'R'), '换弹'];
-    mini.innerHTML = [[f('interact', 'E'), act], second, [f('skill', 'Q'), '释放技能'], heal, [f('map', 'M'), '战术地图'], [f('pause', 'P'), '暂停']]
-      .map(([k, d]) => `<span><kbd>${k}</kbd>${d}</span>`).join('');
+    const second = mode === 'extraction' || mode === 'br' ? [f('inventory', 'Tab'), '打开背包', 'inventory'] : mode === 'bomb' ? [f('buyMenu', 'B'), '买装备', 'buyMenu'] : [f('reload', 'R'), '换弹', 'reload'];
+    const known = GameStorage.get().keysLearned || {};
+    const left = [[f('interact', 'E'), act, 'interact'], second, [f('skill', 'Q'), '释放技能', 'skill'], heal, [f('map', 'M'), '战术地图', 'map'], [f('pause', 'P'), '暂停', 'pause']].filter(r => !known[r[2]]);
+    box.classList.toggle('all-learned', !left.length);
+    mini.innerHTML = left.slice(0, 3).map(([k, d]) => `<span><kbd>${k}</kbd>${d}</span>`).join('');
     list.innerHTML = rows.filter(Boolean).map(([k, desc]) =>
       `<div class="hkg-row"><span>${desc}</span><kbd>${k}</kbd></div>`
     ).join('');
@@ -863,6 +880,7 @@ window.GameEngine = (function () {
   }
 
   function handleBoundOverlayPress(code, repeat = false) {
+    if (code === kb('inventory') || code === kb('map') || code === kb('pause')) learnKey(code);
     if (player.down && (code === kb('inventory') || code === kb('map'))) return true;
     if (code === kb('inventory') && !paused && !mapOpen && !chatOpen) {
       if (!repeat && player.hp > 0 && (mode === 'extraction' || mode === 'br' || tutRaid())) {
@@ -885,8 +903,24 @@ window.GameEngine = (function () {
     return false;
   }
 
+  // 按键提示只教没用过的：用过一次就从列表里拿掉
+  const KEY_TIPS = ['interact', 'inventory', 'reload', 'buyMenu', 'skill', 'medkit', 'shield', 'map', 'pause'];
+  function learnKey(code) {
+    if (!code || !running || tutorialActive) return;
+    const s = GameStorage.get(), act = KEY_TIPS.find(a => kb(a) === code);
+    if (!act || s.keysLearned[act]) return;
+    // 只有真的能用的时候按才算学会
+    if (act === 'interact' && !nearbyCrate && !nearbyTerminal && !nearbyVehicle && !nearbyArenaDrop && mode !== 'bomb') return;
+    s.keysLearned[act] = 1;
+    if (act === 'medkit') s.keysLearned.shield = 1;
+    if (act === 'shield') s.keysLearned.medkit = 1;
+    GameStorage.save();
+    renderHudKeyGuide();
+  }
+
   function handleBoundGameplayPress(code) {
     if (!code || paused || invOpen || mapOpen || chatOpen || player.hp <= 0) return false;
+    learnKey(code);
     if (player.down) { if (code === kb('interact')) bleedOut(); return true; }
     if (code === kb('interact') && startRescue()) return true;
     let matched = false;
@@ -1206,8 +1240,10 @@ window.GameEngine = (function () {
 
     window.addEventListener('mousemove', e => {
       if (!running || paused || invOpen) return;
-      if (!mouseLive()) return;
-      const rawX = e.movementX || 0, rawY = e.movementY || 0;
+      // 还没捕获到鼠标也先跟着转，点一下画面后再正式捕获
+      if (!mouseLive() && !needsLock()) return;
+      const free = document.pointerLockElement !== renderer.domElement && trackFreeMouse(e);
+      const rawX = e.movementX || (free ? free[0] : 0), rawY = e.movementY || (free ? free[1] : 0);
       // 快速甩枪只限制单次最大值，不丢弃。只有「上一下还在往另一边移动，突然反向跳出一大段」
       // 才是 Windows 浏览器捕获鼠标时的假信号，手做不出来，这种才忽略
       const glitch = (raw, prev) => Math.abs(raw) > 150 && raw * prev < 0;
@@ -1235,6 +1271,7 @@ window.GameEngine = (function () {
       player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - dy * sens * ySign));
     });
 
+    document.addEventListener('pointerlockerror', () => onLockFail({ name: 'pointerlockerror' }));
     document.addEventListener('pointerlockchange', () => {
       smoothMouseDx = 0;
       smoothMouseDy = 0;
@@ -1252,6 +1289,9 @@ window.GameEngine = (function () {
         lockFails = 0;
         lockBroken = false;
         clearTimeout(lockRetry);
+        clearTimeout(lockWatch);
+        edgeX = edgeY = 0;
+        lastCX = lastCY = null;
         document.body.style.cursor = 'none';
         if (renderer && renderer.domElement) renderer.domElement.style.cursor = 'none';
       } else {
@@ -1662,13 +1702,19 @@ window.GameEngine = (function () {
   // 浏览器彻底不允许锁定鼠标时（内嵌页面、旧浏览器），改用未锁定的移动量操作，保证还能打
   let lockBroken = false;
   // byClick：玩家点了画面才请求的。只有这种连续失败才算浏览器真的不允许
+  let lockWatch = 0, lockCounted = true, edgeX = 0, edgeY = 0, lastCX = null, lastCY = null;
+  const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
   function requestLock(byClick = false) {
     if (mobileMode) return;
     const el = renderer && renderer.domElement;
     if (!el) return;
     lockByClick = byClick === true;
     lockTriedAt = performance.now();
+    lockCounted = false;
+    clearTimeout(lockWatch);
     if (!el.requestPointerLock) { lockBroken = true; return; }
+    // 有些内嵌浏览器既不成功也不报错，等一会儿没动静就当作失败
+    if (byClick) lockWatch = setTimeout(() => { if (needsLock() && document.hasFocus()) onLockFail({ name: 'NoResponse' }); }, 900);
     try {
       const res = el.requestPointerLock();
       if (res && typeof res.catch === 'function') res.catch(onLockFail);
@@ -1684,10 +1730,36 @@ window.GameEngine = (function () {
       lockRetry = setTimeout(() => { if (needsLock()) requestLock(); }, 1250);
       return;
     }
-    if (lockByClick) lockFails++;
-    lockFail = lockFails < 3 ? '没有成功，请再点一次游戏画面'
-      : '浏览器不允许捕获鼠标，已改用备用操作。想恢复请用 Chrome 或 Edge 直接打开游戏网址，不要嵌在别的页面里';
-    if (lockFails >= 3) lockBroken = true;
+    // 同一次请求可能同时触发事件、异常和超时，只算一次
+    if (!lockByClick || lockCounted) return;
+    lockCounted = true;
+    clearTimeout(lockWatch);
+    lockFails++;
+    if (lockBroken) return;
+    lockFail = '没有成功，请再点一次游戏画面';
+    if (lockFails >= 2 || embedded || /sandbox|permission|not allowed|NotSupported|NoResponse/i.test(msg)) {
+      lockBroken = true;
+      lockHintUntil = performance.now() + 7000;
+    }
+  }
+  // 备用操作：鼠标没有被捕获，碰到窗口边缘就停住，所以靠边时持续转动
+  function trackFreeMouse(e) {
+    const W = window.innerWidth, H = window.innerHeight, zone = (p, size) => {
+      const band = Math.max(28, size * 0.07);
+      return p < band ? -Math.min(1, 1 - p / band) : p > size - band ? Math.min(1, 1 - (size - p) / band) : 0;
+    };
+    edgeX = zone(e.clientX, W);
+    edgeY = zone(e.clientY, H) * 0.6;
+    const mv = [lastCX == null ? 0 : e.clientX - lastCX, lastCY == null ? 0 : e.clientY - lastCY];
+    lastCX = e.clientX;
+    lastCY = e.clientY;
+    return mv;
+  }
+  function edgeTurn(dt) {
+    if (!lockBroken || (!edgeX && !edgeY) || !needsLock()) return;
+    const s = GameStorage.get(), k = Math.max(0.4, Math.min(2, Number(s.sensitivity) || 1)) * (player.ads ? 0.4 : 1) * 2.6 * Math.min(dt, 0.05);
+    player.yaw -= edgeX * k;
+    player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - edgeY * k * (s.invertY ? -1 : 1)));
   }
   const mouseLive = () => lockBroken || document.pointerLockElement === renderer.domElement;
   // 正在战斗却没有捕获到鼠标
@@ -1698,9 +1770,11 @@ window.GameEngine = (function () {
   }
   function syncLockHint() {
     if (!window.GameNavHud) return;
-    if (!needsLock() || (lockBroken && performance.now() > lockHintUntil)) return GameNavHud.lockHint('');
-    if (!lockBroken) lockHintUntil = performance.now() + 6000;
-    GameNavHud.lockHint(lockBroken ? '鼠标捕获不可用' : '点击画面重新捕获鼠标', lockFail || '捕获后才能转动视角和开火');
+    const need = needsLock();
+    document.body.classList.toggle('mouse-fallback', need && lockBroken);
+    if (!need || (lockBroken && performance.now() > lockHintUntil)) return GameNavHud.lockHint('');
+    if (lockBroken) GameNavHud.lockHint('已切换为备用操作', '移动鼠标转视角，推到画面边缘会继续转 · 左键开火 · 右键开镜');
+    else GameNavHud.lockHint('点击画面开始瞄准', lockFail || '点一下即可用鼠标转动视角和开火');
   }
   let lockHintUntil = 0;
 
@@ -1879,7 +1953,7 @@ window.GameEngine = (function () {
     document.getElementById('tmap-extract-legend')?.classList.toggle('hidden', !mapData.extractPoints.length);
     if (titleEl) {
       const mInfo = (GameData.MAPS && GameData.MAPS[currentMapId]) || {};
-      titleEl.textContent = `🗺️ 战术星图 · ${mInfo.name || '断层战区'}`;
+      titleEl.textContent = mInfo.name || '断层战区';
     }
     drawTacticalMap();
   }
@@ -2466,6 +2540,7 @@ window.GameEngine = (function () {
         const previous = b.mesh;
         scene.remove(b.mesh);
         b.mesh = GameModels.createBotModel(b.team, b.isBoss, { ...b.loadout, walkerId: b.mesh.userData.operatorId || b.loadout?.walkerId });
+        if (b === tutTarget) addTutBracket(b);
         b.mesh.position.copy(pos);
         b.mesh.rotation.y = rotY;
         b.hitMeshes = attachHitboxProxies(b.mesh, { botRef: b });
@@ -3565,8 +3640,8 @@ window.GameEngine = (function () {
     document.getElementById('hud-killfeed').innerHTML = '';
     clearCombatBanners();
     lockFail = '';
-    lockFails = 0;
-    lockBroken = false;
+    lockFails = 0; // lockBroken 不清：同一个浏览器上一局不能捕获，这一局直接用备用操作
+    lockHintUntil = performance.now() + 5000;
     if (window.GameNavHud) { GameNavHud.mount(); GameNavHud.clear(); }
     document.getElementById('hud-chat-log').innerHTML = '';
     document.getElementById('hud-mp-bar').classList.toggle('hidden', !isMultiplayer);
@@ -4643,6 +4718,30 @@ window.GameEngine = (function () {
     }
     return best;
   }
+  // 训练目标外框：四角括号，隔着掩体也看得到，跟着目标一起消失
+  let tutBracketTex = null;
+  function addTutBracket(bot) {
+    if (!bot.mesh) return;
+    if (!tutBracketTex) {
+      const cv = document.createElement('canvas'), c = cv.getContext('2d');
+      cv.width = 128;
+      cv.height = 256;
+      for (const [w, col] of [[15, 'rgba(0,0,0,.65)'], [8, '#ffd038']]) {
+        c.lineWidth = w;
+        c.strokeStyle = col;
+        for (const [x, y, dx, dy] of [[10, 10, 1, 1], [118, 10, -1, 1], [10, 246, 1, -1], [118, 246, -1, -1]]) { c.beginPath(); c.moveTo(x + dx * 34, y); c.lineTo(x, y); c.lineTo(x, y + dy * 48); c.stroke(); }
+      }
+      tutBracketTex = new THREE.CanvasTexture(cv);
+    }
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tutBracketTex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+    s.name = 'tutBracket';
+    s.scale.set(1.25, 2.3, 1);
+    s.position.y = 1.0;
+    s.renderOrder = 60;
+    s.raycast = () => {};
+    s.onBeforeRender = () => { s.material.opacity = 0.65 + 0.35 * Math.sin(performance.now() * 0.006); };
+    bot.mesh.add(s);
+  }
   function tutSpawn(name, x, z, hp, extra) {
     const bot = createBot('enemy', false, name, x, z, { armorId: 'armor_lv1', weaponId: 'mp5', skinId: 'default', mods: {}, hpOverride: hp, tagText: name, ...extra });
     bot.armorHp = bot.maxArmorHp = 0;
@@ -4650,6 +4749,7 @@ window.GameEngine = (function () {
     bot.medkits = 0;
     bot.skillCd = bot.grenadeCd = Infinity;
     tutTarget = bot;
+    addTutBracket(bot);
     mapWaypoint = { x, z, label: name };
     return bot;
   }
@@ -10301,6 +10401,7 @@ window.GameEngine = (function () {
     }
     const fpsEl = document.getElementById('hud-fps-pill');
     if (fpsEl) fpsEl.classList.toggle('hidden', s.showFps === false);
+    document.getElementById('hud-live-ping-pill')?.classList.toggle('hidden', s.showFps === false);
     applyCrosshairStyle();
   }
 
@@ -11304,6 +11405,7 @@ window.GameEngine = (function () {
       recoilVisualRecover = Math.max(0, recoilVisualRecover - recStep);
       player.pitch = Math.max(-1.45, player.pitch - recStep * 0.856); // 回正约 55% 上抬量 (0.45*0.856/0.7)
     }
+    edgeTurn(dt);
     let swayPitch = 0;
     let swayYaw = 0;
     const isHighScopeActive = !mobileMode && !!(player.ads && player.slot === 1 && player.weaponCfg && player.weaponCfg.hasScope && adsBlend >= 0.45);
@@ -11476,6 +11578,12 @@ window.GameEngine = (function () {
       let targetRotX = player.ads ? 0 : -0.03 - strideD * 0.010;
       let targetRotY = player.ads ? 0 : 0.09;
       let targetRotZ = player.ads ? 0 : 0.11 - strideS * 0.022;
+      // 站定时跟着呼吸轻轻起伏，走动时由步伐接管；开镜只留极小幅度
+      const br = performance.now() * 0.001, still = 1 - Math.min(1, vmStride.w || 0), calm = still * (player.ads ? 0.10 : 1);
+      targetY += Math.sin(br * 1.55) * 0.0042 * calm;
+      targetX += Math.sin(br * 0.78 + 0.6) * 0.0022 * calm;
+      targetRotX += Math.sin(br * 1.55 - 0.5) * 0.0075 * calm;
+      targetRotZ += Math.sin(br * 0.78) * 0.0060 * calm;
       if (gunDrawAnim > 0) {
         gunDrawAnim = Math.max(0, gunDrawAnim - dt);
         const dp = Math.pow(gunDrawAnim / gunDrawDuration, 2);
@@ -11564,22 +11672,24 @@ window.GameEngine = (function () {
         const sm = x => x * x * (3 - 2 * x);
         if (prog < 0.22) {
           const p = sm(prog / 0.22);
-          targetX = 0.22 - 0.05 * p;
-          targetY -= 0.05 * p;
-          targetZ += 0.03 * p;
-          targetRotZ = 0.44 * p;
-          targetRotY = 0.22 * p;
-          targetRotX = -0.14 * p;
+          // 枪抬进画面、弹匣井转向自己：手和弹匣的动作全程看得到
+          targetX = 0.22 - 0.07 * p;
+          targetY += 0.105 * p;
+          targetZ -= 0.05 * p;
+          targetRotZ = 0.11 - 0.49 * p;
+          targetRotY = 0.09 + 0.25 * p;
+          targetRotX = -0.03 + 0.21 * p;
           if (magObj) { magObj.visible = true; magObj.position.y = magBaseY; }
           if (fpLeftHand && !holdMag) fpLeftHand.position.set(fpLeftBase.x + 0.02 * p, fpLeftBase.y - 0.04 * p, fpLeftBase.z + 0.12 * p);
         } else if (prog < 0.48) {
           const p = sm((prog - 0.22) / 0.26);
-          targetX = 0.17;
-          targetY -= 0.07 + 0.03 * p;
-          targetZ += 0.03;
-          targetRotZ = 0.48;
-          targetRotY = 0.24;
-          targetRotX = -0.18;
+          const tug = Math.sin(Math.min(1, p * 3) * Math.PI);
+          targetX = 0.15;
+          targetY += 0.105 - 0.018 * tug;
+          targetZ -= 0.05;
+          targetRotZ = -0.38 - 0.05 * tug;
+          targetRotY = 0.34;
+          targetRotX = 0.18 - 0.05 * tug;
           if (magObj) {
             magObj.visible = true;
             magObj.position.y = magBaseY - 0.34 * p;
@@ -11588,12 +11698,12 @@ window.GameEngine = (function () {
         } else if (prog < 0.76) {
           const p = sm((prog - 0.48) / 0.28);
           const seatJolt = p > 0.82 ? Math.sin(((p - 0.82) / 0.18) * Math.PI) * 0.032 : 0;
-          targetX = 0.17;
-          targetY -= 0.10 - seatJolt;
-          targetZ += 0.02;
-          targetRotZ = 0.46 - seatJolt * 1.4;
-          targetRotY = 0.22;
-          targetRotX = -0.16 + seatJolt * 2.0;
+          targetX = 0.15;
+          targetY += 0.105 + seatJolt;
+          targetZ -= 0.05;
+          targetRotZ = -0.38 + seatJolt * 1.4;
+          targetRotY = 0.34;
+          targetRotX = 0.18 + seatJolt * 2.0;
           if (magObj) {
             magObj.visible = p > 0.12;
             magObj.position.y = magBaseY - 0.32 * (1 - p);
@@ -11602,12 +11712,12 @@ window.GameEngine = (function () {
         } else {
           const p = sm((prog - 0.76) / 0.24);
           const rackKick = p < 0.48 ? Math.sin((p / 0.48) * Math.PI) : 0;
-          targetX = 0.17 + 0.05 * p;
-          targetY -= 0.10 * (1 - p);
-          targetZ += 0.02 * (1 - p) + 0.05 * rackKick;
-          targetRotZ = 0.46 * (1 - p) - 0.12 * rackKick;
-          targetRotY = 0.22 * (1 - p);
-          targetRotX = 0.12 * rackKick;
+          targetX = 0.15 + 0.07 * p;
+          targetY += 0.105 * (1 - p);
+          targetZ += -0.05 * (1 - p) + 0.04 * rackKick;
+          targetRotZ = -0.38 + 0.49 * p + 0.10 * rackKick;
+          targetRotY = 0.34 - 0.25 * p;
+          targetRotX = 0.18 - 0.21 * p + 0.08 * rackKick;
           if (magObj) { magObj.visible = true; magObj.position.y = magBaseY; }
           if (fpLeftHand && !holdMag) fpLeftHand.position.set(fpLeftBase.x + 0.02 * (1 - p), fpLeftBase.y - 0.04 * (1 - p) + 0.04 * rackKick, fpLeftBase.z + 0.12 * (1 - p) + 0.07 * rackKick);
         }
@@ -14048,9 +14158,11 @@ window.GameEngine = (function () {
     const color = extractColor(ex);
     const distance = Math.round(Math.hypot(ex.x - player.pos.x, ex.z - player.pos.z));
     const soon = !ex.closed && GameRift.exitNote(ex);
-    const label = ex.closed ? `${extractLabel(ex)} · ${distance}m` : `${extractLabel(ex)} · ${soon || (ex.duration || 6) + 's'} · ${distance}m`;
+    // 图标已经说明是哪一种撤离点，文字只留价钱、特殊状态和距离
+    const kind = extractLabel(ex), plain = !!window.GameTacMap && (kind === '免费' || kind === '雷达撤离');
+    const label = [plain ? '' : kind, ex.closed ? '' : soon, distance + 'm'].filter(Boolean).join(' · ');
     ctx.save();
-    ctx.font = 'bold 14px sans-serif';
+    ctx.font = `bold ${w < 460 ? 11 : 13}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const width = Math.min(164, Math.ceil(ctx.measureText(label).width) + 14);
@@ -14071,6 +14183,7 @@ window.GameEngine = (function () {
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = color;
     ctx.fillText(label, left + width / 2, top + 16);
+    if (window.GameTacMap) { ctx.restore(); GameTacMap.exitMark(ctx, ex.exType, x, y, w < 460 ? 8 : 10, ex.closed); return; }
     ctx.strokeStyle = '#061220';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -14087,7 +14200,12 @@ window.GameEngine = (function () {
     const c = document.getElementById('tactical-map-canvas');
     if (!c || !mapData) return;
     const ctx = c.getContext('2d');
-    const W = c.width, H = c.height;
+    // 按实际显示大小与屏幕倍率出图，字才不糊；坐标一律用 W 这套逻辑尺寸
+    const cssW = Math.round(c.clientWidth) || 520, W = Math.max(400, cssW), H = W;
+    const backing = Math.round(cssW * Math.min(2, window.devicePixelRatio || 1));
+    if (c.width !== backing || c.height !== backing) { c.width = backing; c.height = backing; }
+    c._logW = W;
+    ctx.setTransform(backing / W, 0, 0, backing / W, 0, 0);
     ctx.fillStyle = '#040812';
     ctx.fillRect(0, 0, W, H);
 
@@ -14097,8 +14215,9 @@ window.GameEngine = (function () {
     const toMX = v => (v - tmapPanX + viewHalf) * scale;
     const toMZ = v => (v - tmapPanZ + viewHalf) * scale;
 
-    // Playable Non-Square / Rectangular / Irregular Terrain Silhouette (DMZ / Arena Breakout style!)
-    if (Array.isArray(mapData.outlinePoly) && mapData.outlinePoly.length >= 3) {
+    const tac = mode === 'extraction' && !!window.GameTacMap && GameTacMap.terrain(ctx, currentMapId, toMX, toMZ, scale, W, H, { blocks: false });
+    // 没有专属底图的地图仍画简单轮廓
+    if (!tac && Array.isArray(mapData.outlinePoly) && mapData.outlinePoly.length >= 3) {
       ctx.save();
       ctx.beginPath();
       mapData.outlinePoly.forEach(([px, pz], i) => {
@@ -14140,7 +14259,7 @@ window.GameEngine = (function () {
     }
 
     // Label Void / Cliff Cutout Exclusion Chasms
-    if (Array.isArray(mapData.cutouts) && mapData.cutouts.length) {
+    if (!tac && Array.isArray(mapData.cutouts) && mapData.cutouts.length) {
       ctx.save();
       ctx.fillStyle = 'rgba(148, 163, 184, 0.42)';
       ctx.font = 'bold 11px sans-serif';
@@ -14184,9 +14303,9 @@ window.GameEngine = (function () {
     }
 
     // Walls & Buildings (skip cutout exclusion zones)
-    ctx.fillStyle = 'rgba(44, 244, 255, 0.24)';
-    ctx.strokeStyle = 'rgba(44, 244, 255, 0.45)';
-    ctx.lineWidth = 1;
+    ctx.fillStyle = tac ? 'rgba(214, 234, 242, 0.24)' : 'rgba(44, 244, 255, 0.24)';
+    ctx.strokeStyle = tac ? 'rgba(6, 14, 20, 0.45)' : 'rgba(44, 244, 255, 0.45)';
+    ctx.lineWidth = tac ? 0.6 : 1;
     for (const col of mapData.colliders) {
       if (col.isCutout) continue;
       const x = toMX(col.minX);
@@ -14194,13 +14313,26 @@ window.GameEngine = (function () {
       const w = (col.maxX - col.minX) * scale;
       const h = (col.maxZ - col.minZ) * scale;
       if (w < W * 0.9 && h < H * 0.9) {
-        ctx.fillRect(x, y, Math.max(3, w), Math.max(3, h));
-        ctx.strokeRect(x, y, Math.max(3, w), Math.max(3, h));
+        const least = tac ? 1.2 : 3;
+        ctx.fillRect(x, y, Math.max(least, w), Math.max(least, h));
+        ctx.strokeRect(x, y, Math.max(least, w), Math.max(least, h));
       }
     }
 
-    // Named POI Regions (9-District Merged Extraction World)
-    if (mapData.poiZones && mapData.poiZones.length) {
+    // Crates
+    for (const cr of mapData.crates) {
+      if (cr.items.length === 0 || (tac && cr.tier < 2 && tmapZoom < 1.8)) continue; // 全图只标好箱子，放大后才显示普通箱
+      const x = toMX(cr.x), y = toMZ(cr.z);
+      ctx.fillStyle = cr.tier >= 2 ? '#ffd038' : 'rgba(0, 240, 255, 0.55)';
+      const sz = (cr.tier >= 2 ? 7 : 4.5) * (tac ? 0.75 : 1);
+      ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+    }
+
+    // 各区域：图标加短名
+    if (window.GameTacMap && mapData.poiZones && mapData.poiZones.length) {
+      const crowded = W < 460;
+      GameTacMap.places(ctx, currentMapId, mapData.poiZones, toMX, toMZ, W, H, { r: crowded ? 9 : 13, font: crowded ? 10 : 12.5, names: tac || !crowded || tmapZoom >= 1.5 });
+    } else if (mapData.poiZones && mapData.poiZones.length) {
       for (const pz of mapData.poiZones) {
         const px = toMX(pz.x), py = toMZ(pz.z);
         const rad = Math.max(18, 72 * scale);
@@ -14273,6 +14405,7 @@ window.GameEngine = (function () {
     if (mapData.portals && mapData.portals.length) {
       for (const pt of mapData.portals) {
         const x = toMX(pt.x), y = toMZ(pt.z);
+        if (tac) { GameTacMap.icon(ctx, 'gate', x, y, 15, '#d8a6ff', 2.6); continue; }
         ctx.strokeStyle = '#c070ff';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
@@ -14308,15 +14441,6 @@ window.GameEngine = (function () {
       ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('★星穹核心', cx, cy - 13);
-    }
-
-    // Crates
-    for (const cr of mapData.crates) {
-      if (cr.items.length === 0) continue;
-      const x = toMX(cr.x), y = toMZ(cr.z);
-      ctx.fillStyle = cr.tier >= 2 ? '#ffd038' : 'rgba(0, 240, 255, 0.55)';
-      const sz = cr.tier >= 2 ? 7 : 4.5;
-      ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
     }
 
     // Keep extraction labels above loot icons, while player markers remain visible.
@@ -14361,7 +14485,7 @@ window.GameEngine = (function () {
     const sub = document.getElementById('tmap-subtitle'), ct = mode === 'extraction' && activeContract;
     if (sub) sub.textContent = ct
       ? (ct.done ? '✅ 合约已全部完成，快去撤离' : `📋 ${ct.title} · 目前 ${ct.type === 'value' ? '✦' + Math.round(ct.progress).toLocaleString() : ct.progress} / ${ct.type === 'value' ? '✦' + ct.target.toLocaleString() : ct.target} · 奖励 ✦${ct.reward.toLocaleString()}`)
-      : '点击任意位置标记点位 · 支持放大/缩小与拖拽查看局部';
+      : '';
     // Tactical Waypoint & Navigation Line
     const wpInfo = document.getElementById('tmap-waypoint-info');
     const canMarkRadar = mapWaypoint?.extract?.exType === 'lever' && !window.__leverExtractUnlocked &&
@@ -14387,7 +14511,7 @@ window.GameEngine = (function () {
       ctx.textAlign = 'center';
       if (!mapWaypoint.extract) ctx.fillText(`📍 ${distM}m`, wx, wy - 13);
     } else if (wpInfo) {
-      wpInfo.textContent = '未设置标点';
+      wpInfo.textContent = '';
     }
 
     // Player Position + View Cone

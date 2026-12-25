@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eclipse-echo-v318';
+const CACHE_NAME = 'eclipse-echo-v323';
 const MODEL_CACHE_NAME = 'eclipse-echo-models';
 const MEDIA_CACHE_NAME = 'eclipse-echo-media';
 const BUILD_VER = (CACHE_NAME.match(/(\d+)$/) || [])[1] || '307';
@@ -7,6 +7,10 @@ const CORE_ASSETS = [
   `./icons/icon-192.png?v=${BUILD_VER}`,
   `./icons/icon-512.png?v=${BUILD_VER}`,
   `./css/laptop_responsive_v304.css?v=${BUILD_VER}`,
+  `./css/battle_hud_v319.css?v=${BUILD_VER}`,
+  `./css/gear_board_v320.css?v=${BUILD_VER}`,
+  `./css/tac_map_v321.css?v=${BUILD_VER}`,
+  `./js/tac_map.js?v=${BUILD_VER}`,
   `./js/equipment_visual_map.js?v=${BUILD_VER}`
 ];
 

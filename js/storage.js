@@ -211,7 +211,7 @@ window.GameStorage = (function () {
     partsPhysicalV1: true,  // 配件已實體化（舊存檔無此旗標者於讀檔時遷移）
     boundParts: {},         // 舊版免費裝上的配件：{ 'slot:id': 件數 }，可用可拆但不可出售
     ammoVault: {},          // 出擊期間留在倉庫、不隨身攜帶的彈藥（回大廳自動併回）
-    loadoutKits: [],        // 自存整裝方案（最多 3 套）
+    loadoutKits: [],        // 自存整裝方案（最多 5 套）
     lastRaidKit: null,      // 上次出擊配置（陣亡後一鍵整裝用）
     stash: [],
     soloStash: [], // Strictly isolated solo-mode stash (never shared with multiplayer!)
@@ -279,7 +279,9 @@ window.GameStorage = (function () {
     crosshair: { color: '#2cf4ff', length: 12, thickness: 2, gap: 6, dot: true, outline: true, dynamic: true },
     graphicsQuality: 'high', // 'low' | 'medium' | 'high' | 'ultra'
     targetFps: 0,            // 0 (unlimited/native max) | 30 | 60 | 90 | 120
-    showFps: true,
+    showFps: false,
+    hudTidy319: true,
+    keysLearned: {},
     gfxProbed: false, // 首局是否已量过帧率并给出画质
     gfxSuspect: '', // 量到不合理的低帧率时，记下原画质，帧率正常后改回；'done' 表示不再自动改
     hudCompass: true,
@@ -449,7 +451,9 @@ window.GameStorage = (function () {
       next.targetFps = 0;
       next.fpsUnlockedV108 = true;
     }
-    if (typeof next.showFps !== 'boolean') next.showFps = true;
+    // 319：战斗界面精简，帧率与延迟改为默认隐藏（旧档只收一次，之后以玩家设置为准）
+    if (!parsed.hudTidy319) { next.showFps = false; next.hudTidy319 = true; }
+    if (!next.keysLearned || typeof next.keysLearned !== 'object') next.keysLearned = {};
     if (!next.language) next.language = 'zh-CN';
     if (typeof next.tutorialDone !== 'boolean') next.tutorialDone = false;
     // 旧版看过说明也会写 tutorialDone。仅在同时有旧赠品时推定领过奖励。

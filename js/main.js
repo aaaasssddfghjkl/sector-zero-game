@@ -21,14 +21,15 @@ window.SZ_DEVICE = (() => {
     const isIOS = /iPhone|iPad|iPod/i.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && touchPts > 1);
     // 触控屏笔记本也有触点、屏幕短边也常小于 900；只要接着鼠标或触控板就按电脑处理
     const hasMouse = typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches;
-    const isMobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|XiaoMi|MIUI|OPPO|vivo|Huawei/i.test(ua) || isIOS || (touchPts > 0 && sw <= 900 && !hasMouse);
+    const isPC = /Windows NT|CrOS/i.test(ua);
+    const isMobile = !isPC && /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|XiaoMi|MIUI|OPPO|vivo|Huawei/i.test(ua) || isIOS || (!isPC && touchPts > 0 && sw <= 900 && !hasMouse);
     const mem = (typeof navigator !== 'undefined' && Number(navigator.deviceMemory)) || 0;
     const cores = (typeof navigator !== 'undefined' && Number(navigator.hardwareConcurrency)) || 0;
     const isOldAndroidOrWV = /Android [5-9]\.|; wv\)/i.test(ua);
     const isLowEnd = isMobile && ((mem > 0 && mem <= 4) || (cores > 0 && cores <= 4) || isOldAndroidOrWV || (isIOS && sw <= 414));
     const isUltraLowEnd = isMobile && (mem > 0 && mem <= 2);
     const isRestrictedWebView = /iPhone|iPad|iPod|MicroMessenger|QQ\/|Quark|UCBrowser|Baidu|; wv\)/i.test(ua);
-    return { isMobile, isIOS, isLowEnd, isUltraLowEnd, isRestrictedWebView, mem, cores, hasMouse, hasTouch: touchPts > 0 || 'ontouchstart' in window };
+    return { isMobile, isPC, isIOS, isLowEnd, isUltraLowEnd, isRestrictedWebView, mem, cores, hasMouse, hasTouch: touchPts > 0 || 'ontouchstart' in window };
   } catch {
     return { isMobile: false, isIOS: false, isLowEnd: false, isUltraLowEnd: false, isRestrictedWebView: false, mem: 0, cores: 0 };
   }
@@ -37,10 +38,10 @@ window.SZ_DEVICE = (() => {
 // 界面按「正在使用的输入方式」切换：手指触摸才隐藏键名与键盘提示，动鼠标或按键盘立刻恢复
 window.SZ_INPUT = (() => {
   const dev = window.SZ_DEVICE || {};
-  const phone = !!dev.isMobile || (!!dev.hasTouch && !dev.hasMouse);
+  const phone = !!dev.isMobile || (!dev.isPC && !!dev.hasTouch && !dev.hasMouse);
   const state = {
     phone,
-    touch: phone,
+    touch: phone || (!!dev.hasTouch && !dev.hasMouse),
     set(touch) {
       if (phone || state.touch === !!touch) return;
       state.touch = !!touch;
@@ -51,6 +52,9 @@ window.SZ_INPUT = (() => {
   if (dev.hasTouch && !phone) {
     window.addEventListener('pointerdown', e => state.set(e.pointerType === 'touch'), { capture: true, passive: true });
     window.addEventListener('keydown', () => state.set(false), true);
+    let touchedAt = -9999;
+    window.addEventListener('pointerup', e => { if (e.pointerType === 'touch') touchedAt = performance.now(); }, { capture: true, passive: true });
+    window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && performance.now() - touchedAt > 500 && (e.movementX || e.movementY)) state.set(false); }, { capture: true, passive: true });
   }
   return state;
 })();

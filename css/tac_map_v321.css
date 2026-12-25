@@ -1,0 +1,179 @@
+/* 快速配装、图标化装备列、出战选图、战术大地图。少字多图标 */
+.tm-ico { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.12em; }
+
+/* 仓库页：弹匣、弹药不占格，枪架右边换成快速配装 */
+.gx-rack .gx-mag, .gx-rack .gx-ammo, #tab-stash #stash-backpack-ammo-bar { display: none !important; }
+#tab-stash .gx-rack, #tab-stash .gx-layout[data-form] .gx-rack { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) !important; }
+#tab-stash .gx-weapon .gx-art, #tab-stash .gx-layout[data-form] .gx-weapon .gx-art { inset: 16px 8px 16px !important; }
+.gx-weapon.gx-no-ammo::after { background: #ff4d63; height: 5px; }
+.gx-weapon.gx-no-ammo .gx-stat { color: #ff7d8d; }
+.gx-kits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 5px; min-width: 0; min-height: 0; }
+html body .gx-kits button {
+  position: relative; min-width: 0; min-height: 0 !important; height: auto !important; padding: 2px !important; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border: 1px solid rgba(140, 200, 225, .26); border-radius: 3px; background: #131d27; color: #d5e8f2; cursor: pointer; overflow: hidden;
+}
+html body .gx-kits button:hover { border-color: #7fe9ff; background: #1a2835; }
+html body .gx-kits button.on { border-color: #4be3a2; color: #a5f3cf; }
+html body .gx-kits button:disabled { opacity: .35; cursor: default; }
+.gx-kits .ui-ico { width: 17px; height: 17px; }
+.gx-kits b { font-size: 11px; line-height: 1.1; font-weight: 700; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gx-kits small { font: 700 10px/1 'JetBrains Mono', monospace; color: #f2c14b; white-space: nowrap; }
+.gx-kits button.on small { color: #4be3a2; }
+html body #tab-stash .gx-head .gx-ib { width: 34px; padding: 0 !important; display: grid; place-items: center; }
+html body #tab-stash .gx-vault-col .df-cat-pill { display: inline-flex !important; align-items: center; justify-content: center; gap: 5px; flex: 1 1 0 !important; min-width: 44px; }
+#tab-stash .df-cat-pill .ui-ico { width: 16px; height: 16px; }
+html body #tab-stash .gx-vault-col .df-tool-btn { min-width: 38px; display: grid !important; place-items: center; }
+#tab-stash #stash-rarity-legend { display: none !important; }
+#tab-stash .ssb-meta .ui-ico { width: 13px; height: 13px; vertical-align: -2px; }
+#tab-stash .gx-layout[data-form="phone-wide"] .gx-kits { gap: 3px; }
+#tab-stash .gx-layout[data-form="phone-wide"] .gx-kits small, #tab-stash .gx-layout[data-form="phone-wide"] .gx-kits .ui-ico { display: none; }
+#tab-stash .gx-layout[data-form="phone-wide"] .gx-kits b { font-size: 11px; }
+#tab-stash .gx-layout[data-form="phone-tall"] .gx-kits small { display: none; }
+
+/* 整装窗：每件一格图 */
+#kit-modal .modal-card { max-width: 620px !important; }
+#kit-modal .kit-tabs button { display: inline-flex; align-items: center; gap: 5px; }
+#kit-modal .kit-tabs .ui-ico { width: 14px; height: 14px; }
+.kit-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); grid-auto-rows: 84px; gap: 7px; margin: 12px 0; max-height: 46vh; overflow-y: auto; }
+.kit-tile { position: relative; display: grid; place-items: center; padding: 6px 6px 20px; border: 1px solid rgba(140, 200, 225, .2); border-radius: 3px; background: #111a23; color: #a9c6d6; min-width: 0; overflow: hidden; }
+.kit-tile.k-weapon { grid-column: span 2; }
+.kit-tile > .ui-ico { width: 30px; height: 30px; }
+.kit-tile .item-3d-wrap { position: relative !important; inset: auto !important; width: 100% !important; height: 100% !important; min-height: 0; background: none !important; border: 0 !important; display: flex !important; align-items: center; justify-content: center; }
+.kit-tile .item-3d-thumb { width: 100% !important; height: 100% !important; max-width: 100% !important; max-height: 100% !important; object-fit: contain !important; transform: none !important; }
+.kit-tile > b { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font: 700 11.5px/14px 'JetBrains Mono', monospace; color: #f2c14b; }
+.kit-tile > b .ui-ico { width: 13px; height: 13px; }
+.kit-tile.ok { border-color: rgba(75, 227, 162, .45); } .kit-tile.ok > b { color: #4be3a2; }
+.kit-tile.stash { border-color: rgba(127, 233, 255, .45); } .kit-tile.stash > b { color: #7fe9ff; }
+.kit-tile.buy { border-color: rgba(242, 193, 75, .5); }
+body.compact-landscape .kit-tiles { grid-auto-rows: 62px; margin: 7px 0; }
+
+/* 身上装备图标列 */
+.gear-icons { display: grid; grid-template-columns: 1.7fr repeat(4, 1fr); gap: 5px; width: 100%; }
+.gi { --t: #3b4c5a; position: relative; height: 52px; min-width: 0; padding: 4px; display: grid; place-items: center; overflow: hidden; border-radius: 3px; border-bottom: 3px solid var(--t); background: linear-gradient(0deg, color-mix(in srgb, var(--t) 32%, #0e161e), #0e161e 80%); }
+.gi.none { opacity: .5; border-bottom-color: #ff5c72; color: #9db4c2; }
+.gi > .ui-ico { width: 20px; height: 20px; }
+.gi .item-3d-wrap { position: relative !important; inset: auto !important; width: 100% !important; height: 100% !important; min-height: 0; background: none !important; border: 0 !important; display: flex !important; align-items: center; justify-content: center; }
+.gi .item-3d-thumb { width: 100% !important; height: 100% !important; max-height: 44px !important; object-fit: contain !important; transform: none !important; }
+
+/* 出战选图 */
+.deploy-prep-shell:has(#zone-panel-extraction:not(.hidden)) { width: min(1240px, 97vw); height: min(760px, 94vh); max-height: 94vh; }
+.deploy-prep-kicker, .deploy-prep-overlay .zone-panel > .panel-header-row h3 { display: none !important; }
+.deploy-prep-shell:has(#zone-panel-extraction:not(.hidden)) :is(#zone-visual-hero, #zone-panel-extraction > .panel-header-row) { display: none !important; }
+#zone-panel-extraction :is(#ext-readiness-banner, #ext-loadout-summary, .field:has(> #mp-create-map)) { display: none !important; }
+.tm-pick { display: grid; grid-template-columns: 172px minmax(0, 1fr) 270px; gap: 12px; height: min(620px, calc(94vh - 110px)); }
+.tm-maps { display: grid; grid-template-rows: repeat(5, minmax(0, 1fr)); gap: 7px; min-height: 0; }
+.tm-map { --c: #7fe9ff; position: relative; min-width: 0; min-height: 0; padding: 0; overflow: hidden; text-align: left; border: 1px solid rgba(140, 200, 225, .22); border-radius: 3px; background: #0d151d; color: #e9f5fb; cursor: pointer; }
+.tm-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .6; }
+.tm-map::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(5, 10, 15, .92), transparent 62%); }
+.tm-map > :is(b, .tm-danger, em, .tm-diffs) { position: absolute; z-index: 1; }
+.tm-map > b { left: 8px; bottom: 17px; font-size: 13px; font-weight: 800; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+.tm-danger { left: 8px; bottom: 7px; display: flex; gap: 3px; }
+.tm-danger i { width: 11px; height: 4px; background: rgba(255, 255, 255, .2); } .tm-danger i.f { background: var(--c); }
+.tm-map em { right: 6px; top: 5px; display: flex; align-items: center; gap: 2px; font: 700 10.5px 'JetBrains Mono', monospace; color: #ff9aa6; text-shadow: 0 1px 2px #000; }
+.tm-map em .ui-ico { width: 11px; height: 11px; }
+.tm-map:hover canvas, .tm-map.on canvas { opacity: 1; }
+.tm-map.on { border: 2px solid var(--c); }
+.tm-stage { position: relative; min-width: 0; min-height: 0; border: 1px solid rgba(140, 200, 225, .22); border-radius: 3px; overflow: hidden; background: #071018; }
+.tm-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tm-legend { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: 12px; font-weight: 700; }
+.tm-legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.tm-legend .tm-ico { width: 15px; height: 15px; }
+.tm-stage .tm-legend { position: absolute; left: 0; bottom: 0; padding: 5px 9px; background: rgba(5, 11, 16, .82); pointer-events: none; }
+.e-free { color: #4be3a2; } .e-paid { color: #f2c14b; } .e-lever { color: #c79bff; } .e-gate { color: #d8a6ff; }
+.tm-side { display: flex; flex-direction: column; gap: 9px; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.tm-kits { flex: none; grid-auto-rows: 54px; }
+html body .tm-side .mode-rank-banner { margin: 0 !important; padding: 7px 9px !important; flex: none; }
+html body .tm-side .multi-form-row { display: flex !important; flex-direction: column; gap: 8px !important; margin: 0 !important; padding: 0 !important; background: none !important; border: 0 !important; }
+html body .tm-side .multi-form-row label { font-size: 11px; }
+html body .tm-side .squad-pills { display: flex; gap: 5px; }
+html body .tm-side .sq-pill { flex: 1; min-width: 0; padding: 6px 3px !important; font-size: 12px !important; display: inline-flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap; }
+.tm-side .sq-pill .ui-ico { width: 13px; height: 13px; }
+.tm-more summary { font-size: 11.5px; color: #8fb0c2; cursor: pointer; padding: 5px 0 0; }
+html body .tm-side .zone-top-cta-row { position: static !important; margin: auto 0 0 !important; padding: 0 !important; display: grid !important; grid-template-columns: minmax(0, 1fr) auto; gap: 7px !important; background: none !important; border: 0 !important; box-shadow: none !important; }
+html body .tm-side .zone-top-cta-row button { min-height: 48px; margin: 0 !important; width: auto !important; }
+@media (max-width: 1000px) { .tm-pick { grid-template-columns: 132px minmax(0, 1fr) 224px; gap: 8px; } }
+
+/* 手机横屏 */
+html body[data-tmf="wide"] .deploy-prep-overlay { padding: 4px !important; }
+html body[data-tmf="wide"] .deploy-prep-shell:has(#zone-panel-extraction:not(.hidden)) { width: 100% !important; height: calc(var(--tm-vh, 100vh) - 8px) !important; max-height: none !important; }
+html body[data-tmf="wide"] .deploy-prep-header { padding: 4px 8px !important; }
+html body[data-tmf="wide"] .deploy-prep-content .aaa-right-rail { padding: 5px 8px !important; }
+html body[data-tmf="wide"] .tm-pick { height: calc(var(--tm-vh, 100vh) - 72px); grid-template-columns: 118px minmax(0, 1fr) 216px; gap: 7px; }
+html body[data-tmf="wide"] .tm-maps { gap: 4px; }
+html body[data-tmf="wide"] .tm-map > b { font-size: 11.5px; bottom: 13px; left: 6px; }
+html body[data-tmf="wide"] .tm-danger { bottom: 5px; left: 6px; }
+html body[data-tmf="wide"] .tm-danger i { height: 3px; }
+html body[data-tmf="wide"] .tm-side { gap: 6px; }
+html body[data-tmf="wide"] .gi { height: 38px; }
+html body[data-tmf="wide"] .tm-kits { grid-auto-rows: 36px; }
+html body[data-tmf="wide"] .tm-kits :is(.ui-ico, small) { display: none; }
+html body[data-tmf="wide"] .tm-side #rank-card-extraction { display: none !important; }
+html body[data-tmf="wide"] .tm-side .zone-top-cta-row { position: sticky !important; bottom: 0; background: #0d1016 !important; }
+html body[data-tmf="wide"] .tm-side .zone-top-cta-row button { min-height: 42px; }
+/* 手机直屏 */
+html body[data-tmf="tall"] .deploy-prep-shell:has(#zone-panel-extraction:not(.hidden)) { width: 100% !important; height: auto; max-height: calc(var(--tm-vh, 100vh) * .96) !important; }
+html body[data-tmf="tall"] .tm-pick { height: auto; grid-template-columns: minmax(0, 1fr); }
+html body[data-tmf="tall"] .tm-maps { display: flex; overflow-x: auto; scrollbar-width: none; }
+html body[data-tmf="tall"] .tm-maps .tm-map { flex: 0 0 116px; height: 66px; }
+html body[data-tmf="tall"] .tm-stage { height: min(78vw, calc(var(--tm-vh, 100vh) * .42)); }
+html body[data-tmf="tall"] .tm-side { overflow: visible; }
+html body[data-tmf="tall"] .tm-side .zone-top-cta-row { position: sticky !important; bottom: 0; z-index: 3; background: #0d1016 !important; padding: 6px 0 !important; }
+
+/* 单人演习：地图卡与配置 */
+#tab-deploy .ee-tab-hero { display: none !important; }
+html body #tab-deploy .map-selector-row { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 8px !important; overflow: visible !important; }
+html body #tab-deploy .map-card.tm-map { height: 104px !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; width: auto !important; min-width: 0 !important; background: #0d151d !important; }
+#tab-deploy .tm-map .tm-diffs { display: none; }
+#tab-deploy .tm-map.on .tm-diffs { display: flex; flex-wrap: wrap; justify-content: flex-end; right: 6px; top: 6px; gap: 4px; max-width: 80%; }
+#tab-deploy .mode-card :is(.mode-tag, p) { display: none !important; }
+#tab-deploy .loadout-summary-card > h3 { display: none; }
+@media (max-width: 700px) { html body #tab-deploy .map-selector-row { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } html body #tab-deploy .map-card.tm-map { height: 78px !important; } }
+
+/* 模式选择：大图加名字 */
+#mode-gateway-modal :is(.ee-gw-sub, .gw-card-pill, .gw-card-sub) { display: none !important; }
+
+/* 局内大地图 */
+#tactical-map-canvas { width: min(700px, 70vh, 92vw); height: min(700px, 70vh, 92vw); border-radius: 3px; border-width: 1px; }
+.tactical-map-card { border-radius: 4px; border-width: 1px; border-color: rgba(140, 200, 225, .35); background: #0b131b; box-shadow: 0 18px 60px rgba(0, 0, 0, .7); }
+.tactical-map-header { flex-wrap: nowrap; }
+.tactical-map-header button { min-width: 36px; min-height: 34px; padding: 0 9px !important; display: inline-grid; place-items: center; }
+.tactical-map-header button.hidden { display: none !important; }
+.tactical-map-header .ui-ico { width: 16px; height: 16px; }
+body.compact-landscape .tactical-map-header { flex-wrap: wrap; }
+
+/* 右侧栏不外溢 */
+.tm-side { overflow-x: hidden; }
+html body .tm-side :is(.multi-form-row, .field, .squad-pills, .mode-rank-banner, .zone-top-cta-row) { width: 100% !important; min-width: 0 !important; max-width: 100% !important; box-sizing: border-box; }
+html body .tm-side .sq-pill { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; letter-spacing: 0 !important; }
+html body .tm-side .field { grid-column: auto !important; justify-content: flex-start !important; }
+html body .tm-side .zone-top-cta-row button { min-width: 0 !important; padding: 0 12px !important; white-space: nowrap; }
+#stash-rig-box .zt-head-actions .zt-num-chip { display: none !important; }
+#tab-stash .gx-layout[data-form="phone-tall"] .gx-kits .ui-ico { display: none; }
+html body[data-tmf="wide"] #tab-deploy .map-selector-row { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+html body[data-tmf="wide"] #tab-deploy .map-card.tm-map { height: 78px !important; }
+html body[data-tmf="wide"] #tab-deploy .tm-map.on .tm-diffs { top: 3px; right: 3px; gap: 2px; max-width: 100%; }
+
+/* 模式切换：一排五个，亮框 = 当前模式；有了这排就不再放「切换模式」 */
+html body #mode-hub-switcher { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 5px !important; margin: 0 0 8px !important; flex-shrink: 0 !important; }
+html body #mode-hub-switcher .mode-zone-card { min-height: 36px !important; padding: 4px 2px !important; text-align: center !important; transform: none !important; border-radius: 4px !important; }
+html body #mode-hub-switcher .mode-zone-card :is(.mz-badge, .mz-sub, .mz-rank-pill) { display: none !important; }
+html body #mode-hub-switcher .mz-title { margin: 0 !important; font-size: 12px !important; white-space: nowrap; }
+#btn-deploy-prep-switch-mode { visibility: hidden; }
+/* 突袭页：地图区让出模式按钮那一排的高度，「出击」始终看得到 */
+html body[data-tmf="wide"] .tm-pick { height: calc(var(--tm-vh, 100vh) - 118px); }
+html body:not([data-tmf="wide"]):not([data-tmf="tall"]) .tm-pick { height: min(620px, calc(100vh - 210px)); }
+html body[data-tmf="wide"] #zone-panel-extraction { padding-top: 0 !important; }
+
+/* 快速配装：上次（占两格）+ 自己的五套 + 推荐，刚好 4×2 */
+html body .gx-kits { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.gx-kits .qk-last { grid-column: span 2; }
+.gx-kits i { font: 800 14px/1 'JetBrains Mono', monospace; color: #7fe9ff; }
+.gx-kits .on i { color: #4be3a2; }
+html body .gx-kits .qk-empty { border-style: dashed; opacity: .6; }
+.gx-kits .qk-empty .ui-ico { width: 12px; height: 12px; }
+html body[data-tmf="wide"] .tm-kits .qk-own b, #tab-stash .gx-layout:is([data-form="phone-wide"], [data-form="phone-tall"]) .gx-kits .qk-own b { display: none; }
+/* 手机：配装格放大，手指好按 */
+#tab-stash .gx-layout[data-form^="phone"] .gx-rack { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) !important; }
+#tab-stash .gx-layout[data-form="phone-wide"] .gx-board { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(78px, 36%) !important; }
+#tab-stash .gx-layout[data-form="phone-tall"] .gx-board { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) 84px !important; }
+#tab-stash .gx-layout[data-form^="phone"] .gx-weapon .gx-art { inset: 16px 6px 16px !important; }

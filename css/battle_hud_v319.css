@@ -1,0 +1,83 @@
+/* Build 319：战斗界面精简布局
+   电脑：左上小地图 / 中上罗盘与任务 / 右上剩余时间 / 左下状态 / 底中快捷道具 / 右下技能与武器 */
+.hud-ico { width: 1.15em; height: 1.15em; margin-right: .28em; vertical-align: -.2em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.hud-dot { display: inline-block; width: .62em; height: .62em; margin-right: .35em; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
+.rotate-phone-icon .hud-ico { width: 46px; height: 46px; margin: 0; stroke-width: 1.4; color: #ffc42e; }
+
+/* 单机没有队友频道，语音列不占位置 */
+html body #hud-screen #hud-chat-wrap.hidden { display: none !important; }
+/* 备用操作时鼠标仍由系统显示，战斗中把它藏起来 */
+body.mouse-fallback #hud-screen, body.mouse-fallback canvas { cursor: none !important; }
+#hud-screen .nav-lock { top: 68%; }
+
+/* 局内的到账通知让出血条、教学和小地图 */
+html body:has(#hud-screen.active) #ui-toast-stack.ui-toast-stack { top: 176px !important; pointer-events: none; }
+html body.mobile-mode:has(#hud-screen.active) #ui-toast-stack.ui-toast-stack,
+html body.virtual-landscape:has(#hud-screen.active) #ui-toast-stack.ui-toast-stack { top: 84px !important; width: min(46vmax, 330px) !important; }
+@media (orientation: portrait) {
+  html body.mobile-mode:not(.virtual-landscape):has(#hud-screen.active) #ui-toast-stack.ui-toast-stack { top: 268px !important; width: min(calc(100vw - 32px), 360px) !important; }
+}
+
+body.mobile-mode #hud-screen #skill-scan, body.virtual-landscape #hud-screen #skill-scan { display: none !important; }
+
+/* ===== 电脑 ===== */
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-extraction-bar {
+  position: absolute; top: 0; right: calc(50% - 50vw + 116px); width: auto; padding: 5px 14px !important; gap: 10px; white-space: nowrap; font-size: 13px;
+}
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-extraction-bar :is(.tag, .zone, .sep) { display: none; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-extraction-bar .timer { font-size: 18px !important; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-top > #btn-hud-quick-pause.stitch-pause-btn {
+  position: absolute; top: 0; left: auto; right: calc(50% - 50vw + 16px); height: 34px; font-size: 12px; white-space: nowrap;
+}
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-killfeed { top: 58px; right: 16px; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .minimap-legend { font-size: 12px; }
+
+/* 左下：头像、护甲、生命并成一块；负重只在变重时出现 */
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-left { display: grid; grid-template-columns: auto auto; gap: 6px 8px; align-items: end; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-weight-pill { grid-column: 1 / -1; justify-self: start; font-size: 12px; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-weight-pill.light { display: none; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-walker-box { width: 62px; height: 62px; margin: 0; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .hud-bottom-left .bars-box { margin: 0; width: 226px; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .bar-num { font-size: 15px; }
+
+/* 底中：快捷道具 */
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen > .abilities-row {
+  position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-wrap: nowrap; max-width: none; gap: 6px; margin: 0; z-index: 24;
+}
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .skill-chip { font-size: 12.5px; white-space: nowrap; padding: 6px 9px; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .skill-chip .hud-ico { width: 17px; height: 17px; color: #8fe9ff; }
+
+/* 右下：技能、武器名、弹药 */
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-bottom-right { min-width: 226px; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-bottom-right #skill-scan { justify-content: center; margin: 0 0 6px; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen .weapon-slots-mini { font-size: 12px; }
+html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen #hud-mag-tag { font-size: 12px !important; color: #a9c6d8 !important; }
+
+/* 按键提示：只列还没用过的，用过就收走 */
+html body #hud-screen > #hud-keyguide-box.all-learned { display: none !important; }
+html body #hud-screen > #hud-keyguide-box { bottom: 208px !important; width: 226px !important; }
+body[data-tut-step]:not([data-tut-step=""]) #hud-screen > #hud-keyguide-box { display: none !important; }
+.hud-keys-mini { grid-template-columns: 1fr; }
+.hud-keys-mini span { font-size: 12.5px; }
+.hud-keys-mini kbd { font-size: 12px; min-width: 30px; }
+
+@media (max-width: 1240px) {
+  html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen > .abilities-row .skill-chip > span { font-size: 0; }
+  html body:not(.mobile-mode):not(.virtual-landscape) #hud-screen > .abilities-row .skill-chip .hud-ico { margin: 0; }
+}
+html body #hud-screen #hud-live-ping-pill.hidden, html body #hud-screen #hud-fps-pill.hidden { display: none !important; }
+
+/* 教学时只看教学框：罗盘下面的说明先收起；竖屏把教学框放到按键列下方，不压血条和小地图 */
+body[data-tut-step]:not([data-tut-step=""]) #hud-screen #hud-compass { display: none !important; }
+@media (orientation: portrait) {
+  html body.mobile-mode:not(.virtual-landscape) #hud-screen #tutorial-hud-banner.tutorial-hud-banner { top: calc(260px + env(safe-area-inset-top)) !important; left: 50% !important; width: calc(100vw - 24px) !important; }
+  html body.mobile-mode:not(.virtual-landscape):has(#hud-screen.active):has(#tutorial-hud-banner:not(.hidden)) #ui-toast-stack.ui-toast-stack { top: 326px !important; }
+}
+
+/* 登录窗：第一次来的人先看到「直接开始」 */
+html body #auth-modal .auth-guest-link { display: block; width: 100%; min-height: 46px; margin-top: 8px; border: 1px solid #ffc42e !important; border-radius: 6px; background: linear-gradient(180deg, #ffd45e, #f0a922) !important; color: #14100a !important; font-size: 15px !important; font-weight: 900; letter-spacing: .03em; text-decoration: none; box-shadow: 0 0 18px rgba(255, 190, 60, .32); }
+html body #auth-modal .auth-guest-link:hover { background: linear-gradient(180deg, #ffe08a, #ffbd3a) !important; }
+html body #auth-modal #btn-auth-submit { background: rgba(44, 244, 255, .10) !important; border: 1px solid rgba(44, 244, 255, .55) !important; color: #d8f7ff !important; box-shadow: none !important; }
+
+/* 手机横屏：开局保护提示往上挪，不压住「打开补给箱」 */
+html body.compact-landscape #hud-screen #hud-spawn-guard { top: 104px !important; }
