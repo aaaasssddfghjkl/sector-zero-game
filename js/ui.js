@@ -7338,55 +7338,117 @@ window.GameUI = (function () {
 
   // 快速配装：上次 + 自己的五套 + 推荐。有存的点一下就换，空格点一下就存；要花钱的先打开明细确认
   const OWN_KIT_MAX = 5;
+  let kitBusy = false;
+
+  function kitLimitWarning(kits) {
+    const n = kits.length;
+    if (n < OWN_KIT_MAX) return '';
+    if (n === OWN_KIT_MAX) return `方案已满（${OWN_KIT_MAX}/${OWN_KIT_MAX}），先删除或覆盖一套`;
+    return `已有 ${n} 套，超出上限 ${OWN_KIT_MAX} 套，请先删除多余方案`;
+  }
+
+  // 雲端可能替換整份存檔，同一份存檔內的方案也可能在對話期間被改動。
+  function kitGuard(watchGear = false) {
+    const save = GameStorage.get();
+    const snapshot = () => JSON.stringify([save.lastRaidKit, save.loadoutKits, watchGear && GameStorage.captureKit('')]);
+    const before = snapshot();
+    return (message = '配装数据已更新，请重新选择') => {
+      if (save === GameStorage.get() && before === snapshot()) return true;
+      renderQuickKits();
+      if (!document.getElementById('kit-modal').classList.contains('hidden')) renderKitModal();
+      showUiToast(message, 'warn');
+      return false;
+    };
+  }
+
+  let quickKitsCurrent;
   function renderQuickKits() {
+    quickKitsCurrent = kitGuard();
     const list = kitList(), own = list.filter(k => k.own !== undefined);
-    const btn = (k, face, cls) => {
+    const btn = (k, face, cls, key) => {
       const plan = GameStorage.planKit(k.kit);
       const cost = plan.cost >= 10000 ? (plan.cost / 10000).toFixed(1).replace(/\.0$/, '') + '万' : plan.cost.toLocaleString();
-      return `<button type="button" data-qk="${list.indexOf(k)}" class="${cls} ${plan.ready ? 'on' : ''}" title="${escHtml(k.name)}">${face}<small>${plan.ready ? '✓' : (plan.cost ? '✦' + cost : '免费')}</small></button>`;
+      const status = !plan.rows.length ? '无装备' : plan.ready ? '✓' : plan.matched ? '已存项一致' : plan.cost ? '✦' + cost : '免费';
+      return `<button type="button" data-qk="${key}" class="${cls} ${plan.ready ? 'on' : ''}" title="${escHtml(k.name)}">${face}<small>${status}</small></button>`;
     };
     const last = list.find(k => k.name === '上次' && k.own === undefined);
-    let html = last ? btn(last, `${uiIcon('ico-rotate')}<b>上次</b>`, 'qk-last') : `<button type="button" class="qk-last" disabled title="还没有出击记录">${uiIcon('ico-rotate')}<b>上次</b></button>`;
+    const lastFace = `${uiIcon('ico-rotate')}<b>上次</b>`;
+    let html = last ? btn(last, lastFace, 'qk-last', 'last') : `<button type="button" class="qk-last" disabled title="还没有出击记录">${lastFace}<small>暂无记录</small></button>`;
     for (let i = 0; i < OWN_KIT_MAX; i++) {
-      html += own[i] ? btn(own[i], `<i>${i + 1}</i><b>${escHtml(own[i].name)}</b>`, 'qk-own')
+      html += own[i] ? btn(own[i], `<i>${i + 1}</i><b>${escHtml(own[i].name)}</b>`, 'qk-own', 'own:' + own[i].own)
         : `<button type="button" data-qk="save" class="qk-empty" title="把身上这一套存到这里" aria-label="空位 ${i + 1}，保存身上这一套"><i>${i + 1}</i>${uiIcon('ico-plus')}</button>`;
     }
     html += `<button type="button" data-qk="sys" class="qk-sys" title="推荐配装" aria-label="推荐配装">${uiIcon('ico-list')}<b>推荐</b></button>`;
     document.querySelectorAll('[data-quick-kits]').forEach(box => { box.innerHTML = html; });
   }
 
-  // 把身上这一套存成方案；at 有值就覆盖那一套
+  // 把身上这一套存成方案；at 有值就覆盖那一套。雲端換新存檔時保留已輸入名字，目標方案被改動才中止
   async function saveOwnKit(at) {
-    const save = GameStorage.get(), kits = save.loadoutKits, old = kits[at];
-    if (!save.equippedWeapon) { showUiToast('先装上主武器再保存', 'warn'); return false; }
-    if (!old && kits.length >= OWN_KIT_MAX) { showUiToast(`${OWN_KIT_MAX} 套已存满，先删除或覆盖一套`, 'warn'); return false; }
-    if (old && !(await showUiConfirm(`用身上这一套覆盖「${old.name}」？`, { title: '覆盖方案', confirmText: '覆盖' }))) return false;
-    const name = old ? old.name : await showUiPrompt('给这一套起个名字：', `配装 ${kits.length + 1}`, { title: '保存这一套', maxLength: 10 });
-    if (!name || !name.trim()) return false;
-    const kit = GameStorage.captureKit(name.trim().slice(0, 10));
-    kit.ammoAmt = Math.max(kit.ammoAmt, 60);
-    if (!kit.ammo) kit.ammo = 'ammo_lv1';
-    if (old) kits[at] = kit; else kits.push(kit);
-    GameStorage.save();
-    renderQuickKits();
-    showUiToast(`✅ 已保存「${kit.name}」`, 'success');
-    return true;
+    if (kitBusy) return false;
+    const save0 = GameStorage.get(), kits0 = save0.loadoutKits || [], old0 = at != null ? kits0[at] : null;
+    if (at != null && !old0) return false;
+    const oldJson = old0 ? JSON.stringify(old0) : null;
+    const limit = !old0 && kitLimitWarning(kits0);
+    if (limit) { showUiToast(limit, 'warn'); return false; }
+    if (!save0.equippedWeapon) { showUiToast('先装上主武器再保存', 'warn'); return false; }
+    kitBusy = true;
+    try {
+      if (old0 && !(await showUiConfirm(`用身上这一套覆盖「${old0.name}」？`, { title: '覆盖方案', confirmText: '覆盖' }))) return false;
+      const name = old0 ? old0.name : await showUiPrompt('给这一套起个名字：', `配装 ${kits0.length + 1}`, { title: '保存这一套', maxLength: 10 });
+      if (!name || !name.trim()) return false;
+      const liveSave = GameStorage.get(), liveKits = liveSave.loadoutKits || (liveSave.loadoutKits = []);
+      let targetIdx = -1;
+      if (old0) {
+        targetIdx = liveKits.findIndex(k => k && JSON.stringify(k) === oldJson);
+        if (targetIdx < 0) {
+          renderQuickKits();
+          if (!document.getElementById('kit-modal').classList.contains('hidden')) renderKitModal();
+          showUiToast('方案已在其他设备变更，请重新选择', 'warn');
+          return false;
+        }
+      } else {
+        const liveLimit = kitLimitWarning(liveKits);
+        if (liveLimit) { showUiToast(liveLimit, 'warn'); return false; }
+      }
+      if (!liveSave.equippedWeapon) { showUiToast('先装上主武器再保存', 'warn'); return false; }
+      const kit = GameStorage.captureKit(name.trim().slice(0, 10));
+      kit.ammoAmt = Math.max(kit.ammoAmt, 60);
+      if (!kit.ammo) kit.ammo = 'ammo_lv1';
+      if (old0) liveKits[targetIdx] = kit; else liveKits.push(kit);
+      if (GameStorage.save() === false) {
+        if (old0) liveKits[targetIdx] = old0; else liveKits.pop();
+        showUiToast('保存失败，请稍后再试', 'warn');
+        return false;
+      }
+      renderQuickKits();
+      showUiToast(`✅ 已保存「${kit.name}」`, 'success');
+      return true;
+    } finally {
+      kitBusy = false;
+    }
   }
 
   function initQuickKits() {
     document.addEventListener('click', e => {
       const b = e.target.closest && e.target.closest('[data-qk]');
-      if (!b) return;
+      if (!b || !quickKitsCurrent()) return;
       GameAudio.uiClick();
-      if (b.dataset.qk === 'save') return saveOwnKit();
-      if (b.dataset.qk === 'sys') return openKitModal(kitList().length - GameData.DEFAULT_KITS.length);
-      const i = +b.dataset.qk, k = kitList()[i];
+      const qk = b.dataset.qk;
+      if (qk === 'save') return saveOwnKit();
+      if (qk === 'sys') return openKitModal(kitList().length - GameData.DEFAULT_KITS.length);
+      const list = kitList();
+      const i = qk === 'last' ? list.findIndex(x => x.own === undefined && x.name === '上次')
+        : qk.startsWith('own:') ? list.findIndex(x => x.own === +qk.slice(4)) : -1;
+      const k = list[i];
       if (!k) return;
       const plan = GameStorage.planKit(k.kit);
-      if (plan.ready) return showUiToast('已经是这一套了', 'success');
+      if (!plan.rows.length) return showUiToast('这套方案没有可用装备', 'warn');
+      if (plan.matched) return plan.ready ? showUiToast('已经是这一套了', 'success') : showUiToast('已保存的装备一致，未保存的部位保持原样', 'info');
       if (plan.cost) return openKitModal(i);
-      GameStorage.applyKit(k.kit, true);
+      const result = GameStorage.applyKit(k.kit, false);
       refreshLobby();
+      if (result.skipped) return showUiToast(`仍缺 ${result.skipped} 件装备`, 'warn');
+      if (plan.retained) return showUiToast('已换上保存的装备，未保存的部位保持原样', 'info');
       showUiToast('✅ 已换上「' + k.name + '」', 'success');
     });
   }
@@ -7452,12 +7514,14 @@ window.GameUI = (function () {
 
   function renderKitModal() {
     const save = GameStorage.get();
+    const current = kitGuard();
     const last = save.lastRaidKit ? [save.lastRaidKit] : [];
     const all = kitList(), kits = all.map(k => k.kit);
     const ownFrom = last.length, ownTo = ownFrom + save.loadoutKits.length;
     kitSel = Math.max(0, Math.min(kits.length - 1, kitSel));
     const kit = kits[kitSel], plan = GameStorage.planKit(kit);
     const credits = save.credits || 0, short = plan.cost > credits;
+    const applyLabel = !plan.rows.length ? '无可用装备' : plan.ready ? '✓ 已整装完毕' : plan.matched ? '已存装备一致' : short ? '断层币不足' : plan.cost ? `换上 ✦${plan.cost.toLocaleString()}` : '换上';
     const hasStash = plan.rows.some(r => r.status === 'stash');
     // 弹匣和弹药并成一格「弹药」，不逐项列
     const isAmmo = r => r.kind === 'ammo' || r.slot === 'magazine', feed = plan.rows.filter(isAmmo);
@@ -7475,39 +7539,70 @@ window.GameUI = (function () {
     const body = document.getElementById('kit-modal-body');
     body.innerHTML = `
       <div class="kit-tabs">${all.map((k, i) => `<button data-kit="${i}" class="${i === kitSel ? 'active' : ''}">${uiIcon(k.ico)}${escHtml(k.name)}</button>`).join('')}
-        <button id="btn-kit-save" class="kit-save" ${save.equippedWeapon && save.loadoutKits.length < OWN_KIT_MAX ? '' : 'disabled'} title="保存身上这一套">${uiIcon('ico-plus')}存这套 ${save.loadoutKits.length}/${OWN_KIT_MAX}</button></div>
+        <button id="btn-kit-save" class="kit-save" ${save.equippedWeapon ? '' : 'disabled'} title="${escHtml(kitLimitWarning(save.loadoutKits) || '保存身上这一套')}">${uiIcon('ico-plus')}${save.loadoutKits.length > OWN_KIT_MAX ? `已超出 ${save.loadoutKits.length}/${OWN_KIT_MAX}，请先删除` : save.loadoutKits.length === OWN_KIT_MAX ? `已满 ${OWN_KIT_MAX}/${OWN_KIT_MAX}` : `存这套 ${save.loadoutKits.length}/${OWN_KIT_MAX}`}</button></div>
+      ${kitLimitWarning(save.loadoutKits) ? `<div class="kit-limit-note" style="flex-basis:100%;font-size:12px;color:#ffb86b;line-height:1.4">${escHtml(kitLimitWarning(save.loadoutKits))}</div>` : ''}
       <div class="kit-tiles">${tiles.map((r, i) => `<div class="kit-tile ${r.status} k-${r.kind === 'gear' ? r.slot : r.kind}" title="${escHtml(r.name)}">${art(r, i)}<b>${tag(r)}</b></div>`).join('')}</div>
       <div class="kit-foot">
         <span>余额 ✦${credits.toLocaleString()}${short ? ` · <b class="bad">差 ✦${(plan.cost - credits).toLocaleString()}</b>` : ''}</span>
         ${kitSel >= ownFrom && kitSel < ownTo ? `<button id="btn-kit-over" class="btn-outline sm" title="用身上这一套覆盖" ${save.equippedWeapon ? '' : 'disabled'}>${uiIcon('ico-rotate')} 覆盖</button><button id="btn-kit-del" class="btn-outline sm" title="删除方案" aria-label="删除方案">${uiIcon('ico-trash')}</button>` : ''}
         <button id="btn-kit-stash" class="btn-outline sm" ${hasStash ? '' : 'disabled'}>${uiIcon('ico-vault')} 只用仓库</button>
-        <button id="btn-kit-apply" class="btn-primary-glow" ${plan.ready || short ? 'disabled' : ''}>${plan.ready ? '✓ 已整装完毕' : (short ? '断层币不足' : (plan.cost ? `换上 ✦${plan.cost.toLocaleString()}` : '换上'))}</button>
+        <button id="btn-kit-apply" class="btn-primary-glow" ${!plan.rows.length || plan.matched || short ? 'disabled' : ''}>${applyLabel}</button>
       </div>`;
     if (window.GameModels && GameModels.hydrateItemThumbs) GameModels.hydrateItemThumbs(body, w => thumbs[w.dataset.thumbKey] || null);
     const apply = buy => {
+      if (!current()) return;
+      const live = GameStorage.planKit(kit);
+      if (buy && live.cost !== plan.cost) {
+        renderKitModal();
+        return showUiToast('所需费用已更新，请重新确认', 'warn');
+      }
       const r = GameStorage.applyKit(kit, buy);
-      if (!r.ok) return alert(`✦ 断层币不足，需要 ✦${r.cost.toLocaleString()}。`);
+      if (!r.ok) {
+        renderKitModal();
+        return showUiToast(`断层币不足，还差 ✦${(r.cost - (save.credits || 0)).toLocaleString()}`, 'warn');
+      }
       GameAudio.lootReveal('gold');
       refreshLobby();
-      showUiToast(r.skipped ? `已装上仓库现有装备，仍缺 ${r.skipped} 件` : `✅ 整装完成${r.cost ? `，花费 ✦${r.cost.toLocaleString()}` : ''}`, r.skipped ? 'warn' : 'success');
+      const done = live.retained ? '已换上保存的装备，未保存的部位保持原样' : '✅ 整装完成';
+      showUiToast(r.skipped ? `已装上仓库现有装备，仍缺 ${r.skipped} 件` : done + (r.cost ? `，花费 ✦${r.cost.toLocaleString()}` : ''), r.skipped ? 'warn' : 'success');
       if (r.skipped) renderKitModal(); else document.getElementById('kit-modal').classList.add('hidden');
     };
-    body.querySelectorAll('[data-kit]').forEach(b => b.addEventListener('click', () => { kitSel = +b.dataset.kit; GameAudio.uiClick(); renderKitModal(); }));
+    body.querySelectorAll('[data-kit]').forEach(b => b.addEventListener('click', () => { if (!current()) return; kitSel = +b.dataset.kit; GameAudio.uiClick(); renderKitModal(); }));
     body.querySelector('#btn-kit-apply').addEventListener('click', () => apply(true));
     body.querySelector('#btn-kit-stash').addEventListener('click', () => apply(false));
     body.querySelector('#btn-kit-save').addEventListener('click', async () => {
-      if (await saveOwnKit()) { kitSel = ownTo; renderKitModal(); }
+      if (current() && await saveOwnKit()) { kitSel = ownTo; renderKitModal(); }
     });
     const over = body.querySelector('#btn-kit-over');
-    if (over) over.addEventListener('click', async () => { if (await saveOwnKit(kitSel - ownFrom)) renderKitModal(); });
+    if (over) over.addEventListener('click', async () => { if (current() && await saveOwnKit(kitSel - ownFrom)) renderKitModal(); });
     const del = body.querySelector('#btn-kit-del');
     if (del) del.addEventListener('click', async () => {
-      const at = kitSel - ownFrom;
-      if (!(await showUiConfirm(`删除「${save.loadoutKits[at].name}」？`, { title: '删除方案', confirmText: '删除' }))) return;
-      save.loadoutKits.splice(at, 1);
-      GameStorage.save();
-      renderQuickKits();
-      renderKitModal();
+      if (kitBusy || !current()) return;
+      kitBusy = true;
+      try {
+        const at0 = kitSel - ownFrom, target0 = save.loadoutKits[at0];
+        if (!target0) return;
+        const targetJson = JSON.stringify(target0);
+        if (!(await showUiConfirm(`删除「${target0.name}」？`, { title: '删除方案', confirmText: '删除' }))) return;
+        const liveKits = GameStorage.get().loadoutKits || [];
+        const at = liveKits.findIndex(k => k && JSON.stringify(k) === targetJson);
+        if (at < 0) {
+          renderQuickKits(); renderKitModal();
+          showUiToast('方案已在其他设备变更，请重新选择', 'warn');
+          return;
+        }
+        const [removed] = liveKits.splice(at, 1);
+        if (GameStorage.save() === false) {
+          liveKits.splice(at, 0, removed);
+          renderKitModal();
+          showUiToast('保存失败，请稍后再试', 'warn');
+          return;
+        }
+        renderQuickKits();
+        renderKitModal();
+      } finally {
+        kitBusy = false;
+      }
     });
   }
 
@@ -8721,13 +8816,13 @@ window.GameUI = (function () {
     const draftMods = getGunsmithActiveMods(skinWeaponId);
     const dirty = isGunsmithDraftDirty(skinWeaponId);
     const slotLabels = {
-      optic:  '瞄具 · OPTIC',
-      rail:   '战术磁轨 · RAIL',
-      barrel: '枪管 · BARREL',
-      muzzle: '枪口 · MUZZLE',
-      grip:   '下挂握把 · GRIP',
-      mag:    '弹匣 · MAGAZINE',
-      stock:  '枪托 · STOCK'
+      optic:  '瞄具',
+      rail:   '战术磁轨',
+      barrel: '枪管',
+      muzzle: '枪口',
+      grip:   '下挂握把',
+      mag:    '弹匣',
+      stock:  '枪托'
     };
 
     const isBombZone = (activeHubZone === 'bomb');
@@ -8766,7 +8861,7 @@ window.GameUI = (function () {
             <button id="btn-buy-wxp-card" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;">买卡 ✦3,500</button>
             <button id="btn-rename-weapon" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;">${renameBtnLabel}</button>
             <button id="btn-open-weapon-lb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;">枪械榜</button>
-            <button id="btn-import-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;" title="导入本地真实 .glb 3D 枪械模型">${hasCustomGlb ? '换 .glb' : '导入 .glb'}</button>
+            <button id="btn-import-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;" title="导入本地自定义枪械模型（.glb）">${hasCustomGlb ? '更换模型' : '自定义模型'}</button>
             ${hasCustomGlb ? '<button id="btn-reset-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;color:#f87171;">还原</button>' : ''}
           </div>
         </div>
@@ -8825,9 +8920,9 @@ window.GameUI = (function () {
     const presetsHtml = xpMasteryHtml + checkoutHtml + `
       <div class="mod-group stitch-preset-group">
         <div class="mod-group-title" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;color:#e8a838;">
-          <span>PRESETS // 改枪方案 (${presets.length}/${GUNSMITH_PRESET_MAX})</span>
+          <span>改枪方案 (${presets.length}/${GUNSMITH_PRESET_MAX})</span>
           <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
-            ${!isBombZone ? `<button id="btn-import-glb" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;" title="导入本地真实 .glb 3D 枪械模型">${hasCustomGlb ? '换 .glb' : '导入 .glb'}</button>${hasCustomGlb ? '<button id="btn-reset-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;color:#f87171;">还原</button>' : ''}` : ''}
+            ${!isBombZone ? `<button id="btn-import-glb" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;" title="导入本地自定义枪械模型（.glb）">${hasCustomGlb ? '更换模型' : '自定义模型'}</button>${hasCustomGlb ? '<button id="btn-reset-glb" class="btn-outline sm" style="padding:3px 7px;font-size:10.5px;color:#f87171;">还原</button>' : ''}` : ''}
             <button id="btn-import-gs-code" class="btn-outline sm" style="padding:3px 8px;font-size:10.5px;">📥 导入方案码</button>
           </div>
         </div>
@@ -9791,6 +9886,88 @@ window.GameUI = (function () {
   }
 
   // ==================== MAINSTREAM 4-ZONE INDEPENDENT GEAR / WEAPON / AMMO SYSTEMS ====================
+  // ---- 免费配装图示格：下拉框仍是数据来源，只把它换成「图片格＋图片选单」 ----
+  const LB_ICON = { vampire_ammo: 'ico-hp', fast_reload: 'ico-rotate', overcharge: 'ico-bolt', defuse_kit: 'ico-wrench', heavy_shield: 'ico-shield', utility_pack: 'ico-rig', evolution: 'ico-switch', rifle_duel: 'ico-gun', sniper_duel: 'ico-target' };
+  const LB_SLOT = { weapon: '枪械', ammo: '弹药', armor: '护甲', helmet: '头盔', optic: '瞄具', muzzle: '枪口', grip: '握把', mag: '弹匣', perk: '专精', kit: '套件', preset: '规则' };
+  const lbKind = sel => sel.dataset.slot || (/(?:sel-)(weapon|ammo|armor|helmet|perk|kit|preset)/.exec(sel.id + ' ' + sel.className) || [])[1] || '';
+  function lbArt(kind, id) {
+    if (LB_ICON[id]) return uiIcon(LB_ICON[id]);
+    if (!id || id === 'none') return uiIcon('ico-close', 'off');
+    const EV = window.EquipmentVisuals;
+    const src = kind === 'weapon' ? EV?.getWeaponImage?.(id) : ['optic', 'muzzle', 'grip', 'mag'].includes(kind) ? EV?.getPartImage?.(id) : '';
+    if (src) return `<img src="${escHtml(src)}" alt="" loading="lazy" />`;
+    const cfg = { ammo: GameData.AMMO_TIERS, armor: GameData.ARMORS, helmet: GameData.HELMETS }[kind]?.[id] || {};
+    return GameData.renderItemGraphicSVG({ id, gearId: id, gearType: kind, rarity: cfg.rarity || 'rare' });
+  }
+  function lbInfo(kind, id, text) {
+    const cfg = { weapon: GameData.WEAPONS, ammo: GameData.AMMO_TIERS, armor: GameData.ARMORS, helmet: GameData.HELMETS }[kind]?.[id];
+    const [, bare, note = ''] = /^[^\p{L}\p{N}]*(.*?)\s*(?:[（(]([^）)]*)[）)])?\s*$/u.exec(text) || [0, text];
+    const lv = ['ammo', 'armor', 'helmet'].includes(kind) ? Number(cfg?.lv || (/lv(\d)/.exec(id) || [])[1] || 0) : 0;
+    const name = id === 'none' ? '原厂' : kind === 'weapon' && cfg ? cfg.name.split(' ')[0] : bare.replace(/^Lv\d\s*/i, '');
+    return { name, lv, note: kind === 'weapon' && cfg ? `${cfg.damage}${cfg.pellets > 1 ? '×' + cfg.pellets : ''} · ${cfg.rpm}` : note };
+  }
+  function closeLbPick() {
+    document.querySelector('.lb-pick')?.remove();
+    document.removeEventListener('keydown', lbEsc, true);
+  }
+  function lbEsc(e) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault(); e.stopPropagation();
+    closeLbPick();
+  }
+  function openLbPick(sel, kind, done) {
+    closeLbPick();
+    const wrap = document.createElement('div');
+    wrap.className = 'lb-pick';
+    wrap.innerHTML = `<div class="lb-pick-card" role="dialog" aria-modal="true" aria-label="${LB_SLOT[kind]}">
+      <div class="lb-pick-head"><span>${LB_SLOT[kind]}</span><button type="button" data-lb-close aria-label="关闭">${uiIcon('ico-close')}</button></div>
+      <div class="lb-pick-grid${kind === 'weapon' || LB_ICON[sel.value] ? ' wide' : ''}">${[...sel.options].map(o => {
+        const i = lbInfo(kind, o.value, o.textContent.trim());
+        return `<button type="button" class="lb-opt${o.value === sel.value ? ' on' : ''}" data-v="${escHtml(o.value)}" title="${escHtml(o.textContent.trim())}">${i.lv ? `<i class="lb-lv">${i.lv}</i>` : ''}<span class="lb-art">${lbArt(kind, o.value)}</span><b>${escHtml(i.name)}</b>${i.note ? `<small>${escHtml(i.note)}</small>` : ''}</button>`;
+      }).join('')}</div></div>`;
+    wrap.addEventListener('click', e => {
+      const opt = e.target.closest('.lb-opt');
+      if (opt) {
+        closeLbPick();
+        if (sel.value === opt.dataset.v) return;
+        sel.value = opt.dataset.v;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        done();
+      } else if (e.target === wrap || e.target.closest('[data-lb-close]')) closeLbPick();
+    });
+    document.body.appendChild(wrap);
+    document.addEventListener('keydown', lbEsc, true);
+    wrap.querySelector('.lb-opt.on')?.scrollIntoView({ block: 'nearest' });
+  }
+  function tileLoadout(box) {
+    if (!box) return;
+    box.classList.add('lb-on');
+    const draw = () => {
+      // 单挑只有「自选」规则才用得到枪械格
+      const preset = box.querySelector('.dl-sel-preset');
+      box.querySelectorAll('select').forEach(sel => {
+        const kind = lbKind(sel), label = sel.closest('label');
+        if (!kind || !label) return;
+        const text = sel.selectedOptions[0]?.textContent.trim() || '', i = lbInfo(kind, sel.value, text);
+        let tile = label.querySelector('.lb-tile');
+        if (!tile) {
+          tile = document.createElement('button');
+          tile.type = 'button';
+          tile.addEventListener('click', e => { e.preventDefault(); GameAudio.uiClick(); openLbPick(sel, kind, draw); });
+          [...label.childNodes].forEach(n => { if (n.nodeType === 3) n.remove(); });
+          label.appendChild(tile);
+        }
+        tile.className = 'lb-tile' + (kind === 'weapon' ? ' lb-gun' : '');
+        tile.hidden = !!preset && kind === 'weapon' && preset.value !== 'rifle_duel';
+        tile.style.display = tile.hidden ? 'none' : '';
+        tile.title = LB_SLOT[kind] + ' · ' + text;
+        tile.setAttribute('aria-label', tile.title);
+        tile.innerHTML = `${i.lv ? `<i class="lb-lv">${i.lv}</i>` : ''}<span class="lb-art">${lbArt(kind, sel.value)}</span><b>${escHtml(i.name)}</b>`;
+      });
+    };
+    draw();
+  }
+
   function renderCompetitiveLoadoutBars() {
     const save = GameStorage.get();
     if (!save.arenaLoadout) save.arenaLoadout = { weaponId: 'm4a1', mods: { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' }, ammoId: 'ammo_lv3', armorId: 'armor_lv2', helmetId: 'helmet_lv2', perk: 'vampire_ammo' };
@@ -9908,7 +10085,7 @@ window.GameUI = (function () {
       const ar = save.arenaLoadout;
       if (!ar.mods) ar.mods = { optic: 'red_dot', muzzle: 'compensator', grip: 'vertical', mag: 'extended' };
       arenaBox.innerHTML = `
-        <div style="width:100%;font-size:11.5px;color:var(--cyan);font-weight:800;margin-bottom:2px;">⚔️ 4v4 死斗独立枪械与弹药系统（免费自由搭配 · 与爆破/断层突袭完全独立）</div>
+
         <label>🔫 死斗主战枪械<select class="cyber-select ar-sel-weapon">${mkWeaponOpts(ar.weaponId)}</select></label>
         <label>🔥 死斗弹药系统<select class="cyber-select ar-sel-ammo">${mkAmmoOpts(ar.ammoId || 'ammo_lv3')}</select></label>
         <label>🎯 瞄具<select class="cyber-select ar-sel-mod" data-slot="optic">${mkModOpts('optic', ar.mods.optic)}</select></label>
@@ -9939,7 +10116,7 @@ window.GameUI = (function () {
       const bm = save.bombLoadout;
       if (!bm.mods) bm.mods = { optic: 'holo_2x', muzzle: 'suppressor', grip: 'angled', mag: 'extended' };
       bombBox.innerHTML = `
-        <div style="width:100%;font-size:11.5px;color:#ff5ca8;font-weight:800;margin-bottom:2px;">💣 5v5 爆破独立装备系统（爆破专属枪械 / 穿甲弹药 / 防爆头甲 / 装拆包套件）</div>
+
         <label>🔫 爆破主战枪械<select class="cyber-select bm-sel-weapon">${mkWeaponOpts(bm.weaponId)}</select></label>
         <label>🔥 爆破穿甲弹药<select class="cyber-select bm-sel-ammo">${mkAmmoOpts(bm.ammoId || 'ammo_lv3')}</select></label>
         <label>🎯 瞄具<select class="cyber-select bm-sel-mod" data-slot="optic">${mkModOpts('optic', bm.mods.optic)}</select></label>
@@ -9971,7 +10148,7 @@ window.GameUI = (function () {
     if (duelBox) {
       const dl = save.duelLoadout;
       duelBox.innerHTML = `
-        <div style="width:100%;font-size:11.5px;color:#d08cff;font-weight:800;margin-bottom:2px;">🤺 1v1 单挑独立枪械与弹药配置（纯娱乐切磋 · 无排位）</div>
+
         <label>⚔️ 单挑武器规则
           <select class="cyber-select dl-sel-preset">
             <option value="evolution" ${(dl.preset || 'evolution') === 'evolution' ? 'selected' : ''}>🔄 经典 5 阶进化（碎星→蛰影→裂空→断罪→天璇）</option>
@@ -9986,6 +10163,7 @@ window.GameUI = (function () {
       bind('.dl-sel-weapon', v => { GameStorage.get().duelLoadout.weaponId = v; });
       bind('.dl-sel-ammo', v => { GameStorage.get().duelLoadout.ammoId = v; });
     }
+    [arenaBox, bombBox, duelBox].forEach(tileLoadout);
   }
 
   // ==================== COD-STYLE MODE BACKPACKS & ARMORY ====================
@@ -10342,6 +10520,8 @@ window.GameUI = (function () {
           ${mode !== 'duel' ? `<div class="cod-sum-row"><span>开局护盾加成</span><b>+${totalShield}</b></div>` : ''}
         </div>
       </div>`;
+
+    bodyEl.querySelectorAll('.cod-mods-grid, .cod-gear-stack').forEach(tileLoadout);
 
     const applyEdit = (fn) => {
       const s = GameStorage.get();
@@ -14289,9 +14469,20 @@ window.GameUI = (function () {
     badge.className = 'result-badge ' + (data.success ? 'success' : 'fail');
     document.getElementById('result-title').textContent = data.title;
 
-    document.getElementById('result-stats').innerHTML = data.stats.map(s => `
-      <div class="res-stat-box${String(s.value).length > 22 ? ' long' : ''}"><span>${s.label}</span><b>${s.value}</b></div>
-    `).join('');
+    // 只摆重点数字；累计、来源说明等收进「更多数据」
+    const minor = /累计|怎么来的|安全箱保全|手册积分|物品去向|房间奖励/;
+    const RES_ICON = [[/估值|保住|仓库/, 'vault'], [/排位|排名/, 'chart'], [/敌人|对手|击败|淘汰|比分/, 'target'], [/损失|磨损/, 'trash'], [/保险/, 'shield'], [/奖励|券/, 'stash-in']];
+    const main = [], more = [];
+    data.stats.forEach(s => {
+      if (minor.test(s.label)) return more.push(s);
+      const rank = /排位/.test(s.label) && /^([+-]?\d+ 分) \((.+)\)$/.exec(String(s.value));
+      if (rank) { more.push(s); main.push({ label: /未开/.test(s.label) ? '排位（未开）' : '排位分', value: rank[1] }); }
+      else main.push(s);
+    });
+    document.getElementById('result-stats').innerHTML = main.map(s => {
+      const ico = RES_ICON.find(([re]) => re.test(s.label));
+      return `<div class="res-stat-box${String(s.value).length > 22 ? ' long' : ''}"><span>${ico ? uiIcon('ico-' + ico[1]) : ''}${s.label}</span><b>${s.value}</b></div>`;
+    }).join('') + (more.length ? `<details class="res-more"><summary>更多数据 ${uiIcon('ico-down')}</summary><dl>${more.map(s => `<dt>${s.label}</dt><dd>${s.value}</dd>`).join('')}</dl></details>` : '');
 
     renderRecap(data.recap);
 

@@ -128,6 +128,8 @@ body.mobile-mode .nav-mark small,body.virtual-landscape .nav-mark small{display:
         rot = Math.atan2(dx, -dy);
       }
       const near = Math.hypot(sx - W / 2, sy - H / 2) < 70;
+      el.hidden = !!m.edgeOnly && !out;
+      if (el.hidden) continue;
       el.classList.toggle('edge', out);
       if (el._c !== m.color) { el._c = m.color; el.style.setProperty('--c', m.color); }
       text(el._dist, dist + 'm');

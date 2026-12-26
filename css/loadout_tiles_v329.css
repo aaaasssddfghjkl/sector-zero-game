@@ -1,0 +1,52 @@
+/* 免费配装（演武／爆破／单挑）图示格：点格子弹出图片选单，取代一排排下拉框 */
+#deploy-prep-overlay .comp-loadout-bar.lb-on, .cod-mods-grid.lb-on, .cod-gear-stack.lb-on { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 6px; }
+.lb-on > label { display: contents !important; }
+.lb-on > label > :not(.lb-tile) { display: none !important; }
+.lb-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; height: 72px; padding: 5px 4px; border: 1px solid rgba(140, 200, 225, .26); border-radius: 4px; background: linear-gradient(160deg, rgba(24, 38, 50, .9), rgba(10, 17, 25, .94)); color: #dcebf2; cursor: pointer; font-size: 11px; font-weight: 700; }
+.lb-tile:hover, .lb-tile:focus-visible { border-color: #5fd0e4; }
+.lb-tile.lb-gun { grid-column: span 2; }
+.lb-tile .lb-art, .lb-opt .lb-art { flex: 1 1 0; min-height: 0; width: 100%; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; }
+.lb-tile .lb-art > *, .lb-opt .lb-art > * { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+.lb-tile .lb-art .ui-ico, .lb-opt .lb-art .ui-ico { width: 26px; height: 26px; color: #7fd3e6; }
+.lb-tile .lb-art .ui-ico.off, .lb-opt .lb-art .ui-ico.off { color: #617585; }
+.lb-tile > b, .lb-opt > b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; color: inherit; }
+.lb-lv { position: absolute; top: 3px; right: 4px; padding: 0 4px; border-radius: 2px; background: rgba(7, 14, 20, .85); color: #f2c14b; font: 700 10px/14px Consolas, monospace; }
+.lb-pick { position: fixed; inset: 0; z-index: 9600; display: grid; grid-template-rows: 100%; place-items: center; padding: 10px; background: rgba(3, 7, 12, .74); }
+.lb-pick-card { display: flex; flex-direction: column; gap: 8px; width: min(680px, 100%); max-height: min(560px, 100%); padding: 12px; border: 1px solid rgba(140, 200, 225, .35); border-radius: 5px; background: #0b131b; box-shadow: 0 18px 60px rgba(0, 0, 0, .7); }
+.lb-pick-head { display: flex; align-items: center; justify-content: space-between; color: #eaf6fb; font-size: 14px; font-weight: 800; }
+.lb-pick-head button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid rgba(140, 200, 225, .3); border-radius: 4px; background: #14212c; color: #dcebf2; cursor: pointer; }
+.lb-pick-head .ui-ico { width: 16px; height: 16px; }
+.lb-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.lb-pick-grid.wide { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.lb-opt { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; height: 92px; padding: 6px; border: 1px solid rgba(140, 200, 225, .2); border-radius: 4px; background: #121d27; color: #dcebf2; cursor: pointer; }
+.lb-opt small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #93a9b7; font-size: 10.5px; line-height: 1.2; }
+.lb-opt:hover, .lb-opt:focus-visible { border-color: #5fd0e4; }
+.lb-opt.on { border-color: #f2c14b; background: #22241b; }
+
+/* 结算：先看重点，其余收进「更多数据」 */
+#result-overlay .res-stat-box > span { display: flex; align-items: center; gap: 5px; }
+#result-overlay .res-stat-box .ui-ico { width: 14px; height: 14px; color: #5fd0e4; flex: none; }
+#result-overlay .res-more { grid-column: 1 / -1; padding: 0 !important; border: 0 !important; background: none !important; }
+#result-overlay .res-more summary { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; color: #93b4c4; font-size: 12px; cursor: pointer; list-style: none; }
+#result-overlay .res-more summary::-webkit-details-marker { display: none; }
+#result-overlay .res-more summary .ui-ico { width: 13px; height: 13px; transition: transform .15s; }
+#result-overlay .res-more[open] summary .ui-ico { transform: rotate(180deg); }
+#result-overlay .res-more dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; margin: 2px 0 0; padding: 8px 10px; border: 1px solid rgba(140, 200, 225, .18); border-radius: 4px; font-size: 12px; }
+#result-overlay .res-more dt { color: #8da2b0; }
+#result-overlay .res-more dd { margin: 0; color: #dcebf2; text-align: right; overflow-wrap: anywhere; }
+
+/* 手机横屏改枪页：去掉横幅与提示，左边看枪、右边换件，两栏各自滚动 */
+#tab-skins #gunsmith-cat-bar { flex-shrink: 0 !important; }
+html body[data-tmf="wide"] #tab-skins .skins-layout { display: grid !important; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; gap: 8px !important; height: calc(100vh - 100px) !important; min-height: 0 !important; max-height: none !important; }
+html body[data-tmf="wide"] #tab-skins .skins-layout > * { height: 100% !important; max-height: none !important; min-height: 0 !important; margin: 0 !important; }
+html body[data-tmf="wide"] #tab-skins .skins-list-panel { padding: 6px 8px !important; overflow-y: auto !important; }
+html body[data-tmf="wide"] #tab-skins .workshop-subtabs { display: flex !important; flex-wrap: nowrap !important; flex-shrink: 0; overflow-x: auto; scrollbar-width: none; gap: 5px; }
+html body[data-tmf="wide"] #tab-skins .workshop-subtabs .subtab-btn { flex: none !important; width: auto !important; min-height: 32px; padding: 4px 10px !important; white-space: nowrap; }
+body[data-tmf="wide"] #tab-skins .sf-skins-hero { display: none !important; }
+body[data-tmf="wide"] #tab-skins #skin-preview-hint { display: none !important; }
+body[data-tmf="wide"] #tab-skins .skins-preview-panel { padding: 6px 8px !important; gap: 5px !important; overflow-y: auto !important; }
+body[data-tmf="wide"] #tab-skins .skins-preview-panel > * { flex-shrink: 0 !important; }
+body[data-tmf="wide"] #tab-skins .preview-header { flex-wrap: nowrap !important; }
+body[data-tmf="wide"] #tab-skins .preview-header .cyber-select { flex: 1 1 auto; min-width: 0; width: auto; min-height: 34px; height: 34px; padding: 4px 8px; }
+body[data-tmf="wide"] #tab-skins #skin-preview-stage { flex: 0 0 auto !important; height: max(170px, calc(100vh - 200px)) !important; min-height: 0 !important; }
+:is(.lb-tile, .lb-opt) .lb-art svg:not(.ui-ico) { position: static !important; width: 100% !important; height: 100% !important; min-height: 0 !important; }

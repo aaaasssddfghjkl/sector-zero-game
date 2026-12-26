@@ -42,6 +42,12 @@ window.GameTacMap = (() => {
   };
   // 大逃杀等没有专属表的地点，按名称前的符号判断类型
   const BY_MARK = [[/⚓|⛵|🚢/, 'port'], [/📦|🚚/, 'depot'], [/🧬|🔬|🧪/, 'lab'], [/✈|🛫|🚀|🛬/, 'air'], [/💻|🖥/, 'data'], [/🔫|⚔|🎯/, 'armory'], [/🛰|📡/, 'radar'], [/🏢|🏠|🏘|🏙|🏨/, 'home'], [/❄|🧊|🏔/, 'ice'], [/⚡|🔋/, 'power'], [/⛏|🏗/, 'mine'], [/🛢/, 'oil'], [/🔥|🌋/, 'fuel'], [/🔧|⚙/, 'gear'], [/🚒|🏥|➕/, 'medic'], [/🏭|♻/, 'scrap'], [/☀|🔮|⛩/, 'temple'], [/🏛|🗿/, 'ruins'], [/🌴|🌳|🌲|🌾/, 'oasis'], [/🏪|🎪|🎡/, 'market'], [/🛡|🏰/, 'fort'], [/☢/, 'nuke'], [/👑/, 'crown']];
+  // 大逃杀地点的短名：地图上只放得下两到四个字
+  const BR_SHORT = {
+    中央星穹塔: '星穹塔', 西北航太城: '航太城', 北极星雷达站: '雷达站', 东北重工港: '重工港', 西翼矿脉基地: '矿脉', 东翼量子塔: '量子塔', 西南物流枢纽: '物流站',
+    南门大桥哨所: '大桥', 东南军事机场: '机场', 西北反应炉: '反应炉', 北翼通信站: '通信站', 东北科研院: '科研院', 西区堡垒: '堡垒', 东区变电站: '变电站',
+    西南前哨营: '前哨营', 南翼补给站: '补给站', 东南靶训场: '靶场', 霓虹毒雾炼厂: '毒雾厂', 赛博旧城区: '旧城区', 坠毁母舰残骸: '母舰残骸', 星穹机甲竞技场: '竞技场'
+  };
   const THEME = {
     cargo_bay: { void: '#071622', wave: 'rgba(84,170,205,.13)', land: '#1b2830', edge: '#6fb7c9', road: '#33454f', kind: 'sea' },
     frost_harbor: { void: '#0a1d2b', wave: 'rgba(170,225,245,.15)', land: '#273946', edge: '#a9dcec', road: '#435c6b', kind: 'sea' },
@@ -58,7 +64,8 @@ window.GameTacMap = (() => {
     const own = PLACE[mapId] && PLACE[mapId][p.id];
     if (own) return own;
     const raw = String(p.name || ''), hit = BY_MARK.find(([re]) => re.test(raw));
-    return [hit ? hit[1] : 'depot', raw.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 7)];
+    const bare = raw.replace(/^[^\p{L}\p{N}]+/u, '');
+    return [hit ? hit[1] : 'depot', BR_SHORT[bare] || bare.slice(0, 7)];
   }
 
   function icon(ctx, kind, x, y, size, color, width = 2) {
@@ -197,19 +204,21 @@ window.GameTacMap = (() => {
   }
 
   // 地点徽章与短名。names=false 只画图标
-  function places(ctx, id, list, X, Z, W, H, { r = 13, font = 12, names = true } = {}) {
+  function places(ctx, id, list, X, Z, W, H, { r = 13, font = 12, names = true, ranked = false } = {}) {
+    // ranked：高价值地点图标大、普通地点小，一眼分得出主次
+    const size = (p, i) => ranked ? r * (p.tier >= 3 ? 1.1 : p.tier === 2 ? 0.85 : 0.68) : (i ? r : r * 1.22);
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     ctx.font = `700 ${font}px "Microsoft YaHei", "PingFang SC", sans-serif`;
     ctx.lineJoin = 'round';
     // 名称放徽章下面，挤不下就改放上面，再不行只留图标
-    const boxes = list.map((p, i) => { const q = i ? r : r * 1.22; return [X(p.x) - q, Z(p.z) - q, X(p.x) + q, Z(p.z) + q]; });
+    const boxes = list.map((p, i) => { const q = size(p, i); return [X(p.x) - q, Z(p.z) - q, X(p.x) + q, Z(p.z) + q]; });
     const hit = (b, self) => boxes.some((o, k) => k !== self && b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
     list.forEach((p, i) => {
-      const x = X(p.x), y = Z(p.z), rr = i ? r : r * 1.22;
+      const x = X(p.x), y = Z(p.z), rr = size(p, i);
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) return;
       const [kind, name] = placeOf(id, p);
-      badge(ctx, kind, x, y, rr, p.color || '#9fd4e4');
+      badge(ctx, kind, x, y, rr, typeof p.color === 'number' ? '#' + p.color.toString(16).padStart(6, '0') : p.color || '#9fd4e4');
       if (ctx._reserve) ctx._reserve(x - rr, y - rr, rr * 2, rr * 2 + (names ? font + 5 : 0));
       if (!names) return;
       const half = ctx.measureText(name).width / 2 + 3, tx = Math.max(half, Math.min(W - half, x));

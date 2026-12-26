@@ -3137,7 +3137,7 @@ window.GameMap = (function () {
     } else {
       // ==================== MAP 1: CARGO BAY (NORMAL) ====================
       const matCargoBlue = new THREE.MeshStandardMaterial({ color: 0x14385b, map: matWall.map, roughness: 0.52, metalness: 0.3 });
-      const matCargoOrange = new THREE.MeshStandardMaterial({ color: 0xac1c60, map: matSubB.map, roughness: 0.52, metalness: 0.3 });
+      const matCargoOrange = new THREE.MeshStandardMaterial({ color: 0xc26933, map: matSubB.map, roughness: 0.52, metalness: 0.3 });
 
       [[-11, -11], [11, -11], [-11, 11], [11, 11]].forEach(([px, pz]) => {
         addBox(px, 5.5, pz, 3.2, 11, 3.2, matVault);
@@ -3169,13 +3169,43 @@ window.GameMap = (function () {
       addBox(34, 6.50, -32.4, 21.4, 0.28, 0.42, matNeonB, false);
       addBox(34, 6.50, -11.6, 21.4, 0.28, 0.42, matNeonB, false);
 
+      // One shared sheet for both faces of the eight freight containers.
+      const codes = document.createElement('canvas');
+      codes.width = 256; codes.height = 512;
+      const paint = codes.getContext('2d');
+      const labels = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(codes), toneMapped: false });
+      function markContainer(x, z, w, d, i) {
+        const y = 64 * i, west = x < 0;
+        paint.fillStyle = '#111c25';
+        paint.fillRect(0, y, 256, 64);
+        paint.fillStyle = west ? '#ffbc47' : '#8ee8ff';
+        paint.fillRect(4, y + 4, 8, 56);
+        paint.font = 'bold 42px monospace';
+        paint.fillText((west ? 'W' : 'E') + ' - 0' + (i % 4 + 1), 21, y + 47);
+        for (let j = 0; j < 3; j++) {
+          const u = 188 + j * 17;
+          paint.beginPath();
+          paint.moveTo(u, y + 49); paint.lineTo(u + 12, y + 15);
+          paint.lineTo(u + 22, y + 15); paint.lineTo(u + 10, y + 49); paint.fill();
+        }
+        for (const side of [-1, 1]) {
+          const g = new THREE.PlaneGeometry(3.2, 0.8), uv = g.attributes.uv;
+          for (let v = 0; v < uv.count; v++) uv.setY(v, 1 - (i + 0.98 - uv.getY(v) * 0.96) / 8);
+          if (w > d) g.rotateY(side < 0 ? Math.PI : 0).translate(x, 2.5, z + side * (d / 2 + 0.012));
+          else g.rotateY(side * Math.PI / 2).translate(x + side * (w / 2 + 0.012), 2.5, z);
+          queueStructure(g, labels, x, z, false, false);
+        }
+      }
       // Shipping Containers
       [
         [-36, 1.8, 22, 4, 3.6, 11, matCargoBlue], [-26, 1.8, 30, 10, 3.6, 4, matCargoOrange],
         [-42, 1.8, 36, 10, 3.6, 4, matCargoBlue], [-22, 1.8, 16, 4, 3.6, 8, matCargoOrange],
         [36, 1.8, 22, 4, 3.6, 11, matCargoOrange], [26, 1.8, 30, 10, 3.6, 4, matCargoBlue],
         [42, 1.8, 36, 10, 3.6, 4, matCargoOrange], [22, 1.8, 16, 4, 3.6, 8, matCargoBlue]
-      ].forEach(c => addBox(...c));
+      ].forEach((c, i) => {
+        addBox(...c);
+        markContainer(c[0], c[2], c[3], c[5], i);
+      });
 
       [[0, 1, -26, 8, 2, 1.4], [0, 1, 26, 8, 2, 1.4], [-18, 1, 0, 1.4, 2, 8], [18, 1, 0, 1.4, 2, 8]].forEach(([x, y, z, w, h, d]) => {
         addBox(x, y, z, w, h, d, matCover);

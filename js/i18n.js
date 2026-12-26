@@ -167,6 +167,8 @@ window.GameI18n = (function () {
   // 3. Comprehensive English Phrase Dictionary (auto-sorted longest-first!)
   const EN_PHRASES = [
     ['近战武器', 'Melee'],
+    ['更多数据', 'More stats'], ['排位（未开）', 'Ranked (off)'], ['排位分', 'Rank points'], ['＋ 精锐券', '+ Elite ticket'], ['专精', 'Perk'], ['套件', 'Kit'],
+    ['星穹塔', 'Star Tower'], ['航太城', 'Aerospace City'], ['重工港', 'Heavy Port'], ['矿脉', 'Mine'], ['量子塔', 'Quantum Tower'], ['物流站', 'Logistics Hub'], ['反应炉', 'Reactor'], ['通信站', 'Comms'], ['科研院', 'Institute'], ['前哨营', 'Outpost'], ['补给站', 'Supply Post'], ['毒雾厂', 'Toxic Plant'], ['旧城区', 'Old Town'], ['母舰残骸', 'Mothership Wreck'], ['竞技场', 'Mech Arena'],
     ['首领与保险', 'Boss & insurance'], ['已经是这一套了', 'Already wearing this set'], ['还没有出击记录', 'No previous raid yet'], ['只用仓库', 'Stash only'], ['存这套', 'Save set'], ['需雷达', 'Needs radar'], ['危险等级', 'Danger'], ['全部方案', 'All sets'], ['均衡', 'Assault'], ['重装', 'Heavy'], ['轻装', 'Light'], ['保存这一套', 'Save this set'], ['给这一套起个名字：', 'Name this set:'], ['先装上主武器再保存', 'Equip a primary weapon first'], ['推荐', 'Presets'], ['覆盖方案', 'Overwrite set'], ['删除方案', 'Delete set'], ['好箱子', 'Rich crate'], ['补弹', 'Ammo'],
     ['件可用，拖到格子里或双击穿上', 'available. Drag onto the slot or double-click to wear'], ['仓库里没有，可以去买一件', 'None in the stash. You can buy one'],
     ['出击装备', 'Loadout'], ['背包 · 胸挂', 'Bag · Rig'], ['按住左右拖动 360° 查看穿戴效果', 'Drag left or right to view your gear from any side'],

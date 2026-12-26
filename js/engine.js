@@ -1148,6 +1148,12 @@ window.GameEngine = (function () {
     });
 
     window.addEventListener('blur', resetGameplayInput);
+    document.addEventListener('mouseleave', () => {
+      if (document.pointerLockElement) return;
+      resetFreeMouse();
+      mouseDown = false;
+      if (running && lockBroken && !player._windowedAdsToggle) forceExitAds();
+    });
     // 单人局切走页面就暂停；联机局停不下来，只清掉按住的键
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden || !running) return;
@@ -1161,6 +1167,8 @@ window.GameEngine = (function () {
 
     window.addEventListener('mousedown', e => {
       if (window.__keybindCapturing || !running || extractingAnim) return;
+      // Never fire through HUD actions, including while using a free pointer.
+      if (e.target.closest?.('button,input,select,textarea,.modal-overlay,.result-card,#hud-minimap-wrap,.skill-chip') || e.sourceCapabilities?.firesTouchEvents) return;
       const mCode = GameStorage.mouseButtonToKeyCode(e.button);
       if (mCode) {
         e.preventDefault();
@@ -1202,7 +1210,7 @@ window.GameEngine = (function () {
         }
         return;
       }
-      if (lockBroken && performance.now() - lockTriedAt > 5000) requestLock(true); // 备用操作期间顺手重试，能捕获就恢复
+      if (lockBroken && !embedded && renderer.domElement.requestPointerLock && performance.now() - lockTriedAt > 5000) requestLock(true); // 备用操作期间顺手重试，能捕获就恢复
       if (e.button === 0) {
         const s = moduleSave();
         if (s.codmProUnlocked && s.codmAutoAdsFire && player.slot === 1 && !player.reloading && gunInspectAnim <= 0 && inspectAnim <= 0) {
@@ -1245,11 +1253,15 @@ window.GameEngine = (function () {
     });
 
     window.addEventListener('mousemove', e => {
-      if (!running || paused || invOpen) return;
-      // 还没捕获到鼠标也先跟着转，点一下画面后再正式捕获
-      if (!mouseLive() && !needsLock()) return;
+      if (!running || mobileMode || paused || invOpen || mapOpen || chatOpen || cursorFree || e.sourceCapabilities?.firesTouchEvents) return;
+      if (lockBroken && e.target.closest?.('button,input,select,.modal-overlay,#hud-minimap-wrap,.skill-chip')) {
+        resetFreeMouse();
+        return;
+      }
+      // Moving to the capture prompt should not change the initial aim.
+      if (!mouseLive()) return;
       const free = document.pointerLockElement !== renderer.domElement && trackFreeMouse(e);
-      const rawX = e.movementX || (free ? free[0] : 0), rawY = e.movementY || (free ? free[1] : 0);
+      const rawX = free ? free[0] : e.movementX || 0, rawY = free ? free[1] : e.movementY || 0;
       // 快速甩枪只限制单次最大值，不丢弃。只有「上一下还在往另一边移动，突然反向跳出一大段」
       // 才是 Windows 浏览器捕获鼠标时的假信号，手做不出来，这种才忽略
       const glitch = (raw, prev) => Math.abs(raw) > 150 && raw * prev < 0;
@@ -1292,7 +1304,7 @@ window.GameEngine = (function () {
       if (locked) {
         cursorFree = false;
         lockFail = '';
-        lockFails = 0;
+        lockCounted = true;
         lockBroken = false;
         clearTimeout(lockRetry);
         clearTimeout(lockWatch);
@@ -1704,33 +1716,48 @@ window.GameEngine = (function () {
     if (tutorialActive) renderTutorialHUD();
   }
 
-  let lockFail = '', lockFails = 0, lockRetry = 0, lockByClick = false, lockTriedAt = 0;
+  let lockFail = '', lockRetry = 0, lockByClick = false, lockTriedAt = 0;
   // 浏览器彻底不允许锁定鼠标时（内嵌页面、旧浏览器），改用未锁定的移动量操作，保证还能打
   let lockBroken = false;
   // byClick：玩家点了画面才请求的。只有这种连续失败才算浏览器真的不允许
   let lockWatch = 0, lockCounted = true, edgeX = 0, edgeY = 0, lastCX = null, lastCY = null;
   const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
   function requestLock(byClick = false) {
-    if (mobileMode) return;
+    if (mobileMode || (lockBroken && !byClick)) return;
+    // Repeated movement keys must not cancel a pending click watchdog.
+    if (!byClick && lockByClick && !lockCounted && performance.now() - lockTriedAt < 1000) return;
     const el = renderer && renderer.domElement;
     if (!el) return;
     lockByClick = byClick === true;
     lockTriedAt = performance.now();
     lockCounted = false;
     clearTimeout(lockWatch);
-    if (!el.requestPointerLock) { lockBroken = true; return; }
+    if (!el.requestPointerLock) { useFreeMouse(); return; }
     // 有些内嵌浏览器既不成功也不报错，等一会儿没动静就当作失败
-    if (byClick) lockWatch = setTimeout(() => { if (needsLock() && document.hasFocus()) onLockFail({ name: 'NoResponse' }); }, 900);
+    if (byClick) lockWatch = setTimeout(() => {
+      if (needsLock() && document.hasFocus()) useFreeMouse();
+      else lockCounted = true;
+    }, 900);
     try {
       const res = el.requestPointerLock();
       if (res && typeof res.catch === 'function') res.catch(onLockFail);
     } catch (e) { onLockFail(e); }
   }
+  function useFreeMouse() {
+    clearTimeout(lockWatch);
+    clearTimeout(lockRetry);
+    lockCounted = true;
+    if (lockBroken) return;
+    lockBroken = true;
+    resetFreeMouse();
+    lockHintUntil = performance.now() + 3200;
+  }
   function onLockFail(err) {
     if (!running || document.pointerLockElement === renderer.domElement) return;
     const msg = String((err && (err.name + ' ' + err.message)) || '');
     clearTimeout(lockRetry);
-    if (/exited the lock|before this request/i.test(msg) || (!document.hasFocus() && lockFails < 3)) {
+    if (!document.hasFocus()) { lockCounted = true; return; }
+    if (/exited the lock|before this request/i.test(msg) && !lockByClick) {
       // 按 Esc 后浏览器会冷却约 1 秒才允许再次捕获：到点自动再试一次
       lockFail = '浏览器刚释放了鼠标，约 1 秒后会自动重试，也可以再点一次画面';
       lockRetry = setTimeout(() => { if (needsLock()) requestLock(); }, 1250);
@@ -1738,15 +1765,7 @@ window.GameEngine = (function () {
     }
     // 同一次请求可能同时触发事件、异常和超时，只算一次
     if (!lockByClick || lockCounted) return;
-    lockCounted = true;
-    clearTimeout(lockWatch);
-    lockFails++;
-    if (lockBroken) return;
-    lockFail = '没有成功，请再点一次游戏画面';
-    if (lockFails >= 2 || embedded || /sandbox|permission|not allowed|NotSupported|NoResponse/i.test(msg)) {
-      lockBroken = true;
-      lockHintUntil = performance.now() + 7000;
-    }
+    useFreeMouse();
   }
   // 备用操作：鼠标没有被捕获，碰到窗口边缘就停住，所以靠边时持续转动
   function trackFreeMouse(e) {
@@ -1762,7 +1781,8 @@ window.GameEngine = (function () {
     return mv;
   }
   function edgeTurn(dt) {
-    if (!lockBroken || (!edgeX && !edgeY) || !needsLock()) return;
+    if (!lockBroken || (!edgeX && !edgeY)) return;
+    if (!document.hasFocus() || !needsLock()) { resetFreeMouse(); return; }
     const s = GameStorage.get(), k = Math.max(0.4, Math.min(2, Number(s.sensitivity) || 1)) * (player.ads ? 0.4 : 1) * 2.6 * Math.min(dt, 0.05);
     player.yaw -= edgeX * k;
     player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - edgeY * k * (s.invertY ? -1 : 1)));
@@ -1779,8 +1799,8 @@ window.GameEngine = (function () {
     const need = needsLock();
     document.body.classList.toggle('mouse-fallback', need && lockBroken);
     if (!need || (lockBroken && performance.now() > lockHintUntil)) return GameNavHud.lockHint('');
-    if (lockBroken) GameNavHud.lockHint('已切换为备用操作', '移动鼠标转视角，推到画面边缘会继续转 · 左键开火 · 右键开镜');
-    else GameNavHud.lockHint('点击画面开始瞄准', lockFail || '点一下即可用鼠标转动视角和开火');
+    if (lockBroken) GameNavHud.lockHint('备用操作已启用', '移动鼠标转向，靠近边缘持续转动');
+    else GameNavHud.lockHint('点击画面启用鼠标', lockFail);
   }
   let lockHintUntil = 0;
 
@@ -3569,6 +3589,7 @@ window.GameEngine = (function () {
     document.getElementById('inventory-overlay').classList.add('hidden');
     document.getElementById('result-overlay').classList.add('hidden');
     document.getElementById('reload-ring-wrap').classList.add('hidden');
+    hideBossBar();
     document.getElementById('hud-extraction-bar').classList.toggle('hidden', mode !== 'extraction');
     document.getElementById('hud-arena-bar').classList.toggle('hidden', isTutRun || (mode !== 'arena' && mode !== 'duel' && mode !== 'bomb'));
     const brBar = document.getElementById('hud-br-bar');
@@ -3646,7 +3667,7 @@ window.GameEngine = (function () {
     document.getElementById('hud-killfeed').innerHTML = '';
     clearCombatBanners();
     lockFail = '';
-    lockFails = 0; // lockBroken 不清：同一个浏览器上一局不能捕获，这一局直接用备用操作
+    resetFreeMouse();
     lockHintUntil = performance.now() + 5000;
     if (window.GameNavHud) { GameNavHud.mount(); GameNavHud.clear(); }
     document.getElementById('hud-chat-log').innerHTML = '';
@@ -3739,6 +3760,13 @@ window.GameEngine = (function () {
     exitLock();
   }
 
+  // 首领血条只在突袭里刷新，换模式或离场时要主动收起
+  function hideBossBar() {
+    const bar = document.getElementById('hud-boss-bar');
+    if (bar) bar.classList.add('hidden');
+    _hudCache.bsV = false;
+  }
+
   function stopToLobby() {
     // 没走结算就离开突袭：无损期内直接清掉记录，过了就按阵亡补结算
     if (raidMark) {
@@ -3749,6 +3777,7 @@ window.GameEngine = (function () {
     }
     clearBombFinishTimer();
     stopCinematic();
+    hideBossBar();
     extractingAnim = false;
     hideDeployLoader(true);
     endMatchInput();
@@ -3837,7 +3866,16 @@ window.GameEngine = (function () {
     if (window.GameUI) GameUI.refreshLobby();
   }
 
+  function resetFreeMouse() {
+    edgeX = edgeY = 0;
+    lastCX = lastCY = null;
+  }
+
   function resetGameplayInput() {
+    resetFreeMouse();
+    clearTimeout(lockWatch);
+    clearTimeout(lockRetry);
+    lockCounted = true;
     Object.keys(keys).forEach(k => keys[k] = false);
     mouseDown = false;
     smoothMouseDx = smoothMouseDy = 0;
@@ -3940,10 +3978,12 @@ window.GameEngine = (function () {
       }
     }
   }
+  // 演武基地正前方是一道 10 米宽的掩体，队员分站两侧缺口，开局视野才不会被挡住
+  const ARENA_SLOT_X = [7, -7, 9.2, -9.2, 8.1];
   function placeAtTeamBase(z) {
     const n = teamSlot % 5;
-    const x = (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 2.4;
-    const sp = n || teamSide < 0 ? findClearPos(x, z * teamSide, 1.0) : { x: 0, z };
+    const x = mode === 'arena' ? ARENA_SLOT_X[n] : (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 2.4;
+    const sp = n || teamSide < 0 || mode === 'arena' ? findClearPos(x, z * teamSide, 1.0) : { x: 0, z };
     player.pos.set(sp.x, 1.7, sp.z);
     player.yaw = teamSide < 0 ? Math.PI : 0;
   }
@@ -4688,11 +4728,11 @@ window.GameEngine = (function () {
 
   const TUT_STEPS = [
     { badge: '实战教学 · 1/9', title: '先动起来', desc: () => `按 ${['moveForward', 'moveLeft', 'moveBack', 'moveRight'].map(k => formatBindLabel(k)).join(' / ')} 走 5 米`, mDesc: '拖动左摇杆走 5 米', pct: 11 },
-    { badge: '实战教学 · 2/9', title: '开镜瞄准', desc: '正前方红色训练靶，点右键开镜对准它', mDesc: '正前方红色训练靶，点开镜键对准它', mShort: '点开镜键，对准红色靶子', pct: 22 },
-    { badge: '实战教学 · 3/9', title: '打倒训练靶', desc: '左键开火，打倒正前方的红色训练靶', mDesc: '按住开火键，打倒正前方的红色训练靶', mShort: '按住开火键，打倒靶子', pct: 33 },
+    { badge: '实战教学 · 2/9', title: '开镜瞄准', desc: '按右键开镜，瞄准黄框内的训练靶', mDesc: '正前方红色训练靶，点开镜键对准它', mShort: '点开镜键，瞄准黄框内的靶子', pct: 22 },
+    { badge: '实战教学 · 3/9', title: '打倒训练靶', desc: '瞄准胸口，按左键短点射击倒训练靶', mDesc: '按住开火键，打倒正前方的红色训练靶', mShort: '瞄准胸口，点射击倒靶子', pct: 33 },
     { badge: '实战教学 · 4/9', title: '换弹', desc: () => `按 ${formatBindLabel('reload')}，等装填走完`, mDesc: '点换弹键，等装填走完', pct: 44 },
     { badge: '实战教学 · 5/9', title: '放技能', desc: () => `按 ${formatBindLabel('skill')} 放出角色技能`, mDesc: '点技能键放出角色技能', mShort: '点技能键', pct: 55 },
-    { badge: '实战教学 · 6/9', title: '击败敌人', desc: '跟着箭头找到红色名牌的敌人，打倒他。他伤害很低，放心打', mDesc: '跟着箭头找到红色名牌的敌人，打倒他。他伤害很低，放心打', mShort: '跟着箭头，打倒红名敌人', pct: 66 },
+    { badge: '实战教学 · 6/9', title: '击败敌人', desc: '击倒黄框内的敌人，出视野后跟随箭头', mDesc: '跟着箭头找到红色名牌的敌人，打倒他。他伤害很低，放心打', mShort: '跟着箭头，打倒红名敌人', pct: 66 },
     { badge: '实战教学 · 7/9', title: '搜物资箱', desc: () => `走到金色光柱下，按 ${formatBindLabel('interact')} 打开箱子，点「全拾」`, mDesc: '走到金色光柱下，打开箱子，点「全拾」', mShort: '去金色光柱开箱，点「全拾」', pct: 77 },
     { badge: '实战教学 · 8/9', title: '放进安全箱', desc: () => `按 ${formatBindLabel('inventory')} 打开背包，点战利品，再点「存安全箱」。里面的东西阵亡也不丢`, mDesc: '打开背包，点战利品，再点「存安全箱」。里面的东西阵亡也不丢', mShort: '开背包，把战利品存进安全箱', pct: 88 },
     { badge: '实战教学 · 9/9', title: '撤离', desc: '走进绿色光柱，站满 3 秒。撤出去，东西才算你的', mDesc: '走进绿色光柱，站满 3 秒。撤出去，东西才算你的', mShort: '走进绿色光柱站满 3 秒', pct: 97 }
@@ -4745,7 +4785,7 @@ window.GameEngine = (function () {
     s.position.y = 1.0;
     s.renderOrder = 60;
     s.raycast = () => {};
-    s.onBeforeRender = () => { s.material.opacity = 0.65 + 0.35 * Math.sin(performance.now() * 0.006); };
+    s.onBeforeRender = () => { s.material.opacity = 0.88 + 0.12 * Math.sin(performance.now() * 0.006); };
     bot.mesh.add(s);
   }
   function tutSpawn(name, x, z, hp, extra) {
@@ -4759,14 +4799,43 @@ window.GameEngine = (function () {
     mapWaypoint = { x, z, label: name };
     return bot;
   }
+  // Cosmetic only: a 5 m strip in the tested clear lane, no collision or hit tests.
+  function addTrainingLane() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 384; canvas.height = 768;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffc65b';
+    for (const x of [12, 348]) {
+      for (let i = 0; i < 5; i++) ctx.fillRect(x, 60 + i * 144, 24, 75);
+    }
+    ctx.fillRect(12, 24, 360, 9);
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 50px monospace';
+    ctx.fillText('05 M', 192, 92);
+    for (const y of [178, 336, 494]) {
+      ctx.beginPath();
+      ctx.moveTo(132, y + 40); ctx.lineTo(192, y); ctx.lineTo(252, y + 40);
+      ctx.strokeStyle = '#fff4cc'; ctx.lineWidth = 13; ctx.stroke();
+    }
+    const lane = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 5),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true,
+        depthWrite: false, opacity: 0.82, polygonOffset: true, polygonOffsetFactor: -2 }));
+    lane.rotation.set(-Math.PI / 2, player.yaw, 0, 'YXZ');
+    lane.position.set(player.pos.x - Math.sin(player.yaw) * 2.5, 0.014, player.pos.z - Math.cos(player.yaw) * 2.5);
+    lane.raycast = () => {};
+    lane.name = 'tutorialStartLane';
+    scene.add(lane);
+  }
   function beginTutorialLane() {
     const lane = tutLane();
     if (lane) {
       player.pos.x = lane.x;
       player.pos.z = lane.z;
       player.yaw = lane.yaw;
+      if (lane.len >= 5) addTrainingLane();
     }
-    player.pitch = 0;
+    // Start just below eye level so walking toward the target keeps the chest in view.
+    player.pitch = -0.042;
     const d = Math.min(13, (lane ? lane.len : 14) - 1);
     const dummy = tutSpawn('训练靶', player.pos.x - Math.sin(player.yaw) * d, player.pos.z - Math.cos(player.yaw) * d, 60, { isTargetDummy: true });
     dummy.isTargetDummy = true;
@@ -4973,7 +5042,7 @@ window.GameEngine = (function () {
     if (tutorialStep === 7) return safeGrid.items.length ? '已放进安全箱' : '安全箱 0 件';
     if (tutorialStep === 8 && tutExtract) return `距离撤离点 ${Math.round(Math.hypot(player.pos.x - tutExtract.x, player.pos.z - tutExtract.z))} 米`;
     if (tutorialStep === 0) return `已移动 ${Math.min(5, tutMovedDist).toFixed(1)} / 5.0 米`;
-    if (tutorialStep === 1) return tutAdsDone ? '已开启瞄准镜！' : '请按右键 / 点击开镜按钮';
+    if (tutorialStep === 1) return tutAdsDone ? '已开启瞄准镜！' : (isMobileTouchUI() ? '点开镜键' : '按鼠标右键');
     if (tutorialStep === 3) return player.reloading ? '装填中，请稍候' : (isMobileTouchUI() ? '点换弹键' : `按 ${formatBindLabel('reload')} 换弹`);
     if (tutorialStep === 4) return tutSkillDone ? '技能已释放！' : (isMobileTouchUI() ? '点技能键' : `按 ${formatBindLabel('skill')} 放技能`);
     return `本步击倒 ${Math.min(1, player.kills - tutKillBaseline)} / 1`;
@@ -5008,7 +5077,9 @@ window.GameEngine = (function () {
       void b.offsetWidth;
       b.classList.add('tut-step-flash');
     }
-    const st = TUT_STEPS[Math.min(TUT_STEPS.length - 1, tutorialStep)];
+    const earlyKill = tutorialStep === 1 && player.kills > tutKillBaseline;
+    const st = earlyKill ? { ...TUT_STEPS[1], desc: '已击倒训练靶，按右键练习开镜', mShort: '靶子已击倒，点开镜键' }
+      : TUT_STEPS[Math.min(TUT_STEPS.length - 1, tutorialStep)];
     const badge = document.getElementById('tut-step-badge');
     const title = document.getElementById('tut-step-title');
     const live  = document.getElementById('tut-step-live');
@@ -5019,7 +5090,10 @@ window.GameEngine = (function () {
     b.classList.toggle('tut-touch', touch); // 手机只留一行「1/9 做什么」加进度条和跳过
     if (badge) badge.textContent = touch ? st.badge.split(' · ')[1] : st.badge;
     if (title) title.textContent = touch ? st.mShort || st.mDesc : st.title;
-    if (live)  live.textContent = computeTutLiveText();
+    if (live) {
+      live.textContent = computeTutLiveText();
+      live.classList.toggle('hidden', [1, 4].includes(tutorialStep));
+    }
     if (desc) desc.textContent = isMobileTouchUI() ? st.mDesc : (typeof st.desc === 'function' ? st.desc() : st.desc);
     if (fill)  fill.style.width = st.pct + '%';
     dots.forEach((d, idx) => {
@@ -5079,29 +5153,34 @@ window.GameEngine = (function () {
     player.hp = player.maxHp;
     player.armor = player.maxArmor;
     player.scanCd = 0;
-    tutKillBaseline = 0;
+    tutKillBaseline = player.kills;
     beginTutorialLane();
     tutPrevPos = player.pos.clone();
     renderTutorialHUD(false);
     const skipBtn = document.getElementById('btn-tut-skip');
     if (skipBtn) {
       const again = GameStorage.get().tutorialDone;
-      skipBtn.textContent = isMobileTouchUI() ? (again ? '结束' : '跳过') : again ? '结束重练' : GameStorage.get().tutorialRewardClaimed ? '先跳过' : '跳过（见面礼照领）';
+      skipBtn.title = again ? '结束重练' : '跳过特训，见面礼照领';
+      skipBtn.textContent = again ? '结束' : '跳过';
       skipBtn.onclick = () => completeTutorial(true);
     }
-    showToast('🎓 实战特训已开启！跟随上方 9 步指引，从开枪学到撤离');
   }
 
   function updateTutorial() {
     if (!tutorialActive || !running) return;
     const now = performance.now();
-    if (tutTarget && mapWaypoint && tutorialStep < 6) {
-      if (tutTarget.alive) { mapWaypoint.x = tutTarget.pos.x; mapWaypoint.z = tutTarget.pos.z; }
-      else { tutTarget.respawnTimer = Infinity; tutTarget = mapWaypoint = null; }
+    if (tutTarget && tutorialStep < 6) {
+      if (tutTarget.alive) {
+        if (mapWaypoint) { mapWaypoint.x = tutTarget.pos.x; mapWaypoint.z = tutTarget.pos.z; }
+      } else {
+        tutTarget.respawnTimer = Infinity;
+        tutTarget = mapWaypoint = null;
+        if (tutorialStep === 1) renderTutorialHUD();
+      }
     }
     if (tutorialStep === 0 && tutPrevPos) {
       const stepDist = Math.hypot(player.pos.x - tutPrevPos.x, player.pos.z - tutPrevPos.z);
-      if (stepDist > 0.005 && stepDist < 2.5) tutMovedDist += stepDist;
+      if (stepDist > 0 && stepDist < 2.5) tutMovedDist += stepDist;
       tutPrevPos.copy(player.pos);
       if (now - tutLastLiveSyncAt >= 90) {
         tutLastLiveSyncAt = now;
@@ -5110,9 +5189,10 @@ window.GameEngine = (function () {
       }
       if (tutMovedDist >= 5.0) {
         tutorialStep = 1;
+        const lane = scene.getObjectByName('tutorialStartLane');
+        if (lane) lane.visible = false;
         placeTutDummyAhead();
         GameAudio.lootReveal('common');
-        showToast('✅ 走位没问题。正前方有训练靶，开镜对准它');
         renderTutorialHUD(true);
       }
     } else if (tutorialStep === 1) {
@@ -5120,10 +5200,11 @@ window.GameEngine = (function () {
       if (player.ads) tutAdsDone = true;
       if (tutAdsDone) {
         tutorialStep = 2;
-        tutKillBaseline = player.kills;
-        GameAudio.lootReveal('common');
-        showToast('✅ 瞄到了。开火打倒训练靶');
-        renderTutorialHUD(true);
+        // Keep the baseline from spawn: a hip-fire kill before ADS also counts.
+        if (player.kills <= tutKillBaseline) {
+          GameAudio.lootReveal('common');
+          renderTutorialHUD(true);
+        }
       }
     } else if (tutorialStep === 2) {
       if (!player.ads) placeTutDummyAhead(true);
@@ -5135,7 +5216,6 @@ window.GameEngine = (function () {
           updateHudStatic();
         }
         GameAudio.lootReveal('common');
-        showToast('✅ 漂亮。现在换弹');
         renderTutorialHUD(true);
       }
     } else if (tutorialStep === 3) {
@@ -5145,7 +5225,6 @@ window.GameEngine = (function () {
         tutSkillDone = false;
         player.scanCd = 0;
         GameAudio.lootReveal('common');
-        showToast('✅ 装满了。放一次技能');
         renderTutorialHUD(true);
       }
     } else if (tutorialStep === 4) {
@@ -5154,7 +5233,6 @@ window.GameEngine = (function () {
         tutKillBaseline = player.kills;
         beginTutorialFoe();
         GameAudio.lootReveal('common');
-        showToast('✅ 前面来了一个敌人，跟着箭头去打倒他');
         renderTutorialHUD(true);
       }
     } else if (tutorialStep === 5) {
@@ -6335,8 +6413,9 @@ window.GameEngine = (function () {
       } else {
         if (bot.team === 'enemy') blueScore += (mode === 'arena' && starOverlordTimer > 0) ? 2 : 1;
         else redScore++;
-        bot.respawnTimer = 3.0;
-        if (mode === 'arena' || mode === 'duel') {
+        bot.respawnTimer = tutorialActive ? Infinity : 3.0;
+        // The fixed training dummy should not cover the next enemy with two pickup labels.
+        if ((mode === 'arena' || mode === 'duel') && !(tutorialActive && bot.isTargetDummy)) {
           spawnArenaDeathDrops(bot.pos.x, bot.pos.z, bot.weaponCfg ? bot.weaponCfg.id : 'm4a1', bot.name);
         }
         checkArenaWin();
@@ -9820,7 +9899,7 @@ window.GameEngine = (function () {
         title: title + unlockNote,
         stats: [
           ...(success
-            ? [...(firstOut ? [{ label: '首次撤离奖励', value: '✦20,000 与精锐战备券 1 张，已到账' }] : []), ...destRows]
+            ? [...(firstOut ? [{ label: '首次撤离奖励', value: '✦20,000 ＋ 精锐券' }] : []), ...destRows]
             : [
               ...(lastHit && player.hp <= 0 && !recap ? [{ label: '击败你的敌人', value: [escHudText(lastHit.name), lastHit.weapon, lastHit.dist ? lastHit.dist + ' 米' : '', lastHit.head ? '爆头' : ''].filter(Boolean).join(' · ') }] : []),
               { label: '损失装备', value: (lostGear.length ? lostGear.join('、') : '无') + (lostItems ? `，另有 ${lostItems} 件物品` : '') }
@@ -11574,6 +11653,8 @@ window.GameEngine = (function () {
 
     if (gunMesh) {
       gunMesh.visible = player.slot === 1 && !isScoped;
+      const winOptic = gunMesh.userData && gunMesh.userData.windowOptic;
+      if (winOptic) winOptic.scale.z += ((player.ads ? 0.26 : 1) - winOptic.scale.z) * (1 - Math.exp(-18 * dt));
       const opticId = opticIdCur;
       const adsOff = (gunMesh.userData && gunMesh.userData.adsEyeOffset) || { x: 0, y: -0.102, z: -0.18 };
       // 槍身隨步伐走 8 字：左右各一步、每步下沉一次，停步即歸中
@@ -11663,6 +11744,7 @@ window.GameEngine = (function () {
       const fpLeftBase = (fpLeftHand && fpLeftHand.userData && fpLeftHand.userData.basePos) || { x: 0, y: 0, z: 0 };
       const magBaseY = (gunMesh.userData && gunMesh.userData.magBaseY != null) ? gunMesh.userData.magBaseY : 0;
       const magWell = gunMesh.userData.magWell;
+      const magTravel = player.weaponCfg?.id === 'm4a1' ? 0.205 : 0.34;
       const holdMag = !!(player.reloading && !player.isShellReload && magObj && magWell?.hasMag);
       if (fpLeftHand) fpLeftHand.userData.onMagazine = holdMag;
       if (player.reloading && player.isShellReload) {
@@ -11698,7 +11780,7 @@ window.GameEngine = (function () {
           targetRotX = 0.18 - 0.05 * tug;
           if (magObj) {
             magObj.visible = true;
-            magObj.position.y = magBaseY - 0.34 * p;
+            magObj.position.y = magBaseY - magTravel * p;
           }
           if (fpLeftHand && !holdMag) fpLeftHand.position.set(fpLeftBase.x + 0.02, fpLeftBase.y - 0.04 - 0.22 * p, fpLeftBase.z + 0.12);
         } else if (prog < 0.76) {
@@ -11711,8 +11793,8 @@ window.GameEngine = (function () {
           targetRotY = 0.34;
           targetRotX = 0.18 + seatJolt * 2.0;
           if (magObj) {
-            magObj.visible = p > 0.12;
-            magObj.position.y = magBaseY - 0.32 * (1 - p);
+            magObj.visible = true;
+            magObj.position.y = magBaseY - magTravel * (1 - p);
           }
           if (fpLeftHand && !holdMag) fpLeftHand.position.set(fpLeftBase.x + 0.02, fpLeftBase.y - 0.26 + 0.22 * p + seatJolt, fpLeftBase.z + 0.12);
         } else {
@@ -13746,7 +13828,7 @@ window.GameEngine = (function () {
       if (mode === 'extraction') list.push(...GameRift.marks());
       if (mapWaypoint) {
         list.push({
-          key: 'wp', x: mapWaypoint.x, z: mapWaypoint.z, world: !radarFirst(mapWaypoint.extract),
+          key: 'wp', edgeOnly: tutorialActive && !!tutTarget?.alive && tutorialStep < 6, x: mapWaypoint.x, z: mapWaypoint.z, world: !radarFirst(mapWaypoint.extract),
           color: mapWaypoint.extract ? extractColor(mapWaypoint.extract) : '#2cf4ff',
           label: mapWaypoint.label || (mapWaypoint.extract ? (mapWaypoint.extract.closed ? '撤离点关闭中' : '标记撤离') : mapWaypoint.returnTo ? '雷达终端' : '标记点')
         });
@@ -14327,17 +14409,17 @@ window.GameEngine = (function () {
 
     // Crates
     for (const cr of mapData.crates) {
-      if (cr.items.length === 0 || (tac && cr.tier < 2 && tmapZoom < 1.8)) continue; // 全图只标好箱子，放大后才显示普通箱
+      if (cr.items.length === 0 || ((tac || mode === 'br') && cr.tier < 2 && tmapZoom < 1.8)) continue; // 全图只标好箱子，放大后才显示普通箱
       const x = toMX(cr.x), y = toMZ(cr.z);
       ctx.fillStyle = cr.tier >= 2 ? '#ffd038' : 'rgba(0, 240, 255, 0.55)';
-      const sz = (cr.tier >= 2 ? 7 : 4.5) * (tac ? 0.75 : 1);
+      const sz = (cr.tier >= 2 ? 7 : 4.5) * (tac ? 0.75 : mode === 'br' ? 0.6 : 1);
       ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
     }
 
     // 各区域：图标加短名
     if (window.GameTacMap && mapData.poiZones && mapData.poiZones.length) {
       const crowded = W < 460;
-      GameTacMap.places(ctx, currentMapId, mapData.poiZones, toMX, toMZ, W, H, { r: crowded ? 9 : 13, font: crowded ? 10 : 12.5, names: tac || !crowded || tmapZoom >= 1.5 });
+      GameTacMap.places(ctx, currentMapId, mapData.poiZones, toMX, toMZ, W, H, { r: crowded ? 9 : 13, font: crowded ? 10 : 12.5, ranked: !tac });
     } else if (mapData.poiZones && mapData.poiZones.length) {
       for (const pz of mapData.poiZones) {
         const px = toMX(pz.x), py = toMZ(pz.z);

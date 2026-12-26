@@ -1610,3 +1610,61 @@ html body .nav-more-item.active {
     margin-right: 2px;
   }
 }
+
+/* Keyboard HUD: the available width, not the pointer type, determines the rails. */
+#hud-screen #hud-lock-hint { width: max-content; max-width: 82%; }
+#hud-screen #hud-lock-hint small { font-size: 13px; }
+#hud-screen:has(#tutorial-hud-banner:not(.hidden)) #hud-lock-hint { top: 26%; padding: 6px 12px; }
+@media (max-height: 650px) {
+  #hud-screen:has(#tutorial-hud-banner:not(.hidden)) #hud-lock-hint { top: 68%; }
+}
+#hud-screen [hidden].nav-mark { display: none !important; }
+body:not(.mobile-mode):not(.virtual-landscape) #hud-screen {
+  #tut-step-desc { font-size: 14px; color: #edf7ff; }
+  #tut-step-live { font-size: 13px; }
+  &:has(#tutorial-hud-banner:not(.hidden)) #hud-mag-tag { display: none !important; }
+  @media (max-width: 1220px) {
+    #hud-walker-box, .abilities-row .skill-chip > span { display:none !important; }
+    .abilities-row { gap:4px !important; flex-wrap:nowrap !important; }
+    .abilities-row .skill-chip { min-width:0 !important; padding:4px 6px !important; }
+    #hud-bottom-left .bar-track { width:90px !important; }
+    #hud-bottom-right { width:194px !important; min-width:0 !important; padding:7px !important; }
+  }
+  @media (max-width: 960px) {
+    #hud-bottom-left, #hud-bottom-right { bottom: 8px !important; margin:0 !important; transform:none !important; }
+    #hud-bottom-left { left:8px !important; width: min(42vw,164px) !important; min-width:0 !important; }
+    #hud-bottom-left .bars-box { width:100% !important; min-width:0 !important; padding:6px !important; }
+    #hud-bottom-left .bar-track { width:auto !important; flex:1; min-width:0 !important; }
+    #hud-bottom-right { width:min(44vw,178px) !important; right:8px !important; }
+    #hud-bottom-right :is(.weapon-slots-mini,#hud-mag-tag) { display:none !important; }
+    #hud-bottom-right .ammo-mag { font-size:24px !important; }
+    #hud-bottom-right #skill-scan { padding:2px !important; margin:0 !important; min-width:0 !important; }
+    #hud-weapon-name { font-size:12px !important; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #hud-minimap-wrap { width:100px !important; padding:3px !important; top:8px !important; left:8px !important; transform:none !important; }
+    #minimap-canvas { width:92px !important; height:92px !important; }
+    .minimap-legend, #minimap-mode-tag, #tut-step-dots { display:none !important; }
+    #tutorial-hud-banner { width:min(420px,calc(100% - 250px)) !important; left:50% !important; top:44px !important; transform:translateX(-50%) !important; padding:7px 10px !important; }
+    #hud-top { top:6px !important; left:114px !important; right:6px !important; width:auto !important; transform:none !important; }
+    #hud-compass-tape { min-width:0 !important; max-width:calc(100vw - 240px) !important; overflow:hidden; }
+    #hud-top > #btn-hud-quick-pause { position:fixed !important; left:auto !important; right:8px !important; top:6px !important; transform:none !important; white-space:nowrap; }
+    &:has(#tutorial-hud-banner:not(.hidden)) #hud-top { left:114px !important; right:108px !important; }
+  }
+  @media (max-width: 720px) {
+    .abilities-row { left:50% !important; bottom:8px !important; transform:translateX(-50%) !important; width:max-content !important; }
+    .abilities-row .skill-chip { padding:3px !important; gap:3px !important; }
+    #hud-bottom-left, #hud-bottom-right { bottom:48px !important; }
+    #tutorial-hud-banner { left:116px !important; width:calc(100% - 124px) !important; transform:none !important; top:46px !important; }
+    #tut-step-title { display:none !important; }
+    #tut-step-desc { font-size:13px !important; line-height:1.35; margin-top:2px; }
+    #btn-tut-skip { white-space:nowrap; padding:4px 9px; }
+    .tut-hud-main:has(#tut-step-live:empty) { display:none; }
+    #hud-top > #btn-hud-quick-pause { padding: 5px !important; }
+  }
+  @media (max-height:500px) and (orientation:landscape) {
+    #tutorial-hud-banner { top:6px !important; width:min(390px, calc(100% - 240px)) !important; }
+    &:has(#tutorial-hud-banner:not(.hidden)) #hud-compass-tape, #tut-step-title { display:none !important; }
+    .tut-hud-main { display:none !important; }
+    #hud-bottom-right { max-width: 36vw !important; }
+    #hud-lock-hint { top:60% !important; padding:4px; }
+  }
+}

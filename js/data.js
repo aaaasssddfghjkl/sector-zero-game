@@ -1,7 +1,7 @@
 // Game Data v1.0.0: Original IP 《星蚀回响：断层协议》 (ECLIPSE ECHO: RIFT PROTOCOL)
 window.GameData = {
   APP_VERSION: '1.0.0',
-  APP_BUILD: 324,
+  APP_BUILD: 329,
   CURRENT_SEASON: 'S1',
 
   makeViolationNickname() {
@@ -1716,7 +1716,7 @@ window.GameData = {
     cargo_bay: {
       id: 'cargo_bay',
       name: '浮空转运港',
-      shapeLabel: '横向海港矩形',
+      shapeLabel: '集装箱港区',
       shapeDims: '960×520m',
       diffLabel: '浅层断层 · 3支小队',
       diffColor: '#38d986',
@@ -1747,7 +1747,7 @@ window.GameData = {
     frost_harbor: {
       id: 'frost_harbor',
       name: '极地冰原科研港',
-      shapeLabel: 'L型冰原半岛',
+      shapeLabel: '冰原科研半岛',
       shapeDims: '860×760m · L型',
       diffLabel: '中浅层 · 4支小队',
       diffColor: '#38bdf8',
@@ -1778,7 +1778,7 @@ window.GameData = {
     red_reactor: {
       id: 'red_reactor',
       name: '炽核熔炉区',
-      shapeLabel: '纵向工业峡谷',
+      shapeLabel: '熔炉工业峡谷',
       shapeDims: '520×960m',
       diffLabel: '中层断层 · 4支小队',
       diffColor: '#ffb800',
@@ -1809,7 +1809,7 @@ window.GameData = {
     sand_citadel: {
       id: 'sand_citadel',
       name: '沙海断层要塞',
-      shapeLabel: 'T型断层要塞',
+      shapeLabel: '沙海堡垒区',
       shapeDims: '880×740m · T型',
       diffLabel: '中高层 · 5支小队',
       diffColor: '#f59e0b',
@@ -1840,7 +1840,7 @@ window.GameData = {
     void_citadel: {
       id: 'void_citadel',
       name: '星蚀观测塔',
-      shapeLabel: '十字浮空裂隙岛',
+      shapeLabel: '浮空观测岛',
       shapeDims: '860×860m · 十字',
       diffLabel: '深层断层 · 5支小队',
       diffColor: '#ff3b4e',

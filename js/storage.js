@@ -527,16 +527,18 @@ window.GameStorage = (function () {
   }
 
   function save(syncCloud = true) {
-    if (preserveBrokenSave) return;
+    if (preserveBrokenSave) return false;
     try {
       localStorage.setItem(KEY, JSON.stringify(state));
     } catch (e) {
       console.warn('Save failed:', e);
       storageNotice('进度没存上，请清理浏览器空间后重试。');
+      return false;
     }
     if (syncCloud && window.GameAuth && GameAuth.scheduleCloudSync) {
       GameAuth.scheduleCloudSync();
     }
+    return true;
   }
 
   function applyCloudSave(cloudData) {
@@ -1905,12 +1907,17 @@ window.GameStorage = (function () {
   // 缺件清單。每列 status：ok 已就緒｜stash 倉庫調用｜buy 需補買（cost）
   function planKit(kit) {
     const s = get(), rows = [];
+    // 未指定的部位沿用現有裝備，不等於整套完全相同。
+    let retained = false;
     const push = (kind, slot, id, name, status, price, extra) =>
       rows.push({ kind, slot, id, name, status, cost: status === 'buy' ? price : 0, ...extra });
     let gunMods = {};
     [['weapon', 'weapon'], ['magazine', 'mag'], ['rig', 'rig'], ['helmet', 'helmet'], ['armor', 'armor'], ['backpack', 'backpack']].forEach(([type, key]) => {
       const id = kit[key], cfg = id && gearTable(type)[id];
-      if (!cfg) return;
+      if (!cfg) {
+        if (s[GEAR_FIELDS[type]]) retained = true;
+        return;
+      }
       let status = 'ok', item = null;
       if (s[GEAR_FIELDS[type]] !== id) {
         const match = it => GameData.MOD_SLOTS.filter(sl => (it.mods || {})[sl] === (kit.mods || {})[sl]).length;
@@ -1926,7 +1933,10 @@ window.GameStorage = (function () {
     });
     if (GameData.WEAPONS[kit.weapon]) GameData.MOD_SLOTS.forEach(slot => {
       const att = GameData.getAttachment(slot, (kit.mods || {})[slot]);
-      if (!att) return;
+      if (!att) {
+        if (GameData.getAttachment(slot, gunMods[slot])) retained = true;
+        return;
+      }
       push('mod', slot, att.id, att.name, gunMods[slot] === att.id ? 'ok' : (countAttachment(slot, att.id) ? 'stash' : 'buy'), att.price);
     });
     const am = GameData.AMMO_TIERS[kit.ammo];
@@ -1934,13 +1944,15 @@ window.GameStorage = (function () {
       const have = countStashAmmo(am.id, s);
       const short = Math.max(0, kit.ammoAmt - have);
       const packs = Math.max(0, Math.ceil(short / am.packSize));
-      push('ammo', 'ammo', am.id, `${am.name} ×${kit.ammoAmt}`, short <= 0 ? 'ok' : 'buy', packs * am.price, { packs });
-    }
+      const status = short > 0 ? 'buy' : (s.equippedAmmo === am.id ? 'ok' : 'stash');
+      push('ammo', 'ammo', am.id, `${am.name} ×${kit.ammoAmt}`, status, packs * am.price, { packs });
+    } else if (s.equippedAmmo) retained = true;
     Object.entries(kit.supplies || {}).forEach(([id, want]) => {
       const sp = GameData.SUPPLIES[id], lack = want - ((s.supplies || {})[id] || 0);
       if (sp && want > 0) push('supply', id, id, `${sp.name} ×${want}`, lack <= 0 ? 'ok' : 'buy', lack * sp.price, { lack });
     });
-    return { rows, cost: rows.reduce((n, r) => n + r.cost, 0), ready: rows.every(r => r.status === 'ok') };
+    const matched = rows.length > 0 && rows.every(r => r.status === 'ok');
+    return { rows, cost: rows.reduce((n, r) => n + r.cost, 0), matched, retained, ready: matched && !retained };
   }
 
   // 一鍵整裝：優先調用倉庫；buy=true 時扣款補齊缺件，錢不夠則整筆不執行

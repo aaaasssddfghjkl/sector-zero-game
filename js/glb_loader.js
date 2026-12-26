@@ -955,11 +955,34 @@ window.GameGLB = (function () {
     return activeModelLoads + modelQueue.length;
   }
 
+  // 直接双击 index.html 时，Chrome／Edge 不让网页读取本地模型，只放行 <script>；
+  // 这时改读 models_local/ 里同一份模型的脚本版（由 tools/產生本機模型包.mjs 产生，只留在本机，不进线上包）
+  let localReadBlocked = false;
+  const localWaits = {};
+  window.GameGLBLocal = (name, hash, b64) => { if (localWaits[name]) localWaits[name](hash, b64); };
+  function fetchLocalPack(url) {
+    const name = decodeURIComponent(url.split('?')[0].split('/').pop());
+    return new Promise(resolve => {
+      const tag = document.createElement('script');
+      const done = buf => { clearTimeout(timer); delete localWaits[name]; tag.remove(); resolve(buf); };
+      const timer = setTimeout(() => done(null), 30000);
+      localWaits[name] = (hash, b64) => {
+        if (MODEL_HASHES[name] && hash !== MODEL_HASHES[name]) return done(null);
+        const bin = atob(b64), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        done(bytes.buffer);
+      };
+      tag.onerror = () => done(null);
+      tag.src = 'models_local/' + encodeURIComponent(name) + '.js';
+      document.head.appendChild(tag);
+    });
+  }
+
   async function fetchBuffer(url) {
     const isFile = typeof location !== 'undefined' && location.protocol === 'file:';
     // file:// 下 fetch 會被瀏覽器擋，改用 XHR 讀本地檔（WebView／本機直開皆可）。
     if (isFile && !/^https?:/i.test(url)) {
-      return new Promise(resolve => {
+      const direct = localReadBlocked ? null : await new Promise(resolve => {
         const xhr = new XMLHttpRequest();
         xhr.open('GET', url, true);
         xhr.responseType = 'arraybuffer';
@@ -968,6 +991,10 @@ window.GameGLB = (function () {
         xhr.onerror = xhr.ontimeout = xhr.onabort = () => resolve(null);
         xhr.send();
       });
+      if (direct && direct.byteLength) return direct;
+      const packed = await fetchLocalPack(url);
+      if (packed) localReadBlocked = true;
+      return packed;
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30000);

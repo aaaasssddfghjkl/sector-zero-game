@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 324,
+  "build": 329,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "實機走查近戰名稱與快捷鍵提示修正、獨立戰術物資模型補齊、倉庫穿戴拖放與快速配裝方案"
+  "notes": "Build 329：4v4 出生视野修正；全息镜开镜更清楚；星蚀猎场大地图标出地名；演武、爆破、单挑配装改成图片格；结算页只留重点；手机横屏改枪页重排；双击文件游玩也有完整 3D 模型。"
 }

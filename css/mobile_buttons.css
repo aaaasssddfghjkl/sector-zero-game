@@ -74,9 +74,9 @@ html body #mobile-controls .m-btn.hidden,
 html body #mobile-controls .mobile-consumables.hidden { display: none !important; }
 
 /* ---------- 版面：所有主要操作留在螢幕下半部 ---------- */
-html body.mobile-mode #mobile-controls .mobile-top-actions { gap: var(--mb-gap) !important; }
+html body #mobile-controls .mobile-top-actions { gap: var(--mb-gap) !important; }
 
-html body.mobile-mode #mobile-controls .mobile-consumables {
+html body #mobile-controls .mobile-consumables {
   display: grid;
   grid-template-columns: repeat(4, var(--mb-hit));
   gap: var(--mb-gap);
@@ -84,7 +84,7 @@ html body.mobile-mode #mobile-controls .mobile-consumables {
   bottom: max(12px, env(safe-area-inset-bottom));
   transform: none;
 }
-html body.mobile-mode #mobile-controls .mobile-combat-cluster {
+html body #mobile-controls .mobile-combat-cluster {
   right: calc(14px + env(safe-area-inset-right));
   bottom: max(12px, env(safe-area-inset-bottom));
   width: 208px;

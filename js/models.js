@@ -1050,7 +1050,7 @@ window.GameModels = (function () {
   // 握柱手型：握把、前握把、弹匣、刀柄。柱子沿 Y 轴穿过原点；s = 1 为右手
   function buildColumnHand(s, mats, half = 0.019, trigger = false) {
     const bins = { glove: [], pad: [], armor: [], accent: [] }, w = half / 0.019;
-    const X = x => s * x * (x > 0 ? 1 : 1) * w;
+    const X = x => s * x * w;
     bins.glove.push(
       [softBlob(0.036, 0.082, 0.062, 0.7), handMat(X(0.029), 0.002, 0.020, 0, s * 0.42, 0)],
       [softBlob(0.052, 0.032, 0.036, 0.8), handMat(X(0.010), 0.030, 0.033)],
@@ -1066,6 +1066,10 @@ window.GameModels = (function () {
       [buildChamferBoxGeo(0.0075, 0.050, 0.030, 0.0022), handMat(X(0.0475), 0.002, 0.026, 0, s * 0.42, 0)],
       [buildChamferBoxGeo(0.0065, 0.058, 0.010, 0.0020), handMat(X(0.0480), 0.004, 0.004, 0, s * 0.16, 0)]);
     bins.accent.push([buildChamferBoxGeo(0.0022, 0.020, 0.0030, 0.0005), handMat(X(0.0475) + s * 0.0040, 0.002, 0.026, 0, s * 0.42, 0)]);
+    // Flexible ridges at the back of each knuckle keep the glove readable in silhouette.
+    for (const y of [0.014, -0.007, -0.027]) {
+      bins.pad.push([softBlob(0.009, 0.014, 0.021, 0.78), handMat(X(0.048), y, -0.012, 0, -s * 0.14, 0)]);
+    }
     const g = finishHand(bins, mats);
     g.userData.anchor = new THREE.Vector3(s * 0.031, -0.026, 0.088);
     return g;
@@ -1096,8 +1100,8 @@ window.GameModels = (function () {
     return {
       glove: new THREE.MeshStandardMaterial({ name: 'FP_Glove', color: cloth, roughness: 0.90, metalness: 0.02, ...(weave || {}), normalScale: new THREE.Vector2(0.30, 0.30), envMapIntensity: 0.55 }),
       pad: new THREE.MeshStandardMaterial({ name: 'FP_Pad', color: 0x0f1116, roughness: 0.96, metalness: 0, bumpMap: getPolymerStippleTex(), bumpScale: 0.010, envMapIntensity: 0.35 }),
-      armor: new THREE.MeshStandardMaterial({ name: 'FP_Armor', color: 0x5b6472, roughness: 0.34, metalness: 0.88, ...(brushed || {}), normalScale: new THREE.Vector2(0.4, 0.4), envMapIntensity: 1.25 }),
-      accent: new THREE.MeshStandardMaterial({ name: 'FP_Accent', color: accent, emissive: accent, emissiveIntensity: 0.38, roughness: 0.35, metalness: 0.2 })
+      armor: new THREE.MeshStandardMaterial({ name: 'FP_Armor', color: 0x475361, roughness: 0.45, metalness: 0.78, ...(brushed || {}), normalScale: new THREE.Vector2(0.4, 0.4), envMapIntensity: 1.25 }),
+      accent: new THREE.MeshStandardMaterial({ name: 'FP_Accent', color: accent, emissive: accent, emissiveIntensity: 0.21, roughness: 0.35, metalness: 0.2 })
     };
   }
 
@@ -1218,8 +1222,18 @@ window.GameModels = (function () {
       forearm.add(sleeve([[0, 0.045], [0.07, 0.049], [0.13, 0.046], [0.20, 0.050], [0.27, 0.046], [0.36, 0.047], [0.62, 0.041], [0.80, 0.036], [0.84, 0.038], [0.88, 0.035], [1, 0.032]], sleeveM));
       const plates = [], straps = [], strips = [];
       shell(0.0455, 0.0060, 1.85, 0.30, 0.27, armorM, plates, side * -0.25);
-      shell(0.0405, 0.0055, 1.70, 0.60, 0.17, armorM, plates, side * -0.25);
+      // Overlapping wrist scales, separated by narrow rubber joints.
+      for (const [z, radius] of [[0.59, 0.042], [0.69, 0.040], [0.79, 0.038]]) {
+        shell(radius, 0.004, 1.72, z, 0.078, armorM, plates, side * -0.25);
+        shell(radius - 0.001, 0.002, 1.60, z + 0.080, 0.018, strapM, straps, side * -0.25);
+      }
       shell(0.0515, 0.0035, 0.62, 0.35, 0.16, armorM, plates, side * -0.25);
+      // Recessed fasteners and grip ribs are merged into the existing material batches.
+      for (const z of [0.33, 0.54]) for (const dir of [-1, 1]) {
+        const angle = side * -0.25 + dir * 0.66;
+        straps.push([new THREE.CylinderGeometry(0.004, 0.004, 0.0028, 8),
+          handMat(-Math.sin(angle)*0.052, Math.cos(angle)*0.052, -z, 0, 0, angle)]);
+      }
       for (const [z, r] of [[0.345, 0.0485], [0.525, 0.0455], [0.655, 0.0425]])
         straps.push([new THREE.CylinderGeometry(r, r, 0.030, 18, 1, true), handMat(0, 0, -z, Math.PI / 2)]);
       // 袖口：两圈橡胶收口夹一圈金属环
@@ -1762,7 +1776,7 @@ window.GameModels = (function () {
       emissiveMap: cyberEmMap,
       emissiveIntensity: isHighTier ? 0.85 : 0.45
     });
-    const glowM = new THREE.MeshStandardMaterial({ color: skin.emissive || 0x2cf4ff, emissive: skin.emissive || 0x2cf4ff, emissiveIntensity: isHighTier ? 1.25 : 0.92, roughness: 0.14, metalness: 0.25 });
+    const glowM = new THREE.MeshStandardMaterial({ color: skin.emissive || 0x2cf4ff, emissive: skin.emissive || 0x2cf4ff, emissiveIntensity: isHighTier ? 0.94 : 0.58, roughness: 0.25, metalness: 0.25 });
     const darkM = new THREE.MeshStandardMaterial({ color: 0x18202e, roughness: 0.44, metalness: 0.58, envMapIntensity: 0.95, bumpMap: getPolymerStippleTex(), bumpScale: 0.009 });
     const steelM = new THREE.MeshStandardMaterial({ color: 0xb6cae0, roughness: 0.17, metalness: 0.92, envMapIntensity: 1.40, bumpMap: getBrushedGunTex(), bumpScale: 0.004 });
     const brassGunM = new THREE.MeshStandardMaterial({ color: 0xdfb246, roughness: 0.22, metalness: 0.90, envMapIntensity: 1.40 });
@@ -1792,12 +1806,12 @@ window.GameModels = (function () {
       frontGlass.position.set(0, y, zFront);
       const arRing = new THREE.Mesh(new THREE.RingGeometry(Math.max(0.003, radius * 0.72), Math.max(0.004, radius - 0.0022), 16), arCoatMat);
       arRing.position.set(0, y, zFront + 0.0004);
-      const rearGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius * 0.80), 16), glassMat);
+      const rearGlass = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.004, radius * 0.80), 32), glassMat);
       rearGlass.position.set(0, y, zRear);
       // Smooth ultra-slim machined rim bezels at objective & ocular ends
-      const frontRim = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.0006, 0.0010, 6, 16), steelM);
+      const frontRim = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.0006, 0.0010, 8, 32), steelM);
       frontRim.position.set(0, y, zFront - 0.001);
-      const rearRim = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.90, 0.0009, 6, 16), darkM);
+      const rearRim = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.90, 0.00125, 8, 32), darkM);
       rearRim.position.set(0, y, zRear + 0.001);
       // Hairline etched crosshair, BDC stadia ring & crisp pinpoint center dot
       const retMat = new THREE.MeshBasicMaterial({ color: tintHex, transparent: true, opacity: 0.82, depthWrite: false });
@@ -2631,7 +2645,9 @@ window.GameModels = (function () {
             halo.position.set(0, eyeY, optZ + 0.001);
             g.add(halo);
           }
-          adsTargetZ = Math.min(-0.14, -(mOptic === 'holo_prism_3x' ? 0.175 : 0.165) - optZ);
+          adsTargetZ = Math.min(-0.14, -(mOptic === 'holo_prism_3x' ? 0.160 : mOptic === 'holo_2x' ? 0.150 : 0.165) - optZ);
+          // 全息镜外壳很深，贴眼看时四壁会吃掉大半视野；开镜时由 engine.js 把它压薄成一片窗
+          if (!red) g.userData.windowOptic = opticPart;
         }
         adsSightY = eyeY;
       } else if (mOptic === 'reflex_coyote' || mOptic === 'red_dot' || mOptic === 'holo_2x' || mOptic === 'holo_prism_3x') {
