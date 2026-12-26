@@ -806,6 +806,12 @@ window.GameEngine = (function () {
   }
 
   function renderHudKeyGuide() {
+    const primaryKey = formatBindLabel('slot1', '1');
+    const meleeKey = formatBindLabel('slot2', '2');
+    const primarySlot = document.getElementById('slot-ind-1');
+    const meleeSlot = document.getElementById('slot-ind-2');
+    if (primarySlot) primarySlot.textContent = `[${primaryKey}] 主武器`;
+    if (meleeSlot) meleeSlot.textContent = `[${meleeKey}] 近战武器`;
     const box = document.getElementById('hud-keyguide-box');
     const list = document.getElementById('hud-keyguide-list');
     const toggleBtn = document.getElementById('btn-toggle-keyguide');
@@ -825,7 +831,7 @@ window.GameEngine = (function () {
       [f('slide', 'C'), '战术滑铲'],
       [`${f('leanLeft', 'Z')} / ${f('leanRight', 'X')}`, '左 / 右侧身探头'],
       [f('stealth', 'V'), '静步潜行'],
-      [`${f('slot1', '1')} / ${f('slot2', '2')}`, '主武器 / 脉冲太刀'],
+      [`${primaryKey} / ${meleeKey}`, '主武器 / 近战武器'],
       [f('inspect', 'F'), '武器 3D 检视'],
       [f('skill', 'Q'), '行者战术技能'],
       [`${f('medkit', '4')} / ${f('shield', '5')}`, '急救包 / 护盾充能'],
@@ -13540,7 +13546,7 @@ window.GameEngine = (function () {
     const curSave = GameStorage.get();
     const baseWName = (player.slot === 1 && player.weaponCfg)
       ? (GameData.getWeaponDisplayName ? GameData.getWeaponDisplayName(player.weaponId, curSave) : player.weaponCfg.name)
-      : (player.knifeCfg ? player.knifeCfg.name : '高频脉冲太刀');
+      : (player.knifeCfg ? player.knifeCfg.name : '近战武器');
     const wNameEl = document.getElementById('hud-weapon-name');
     if (wNameEl) {
       if (player.slot === 1 && reactiveKillStage >= 1) {

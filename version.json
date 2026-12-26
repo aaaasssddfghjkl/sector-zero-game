@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "build": 323,
+  "build": 324,
   "apkUrl": "https://sector-zero-game.onrender.com/SectorZero.apk",
   "pcUrl": "https://sector-zero-game.onrender.com/EclipseEcho_PC_Setup.zip",
   "macUrl": "https://sector-zero-game.onrender.com/EclipseEcho_Mac.dmg",
   "liveUrl": "https://sector-zero-game.onrender.com/",
   "webUrl": "https://sector-zero-game.onrender.com/download.html",
-  "notes": "獨立模型補齊：8背包+4胸掛+5級彈藥箱+相位電池+基因樣本艙+3對投擲物差異化+掠影斜挎包圖示"
+  "notes": "實機走查近戰名稱與快捷鍵提示修正、獨立戰術物資模型補齊、倉庫穿戴拖放與快速配裝方案"
 }

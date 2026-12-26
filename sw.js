@@ -1,4 +1,4 @@
-const CACHE_NAME = 'eclipse-echo-v323';
+const CACHE_NAME = 'eclipse-echo-v324';
 const MODEL_CACHE_NAME = 'eclipse-echo-models';
 const MEDIA_CACHE_NAME = 'eclipse-echo-media';
 const BUILD_VER = (CACHE_NAME.match(/(\d+)$/) || [])[1] || '307';
